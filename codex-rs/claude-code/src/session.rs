@@ -145,7 +145,46 @@ impl ClaudeCodeSession {
         self.messages.recv().await
     }
 
-    /// Sends a plain-text user turn. Sent during a running turn, it is queued.
+    /// A handle for sending turns and control requests while another task
+    /// reads this session's messages.
+    pub fn controller(&self) -> ClaudeCodeController {
+        ClaudeCodeController {
+            connection: self.connection.clone(),
+        }
+    }
+
+    /// Closes stdin so Claude Code finishes and exits, killing it if it does
+    /// not exit in time.
+    ///
+    /// # Errors
+    ///
+    /// Fails when waiting for or killing the process fails.
+    pub async fn shutdown(mut self) -> Result<ExitStatus, ClaudeCodeError> {
+        // Already-queued lines are written first; a writer that has stopped
+        // has closed stdin already.
+        let _ = self.connection.writer.send(WriterCommand::Close);
+        match tokio::time::timeout(SHUTDOWN_TIMEOUT, self.child.wait()).await {
+            Ok(status) => status.map_err(ClaudeCodeError::Io),
+            Err(_) => {
+                self.child.kill().await.map_err(ClaudeCodeError::Io)?;
+                self.child.wait().await.map_err(ClaudeCodeError::Io)
+            }
+        }
+    }
+}
+
+/// A cloneable handle to a running session's input.
+///
+/// Sends turns, answers permission prompts, and makes control requests. It
+/// stops working once the session closes.
+#[derive(Clone)]
+pub struct ClaudeCodeController {
+    connection: Connection,
+}
+
+impl ClaudeCodeController {
+    /// Sends a plain-text user turn. Sent during a running turn, Claude Code
+    /// adds it to that turn at the next tool boundary.
     ///
     /// # Errors
     ///
@@ -228,23 +267,16 @@ impl ClaudeCodeSession {
         self.connection.request(request).await.map(drop)
     }
 
-    /// Closes stdin so Claude Code finishes and exits, killing it if it does
-    /// not exit in time.
+    /// Sends a control request and returns Claude Code's reply payload.
     ///
     /// # Errors
     ///
-    /// Fails when waiting for or killing the process fails.
-    pub async fn shutdown(mut self) -> Result<ExitStatus, ClaudeCodeError> {
-        // Already-queued lines are written first; a writer that has stopped
-        // has closed stdin already.
-        let _ = self.connection.writer.send(WriterCommand::Close);
-        match tokio::time::timeout(SHUTDOWN_TIMEOUT, self.child.wait()).await {
-            Ok(status) => status.map_err(ClaudeCodeError::Io),
-            Err(_) => {
-                self.child.kill().await.map_err(ClaudeCodeError::Io)?;
-                self.child.wait().await.map_err(ClaudeCodeError::Io)
-            }
-        }
+    /// Fails when Claude Code rejects the request or the session has closed.
+    pub async fn request(
+        &self,
+        request: ClaudeRequest,
+    ) -> Result<serde_json::Value, ClaudeCodeError> {
+        self.connection.request(request).await
     }
 }
 

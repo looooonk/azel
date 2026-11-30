@@ -21,6 +21,7 @@ pub(super) enum CommandPaletteAction {
     ScrollTranscriptBottom,
     InterruptTurn,
     SwitchModel,
+    SwitchHarness,
     ChangePermissions,
     ResumeThread,
     ForkThread,
@@ -86,6 +87,7 @@ pub(super) struct CommandPaletteContext {
     pub(super) active_turn: bool,
     pub(super) can_copy_transcript: bool,
     pub(super) has_transcript: bool,
+    pub(super) harness_locked: bool,
 }
 
 pub(super) fn command_palette_entries(context: CommandPaletteContext) -> Vec<CommandPaletteEntry> {
@@ -137,6 +139,12 @@ pub(super) fn command_palette_entries(context: CommandPaletteContext) -> Vec<Com
             title: "Switch model",
             detail: "Choose a model for this thread",
             enabled: true,
+        },
+        CommandPaletteEntry {
+            action: CommandPaletteAction::SwitchHarness,
+            title: "Switch harness",
+            detail: "Run this new session on Codex or Claude Code",
+            enabled: !context.harness_locked,
         },
         CommandPaletteEntry {
             action: CommandPaletteAction::ChangePermissions,
@@ -307,6 +315,7 @@ impl ShellState {
                 self.interrupt_active_turn(app_server).await?;
             }
             CommandPaletteAction::SwitchModel => self.open_composer_picker(ComposerControl::Model),
+            CommandPaletteAction::SwitchHarness => self.open_harness_picker(),
             CommandPaletteAction::ChangePermissions => {
                 self.open_composer_picker(ComposerControl::Permissions)
             }

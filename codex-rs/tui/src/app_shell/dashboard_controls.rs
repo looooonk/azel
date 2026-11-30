@@ -163,6 +163,7 @@ impl ShellState {
             active_turn: self.active_turn_id.is_some(),
             can_copy_transcript: self.transcript_copy_text().is_some(),
             has_transcript: !self.transcript.is_empty(),
+            harness_locked: self.harness_locked(),
         })
     }
 

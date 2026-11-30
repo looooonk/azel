@@ -10,6 +10,7 @@ members = [
     "cloud-client",
     "bwrap",
     "build-info",
+    "claude-bridge",
     "claude-code",
     "ansi-escape",
     "attachment-store",
@@ -181,6 +182,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 # Azel-owned crates
+azel-claude-bridge = { path = "claude-bridge" }
 azel-claude-code = { path = "claude-code" }
 
 # Internal

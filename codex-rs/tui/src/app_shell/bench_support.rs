@@ -160,6 +160,8 @@ fn bench_fixture() -> ShellState {
         can_accept_direct_input: true,
         daybreak_enabled: false,
         model_provider_id: "openai".to_string(),
+        claude: None,
+        harness_switch: Default::default(),
         next_model_provider: None,
         next_provider_model: None,
         voice: voice::VoiceState::default(),

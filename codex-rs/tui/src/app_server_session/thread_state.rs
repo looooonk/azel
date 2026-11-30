@@ -220,7 +220,7 @@ pub(super) fn display_permission_profile_from_thread_response(
     clippy::too_many_arguments,
     reason = "session mapping keeps explicit fields"
 )]
-pub(super) async fn thread_session_state_from_thread_response(
+pub(crate) async fn thread_session_state_from_thread_response(
     thread_id: &str,
     forked_from_id: Option<String>,
     thread_name: Option<String>,
@@ -275,6 +275,7 @@ pub(super) async fn thread_session_state_from_thread_response(
         }),
         network_proxy: None,
         rollout_path,
+        claude: None,
     })
 }
 

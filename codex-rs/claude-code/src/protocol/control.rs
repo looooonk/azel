@@ -121,6 +121,11 @@ pub struct ModelInfo {
     pub supports_effort: bool,
     #[serde(rename = "supportedEffortLevels", default)]
     pub supported_effort_levels: Vec<String>,
+    /// The model ID an alias such as `opus` currently selects.
+    #[serde(rename = "resolvedModel", default)]
+    pub resolved_model: Option<String>,
+    #[serde(rename = "supportsFastMode", default)]
+    pub supports_fast_mode: bool,
 }
 
 /// A slash command available in the session.

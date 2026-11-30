@@ -346,7 +346,9 @@ impl ShellView<'_> {
         let height = height.min(top.saturating_sub(screen.y));
         let x = match control {
             ComposerControl::Permissions => anchor.x,
-            ComposerControl::Model | ComposerControl::ReasoningEffort => {
+            ComposerControl::Harness
+            | ComposerControl::Model
+            | ComposerControl::ReasoningEffort => {
                 (anchor.x + anchor.width / 2).saturating_sub(width / 2)
             }
             ComposerControl::ServiceTier => anchor.right().saturating_sub(width),

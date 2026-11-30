@@ -2,6 +2,7 @@ use super::ShellState;
 use super::design::palette;
 use super::design::pane_content_rect;
 use super::permission_modes::PermissionMode;
+use crate::harness::Harness;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
 use codex_protocol::config_types::SERVICE_TIER_DEFAULT_REQUEST_VALUE;
 use codex_protocol::config_types::ServiceTier;
@@ -17,6 +18,7 @@ use ratatui::widgets::Widget;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ComposerControl {
     Permissions,
+    Harness,
     Model,
     ReasoningEffort,
     ServiceTier,
@@ -30,7 +32,7 @@ struct Button {
 }
 
 pub(super) struct ComposerToolbar {
-    buttons: [Button; 4],
+    buttons: [Button; 5],
 }
 
 pub(super) fn service_tier_caption(id: Option<&str>, name: &str) -> String {
@@ -84,11 +86,39 @@ impl ComposerToolbar {
                 .unwrap_or(id),
         };
         let speed = service_tier_caption(service_tier, speed);
-        let permission = shell.permission_caption().to_string();
-        let permissions_color = if shell.permission_mode() == Some(PermissionMode::FullAccess) {
+        let (permission, dangerous) = match shell.claude {
+            Some(settings) => (
+                settings.permission_mode.caption().to_string(),
+                settings.permission_mode.is_dangerous(),
+            ),
+            None => (
+                shell.permission_caption().to_string(),
+                shell.permission_mode() == Some(PermissionMode::FullAccess),
+            ),
+        };
+        let permissions_color = if dangerous {
             palette::error()
         } else {
             palette::purple()
+        };
+        let harness = shell.harness();
+        let harness_locked = shell.harness_locked();
+        let harness_label = if compact {
+            harness.icon().to_string()
+        } else {
+            format!("{} {}", harness.icon(), harness.label())
+        };
+        let harness_color = match (harness_locked, harness) {
+            (true, _) => palette::muted(),
+            (false, Harness::Codex) => palette::cyan(),
+            (false, Harness::ClaudeCode) => palette::warning(),
+        };
+        // Claude Code model values are aliases such as `opus`; show their names.
+        let model = match (harness, preset) {
+            (Harness::ClaudeCode, Some(preset)) if !preset.display_name.is_empty() => {
+                preset.display_name.clone()
+            }
+            _ => shell.model.clone(),
         };
         let mut buttons = [
             (
@@ -97,12 +127,8 @@ impl ComposerToolbar {
                 18,
                 permissions_color,
             ),
-            (
-                ComposerControl::Model,
-                shell.model.clone(),
-                20,
-                palette::text(),
-            ),
+            (ComposerControl::Harness, harness_label, 13, harness_color),
+            (ComposerControl::Model, model, 20, palette::text()),
             (
                 ComposerControl::ReasoningEffort,
                 effort,
@@ -134,8 +160,8 @@ impl ComposerToolbar {
             + group.len()
             - 1;
         let model_width = usize::from(row.width).saturating_sub(reserved);
-        buttons[1].label = truncate_line_with_ellipsis_if_overflow(
-            std::mem::take(&mut buttons[1].label),
+        buttons[2].label = truncate_line_with_ellipsis_if_overflow(
+            std::mem::take(&mut buttons[2].label),
             model_width,
         );
         let mut right = row.right();
@@ -143,7 +169,12 @@ impl ComposerToolbar {
             if !compact {
                 button.label.spans.insert(0, " ".into());
             }
-            button.label.spans.push(suffix.into());
+            // A locked harness is shown without a dropdown arrow.
+            let locked = button.control == ComposerControl::Harness && harness_locked;
+            button
+                .label
+                .spans
+                .push(if locked { " ".into() } else { suffix.into() });
             let width = button.label.width() as u16;
             let x = if button.control == ComposerControl::Permissions {
                 row.x

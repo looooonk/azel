@@ -148,6 +148,7 @@ impl ShellState {
             .handle_selector_click(area, position, app_server)
             .await?
         {
+            self.apply_pending_harness(config, app_server).await?;
             return Ok(());
         }
         if self.command_palette.is_some() {

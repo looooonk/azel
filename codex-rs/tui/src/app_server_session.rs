@@ -100,7 +100,7 @@ use thread_state::display_permission_profile_from_thread_response;
 use thread_state::started_thread_from_fork_response;
 use thread_state::started_thread_from_resume_response;
 use thread_state::started_thread_from_start_response;
-use thread_state::thread_session_state_from_thread_response;
+pub(crate) use thread_state::thread_session_state_from_thread_response;
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;

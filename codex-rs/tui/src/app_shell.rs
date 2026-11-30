@@ -95,6 +95,8 @@ mod goal_commands;
 mod goal_rate_limit_recovery;
 mod guardian_activity;
 mod guardian_denials;
+mod harness_backend;
+mod harness_picker;
 mod hook_activity;
 mod ide;
 mod input_request_layout;
@@ -451,6 +453,9 @@ struct ShellState {
     can_accept_direct_input: bool,
     daybreak_enabled: bool,
     model_provider_id: String,
+    /// Claude Code settings; `None` for Codex sessions.
+    claude: Option<crate::harness::ClaudeSessionSettings>,
+    harness_switch: harness_picker::HarnessSwitch,
     next_model_provider: Option<String>,
     next_provider_model: Option<String>,
     voice: voice::VoiceState,

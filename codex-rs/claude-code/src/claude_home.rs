@@ -57,9 +57,24 @@ impl ClaudeHome {
     /// Fails when a directory or transcript exists but cannot be read. A
     /// missing `projects` directory means there are no sessions.
     pub fn list_sessions(&self) -> io::Result<Vec<StoredSession>> {
-        let projects = self.root.join("projects");
-        let mut sessions = Vec::new();
-        for project in read_dir_if_present(&projects)? {
+        let mut sessions = self
+            .transcripts()?
+            .into_iter()
+            .map(|(transcript, _)| StoredSession::read(transcript))
+            .collect::<io::Result<Vec<_>>>()?;
+        sessions.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
+        Ok(sessions)
+    }
+
+    /// Lists every session transcript with its modification time, without
+    /// reading it, so callers can cache summaries of unchanged transcripts.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a directory exists but cannot be read.
+    pub fn transcripts(&self) -> io::Result<Vec<(PathBuf, SystemTime)>> {
+        let mut transcripts = Vec::new();
+        for project in read_dir_if_present(&self.root.join("projects"))? {
             let project = project?;
             if !project.file_type()?.is_dir() {
                 continue;
@@ -72,12 +87,27 @@ impl ClaudeHome {
                         .extension()
                         .is_some_and(|extension| extension == "jsonl")
                 {
-                    sessions.push(StoredSession::read(path)?);
+                    transcripts.push((path, entry.metadata()?.modified()?));
                 }
             }
         }
-        sessions.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
-        Ok(sessions)
+        Ok(transcripts)
+    }
+
+    /// Finds the transcript of a stored session by its ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the `projects` directory exists but cannot be read.
+    pub fn transcript_path(&self, session_id: &str) -> io::Result<Option<PathBuf>> {
+        let file_name = format!("{session_id}.jsonl");
+        for project in read_dir_if_present(&self.root.join("projects"))? {
+            let candidate = project?.path().join(&file_name);
+            if candidate.is_file() {
+                return Ok(Some(candidate));
+            }
+        }
+        Ok(None)
     }
 
     /// Lists the Claude Code processes registered as running.
@@ -148,7 +178,12 @@ impl StoredSession {
             .or(self.first_prompt.as_deref())
     }
 
-    fn read(transcript: PathBuf) -> io::Result<Self> {
+    /// Summarizes one transcript.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the transcript cannot be read.
+    pub fn read(transcript: PathBuf) -> io::Result<Self> {
         let modified = fs::metadata(&transcript)?.modified()?;
         let id = transcript
             .file_stem()
@@ -237,6 +272,25 @@ struct Record {
     ai_title: Option<String>,
     #[serde(default)]
     message: Option<Value>,
+}
+
+/// Reads every well-formed record of a transcript, in order.
+///
+/// A running session may be partway through writing its last line, and
+/// records Azel cannot parse are skipped rather than treated as errors.
+///
+/// # Errors
+///
+/// Fails when the transcript cannot be opened or read.
+pub fn read_transcript(path: &Path) -> io::Result<Vec<Value>> {
+    let reader = io::BufReader::new(fs::File::open(path)?);
+    let mut records = Vec::new();
+    for line in reader.lines() {
+        if let Ok(record @ Value::Object(_)) = serde_json::from_str::<Value>(&line?) {
+            records.push(record);
+        }
+    }
+    Ok(records)
 }
 
 /// Returns the first line of a prompt the user typed, skipping tool results

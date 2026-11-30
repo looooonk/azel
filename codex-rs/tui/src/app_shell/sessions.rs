@@ -13,7 +13,7 @@ mod rows;
 pub(super) use rows::highlight_active_chat;
 pub(super) use rows::row_highlight;
 
-const SESSION_LIST_LIMIT: u32 = 20;
+pub(super) const SESSION_LIST_LIMIT: u32 = 20;
 
 /// Some servers return short pages even when they have a continuation. Assemble a complete
 /// window before publishing it so the visible list changes in a single frame.

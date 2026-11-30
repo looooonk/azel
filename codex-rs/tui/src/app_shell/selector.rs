@@ -60,6 +60,8 @@ pub(super) enum SelectorValue {
     ServiceTier(ServiceTierValue),
     PermissionMode(PermissionMode),
     CustomPermissions,
+    Harness(crate::harness::Harness),
+    ClaudePermission(crate::harness::ClaudePermissionMode),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +86,11 @@ impl<T> SelectorOption<T> {
 
     pub(super) fn current(mut self, current: bool) -> Self {
         self.current = current;
+        self
+    }
+
+    pub(super) fn danger(mut self, danger: bool) -> Self {
+        self.danger = danger;
         self
     }
 
@@ -136,7 +143,7 @@ impl<T> SelectorState<T> {
         }
     }
 
-    fn anchored_menu(mut self, control: ComposerControl) -> Self {
+    pub(super) fn anchored_menu(mut self, control: ComposerControl) -> Self {
         self.presentation = Presentation::Menu(Some(control));
         self
     }

@@ -451,6 +451,10 @@ impl ShellState {
             self.open_reasoning_selector();
             return Ok(false);
         }
+        if key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Char('h')) {
+            self.open_harness_picker();
+            return Ok(false);
+        }
         match key.code {
             KeyCode::Esc => Ok(self.confirm_exit()),
             KeyCode::Enter => {

@@ -246,7 +246,10 @@ impl ShellState {
                     self.handle_agent_log_key(key);
                 }
             }
-            ActiveInputRoute::Selector => self.handle_selector_key(key, app_server).await?,
+            ActiveInputRoute::Selector => {
+                self.handle_selector_key(key, app_server).await?;
+                self.apply_pending_harness(config, app_server).await?;
+            }
             ActiveInputRoute::CommandPalette => {
                 self.handle_command_palette_key(key, config, app_server)
                     .await?;

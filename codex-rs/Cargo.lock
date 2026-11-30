@@ -1188,6 +1188,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "azel-claude-bridge"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "azel-claude-code",
+ "base64 0.22.1",
+ "chrono",
+ "codex-app-server-protocol",
+ "codex-protocol",
+ "codex-utils-absolute-path",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "azel-claude-code"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -5102,6 +5122,7 @@ dependencies = [
  "app_test_support",
  "arboard",
  "assert_matches",
+ "azel-claude-bridge",
  "base64 0.22.1",
  "chrono",
  "clap",

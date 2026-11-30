@@ -118,6 +118,7 @@ impl ShellState {
         S: AppShellBackend,
     {
         let provider_changed = self.model_provider_id != started.session.model_provider_id;
+        let replaced = self.take_harness_replacement();
         self.projects.error = None;
         self.projects
             .failed_resumes
@@ -142,6 +143,9 @@ impl ShellState {
         self.start_session_list_refresh(app_server);
         if provider_changed || self.available_models.is_empty() {
             self.refresh_session_models(app_server);
+        }
+        if let Some(replaced) = replaced {
+            self.finish_harness_switch(replaced, app_server).await;
         }
     }
 

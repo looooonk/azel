@@ -385,6 +385,11 @@ pub(super) trait AppShellBackend {
         None
     }
 
+    /// The Claude Code host, for actions only Claude Code sessions have.
+    fn claude_host(&self) -> Option<azel_claude_bridge::ClaudeHost> {
+        None
+    }
+
     fn verify_user_in_background(
         &self,
         request_id: RequestId,

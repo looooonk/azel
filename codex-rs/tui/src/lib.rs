@@ -138,6 +138,7 @@ mod assistant_directives;
 mod equations;
 mod git_action_directives;
 mod goal_display;
+mod harness;
 mod hooks_rpc;
 mod inline_visualization;
 mod key_hint;

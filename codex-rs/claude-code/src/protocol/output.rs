@@ -300,6 +300,9 @@ pub struct ResultMessage {
     pub usage: Usage,
     #[serde(default)]
     pub permission_denials: Vec<Value>,
+    /// Per-model usage, keyed by model ID, including each model's `contextWindow`.
+    #[serde(rename = "modelUsage", default)]
+    pub model_usage: Value,
 }
 
 /// Subscription rate-limit state, emitted when it changes.

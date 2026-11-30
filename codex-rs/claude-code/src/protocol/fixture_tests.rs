@@ -155,6 +155,8 @@ fn decodes_models_from_the_initialize_reply() {
             supported_effort_levels: ["low", "medium", "high", "xhigh", "max"]
                 .map(String::from)
                 .to_vec(),
+            resolved_model: Some("claude-haiku-5-5".to_string()),
+            supports_fast_mode: false,
         }
     );
     assert_eq!(

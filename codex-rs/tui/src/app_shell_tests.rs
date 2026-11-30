@@ -18146,6 +18146,7 @@ fn started_thread(
             message_history: None,
             network_proxy: None,
             rollout_path: None,
+            claude: None,
         },
         thread_status: ThreadStatus::Idle,
         turns: Vec::new(),

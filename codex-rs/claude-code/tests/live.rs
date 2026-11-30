@@ -115,6 +115,7 @@ async fn finish_turn(session: &mut ClaudeCodeSession) -> (ResultMessage, usize) 
                 }) => {
                     prompts += 1;
                     session
+                        .controller()
                         .respond_to_permission(
                             request_id,
                             PermissionDecision::Allow {
@@ -155,6 +156,7 @@ async fn runs_resumes_and_forks_a_session() {
         "the initialize reply lists {MODEL}"
     );
     session
+        .controller()
         .send_text(
             "Use the Write tool to create notes.txt containing the word azel. \
              Then reply with the single word: done.",
@@ -178,6 +180,7 @@ async fn runs_resumes_and_forks_a_session() {
     .await
     .expect("resume starts");
     resumed
+        .controller()
         .send_text("Which word did you write to notes.txt? Reply with only that word.")
         .await
         .expect("send turn");
@@ -198,6 +201,7 @@ async fn runs_resumes_and_forks_a_session() {
             .await
             .expect("fork starts");
     forked
+        .controller()
         .send_text("Reply with only the word: forked")
         .await
         .expect("send turn");
@@ -265,10 +269,12 @@ async fn interrupts_a_turn_and_keeps_the_session_usable() {
         .expect("session starts");
 
     session
+        .controller()
         .set_permission_mode(PermissionMode::AcceptEdits)
         .await
         .expect("permission mode changes");
     session
+        .controller()
         .send_text("Count from 1 to 400, one number per line, with no other text.")
         .await
         .expect("send turn");
@@ -285,7 +291,11 @@ async fn interrupts_a_turn_and_keeps_the_session_usable() {
     tokio::time::timeout(TURN_TIMEOUT, streaming)
         .await
         .expect("the turn starts streaming");
-    session.interrupt().await.expect("interrupt is accepted");
+    session
+        .controller()
+        .interrupt()
+        .await
+        .expect("interrupt is accepted");
     let (interrupted, _) = finish_turn(&mut session).await;
     assert!(
         interrupted.result.unwrap_or_default().matches('\n').count() < 399,
@@ -293,6 +303,7 @@ async fn interrupts_a_turn_and_keeps_the_session_usable() {
     );
 
     session
+        .controller()
         .send_text("Reply with only the word: still-here")
         .await
         .expect("send turn");

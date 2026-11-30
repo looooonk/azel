@@ -51,6 +51,7 @@ impl<T> SelectorState<T> {
                     .max(heading.width() + 4)
             }
             ComposerControl::Model => option_width.unwrap_or_default().clamp(26, 44),
+            ComposerControl::Harness => option_width.unwrap_or_default().clamp(22, 36),
             ComposerControl::ServiceTier => option_width.unwrap_or_default().clamp(20, 36),
         }
         .min(usize::from(available)) as u16;

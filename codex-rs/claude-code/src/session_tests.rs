@@ -102,10 +102,16 @@ async fn runs_a_turn_through_the_control_protocol() {
             description: String::new(),
             supports_effort: false,
             supported_effort_levels: Vec::new(),
+            resolved_model: None,
+            supports_fast_mode: false,
         }]
     );
 
-    session.send_text("hello").await.expect("send turn");
+    session
+        .controller()
+        .send_text("hello")
+        .await
+        .expect("send turn");
     let declined = session.next_message().await.expect("unsupported request");
     assert!(
         matches!(
@@ -135,6 +141,7 @@ async fn runs_a_turn_through_the_control_protocol() {
         })
     );
     session
+        .controller()
         .respond_to_permission(
             "perm-1",
             PermissionDecision::Allow {

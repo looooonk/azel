@@ -1,0 +1,264 @@
+//! Presents stored Claude Code sessions as Codex threads, and keeps the
+//! display data Azel adds to them (archive state and project) in Azel's own
+//! store, never in `~/.claude`.
+
+use azel_claude_code::StoredSession;
+use codex_app_server_protocol::GitInfo;
+use codex_app_server_protocol::SessionSource;
+use codex_app_server_protocol::Thread;
+use codex_app_server_protocol::ThreadHistoryMode;
+use codex_app_server_protocol::ThreadStatus;
+use codex_utils_absolute_path::AbsolutePathBuf;
+use serde::Deserialize;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::io;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
+
+/// The model provider ID that marks a thread as a Claude Code session.
+pub const CLAUDE_PROVIDER_ID: &str = "claude-code";
+
+/// Azel's display data for Claude Code sessions.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LocalStore {
+    #[serde(default)]
+    archived: BTreeSet<String>,
+    #[serde(default)]
+    projects: BTreeMap<String, String>,
+    /// Settings new sessions start with: the last ones the user chose.
+    #[serde(default)]
+    defaults: crate::ThreadSettings,
+    #[serde(skip)]
+    path: Option<PathBuf>,
+}
+
+impl LocalStore {
+    /// Loads the store, starting empty when it does not exist yet.
+    pub(crate) fn load(path: PathBuf) -> Self {
+        let mut store = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                tracing::warn!("ignoring unreadable Claude session store: {error}");
+                Self::default()
+            }),
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!("could not read the Claude session store: {error}");
+                }
+                Self::default()
+            }
+        };
+        store.path = Some(path);
+        store
+    }
+
+    pub(crate) fn is_archived(&self, id: &str) -> bool {
+        self.archived.contains(id)
+    }
+
+    pub(crate) fn project(&self, id: &str) -> Option<&str> {
+        self.projects.get(id).map(String::as_str)
+    }
+
+    pub(crate) fn defaults(&self) -> &crate::ThreadSettings {
+        &self.defaults
+    }
+
+    /// Records the settings new sessions start with.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store cannot be written.
+    pub(crate) fn set_defaults(&mut self, defaults: crate::ThreadSettings) -> io::Result<()> {
+        if self.defaults == defaults {
+            return Ok(());
+        }
+        self.defaults = defaults;
+        self.save()
+    }
+
+    /// Records whether a session is archived.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store cannot be written.
+    pub(crate) fn set_archived(&mut self, id: &str, archived: bool) -> io::Result<()> {
+        if archived {
+            self.archived.insert(id.to_string());
+        } else {
+            self.archived.remove(id);
+        }
+        self.save()
+    }
+
+    /// Records the project a session belongs to.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store cannot be written.
+    pub(crate) fn set_project(&mut self, id: &str, project: Option<String>) -> io::Result<()> {
+        match project {
+            Some(project) => self.projects.insert(id.to_string(), project),
+            None => self.projects.remove(id),
+        };
+        self.save()
+    }
+
+    /// Forgets a deleted session.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store cannot be written.
+    pub(crate) fn forget(&mut self, id: &str) -> io::Result<()> {
+        let archived = self.archived.remove(id);
+        let project = self.projects.remove(id).is_some();
+        if archived || project {
+            self.save()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn save(&self) -> io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
+        // Write then rename, so a crash never leaves a truncated store.
+        let staging = path.with_extension("json.tmp");
+        std::fs::write(&staging, bytes)?;
+        std::fs::rename(staging, path)
+    }
+}
+
+/// Builds the thread record for a stored session.
+pub(crate) fn stored_thread(
+    session: &StoredSession,
+    store: &LocalStore,
+    fallback_cwd: &AbsolutePathBuf,
+) -> Thread {
+    let cwd = session
+        .cwd
+        .as_deref()
+        .and_then(|cwd| AbsolutePathBuf::try_from(PathBuf::from(cwd)).ok())
+        .unwrap_or_else(|| fallback_cwd.clone());
+    let updated_at = session
+        .updated_at
+        .as_deref()
+        .and_then(parse_timestamp)
+        .unwrap_or_else(|| unix_seconds(session.modified));
+    let created_at = session
+        .started_at
+        .as_deref()
+        .and_then(parse_timestamp)
+        .unwrap_or(updated_at);
+    let name = session
+        .custom_title
+        .clone()
+        .or_else(|| session.ai_title.clone());
+    let mut thread = new_thread(&session.id, cwd, created_at);
+    thread.preview = session.first_prompt.clone().unwrap_or_default();
+    thread.name = name;
+    thread.updated_at = updated_at;
+    thread.recency_at = Some(updated_at);
+    thread.path = Some(session.transcript.clone());
+    thread.cli_version = session.claude_code_version.clone().unwrap_or_default();
+    thread.originator = session.entrypoint.clone();
+    thread.git_info = session.git_branch.clone().map(|branch| GitInfo {
+        sha: None,
+        branch: Some(branch),
+        origin_url: None,
+    });
+    thread.project_id = store.project(&session.id).map(str::to_string);
+    thread
+}
+
+/// The record of a session that has no transcript yet.
+pub(crate) fn new_thread(id: &str, cwd: AbsolutePathBuf, created_at: i64) -> Thread {
+    Thread {
+        id: id.to_string(),
+        environments: None,
+        extra: None,
+        session_id: id.to_string(),
+        forked_from_id: None,
+        parent_thread_id: None,
+        preview: String::new(),
+        ephemeral: false,
+        section: None,
+        section_entered_at: None,
+        project_id: None,
+        history_mode: ThreadHistoryMode::Legacy,
+        model_provider: CLAUDE_PROVIDER_ID.to_string(),
+        model: None,
+        reasoning_effort: None,
+        created_at,
+        updated_at: created_at,
+        recency_at: Some(created_at),
+        status: ThreadStatus::NotLoaded,
+        path: None,
+        cwd,
+        cli_version: String::new(),
+        originator: Some("azel".to_string()),
+        source: SessionSource::Cli,
+        can_accept_direct_input: Some(true),
+        thread_source: None,
+        agent_nickname: None,
+        agent_role: None,
+        git_info: None,
+        name: None,
+        daybreak_enabled: None,
+        turns: Vec::new(),
+    }
+}
+
+/// Whether a session matches a case-insensitive search of its title and prompt.
+pub(crate) fn matches_search(thread: &Thread, term: &str) -> bool {
+    let term = term.to_lowercase();
+    [thread.name.as_deref(), Some(thread.preview.as_str())]
+        .into_iter()
+        .flatten()
+        .any(|text| text.to_lowercase().contains(&term))
+}
+
+fn parse_timestamp(stamp: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(stamp)
+        .ok()
+        .map(|stamp| stamp.timestamp())
+}
+
+fn unix_seconds(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
+/// Deletes a stored session's transcript and its subagent transcripts.
+///
+/// Claude Code has no delete command, so this is the one change Azel makes to
+/// `~/.claude`, and only when the user deletes the session.
+///
+/// # Errors
+///
+/// Fails when the files exist but cannot be removed.
+pub(crate) fn delete_transcript(transcript: &Path) -> io::Result<()> {
+    let sidecar = transcript.with_extension("");
+    match std::fs::remove_dir_all(&sidecar) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    match std::fs::remove_file(transcript) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+#[cfg(test)]
+#[path = "threads_tests.rs"]
+mod tests;

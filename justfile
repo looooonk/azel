@@ -23,8 +23,8 @@ alias c := codex
 codex *args:
     {{ python }} ../scripts/run_source.py --profile {{ quote(cargo_profile) }} -- {args}
 
-# Test the local build in the current directory without the shared daemon.
-bct: (codex "--no-daemon" "-C" invocation_directory())
+# Test the local build here, without the shared daemon, on live Codex and Claude Code subscriptions.
+azt: (codex "--no-daemon" "-C" invocation_directory())
 
 # `codex exec`
 exec *args:

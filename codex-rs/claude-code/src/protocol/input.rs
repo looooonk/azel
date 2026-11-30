@@ -100,6 +100,36 @@ pub enum ClaudeRequest {
     SetPermissionMode {
         mode: PermissionMode,
     },
+    /// Merges settings such as `effortLevel` into the session's flag settings.
+    ApplyFlagSettings {
+        settings: Value,
+    },
+    /// Reads subscription limits and the session's cost.
+    GetUsage {
+        /// Skips the local transcript scan that only the usage report needs.
+        skip_behaviors: bool,
+    },
+    /// Reads how the context window is being used.
+    GetContextUsage {
+        /// `summary` answers from local estimates; `full` counts each category.
+        detail: String,
+    },
+    /// Lists MCP servers and their connection state.
+    McpStatus {},
+    /// Enables or disables an MCP server.
+    McpToggle {
+        #[serde(rename = "serverName")]
+        server_name: String,
+        enabled: bool,
+    },
+    /// Sets the session's title.
+    RenameSession {
+        title: String,
+    },
+    /// Stops a background task, such as a shell command or monitor.
+    StopTask {
+        task_id: String,
+    },
 }
 
 impl ClaudeRequest {
@@ -110,6 +140,13 @@ impl ClaudeRequest {
             Self::Interrupt {} => "interrupt",
             Self::SetModel { .. } => "set_model",
             Self::SetPermissionMode { .. } => "set_permission_mode",
+            Self::ApplyFlagSettings { .. } => "apply_flag_settings",
+            Self::GetUsage { .. } => "get_usage",
+            Self::GetContextUsage { .. } => "get_context_usage",
+            Self::McpStatus {} => "mcp_status",
+            Self::McpToggle { .. } => "mcp_toggle",
+            Self::RenameSession { .. } => "rename_session",
+            Self::StopTask { .. } => "stop_task",
         }
     }
 }

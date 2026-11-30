@@ -78,6 +78,8 @@ impl ShellState {
             can_accept_direct_input: session.can_accept_direct_input,
             daybreak_enabled: session.daybreak_enabled,
             model_provider_id: session.model_provider_id,
+            claude: session.claude,
+            harness_switch: Default::default(),
             next_model_provider: None,
             next_provider_model: None,
             voice: voice::VoiceState::default(),

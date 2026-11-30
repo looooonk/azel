@@ -101,6 +101,8 @@ pub(crate) async fn run(
         SessionSelection::Resume(_) | SessionSelection::Fork(_)
     );
     let mut writer_wait = app_server.writer_handoff.subscribe();
+    // From here on, sessions may run on Codex or Claude Code.
+    let mut app_server = super::harness_backend::HarnessBackend::new(app_server, &config);
     let mut tui_events = tui.event_stream();
     let start_result = {
         let start = start_selected_session(&mut app_server, &config, session_selection);
@@ -267,7 +269,7 @@ pub(crate) async fn run(
         );
         turn_timer_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let exit_reason = 'event_loop: loop {
-            if permission_defaults.refresh(&mut shell, &config, &worktree_runtime.loader, &app_server).await {
+            if permission_defaults.refresh(&mut shell, &config, &worktree_runtime.loader, app_server.codex()).await {
                 tui.frame_requester().schedule_frame();
             }
             let animate_ultra = shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
