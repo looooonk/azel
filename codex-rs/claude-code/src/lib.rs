@@ -12,12 +12,17 @@
 
 mod binary;
 mod error;
+mod launch;
 pub mod protocol;
+mod session;
 mod version;
 
 pub use binary::ClaudeCodeBinary;
 pub use binary::REQUIRED_FLAGS;
 pub use error::ClaudeCodeError;
+pub use launch::SessionLaunch;
+pub use launch::SettingSource;
+pub use session::ClaudeCodeSession;
 pub use version::ClaudeCodeVersion;
 pub use version::Compatibility;
 pub use version::SupportedVersions;

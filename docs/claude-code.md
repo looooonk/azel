@@ -81,6 +81,6 @@ sign-in, and never collects or intermediates Claude credentials.
 ## Progress
 
 - [x] Backend crate: binary discovery and supported-version checks
-- [ ] Headless stream-json protocol and session process
+- [x] Headless stream-json protocol and session process
 - [ ] Read-only index of Claude Code sessions in `~/.claude`
 - [ ] TUI routing: harness selection, capability states, and the unified session list

@@ -1,0 +1,210 @@
+//! Live tests against the locally installed, signed-in Claude Code.
+//!
+//! They spend a small amount of the signed-in subscription on Claude Haiku, so
+//! they are ignored by default. Run them with:
+//!
+//! ```sh
+//! just test -p azel-claude-code --run-ignored only
+//! ```
+//!
+//! Each test runs in a temporary directory and loads only project settings, so
+//! the user's own hooks and permission rules do not change the outcome.
+
+#![allow(clippy::expect_used)]
+
+use azel_claude_code::ClaudeCodeBinary;
+use azel_claude_code::ClaudeCodeSession;
+use azel_claude_code::Compatibility;
+use azel_claude_code::SessionLaunch;
+use azel_claude_code::SettingSource;
+use azel_claude_code::protocol::HostRequest;
+use azel_claude_code::protocol::InboundControlRequest;
+use azel_claude_code::protocol::OutputMessage;
+use azel_claude_code::protocol::PermissionDecision;
+use azel_claude_code::protocol::PermissionMode;
+use azel_claude_code::protocol::ResultMessage;
+use azel_claude_code::protocol::StreamEventPayload;
+use pretty_assertions::assert_eq;
+use std::path::Path;
+use std::time::Duration;
+
+const MODEL: &str = "haiku";
+const TURN_TIMEOUT: Duration = Duration::from_secs(180);
+
+fn launch(dir: &Path) -> SessionLaunch {
+    SessionLaunch::new(dir)
+        .model(MODEL)
+        .effort("low")
+        .permission_mode(PermissionMode::Default)
+        .setting_sources([SettingSource::Project])
+}
+
+async fn installed_claude() -> ClaudeCodeBinary {
+    let binary = ClaudeCodeBinary::locate()
+        .await
+        .expect("Claude Code is installed");
+    assert!(
+        !matches!(binary.compatibility(), Compatibility::TooOld { .. }),
+        "installed Claude Code {} is older than Azel supports",
+        binary.version()
+    );
+    assert_eq!(
+        binary.missing_flags().await.expect("help"),
+        Vec::<&str>::new()
+    );
+    binary
+}
+
+/// Runs a turn to completion, allowing every permission prompt.
+/// Returns the result and how many prompts were answered.
+async fn finish_turn(session: &mut ClaudeCodeSession) -> (ResultMessage, usize) {
+    let mut prompts = 0;
+    let turn = async {
+        while let Some(message) = session.next_message().await {
+            match message {
+                OutputMessage::ControlRequest(InboundControlRequest {
+                    request_id,
+                    request: HostRequest::CanUseTool(request),
+                }) => {
+                    prompts += 1;
+                    session
+                        .respond_to_permission(
+                            request_id,
+                            PermissionDecision::Allow {
+                                updated_input: request.input,
+                                updated_permissions: Vec::new(),
+                            },
+                        )
+                        .await
+                        .expect("answer prompt");
+                }
+                OutputMessage::Result(result) => return result,
+                _ => {}
+            }
+        }
+        panic!("Claude Code exited before finishing the turn");
+    };
+    let result = tokio::time::timeout(TURN_TIMEOUT, turn)
+        .await
+        .expect("turn finishes in time");
+    (result, prompts)
+}
+
+#[tokio::test]
+#[ignore = "live: needs an installed, signed-in Claude Code"]
+async fn runs_resumes_and_forks_a_session() {
+    let binary = installed_claude().await;
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    let mut session = ClaudeCodeSession::start(&binary, launch(dir.path()))
+        .await
+        .expect("session starts");
+    assert!(
+        session
+            .initialize_response()
+            .models
+            .iter()
+            .any(|model| model.value == MODEL),
+        "the initialize reply lists {MODEL}"
+    );
+    session
+        .send_text(
+            "Use the Write tool to create notes.txt containing the word azel. \
+             Then reply with the single word: done.",
+        )
+        .await
+        .expect("send turn");
+    let (written, prompts) = finish_turn(&mut session).await;
+    assert_eq!((written.is_error, prompts), (false, 1));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt"))
+            .expect("notes.txt was written")
+            .trim(),
+        "azel"
+    );
+    assert!(session.shutdown().await.expect("exit").success());
+
+    let mut resumed = ClaudeCodeSession::start(
+        &binary,
+        launch(dir.path()).resume(written.session_id.clone()),
+    )
+    .await
+    .expect("resume starts");
+    resumed
+        .send_text("Which word did you write to notes.txt? Reply with only that word.")
+        .await
+        .expect("send turn");
+    let (recalled, _) = finish_turn(&mut resumed).await;
+    assert_eq!(recalled.session_id, written.session_id);
+    assert!(
+        recalled
+            .result
+            .unwrap_or_default()
+            .to_lowercase()
+            .contains("azel"),
+        "the resumed session remembers the earlier turn"
+    );
+    resumed.shutdown().await.expect("exit");
+
+    let mut forked =
+        ClaudeCodeSession::start(&binary, launch(dir.path()).fork(written.session_id.clone()))
+            .await
+            .expect("fork starts");
+    forked
+        .send_text("Reply with only the word: forked")
+        .await
+        .expect("send turn");
+    let (copy, _) = finish_turn(&mut forked).await;
+    assert!(!copy.is_error);
+    assert_ne!(copy.session_id, written.session_id);
+    forked.shutdown().await.expect("exit");
+}
+
+#[tokio::test]
+#[ignore = "live: needs an installed, signed-in Claude Code"]
+async fn interrupts_a_turn_and_keeps_the_session_usable() {
+    let binary = installed_claude().await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut session = ClaudeCodeSession::start(&binary, launch(dir.path()))
+        .await
+        .expect("session starts");
+
+    session
+        .set_permission_mode(PermissionMode::AcceptEdits)
+        .await
+        .expect("permission mode changes");
+    session
+        .send_text("Count from 1 to 400, one number per line, with no other text.")
+        .await
+        .expect("send turn");
+    let streaming = async {
+        while let Some(message) = session.next_message().await {
+            if let OutputMessage::StreamEvent(event) = message
+                && matches!(event.event, StreamEventPayload::ContentBlockDelta { .. })
+            {
+                return;
+            }
+        }
+        panic!("Claude Code exited before streaming");
+    };
+    tokio::time::timeout(TURN_TIMEOUT, streaming)
+        .await
+        .expect("the turn starts streaming");
+    session.interrupt().await.expect("interrupt is accepted");
+    let (interrupted, _) = finish_turn(&mut session).await;
+    assert!(
+        interrupted.result.unwrap_or_default().matches('\n').count() < 399,
+        "the interrupted turn stops before finishing"
+    );
+
+    session
+        .send_text("Reply with only the word: still-here")
+        .await
+        .expect("send turn");
+    let (after, _) = finish_turn(&mut session).await;
+    assert_eq!(
+        (after.is_error, after.result.as_deref().map(str::trim)),
+        (false, Some("still-here"))
+    );
+    session.shutdown().await.expect("exit");
+}
