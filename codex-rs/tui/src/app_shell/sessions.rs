@@ -1,8 +1,3 @@
-use super::dashboard::MORE_BUTTON;
-use super::dashboard::dashboard_action_row;
-use super::dashboard::dashboard_value;
-use super::design::palette;
-use super::design::selection_style;
 use crate::text_input::EditableText;
 use crate::text_input::TextInputAction;
 use codex_app_server_protocol::Thread;
@@ -10,14 +5,13 @@ use codex_app_server_protocol::ThreadListCwdFilter;
 use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadSortKey;
 use codex_protocol::ThreadId;
-use ratatui::style::Style;
-use ratatui::style::Styled;
-use ratatui::style::Stylize;
-use ratatui::text::Line;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use unicode_width::UnicodeWidthStr;
+
+mod rows;
+pub(super) use rows::highlight_active_chat;
+pub(super) use rows::row_highlight;
 
 const SESSION_LIST_LIMIT: u32 = 20;
 
@@ -497,84 +491,6 @@ impl SessionListState {
         self.rename_draft.is_some()
     }
 
-    pub(super) fn header_lines(&self, width: usize) -> Vec<Line<'static>> {
-        let mut lines = Vec::new();
-        if self.show_archived {
-            let more = if self.has_more() { "+" } else { "" };
-            let count = if self.search_active && !self.search_query.text().trim().is_empty() {
-                format!(
-                    "{} shown / {}{more} loaded",
-                    self.rows.len(),
-                    self.all_rows.len()
-                )
-            } else {
-                format!("{}{more} sessions", self.rows.len())
-            };
-            lines.push(Line::from(vec![
-                "Archived".fg(palette::text()).bold(),
-                "  ".into(),
-                count.fg(palette::muted()),
-            ]));
-        } else {
-            lines.push(Line::from("Recents".fg(palette::text()).bold()));
-            lines.push(Line::from(vec![
-                "+ New session".fg(palette::text()),
-                "  Ctrl+N".fg(palette::muted()),
-                if self.focused && self.open_rows.len() > 1 {
-                    "  x close".fg(palette::muted())
-                } else {
-                    Default::default()
-                },
-            ]));
-        }
-        if self.search_active || !self.search_query.is_empty() {
-            let (label, hint) = if self.search_active {
-                ("filter*", "  · Enter search all")
-            } else {
-                ("search", "  · server results")
-            };
-            let query = if self.search_active {
-                self.search_query.text_with_cursor_window(
-                    width
-                        .saturating_sub(label.len() + 1 + UnicodeWidthStr::width(hint))
-                        .max(1),
-                )
-            } else {
-                self.search_query.text().to_string()
-            };
-            lines.push(Line::from(vec![
-                label.fg(palette::cyan()),
-                " ".into(),
-                dashboard_value(
-                    &query,
-                    width,
-                    label.len() + 1 + UnicodeWidthStr::width(hint),
-                )
-                .fg(palette::text()),
-                hint.fg(palette::muted()),
-            ]));
-        }
-        if let Some(draft) = &self.rename_draft {
-            let draft = draft.text_with_cursor_window(width.saturating_sub(8).max(1));
-            lines.push(Line::from(vec![
-                "rename*".fg(palette::cyan()),
-                " ".into(),
-                dashboard_value(&draft, width, /*prefix_width*/ 8).fg(palette::text()),
-            ]));
-        }
-        if let Some(error) = &self.last_error {
-            lines.push(Line::from(
-                dashboard_value(error, width, /*prefix_width*/ 0).fg(palette::error()),
-            ));
-        } else if !self.loaded {
-            lines.push(Line::from("loading sessions".fg(palette::muted())));
-        } else if self.rows.is_empty() {
-            lines.push(Line::from("no matching sessions".fg(palette::muted())));
-        }
-
-        lines
-    }
-
     pub(super) fn max_viewport_rows(&self) -> usize {
         if self.show_archived {
             usize::MAX
@@ -589,41 +505,6 @@ impl SessionListState {
 
     pub(super) fn row_count(&self) -> usize {
         self.rows.len()
-    }
-
-    pub(super) fn chat_lines(
-        &self,
-        width: usize,
-        visible: usize,
-        focused: bool,
-        shell: &super::ShellState,
-    ) -> Vec<Line<'static>> {
-        self.visible_rows.set(visible);
-        let top = self.normalized_scroll_top(visible);
-        if visible > 0 {
-            self.scroll_top.set(top);
-        }
-        self.rows
-            .iter()
-            .enumerate()
-            .skip(top)
-            .take(visible)
-            .map(|(index, row)| {
-                let line = row_line(
-                    row,
-                    focused && index == self.selected,
-                    !self.show_archived,
-                    width,
-                    row.external_writer || shell.projects.failed_resumes.contains(&row.thread_id),
-                    shell.session_marker(row.thread_id),
-                );
-                if shell.thread_id == row.thread_id {
-                    highlight_active_chat(line)
-                } else {
-                    line
-                }
-            })
-            .collect()
     }
 
     pub(super) fn needs_viewport_fill(&self) -> bool {
@@ -730,97 +611,5 @@ impl SessionListState {
             .saturating_add(usize::from(
                 self.last_error.is_some() || !self.loaded || self.rows.is_empty(),
             ))
-    }
-}
-
-impl SessionRow {
-    pub(super) fn new_chat(
-        thread_id: ThreadId,
-        title: String,
-        cwd: PathBuf,
-        project_id: Option<String>,
-    ) -> Self {
-        Self {
-            thread_id,
-            title,
-            preview: String::new(),
-            cwd,
-            project_id,
-            external_writer: false,
-        }
-    }
-
-    fn from_thread(thread: Thread) -> Option<Self> {
-        let thread_id = ThreadId::from_string(&thread.id).ok()?;
-        let title = thread
-            .name
-            .or_else(|| {
-                let preview = thread.preview.trim();
-                (!preview.is_empty()).then(|| preview.to_string())
-            })
-            .unwrap_or_else(|| "untitled thread".to_string());
-        let preview = if thread.preview.trim().is_empty() {
-            "(no message yet)".to_string()
-        } else {
-            thread.preview.trim().to_string()
-        };
-        Some(Self {
-            thread_id,
-            title,
-            preview,
-            cwd: thread.cwd.to_path_buf(),
-            project_id: thread.project_id,
-            external_writer: thread.extra.is_some_and(|extra| extra.external_writer),
-        })
-    }
-
-    fn matches_search(&self, query: &str) -> bool {
-        self.title.contains(query) || self.preview.contains(query)
-    }
-}
-
-pub(super) fn row_highlight() -> Style {
-    let highlight = Style::new().bg(palette::border());
-    if crossterm::style::Colored::ansi_color_disabled_memoized() {
-        highlight.reversed()
-    } else {
-        highlight
-    }
-}
-
-/// The trailing overflow button has a separate hover target.
-pub(super) fn highlight_active_chat(mut line: Line<'static>) -> Line<'static> {
-    let title_spans = line.spans.len().saturating_sub(1);
-    for span in &mut line.spans[..title_spans] {
-        span.style = span.style.patch(row_highlight());
-    }
-    line
-}
-
-fn row_line(
-    row: &SessionRow,
-    selected: bool,
-    movable: bool,
-    width: usize,
-    unavailable: bool,
-    activity: Option<ratatui::text::Span<'static>>,
-) -> Line<'static> {
-    let marker = if selected { "› " } else { "  " };
-    let suffix = if movable { MORE_BUTTON } else { "" };
-    let title = if unavailable {
-        row.title.clone().fg(palette::warning())
-    } else {
-        row.title.clone().into()
-    };
-    let line = dashboard_action_row(
-        Line::from(vec![marker.fg(palette::focus()), title]),
-        width,
-        activity,
-        suffix,
-    );
-    if selected {
-        line.set_style(selection_style())
-    } else {
-        line
     }
 }
