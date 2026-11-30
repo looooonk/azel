@@ -247,13 +247,20 @@ fn unix_seconds(time: SystemTime) -> i64 {
 ///
 /// Fails when the files exist but cannot be removed.
 pub(crate) fn delete_transcript(transcript: &Path) -> io::Result<()> {
-    let sidecar = transcript.with_extension("");
-    match std::fs::remove_dir_all(&sidecar) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
+    delete_folder(&transcript.with_extension(""))?;
     match std::fs::remove_file(transcript) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+/// Removes a folder and everything in it; a missing folder is not an error.
+///
+/// # Errors
+///
+/// Fails when the folder exists but cannot be removed.
+pub(crate) fn delete_folder(folder: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }

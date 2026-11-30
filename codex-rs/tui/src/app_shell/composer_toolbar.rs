@@ -46,6 +46,9 @@ pub(super) fn service_tier_caption(id: Option<&str>, name: &str) -> String {
     format!("{icon} {name}")
 }
 
+/// Columns the model name keeps before the harness name gives way.
+const MIN_MODEL_WIDTH: usize = 10;
+
 pub(super) fn toolbar_rows(content: Rect) -> u16 {
     if content.width < 48 && content.height >= 3 {
         2
@@ -106,7 +109,7 @@ impl ComposerToolbar {
         let harness_label = if compact {
             harness.icon().to_string()
         } else {
-            format!("{} {}", harness.icon(), harness.label())
+            format!("{} {}", harness.icon(), harness.short_label())
         };
         let harness_color = match (harness_locked, harness) {
             (true, _) => palette::muted(),
@@ -159,7 +162,14 @@ impl ComposerToolbar {
             + group.len() * decoration
             + group.len()
             - 1;
-        let model_width = usize::from(row.width).saturating_sub(reserved);
+        let mut model_width = usize::from(row.width).saturating_sub(reserved);
+        // The model matters more than the harness name; keep only the icon if needed.
+        let model_wanted = buttons[2].label.width().min(MIN_MODEL_WIDTH);
+        if !compact && model_width < model_wanted {
+            let full = buttons[1].label.width();
+            buttons[1].label = Line::from(harness.icon());
+            model_width += full.saturating_sub(buttons[1].label.width());
+        }
         buttons[2].label = truncate_line_with_ellipsis_if_overflow(
             std::mem::take(&mut buttons[2].label),
             model_width,

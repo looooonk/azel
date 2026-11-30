@@ -86,3 +86,26 @@ fn a_named_fork_keeps_its_source() {
     );
     assert_eq!(strings(launch.arguments()), expected);
 }
+
+#[test]
+fn a_fork_can_end_at_an_earlier_reply() {
+    let launch = SessionLaunch::new("/work")
+        .fork("source-session")
+        .with_session_id("copy-session")
+        .resume_at("reply-uuid");
+
+    let mut expected = headless();
+    expected.extend(
+        [
+            "--resume",
+            "source-session",
+            "--session-id",
+            "copy-session",
+            "--fork-session",
+            "--resume-session-at",
+            "reply-uuid",
+        ]
+        .map(String::from),
+    );
+    assert_eq!(strings(launch.arguments()), expected);
+}

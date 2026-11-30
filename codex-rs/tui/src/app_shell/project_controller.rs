@@ -36,8 +36,15 @@ impl ShellState {
         if let Some(task) = self.projects.task.take() {
             task.abort();
         }
+        let claude = backend.claude_host().and_then(|host| {
+            let fallback_cwd = codex_utils_absolute_path::AbsolutePathBuf::try_from(
+                std::path::PathBuf::from(&self.cwd),
+            )
+            .ok()?;
+            Some(super::project_catalog::ClaudeChats { host, fallback_cwd })
+        });
         self.projects.task = Some(tokio::spawn(super::project_catalog::load(
-            handle, params, pages,
+            handle, params, pages, claude,
         )));
     }
 
@@ -155,6 +162,20 @@ impl ShellState {
                         .as_ref()
                         .and_then(|id| self.projects.group(id))
                         .map(|g| g.project.clone());
+                    // Claude Code sessions keep their project in Azel's own store.
+                    if let Some(host) = backend
+                        .claude_host()
+                        .filter(|host| host.owns(&thread.to_string()))
+                    {
+                        host.set_project(&thread.to_string(), id.clone())?;
+                        self.project_menu(HubView::Browse);
+                        self.start_session_list_refresh(backend);
+                        self.show_hint(project.map_or_else(
+                            || "Removed chat from project".into(),
+                            |p| format!("Moved chat to {}", p.name),
+                        ));
+                        return Ok(());
+                    }
                     let handle = backend.app_server_request_handle().ok_or_else(|| {
                         color_eyre::eyre::eyre!("project actions are unavailable")
                     })?;

@@ -14,6 +14,9 @@ pub enum InputMessage {
         parent_tool_use_id: Option<String>,
         /// Claude Code fills in the running session; the host sends it empty.
         session_id: String,
+        /// The transcript record ID for the prompt; Claude Code picks one when unset.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        uuid: Option<String>,
     },
     /// A request for Claude Code to act on.
     ControlRequest {
@@ -43,7 +46,17 @@ impl InputMessage {
             },
             parent_tool_use_id: None,
             session_id: String::new(),
+            uuid: None,
         }
+    }
+
+    /// Names the transcript record a user turn creates, so the turn can be
+    /// found again later, for example to fork before it.
+    pub fn with_uuid(mut self, record_uuid: impl Into<String>) -> Self {
+        if let Self::User { uuid, .. } = &mut self {
+            *uuid = Some(record_uuid.into());
+        }
+        self
     }
 
     /// Serializes the message as one line of stream-json, without the newline.
@@ -116,6 +129,8 @@ pub enum ClaudeRequest {
     },
     /// Lists MCP servers and their connection state.
     McpStatus {},
+    /// Reads the effective settings, including enabled plugins.
+    GetSettings {},
     /// Enables or disables an MCP server.
     McpToggle {
         #[serde(rename = "serverName")]
@@ -144,6 +159,7 @@ impl ClaudeRequest {
             Self::GetUsage { .. } => "get_usage",
             Self::GetContextUsage { .. } => "get_context_usage",
             Self::McpStatus {} => "mcp_status",
+            Self::GetSettings {} => "get_settings",
             Self::McpToggle { .. } => "mcp_toggle",
             Self::RenameSession { .. } => "rename_session",
             Self::StopTask { .. } => "stop_task",

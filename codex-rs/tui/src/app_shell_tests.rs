@@ -10,6 +10,9 @@ mod open_sessions_tests;
 #[path = "app_shell/project_hub_tests.rs"]
 mod project_hub_tests;
 
+#[path = "app_shell/harness_tests.rs"]
+mod harness_tests;
+
 #[path = "app_shell/dashboard_focus_tests.rs"]
 mod dashboard_focus;
 

@@ -424,7 +424,6 @@ pub(super) fn codex_only(id: SlashCommandId) -> bool {
                 | WorkspaceCommand::Recap
                 | WorkspaceCommand::Daybreak
                 | WorkspaceCommand::Apps
-                | WorkspaceCommand::Plugins
                 | WorkspaceCommand::Review
                 | WorkspaceCommand::Skills
                 | WorkspaceCommand::Hooks

@@ -12,11 +12,30 @@ use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
 use color_eyre::Result;
 
+/// Claude Code sessions to list beside Codex chats in their projects.
+pub(super) struct ClaudeChats {
+    pub(super) host: azel_claude_bridge::ClaudeHost,
+    pub(super) fallback_cwd: codex_utils_absolute_path::AbsolutePathBuf,
+}
+
 pub(super) async fn load(
     handle: AppServerRequestHandle,
     params: ThreadListParams,
     mut pages: HashMap<String, Vec<Option<String>>>,
+    claude: Option<ClaudeChats>,
 ) -> Result<Vec<Group>> {
+    let claude_threads = match &claude {
+        Some(claude) => claude
+            .host
+            .list_threads(
+                /*archived*/ false,
+                /*search*/ None,
+                claude.fallback_cwd.clone(),
+            )
+            .await
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
     let mut projects = Vec::new();
     let mut cursor = None;
     loop {
@@ -57,13 +76,22 @@ pub(super) async fn load(
                 params,
             })
             .await?;
+        let mut threads = page.data;
+        // Claude Code sessions all list on a project's first page.
+        if stack.len() <= 1 {
+            threads.extend(
+                claude_threads
+                    .iter()
+                    .filter(|thread| thread.project_id.as_deref() == Some(project.id.as_str()))
+                    .cloned(),
+            );
+            threads.sort_by_key(|thread| {
+                std::cmp::Reverse(thread.recency_at.unwrap_or(thread.updated_at))
+            });
+        }
         groups.push(Group {
             project,
-            chats: page
-                .data
-                .into_iter()
-                .filter_map(Chat::from_thread)
-                .collect(),
+            chats: threads.into_iter().filter_map(Chat::from_thread).collect(),
             next: page.next_cursor,
             pages: stack,
         });

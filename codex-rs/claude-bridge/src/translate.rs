@@ -43,6 +43,7 @@ mod tasks;
 
 pub(crate) use queue::PendingTurn;
 pub(crate) use subagents::SubagentRecord;
+pub(crate) use subagents::agent_name;
 pub(crate) use subagents::is_agent_tool;
 pub use tasks::BackgroundTask;
 pub use tasks::TaskKind;

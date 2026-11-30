@@ -47,7 +47,7 @@ impl ClaudeHost {
             return Ok(pending_turn(&pending.id));
         };
         live.emit(events);
-        LiveSession::send_input(&controller, &pending.input).await?;
+        LiveSession::send_input(&controller, &pending.input, Some(&pending.id)).await?;
         Ok(pending_turn(&pending.id))
     }
 
@@ -69,7 +69,7 @@ impl ClaudeHost {
         match (steered, live.running_controller().await) {
             (Some((turn_id, events)), Some(controller)) => {
                 live.emit(events);
-                LiveSession::send_input(&controller, &input).await?;
+                LiveSession::send_input(&controller, &input, /*record_uuid*/ None).await?;
                 Ok(turn_id)
             }
             _ => Ok(self

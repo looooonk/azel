@@ -28,5 +28,5 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 28))"
 │> Summarize the new shell architecture                    ││
 │                                                          ││
 │                                                          ││
-│ ⓘ Ask for approva ◆ Codex    ▾   Default ▾   ◷ Default ▾ ││
+│ ⓘ Ask for approva ◆   gpt-5… ▾   Default ▾   ◷ Default ▾ ││
 ╰──────────────────────────────────────────────────────────╯│

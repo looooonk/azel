@@ -1,11 +1,50 @@
 # Claude Code in Azel
 
-> **Status: in development.** Claude Code sessions are not available in the TUI
-> yet. This page describes the design the integration follows and tracks its
-> progress.
-
 Azel runs Claude Code alongside the Codex backend so you can use Anthropic and
 OpenAI models in one workspace, each through its own harness and subscription.
+Both harnesses share one TUI: the same transcript, tool cards, approvals,
+pickers, dashboards, and agent views.
+
+## Using it
+
+- **Pick a harness per session.** The Message pane's toolbar has a harness
+  picker to the left of the model picker (`◆ Codex ▾` or `✳ Claude Code ▾`).
+  Open it with a click, `Alt+H`, or **Switch harness** in the command palette
+  (`Ctrl+P`). A session can switch harnesses until its first message; after
+  that the harness is fixed and the picker shows it without an arrow. `/new`
+  and `/clear` start a fresh session that can switch again. A draft typed
+  before switching moves to the new session.
+- **Models, effort, speed, permissions.** The model picker lists Claude Code's
+  models, the effort slider offers Claude Code's levels (low to max), the speed
+  picker offers fast mode on models that support it, and the permission picker
+  offers Claude Code's modes: Plan only, Ask for approval, Accept edits,
+  Approve for me (auto mode), and Full access. Azel remembers the last choices
+  for new Claude Code sessions in its own store, never in Codex's
+  `config.toml`.
+- **Sessions.** The Sessions dashboard lists Codex and Claude Code sessions
+  together, newest first. Once Claude Code sessions appear, each row shows its
+  harness: `◆` for Codex and `✳` for Claude Code. Resume, fork, rename,
+  archive, delete, move into projects, and rewind (edit an earlier prompt and
+  fork from it) work for both.
+- **Commands.** Azel's own commands work in both harnesses. In Claude Code
+  sessions the slash popup also lists Claude Code's commands, skills, and
+  plugin commands (marked `✳`), and commands only Codex supports, such as
+  `/review`, `/init`, and `/memory`, go to Claude Code's versions instead. `/ps`
+  lists background tasks, `/clean` stops them, `/mcp` lists Claude Code's MCP
+  servers, `/plugins` its enabled plugins, and `/compact` runs Claude Code's
+  compaction.
+- **Waiting on a signal.** Background shell commands, `Monitor` watches, and
+  background subagents stay running items until Claude Code reports them
+  finished. While they run, the composer border shows what the session is
+  waiting for, such as `⧗ Wait for CI to finish · /ps`.
+- **Subagents.** Each `Agent` call becomes an agent thread: the Agents
+  dashboard lists it, its trajectory view shows its own turns, and the
+  communications view shows the task it was given and the report it sent back.
+- **Usage.** The Status dashboard shows both subscriptions' limits and reset
+  times side by side, and every turn shows its duration and output speed.
+
+Run a development build with your live subscriptions with `just azt` from the
+directory you want to work in.
 
 ## How Azel uses Claude Code
 
@@ -20,13 +59,33 @@ OpenAI models in one workspace, each through its own harness and subscription.
   environment unchanged so Claude Code chooses the authentication method.
 - **Shared sessions.** Claude Code CLI and Claude app sessions live in
   `~/.claude/projects/<project>/<session>.jsonl`. Azel reads them in place and
-  shows them together with your Codex sessions from `~/.codex`. Running sessions
-  and their status come from `~/.claude/sessions`. Azel resumes, continues, and
-  forks Claude sessions through `claude` itself and never edits transcript
-  files, so the same sessions keep working in Claude Code.
-- **Separate display data.** Anything Azel adds for its own display, such as
-  pins or archive flags, is stored separately from both `~/.claude` and
-  `~/.codex`.
+  shows them together with your Codex sessions from `~/.codex`. New sessions,
+  resumes, forks, and renames all go through `claude` itself, so the same
+  sessions keep working in Claude Code. Azel writes to `~/.claude` in one case
+  only: when you delete a Claude Code session in Azel, it removes that
+  session's transcript, subagent transcripts, file backups, and saved
+  environment, because Claude Code has no delete command.
+- **Separate display data.** What Azel adds for its own display, such as
+  archive state, project membership, and the defaults for new sessions, is
+  stored in `~/.codex/azel/claude-sessions.json`, apart from both `~/.claude`
+  and Codex's own data.
+- **Full access is opt-in.** Azel launches `claude` with
+  `--allow-dangerously-skip-permissions`, which makes bypass mode selectable
+  without turning it on, the way Codex lets you pick full access. Sessions use
+  bypass mode only when you choose Full access.
+
+### Architecture
+
+| Layer | Where | Role |
+| --- | --- | --- |
+| `azel-claude-code` | `codex-rs/claude-code` | Finds and version-checks `claude`, speaks its stream-json and control protocol, and indexes `~/.claude`. |
+| `azel-claude-bridge` | `codex-rs/claude-bridge` | Runs Claude Code sessions and translates them into app-server threads, turns, items, notifications, and approval requests. |
+| Harness router | `codex-rs/tui/src/app_shell/harness_backend.rs` | Implements the shell's backend trait over Codex's app-server and the bridge, routing each call by thread. |
+| Harness UI | `codex-rs/tui/src/harness.rs`, `app_shell/harness_picker.rs` | The harness picker, Claude Code permission menu, model presets, and background-task hint. |
+
+Codex thread IDs are UUIDv7, so the router only checks Claude Code's store
+for other IDs. Azel gives each prompt it sends a transcript record ID equal to
+its turn ID, which is how rewinding finds where a turn began.
 
 ## Supported Claude Code versions
 
@@ -43,6 +102,8 @@ starting a session.
 
 Azel also confirms that `claude --help` still lists every headless flag it
 uses, so a release that drops one fails clearly before a session starts.
+Rewinding uses `--resume-session-at`, which `--help` does not list; the live
+tests cover it.
 
 A weekly GitHub Actions workflow (`claude-code-compat.yml`) installs the newest
 Claude Code release and fails when it falls outside the tested range, so new
@@ -50,7 +111,8 @@ releases are verified before Azel users run into them.
 
 To support a newer release:
 
-1. Install it and run the live tests (see the crate's documentation).
+1. Install it and run the live tests:
+   `just test -p azel-claude-code --run-ignored only`.
 2. Record a fresh session into `codex-rs/claude-code/tests/fixtures/<version>/`,
    sanitized of local paths and account details, and keep the fixture tests
    passing against it.
@@ -59,21 +121,25 @@ To support a newer release:
 
 ## Feature parity
 
-Azel keeps one layout and one set of controls for both harnesses. Features that
-only one harness offers stay in place and show an unavailable state for the
-other harness.
+Azel keeps one layout and one set of controls for both harnesses. Where only
+one harness has a feature, Azel either rebuilds it from what the other offers
+or leaves it to the harness that has it.
 
-| Area                                      | Claude Code source                                     | Parity with Codex      |
-| ----------------------------------------- | ------------------------------------------------------ | ---------------------- |
-| Streaming text and reasoning              | Partial message events and thinking blocks             | Same                   |
-| Commands, file edits, web search, MCP     | Bash, Edit/Write, WebSearch/WebFetch, `mcp__*` tools   | Same                   |
-| Approvals and questions                   | Host-answered permission prompts, `AskUserQuestion`    | Same                   |
-| Plan, hooks, compaction                   | Task tools, hook events, compaction boundaries         | Same                   |
-| Models, effort, permission modes          | Claude Code's own models, effort levels, and modes     | Same controls          |
-| Context and token usage                   | Usage and context reports                              | Same                   |
-| Subagents and rate limits                 | Subagent task events, rate-limit events                | Close                  |
-| Live command output                       | Progress heartbeats; output arrives on completion      | Close                  |
-| Goals, guardian, realtime voice, plugins  | Not available                                          | Codex only             |
+| Area | Claude Code source | Parity with Codex |
+| --- | --- | --- |
+| Streaming text, reasoning, output speed | Partial message events and thinking blocks | Same |
+| Commands, file edits, reads and searches | Bash, Edit/Write/NotebookEdit, Read/Grep/Glob | Same cards and diffs |
+| MCP calls and web search | `mcp__*` tools, WebSearch | Same |
+| Approvals, questions, plans | Host-answered permission prompts, `AskUserQuestion`, `ExitPlanMode` | Same |
+| Models, effort, speed, permissions | Claude Code's models, effort levels, fast mode, and permission modes | Same controls |
+| Context, token usage, compaction | Result usage, model context windows, `/compact` | Same |
+| Subscription limits | Rate-limit events and usage reports | Same |
+| Subagents | `Agent` calls and subagent messages | Same views |
+| Background work | Background shell, `Monitor`, task events | Rebuilt: running items, border hint, `/ps`, `/clean` |
+| Sessions and projects | `~/.claude` transcripts, `claude --resume/--fork-session` | Same |
+| MCP servers and plugins | `mcp_status`, settings | Listed; manage them with `claude` |
+| Live command output | Output arrives when a command finishes | Close |
+| Goals, guardian review, realtime voice, Codex apps | Not available | Codex only |
 
 ## Policy
 
@@ -87,4 +153,6 @@ sign-in, and never collects or intermediates Claude credentials.
 - [x] Backend crate: binary discovery and supported-version checks
 - [x] Headless stream-json protocol and session process
 - [x] Read-only index of Claude Code sessions in `~/.claude`
-- [ ] TUI routing: harness selection, capability states, and the unified session list
+- [x] TUI routing: harness selection, capability states, and the unified session list
+- [ ] Managing Claude Code MCP servers and plugins from Azel (listed today)
+- [ ] Streaming live command output for running Claude Code commands

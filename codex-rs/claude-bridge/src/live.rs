@@ -18,6 +18,7 @@ use azel_claude_code::protocol::ClaudeRequest;
 use azel_claude_code::protocol::HostRequest;
 use azel_claude_code::protocol::ImageSource;
 use azel_claude_code::protocol::InputContent;
+use azel_claude_code::protocol::InputMessage;
 use azel_claude_code::protocol::OutputMessage;
 use azel_claude_code::protocol::PermissionMode;
 use azel_claude_code::protocol::SystemMessage;
@@ -43,8 +44,9 @@ pub(crate) enum Origin {
     New,
     /// A stored session, resumed in place.
     Stored,
-    /// A copy of another session, which gets its own ID.
-    ForkOf(String),
+    /// A copy of another session, which gets its own ID. With `at`, the copy
+    /// ends at that assistant message.
+    ForkOf { parent: String, at: Option<String> },
 }
 
 /// The settings a turn runs with.
@@ -184,7 +186,13 @@ impl LiveSession {
         launch = match &origin {
             Origin::New => launch.with_session_id(&self.id),
             Origin::Stored => launch.resume(&self.id),
-            Origin::ForkOf(parent) => launch.fork(parent).with_session_id(&self.id),
+            Origin::ForkOf { parent, at } => {
+                let fork = launch.fork(parent).with_session_id(&self.id);
+                match at {
+                    Some(at) => fork.resume_at(at),
+                    None => fork,
+                }
+            }
         };
         if let Some(model) = &desired.model {
             launch = launch.model(model);
@@ -255,16 +263,23 @@ impl LiveSession {
         Ok(())
     }
 
-    /// Sends a user turn's input to Claude Code.
+    /// Sends a user turn's input to Claude Code. A turn's ID becomes the
+    /// prompt's transcript record ID, so the turn can be found there later.
     pub(crate) async fn send_input(
         controller: &ClaudeCodeController,
         input: &[UserInput],
+        record_uuid: Option<&str>,
     ) -> Result<(), ClaudeCodeError> {
         let blocks = input_blocks(input);
-        match blocks.as_slice() {
-            [InputContent::Text { text }] => controller.send_text(text.clone()).await,
-            _ => controller.send_blocks(blocks).await,
-        }
+        let message = match blocks.as_slice() {
+            [InputContent::Text { text }] => InputMessage::user_text(text.clone()),
+            _ => InputMessage::user_blocks(blocks),
+        };
+        let message = match record_uuid {
+            Some(uuid) => message.with_uuid(uuid),
+            None => message,
+        };
+        controller.send_user(message).await
     }
 
     /// Stops the process, if running.
@@ -392,7 +407,8 @@ async fn read_session(
                 let translation = lock(&shared).translator.translate(&message);
                 emit(translation.events);
                 if let Some(next) = translation.send
-                    && let Err(error) = LiveSession::send_input(&controller, &next.input).await
+                    && let Err(error) =
+                        LiveSession::send_input(&controller, &next.input, Some(&next.id)).await
                 {
                     tracing::warn!("could not send a queued turn to Claude Code: {error}");
                 }

@@ -204,6 +204,21 @@ impl ClaudeCodeController {
             .await
     }
 
+    /// Sends a user turn built with [`InputMessage::user_text`] or
+    /// [`InputMessage::user_blocks`], such as one with a chosen record ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the message is not a user turn or the session has closed.
+    pub async fn send_user(&self, message: InputMessage) -> Result<(), ClaudeCodeError> {
+        if !matches!(message, InputMessage::User { .. }) {
+            return Err(ClaudeCodeError::Protocol(
+                "send_user only sends user turns".to_string(),
+            ));
+        }
+        self.connection.write(&message).await
+    }
+
     /// Answers a permission prompt received as a `can_use_tool` request.
     ///
     /// # Errors

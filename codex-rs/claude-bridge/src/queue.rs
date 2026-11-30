@@ -121,7 +121,7 @@ impl ClaudeHost {
         let started = lock(&live.shared).translator.start_next_queued();
         let (pending, events) = started.ok_or(BridgeError::Busy)?;
         live.emit(events);
-        LiveSession::send_input(&controller, &pending.input).await?;
+        LiveSession::send_input(&controller, &pending.input, Some(&pending.id)).await?;
         let mut turn = crate::host::pending_turn(&pending.id);
         turn.id = pending.id;
         Ok(turn)

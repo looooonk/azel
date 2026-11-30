@@ -38,11 +38,11 @@ sessions you already have in both.
 | Harness     | Status      | Sessions shared with                  |
 | ----------- | ----------- | ------------------------------------- |
 | Codex       | Supported   | Codex CLI and Codex app (`~/.codex`)  |
-| Claude Code | In progress | Claude Code CLI and app (`~/.claude`) |
+| Claude Code | Supported   | Claude Code CLI and app (`~/.claude`) |
 
-The Claude Code integration is under development and is not yet available in
-the TUI. See [Claude Code in Azel](docs/claude-code.md) for the design,
-supported versions, and progress.
+Choose a harness per session with the picker beside the model picker. See
+[Claude Code in Azel](docs/claude-code.md) for how the integration works, the
+supported Claude Code versions, and feature parity.
 
 ## Install
 
@@ -71,7 +71,7 @@ curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.
 ```
 
 Azel uses the Codex login and saved chats already in your Codex home. Press
-`Ctrl+D` to toggle the dashboard. Claude Code support will use your existing
+`Ctrl+D` to toggle the dashboard. Claude Code sessions use your existing
 `claude` installation and its own sign-in (`claude auth login`). Azel never
 reads Claude credentials.
 
@@ -99,10 +99,10 @@ not currently supported.
 | **Practical controls**     | Change models, permissions, appearance, authentication, and service tier without leaving the TUI.               |
 | **Realtime voice**         | Talk with an agent through the isolated native voice helper; control the microphone and playback from the workspace. |
 | **Extensible backend**     | Use MCP servers, plugins, skills, goals, and connected app-server or exec-server deployments.                   |
-| **Session management**     | Manage multiple Codex sessions, including projects and ChatGPT app sessions.                                    |
+| **Session management**     | Manage Codex and Claude Code sessions together, including projects, ChatGPT app sessions, and Claude app sessions. |
 | **LaTeX rendering**        | View rendered LaTeX math in supported terminals.                                                                |
 | **TPS estimation**         | View live estimates of the model's output in tokens per second throughout a turn.                               |
-| **Claude Code (planned)**  | Run Claude Code sessions in the same workspace, alongside your Codex sessions.                                  |
+| **Claude Code**            | Run Claude Code sessions in the same workspace, with the same pickers, tool views, agent views, and usage meters. |
 
 <table>
   <tr>

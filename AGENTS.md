@@ -127,9 +127,32 @@ Before finalizing a large change to `codex-rs`, run `just fix -p <project>` (in 
 
 ## The Claude Code integration
 
-`codex-rs/claude-code` (`azel-claude-code`) owns everything that depends on the Claude Code binary:
-locating it, checking its release, running headless sessions, the stream-json protocol, and the
-read-only index of `~/.claude`. Keep those details out of the TUI and out of upstream crates.
+Claude Code sessions run through three Azel-owned layers. Read `docs/claude-code.md` for the
+user-facing behavior and the parity table before changing any of them.
+
+- `codex-rs/claude-code` (`azel-claude-code`) owns everything that depends on the Claude Code
+  binary: locating it, checking its release, running headless sessions, the stream-json and control
+  protocol, and the index of `~/.claude`.
+- `codex-rs/claude-bridge` (`azel-claude-bridge`) runs sessions (`ClaudeHost`) and translates them
+  into app-server v2 types: threads, turns, items, notifications, and approval requests. `items.rs`
+  maps tools to item cards, `history.rs` rebuilds stored transcripts, `translate/` handles the live
+  stream (`subagents.rs` for agent threads, `tasks.rs` for background work, `queue.rs` for Azel's
+  message queue), `approvals.rs` maps permission prompts, and `usage.rs` maps subscription limits.
+- The TUI routes through `codex-rs/tui/src/app_shell/harness_backend.rs`, which implements
+  `AppShellBackend` over Codex's `AppServerSession` and the bridge. Claude-only actions reach the
+  host through `AppShellBackend::claude_host`. `tui/src/harness.rs` and
+  `app_shell/harness_picker.rs` hold the harness picker, Claude Code permission modes, and model
+  presets. A Codex-only shell feature should check `ShellState::claude` and either use the Claude
+  Code equivalent or say it is unavailable; never send a Claude thread ID to the app-server.
+
+Keep Claude Code details out of upstream crates and out of `codex-core`. The TUI should speak only
+app-server types to the bridge, so both harnesses render through the same code paths.
+
+- Claude Code choices (model, effort, permission mode, fast mode) are saved in Azel's store through
+  the bridge, never as Codex config edits. Archive state and projects of Claude Code sessions live
+  there too.
+- Test the whole integration with `just azt`, which runs a development build on the live Codex and
+  Claude Code subscriptions in the current directory. Drive it in tmux for repeatable checks.
 
 - The supported releases live in `codex-rs/claude-code/src/version.rs`. Raise the tested release
   only after the live tests pass against it and a sanitized session recorded from it is added under
@@ -139,8 +162,9 @@ read-only index of `~/.claude`. Keep those details out of the TUI and out of ups
   degrade to `Unrecognized` or `Other` values, never end a session.
 - Answer every control request Claude Code sends; requests Azel does not handle get an error
   response.
-- Never add code that reads Claude credentials, edits Claude transcripts, or strips authentication
-  settings from the environment passed to `claude`.
+- Never add code that reads Claude credentials or strips authentication settings from the
+  environment passed to `claude`. Change sessions only through `claude` itself; the one exception
+  is deleting a session's files when the user deletes the session in Azel.
 - Live tests are ignored by default. Run them with
   `just test -p azel-claude-code --run-ignored only`; they use Claude Haiku 5.5 through the user's
   own `claude` login and delete the sessions they create.

@@ -95,6 +95,30 @@ pub(super) fn filter_claude(params: &ThreadListParams, threads: Vec<Thread>) -> 
         .collect()
 }
 
+/// The Claude Code sessions a listing asks for, newest first.
+pub(super) async fn claude_threads(
+    claude: &super::ClaudeSide,
+    params: &ThreadListParams,
+) -> Vec<Thread> {
+    let archived = params.archived.unwrap_or(false);
+    match claude
+        .host
+        .list_threads(archived, params.search_term.clone(), claude.fallback_cwd())
+        .await
+    {
+        Ok(threads) => {
+            for thread in &threads {
+                claude.remember(&thread.id);
+            }
+            filter_claude(params, threads)
+        }
+        Err(error) => {
+            tracing::warn!("could not list Claude Code sessions: {error}");
+            Vec::new()
+        }
+    }
+}
+
 /// Combines one Codex page with the Claude Code sessions that belong on it.
 ///
 /// `claude` holds every matching Claude Code session, newest first.

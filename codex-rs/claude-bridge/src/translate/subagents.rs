@@ -405,7 +405,7 @@ fn finish(
 }
 
 /// An agent-path segment: lowercase letters, digits, and underscores.
-fn agent_name(kind: &str) -> String {
+pub(crate) fn agent_name(kind: &str) -> String {
     let name: String = kind
         .chars()
         .map(|ch| match ch {

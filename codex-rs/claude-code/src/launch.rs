@@ -65,6 +65,7 @@ pub struct SessionLaunch {
     effort: Option<String>,
     permission_mode: Option<PermissionMode>,
     setting_sources: Option<Vec<SettingSource>>,
+    resume_at: Option<String>,
 }
 
 impl SessionLaunch {
@@ -77,6 +78,7 @@ impl SessionLaunch {
             effort: None,
             permission_mode: None,
             setting_sources: None,
+            resume_at: None,
         }
     }
 
@@ -106,6 +108,16 @@ impl SessionLaunch {
             parent: session_id.into(),
             session_id: None,
         };
+        self
+    }
+
+    /// Continues a resumed or forked conversation from an earlier point: the
+    /// assistant message with this record UUID becomes its last message.
+    ///
+    /// This uses Claude Code's `--resume-session-at`, which its `--help` does
+    /// not list; the live tests cover it.
+    pub fn resume_at(mut self, message_uuid: impl Into<String>) -> Self {
+        self.resume_at = Some(message_uuid.into());
         self
     }
 
@@ -172,6 +184,12 @@ impl SessionLaunch {
         }
         if matches!(self.origin, Origin::Fork { .. }) {
             arguments.push("--fork-session".into());
+        }
+        if let Some(message_uuid) = &self.resume_at
+            && matches!(self.origin, Origin::Resume(_) | Origin::Fork { .. })
+        {
+            arguments.push("--resume-session-at".into());
+            arguments.push(message_uuid.into());
         }
         arguments
     }

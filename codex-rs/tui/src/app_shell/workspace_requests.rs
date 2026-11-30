@@ -73,6 +73,10 @@ pub(super) enum WorkspaceRequest {
     Plan(CollaborationMode),
     Cwd(PathBuf),
     Rename(String),
+    /// Claude Code's own MCP servers, for Claude Code sessions.
+    ClaudeMcp,
+    /// Claude Code's enabled plugins, for Claude Code sessions.
+    ClaudePlugins,
 }
 
 #[derive(Debug)]
@@ -125,6 +129,8 @@ pub(super) async fn execute(
             | WorkspaceRequest::Hooks(_)
             | WorkspaceRequest::Experimental(None)
             | WorkspaceRequest::Background
+            | WorkspaceRequest::ClaudeMcp
+            | WorkspaceRequest::ClaudePlugins
             | WorkspaceRequest::Memory {
                 command: MemoryCommand::Status | MemoryCommand::Read,
                 ..
@@ -436,6 +442,9 @@ async fn execute_inner(
                 })
                 .await?;
             lines.push("Working directory updated".to_string());
+        }
+        WorkspaceRequest::ClaudeMcp | WorkspaceRequest::ClaudePlugins => {
+            bail!("this report is for Claude Code sessions")
         }
         WorkspaceRequest::Rename(name) => {
             let _: ThreadSetNameResponse = client

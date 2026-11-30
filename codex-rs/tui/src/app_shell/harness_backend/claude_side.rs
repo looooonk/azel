@@ -81,7 +81,8 @@ impl ClaudeSide {
     pub(in crate::app_shell) fn start(
         &self,
         config: &Config,
-    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
+        project_id: Option<String>,
+    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
         let side = self.clone();
         let config = config.clone();
         async move {
@@ -91,6 +92,9 @@ impl ClaudeSide {
                 .start_thread(config.cwd.clone(), settings.clone())
                 .await?;
             side.remember(&opened.thread.id);
+            if let Some(project_id) = project_id {
+                side.host.set_project(&opened.thread.id, Some(project_id))?;
+            }
             started_thread(config, opened, settings).await
         }
     }
@@ -99,7 +103,7 @@ impl ClaudeSide {
         &self,
         config: Config,
         thread_id: ThreadId,
-    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
+    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
         let side = self.clone();
         async move {
             let id = thread_id.to_string();
@@ -116,7 +120,7 @@ impl ClaudeSide {
         &self,
         config: Config,
         thread_id: ThreadId,
-    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
+    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
         let side = self.clone();
         async move {
             let id = thread_id.to_string();
@@ -133,11 +137,63 @@ impl ClaudeSide {
         }
     }
 
+    /// Copies a session up to, but not including, one of its turns.
+    pub(in crate::app_shell) fn fork_before(
+        &self,
+        config: Config,
+        thread_id: ThreadId,
+        before_turn_id: String,
+    ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
+        let side = self.clone();
+        async move {
+            let id = thread_id.to_string();
+            let settings = side
+                .host
+                .thread_settings(&id)
+                .unwrap_or_else(|| side.host.default_settings());
+            let opened = side
+                .host
+                .fork_thread_before(
+                    &id,
+                    Some(&before_turn_id),
+                    settings.clone(),
+                    side.fallback_cwd.clone(),
+                )
+                .await?;
+            side.remember(&opened.thread.id);
+            started_thread(config, opened, settings).await
+        }
+    }
+
+    /// The agent communications view of a session and its subagents.
+    pub(in crate::app_shell) async fn agent_trace(
+        &self,
+        root: ThreadId,
+    ) -> Result<super::super::agent_trace::Trace> {
+        let id = root.to_string();
+        let opened = self.host.read_thread(&id, self.fallback_cwd()).await?;
+        let mut thread = opened.thread;
+        thread.turns = opened.turns;
+        let subagents: Vec<Thread> = self
+            .host
+            .subagent_threads(&id)
+            .await
+            .into_iter()
+            .map(|subagent| {
+                self.remember(&subagent.thread.id);
+                let mut thread = subagent.thread;
+                thread.turns = subagent.turns;
+                thread
+            })
+            .collect();
+        Ok(super::super::agent_trace::claude_trace(&thread, &subagents))
+    }
+
     /// Reads a session with its full history.
     pub(in crate::app_shell) fn read(
         &self,
         thread_id: ThreadId,
-    ) -> impl Future<Output = Result<Thread>> + Send + 'static {
+    ) -> impl Future<Output = Result<Thread>> + Send + use<> {
         let side = self.clone();
         async move {
             let opened = side
@@ -153,7 +209,7 @@ impl ClaudeSide {
     pub(in crate::app_shell) fn turn_start(
         &self,
         params: AppShellTurnStart,
-    ) -> impl Future<Output = Result<TurnStartResponse>> + Send + 'static {
+    ) -> impl Future<Output = Result<TurnStartResponse>> + Send + use<> {
         let host = self.host.clone();
         async move {
             let settings = ThreadSettings {
@@ -183,7 +239,7 @@ impl ClaudeSide {
     pub(in crate::app_shell) fn turn_steer(
         &self,
         params: AppShellTurnSteer,
-    ) -> impl Future<Output = Result<TurnSteerResponse>> + Send + 'static {
+    ) -> impl Future<Output = Result<TurnSteerResponse>> + Send + use<> {
         let host = self.host.clone();
         async move {
             let turn_id = host
@@ -201,7 +257,7 @@ impl ClaudeSide {
         &self,
         thread_id: ThreadId,
         rpc: QueueRpc,
-    ) -> impl Future<Output = Result<QueueRpcResponse>> + Send + 'static {
+    ) -> impl Future<Output = Result<QueueRpcResponse>> + Send + use<> {
         let host = self.host.clone();
         async move {
             let id = thread_id.to_string();
@@ -239,7 +295,7 @@ impl ClaudeSide {
     pub(in crate::app_shell) fn update_settings(
         &self,
         update: ThreadSettingsUpdateParams,
-    ) -> impl Future<Output = Result<()>> + Send + 'static {
+    ) -> impl Future<Output = Result<()>> + Send + use<> {
         let host = self.host.clone();
         async move {
             let settings = ThreadSettings {
@@ -262,42 +318,6 @@ impl ClaudeSide {
             Ok(())
         }
     }
-}
-
-/// The `/ps` report for a Claude Code session's background tasks.
-pub(super) fn describe_tasks(tasks: &[azel_claude_bridge::BackgroundTask]) -> String {
-    use azel_claude_bridge::TaskKind;
-    use azel_claude_bridge::TaskStatus;
-    if tasks.is_empty() {
-        return "No background tasks.".to_string();
-    }
-    let now = chrono::Utc::now().timestamp_millis();
-    tasks
-        .iter()
-        .map(|task| {
-            let status = match task.status {
-                TaskStatus::Running => "● running",
-                TaskStatus::Completed => "✓ done",
-                TaskStatus::Failed => "✗ failed",
-                TaskStatus::Stopped => "■ stopped",
-            };
-            let kind = match task.kind {
-                TaskKind::Shell => "shell",
-                TaskKind::Monitor => "monitor",
-                TaskKind::Agent => "agent",
-                TaskKind::Other => "task",
-            };
-            let elapsed = task.ended_at_ms.unwrap_or(now) - task.started_at_ms;
-            let seconds = elapsed.max(0) / 1000;
-            let elapsed = if seconds >= 60 {
-                format!("{}m{:02}s", seconds / 60, seconds % 60)
-            } else {
-                format!("{seconds}s")
-            };
-            format!("{status:<10} {kind:<8} {elapsed:>7}  {}", task.description)
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// Builds the shell's session state for a Claude Code session.

@@ -39,6 +39,14 @@ impl Harness {
         }
     }
 
+    /// The name the composer toolbar shows, where space is tight.
+    pub(crate) fn short_label(self) -> &'static str {
+        match self {
+            Self::Codex => "Codex",
+            Self::ClaudeCode => "Claude",
+        }
+    }
+
     /// A short mark used in dense lists such as the Sessions dashboard.
     pub(crate) fn badge(self) -> &'static str {
         match self {

@@ -158,8 +158,20 @@ fn a_subagent_call_spawns_a_thread_with_a_stable_id() {
             Some("Read calc.py")
         )
     );
+    // The agent view names the subagent by its path once it has finished.
+    assert_eq!(
+        items[2],
+        ThreadItemPayload::SubAgentActivity {
+            model: Some("claude-haiku-5-5".to_string()),
+            reasoning_effort: None,
+            id: "toolu_agent:finished".to_string(),
+            kind: SubAgentActivityKind::Completed,
+            agent_thread_id: thread_id.clone(),
+            agent_path: "/root/explore_1".to_string(),
+        }
+    );
     // Sidechain records belong to the subagent's own transcript.
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     // The same subagent always gets the same thread ID.
     assert_eq!(
         thread_id,

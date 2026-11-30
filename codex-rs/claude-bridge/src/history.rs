@@ -10,6 +10,7 @@ use crate::items::tool_item;
 use codex_app_server_protocol::CollabAgentStatus;
 use codex_app_server_protocol::CollabAgentTool;
 use codex_app_server_protocol::CollabAgentToolCallStatus;
+use codex_app_server_protocol::SubAgentActivityKind;
 use codex_app_server_protocol::ThreadItem;
 use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::Turn;
@@ -126,6 +127,8 @@ struct HistoryBuilder<'a> {
     pending: HashMap<String, (ToolCall, usize, usize)>,
     agents: Option<&'a AgentThreads>,
     found: Vec<StoredAgent>,
+    /// Subagents started so far, for their agent-path names.
+    spawned: usize,
 }
 
 impl HistoryBuilder<'_> {
@@ -245,8 +248,45 @@ impl HistoryBuilder<'_> {
             structured,
         };
         let payload = self.call_item(&call, cwd, Progress::Finished(outcome));
+        let finished_agent = match &payload {
+            ThreadItemPayload::CollabAgentToolCall {
+                receiver_thread_ids,
+                status,
+                model,
+                ..
+            } if !receiver_thread_ids.is_empty() => Some((
+                receiver_thread_ids[0].clone(),
+                status.clone(),
+                model.clone(),
+            )),
+            _ => None,
+        };
         if let Some(item) = self.item_mut(turn_index, item_index) {
             item.payload = payload;
+        }
+        if let Some((agent_thread_id, status, model)) = finished_agent {
+            self.spawned += 1;
+            let kind = call
+                .input
+                .get("subagent_type")
+                .and_then(Value::as_str)
+                .unwrap_or("agent");
+            let activity = ThreadItemPayload::SubAgentActivity {
+                model,
+                reasoning_effort: None,
+                id: format!("{}:finished", call.id),
+                kind: match status {
+                    CollabAgentToolCallStatus::Completed => SubAgentActivityKind::Completed,
+                    _ => SubAgentActivityKind::Interrupted,
+                },
+                agent_thread_id,
+                agent_path: format!(
+                    "/root/{}_{}",
+                    crate::translate::agent_name(kind),
+                    self.spawned
+                ),
+            };
+            self.push(activity, /*timestamp*/ None);
         }
     }
 

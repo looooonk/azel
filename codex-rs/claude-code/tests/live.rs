@@ -22,6 +22,7 @@ use azel_claude_code::SessionLaunch;
 use azel_claude_code::SettingSource;
 use azel_claude_code::protocol::HostRequest;
 use azel_claude_code::protocol::InboundControlRequest;
+use azel_claude_code::protocol::InputMessage;
 use azel_claude_code::protocol::OutputMessage;
 use azel_claude_code::protocol::PermissionDecision;
 use azel_claude_code::protocol::PermissionMode;
@@ -313,4 +314,71 @@ async fn interrupts_a_turn_and_keeps_the_session_usable() {
         (false, Some("still-here"))
     );
     session.shutdown().await.expect("exit");
+}
+
+#[tokio::test]
+#[ignore = "live: needs an installed, signed-in Claude Code"]
+async fn forks_a_session_before_a_later_prompt() {
+    let workspace = Workspace::new();
+    let claude = installed_claude().await;
+    let source = uuid::Uuid::new_v4().to_string();
+    let first_prompt = uuid::Uuid::new_v4().to_string();
+    let second_prompt = uuid::Uuid::new_v4().to_string();
+    let mut session =
+        ClaudeCodeSession::start(&claude, launch(workspace.path()).with_session_id(&source))
+            .await
+            .expect("start");
+    for (record, word) in [(&first_prompt, "APPLE"), (&second_prompt, "BANANA")] {
+        let prompt =
+            InputMessage::user_text(format!("Remember the word {word}. Reply with only OK."))
+                .with_uuid(record);
+        session
+            .controller()
+            .send_user(prompt)
+            .await
+            .expect("send turn");
+        finish_turn(&mut session).await;
+    }
+    session.shutdown().await.expect("shutdown");
+
+    // Azel chose the prompt record IDs, so it can find where the second turn begins.
+    let home = ClaudeHome::locate().expect("Claude home");
+    let transcript = home
+        .transcript_path(&source)
+        .expect("read sessions")
+        .expect("the session was saved");
+    let records = azel_claude_code::read_transcript(&transcript).expect("transcript");
+    let position = |uuid: &str| {
+        records
+            .iter()
+            .position(|record| record.get("uuid").and_then(serde_json::Value::as_str) == Some(uuid))
+            .expect("prompt record")
+    };
+    let reply = records[position(&first_prompt)..position(&second_prompt)]
+        .iter()
+        .rev()
+        .find(|record| record.get("type").and_then(serde_json::Value::as_str) == Some("assistant"))
+        .and_then(|record| record.get("uuid").and_then(serde_json::Value::as_str))
+        .expect("a reply to the first prompt")
+        .to_string();
+
+    let copy = uuid::Uuid::new_v4().to_string();
+    let launch = launch(workspace.path())
+        .fork(&source)
+        .with_session_id(&copy)
+        .resume_at(reply);
+    let mut fork = ClaudeCodeSession::start(&claude, launch)
+        .await
+        .expect("fork");
+    fork.controller()
+        .send_text("List every word I asked you to remember, comma separated, nothing else.")
+        .await
+        .expect("send turn");
+    let (answer, _) = finish_turn(&mut fork).await;
+    fork.shutdown().await.expect("shutdown");
+    let words = answer.result.unwrap_or_default().to_uppercase();
+    assert!(
+        words.contains("APPLE") && !words.contains("BANANA"),
+        "the copy ends before the second prompt: {words}"
+    );
 }

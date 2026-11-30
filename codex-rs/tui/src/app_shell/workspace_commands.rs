@@ -126,6 +126,26 @@ impl ShellState {
             }
             WorkspaceCommand::Voice => return self.run_voice_command(args, app_server),
             WorkspaceCommand::New => Some(CommandPaletteAction::NewSession),
+            WorkspaceCommand::Mcp | WorkspaceCommand::Plugins if self.claude.is_some() => {
+                let request = if command == WorkspaceCommand::Mcp {
+                    WorkspaceRequest::ClaudeMcp
+                } else {
+                    WorkspaceRequest::ClaudePlugins
+                };
+                let thread_id = self.thread_id;
+                let request = app_server.workspace_request_in_background(thread_id, request);
+                self.start_backend_action(
+                    ActionGroup::Workspace,
+                    "loading workspace action",
+                    async move {
+                        BackendActionResult::Workspace {
+                            thread_id,
+                            result: request.await,
+                        }
+                    },
+                );
+                return Ok(());
+            }
             WorkspaceCommand::Config
             | WorkspaceCommand::Theme
             | WorkspaceCommand::Mcp

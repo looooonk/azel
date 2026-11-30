@@ -4,9 +4,15 @@
 //! thread's harness; account, config, and workspace calls go to Codex, except
 //! where Claude Code has its own equivalent. Events from both harnesses come
 //! out of one ordered stream, so the shell renders them the same way.
+//!
+//! This file is long because `AppShellBackend` must be implemented in one
+//! block that lists every method. Keep each method a thin route: Claude Code
+//! behavior belongs in the submodules (`claude_side`, `thread_list`,
+//! `workspace`) and in `azel-claude-bridge`.
 
 mod claude_side;
 mod thread_list;
+mod workspace;
 
 use super::backend::AppShellBackend;
 use super::backend::AppShellTurnStart;
@@ -119,6 +125,28 @@ impl HarnessBackend {
         ThreadId::from_string(thread_id).is_ok_and(|id| self.is_claude(id))
     }
 
+    /// Runs the Claude Code or the Codex version of a thread operation,
+    /// whichever harness owns the thread.
+    fn route<'a, T, Claude, Codex, ClaudeOp, CodexOp>(
+        &'a self,
+        thread_id: ThreadId,
+        claude: ClaudeOp,
+        codex: CodexOp,
+    ) -> impl Future<Output = Result<T>> + Send + 'static + use<T, Claude, Codex, ClaudeOp, CodexOp>
+    where
+        T: Send + 'static,
+        Claude: Future<Output = Result<T>> + Send + 'static,
+        Codex: Future<Output = Result<T>> + Send + 'static,
+        ClaudeOp: FnOnce(ClaudeSide) -> Claude,
+        CodexOp: FnOnce(&'a AppServerSession) -> Codex,
+    {
+        let claude = self
+            .is_claude(thread_id)
+            .then(|| claude(self.claude.clone()));
+        let codex = claude.is_none().then(|| codex(&self.codex));
+        either(claude, codex)
+    }
+
     fn translate_event(&self, event: HostEvent) -> AppServerEvent {
         match event {
             HostEvent::Notification(notification) => {
@@ -133,10 +161,6 @@ impl HarnessBackend {
     }
 }
 
-fn unsupported<T>(what: &str) -> Result<T> {
-    Err(eyre!("{what} is not available in Claude Code sessions"))
-}
-
 impl AppShellBackend for HarnessBackend {
     fn workspace_request_in_background(
         &self,
@@ -144,80 +168,18 @@ impl AppShellBackend for HarnessBackend {
         request: WorkspaceRequest,
     ) -> impl Future<Output = Result<WorkspaceResponse>> + Send + 'static {
         let claude = self.claude.clone();
-        let codex = match &request {
-            WorkspaceRequest::Account {
-                command: AccountCommand::Refresh,
-                provider,
-            } if provider == CLAUDE_PROVIDER_ID => None,
-            WorkspaceRequest::Archive
-            | WorkspaceRequest::Rename(_)
-            | WorkspaceRequest::Plan(_)
-            | WorkspaceRequest::Background
-            | WorkspaceRequest::Clean
-                if self.is_claude(thread_id) =>
-            {
-                None
-            }
-            _ => Some(AppShellBackend::workspace_request_in_background(
-                &self.codex,
-                thread_id,
-                request.clone(),
-            )),
-        };
+        let codex =
+            (!workspace::routes_to_claude(&request, self.is_claude(thread_id))).then(|| {
+                AppShellBackend::workspace_request_in_background(
+                    &self.codex,
+                    thread_id,
+                    request.clone(),
+                )
+            });
         async move {
-            if let Some(codex) = codex {
-                return codex.await;
-            }
-            let id = thread_id.to_string();
-            match request {
-                WorkspaceRequest::Account { .. } => {
-                    let catalog = claude.host.warm_up(&claude.fallback_cwd()).await;
-                    Ok(WorkspaceResponse::AccountChanged {
-                        models: catalog
-                            .map(|catalog| claude_model_presets(&catalog))
-                            .map_err(|error| error.to_string()),
-                    })
-                }
-                WorkspaceRequest::Archive => {
-                    claude.host.set_archived(&id, /*archived*/ true)?;
-                    Ok(WorkspaceResponse::Archived)
-                }
-                WorkspaceRequest::Rename(name) => {
-                    claude.host.rename(&id, name).await?;
-                    Ok(WorkspaceResponse::Notice("Session renamed".to_string()))
-                }
-                WorkspaceRequest::Plan(mode) => {
-                    let plan = mode.mode == codex_protocol::config_types::ModeKind::Plan;
-                    let permission = if plan {
-                        azel_claude_bridge::PermissionMode::Plan
-                    } else {
-                        azel_claude_bridge::PermissionMode::Default
-                    };
-                    claude
-                        .host
-                        .update_settings(
-                            &id,
-                            azel_claude_bridge::ThreadSettings {
-                                permission_mode: Some(permission),
-                                ..Default::default()
-                            },
-                        )
-                        .await?;
-                    Ok(WorkspaceResponse::Mode(mode))
-                }
-                WorkspaceRequest::Background => Ok(WorkspaceResponse::Report(
-                    "Background tasks",
-                    claude_side::describe_tasks(&claude.host.background_tasks(&id)),
-                )),
-                WorkspaceRequest::Clean => {
-                    let stopped = claude.host.stop_background_tasks(&id).await?;
-                    Ok(WorkspaceResponse::Notice(match stopped {
-                        0 => "No background tasks are running.".to_string(),
-                        1 => "Stopped 1 background task.".to_string(),
-                        count => format!("Stopped {count} background tasks."),
-                    }))
-                }
-                _ => unsupported("This action"),
+            match codex {
+                Some(codex) => codex.await,
+                None => workspace::claude_request(claude, thread_id, request).await,
             }
         }
     }
@@ -247,7 +209,10 @@ impl AppShellBackend for HarnessBackend {
         project: Option<&codex_app_server_protocol::Project>,
     ) -> Result<AppServerStartedThread> {
         if model_provider_override == Some(CLAUDE_PROVIDER_ID) {
-            return self.claude.start(config).await;
+            return self
+                .claude
+                .start(config, project.map(|project| project.id.clone()))
+                .await;
         }
         AppShellBackend::start_thread_with_session_start_source(
             &mut self.codex,
@@ -265,7 +230,10 @@ impl AppShellBackend for HarnessBackend {
         provider: Option<&str>,
         project: Option<&codex_app_server_protocol::Project>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        let claude = (provider == Some(CLAUDE_PROVIDER_ID)).then(|| self.claude.start(config));
+        let claude = (provider == Some(CLAUDE_PROVIDER_ID)).then(|| {
+            self.claude
+                .start(config, project.map(|project| project.id.clone()))
+        });
         let codex = claude.is_none().then(|| {
             AppShellBackend::start_new_thread_in_background(
                 &mut self.codex,
@@ -300,13 +268,14 @@ impl AppShellBackend for HarnessBackend {
         thread_id: ThreadId,
         project: Option<codex_app_server_protocol::Project>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        let claude = self
-            .is_claude(thread_id)
-            .then(|| self.claude.resume(config.clone(), thread_id));
-        let codex = claude.is_none().then(|| {
-            AppShellBackend::resume_thread_in_background(&self.codex, config, thread_id, project)
-        });
-        either(claude, codex)
+        let claude_config = config.clone();
+        self.route(
+            thread_id,
+            move |claude| claude.resume(claude_config, thread_id),
+            move |codex| {
+                AppShellBackend::resume_thread_in_background(codex, config, thread_id, project)
+            },
+        )
     }
 
     fn fork_side_thread_in_background(
@@ -314,13 +283,12 @@ impl AppShellBackend for HarnessBackend {
         config: Config,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        let claude = self
-            .is_claude(thread_id)
-            .then(|| self.claude.fork(config.clone(), thread_id));
-        let codex = claude.is_none().then(|| {
-            AppShellBackend::fork_side_thread_in_background(&self.codex, config, thread_id)
-        });
-        either(claude, codex)
+        let claude_config = config.clone();
+        self.route(
+            thread_id,
+            move |claude| claude.fork(claude_config, thread_id),
+            move |codex| AppShellBackend::fork_side_thread_in_background(codex, config, thread_id),
+        )
     }
 
     async fn fork_thread(
@@ -342,7 +310,10 @@ impl AppShellBackend for HarnessBackend {
         goal_continuation: ForkGoalContinuation,
     ) -> Result<AppServerStartedThread> {
         if self.is_claude(thread_id) {
-            return unsupported("Forking from an earlier turn");
+            return self
+                .claude
+                .fork_before(config, thread_id, before_turn_id)
+                .await;
         }
         AppShellBackend::fork_thread_before_turn(
             &mut self.codex,
@@ -361,7 +332,11 @@ impl AppShellBackend for HarnessBackend {
         before_turn_id: String,
         goal_continuation: ForkGoalContinuation,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        let codex = (!self.is_claude(thread_id)).then(|| {
+        let claude = self.is_claude(thread_id).then(|| {
+            self.claude
+                .fork_before(config.clone(), thread_id, before_turn_id.clone())
+        });
+        let codex = claude.is_none().then(|| {
             AppShellBackend::fork_thread_before_turn_in_background(
                 &self.codex,
                 config,
@@ -370,12 +345,7 @@ impl AppShellBackend for HarnessBackend {
                 goal_continuation,
             )
         });
-        async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => unsupported("Forking from an earlier turn"),
-            }
-        }
+        either(claude, codex)
     }
 
     async fn thread_list(&mut self, params: ThreadListParams) -> Result<ThreadListResponse> {
@@ -399,25 +369,7 @@ impl AppShellBackend for HarnessBackend {
                 None => None,
             };
             let claude_threads = match claude {
-                Some(claude) => {
-                    let archived = params.archived.unwrap_or(false);
-                    match claude
-                        .host
-                        .list_threads(archived, params.search_term.clone(), claude.fallback_cwd())
-                        .await
-                    {
-                        Ok(threads) => {
-                            for thread in &threads {
-                                claude.remember(&thread.id);
-                            }
-                            thread_list::filter_claude(&params, threads)
-                        }
-                        Err(error) => {
-                            tracing::warn!("could not list Claude Code sessions: {error}");
-                            Vec::new()
-                        }
-                    }
-                }
+                Some(claude) => thread_list::claude_threads(&claude, &params).await,
                 None => Vec::new(),
             };
             Ok(thread_list::merge_page(
@@ -440,25 +392,7 @@ impl AppShellBackend for HarnessBackend {
             .then(|| AppShellBackend::agent_trace_in_background(&self.codex, root, previous));
         async move {
             match (claude, codex) {
-                (Some(claude), _) => {
-                    let id = root.to_string();
-                    let opened = claude.host.read_thread(&id, claude.fallback_cwd()).await?;
-                    let mut thread = opened.thread;
-                    thread.turns = opened.turns;
-                    let subagents: Vec<Thread> = claude
-                        .host
-                        .subagent_threads(&id)
-                        .await
-                        .into_iter()
-                        .map(|subagent| {
-                            claude.remember(&subagent.thread.id);
-                            let mut thread = subagent.thread;
-                            thread.turns = subagent.turns;
-                            thread
-                        })
-                        .collect();
-                    Ok(super::agent_trace::claude_trace(&thread, &subagents))
-                }
+                (Some(claude), _) => claude.agent_trace(root).await,
                 (None, Some(codex)) => codex.await,
                 (None, None) => Ok(super::agent_trace::Trace::default()),
             }
@@ -469,36 +403,28 @@ impl AppShellBackend for HarnessBackend {
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<Thread>> + Send + 'static {
-        let claude = self
-            .is_claude(thread_id)
-            .then(|| self.claude.read(thread_id));
-        let codex = claude
-            .is_none()
-            .then(|| AppShellBackend::thread_read_full_in_background(&self.codex, thread_id));
-        either(claude, codex)
+        self.route(
+            thread_id,
+            move |claude| claude.read(thread_id),
+            move |codex| AppShellBackend::thread_read_full_in_background(codex, thread_id),
+        )
     }
 
     fn thread_rehydrate_in_background(
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<ThreadRehydration>> + Send + 'static {
-        let claude = self
-            .is_claude(thread_id)
-            .then(|| self.claude.read(thread_id));
-        let codex = claude
-            .is_none()
-            .then(|| AppShellBackend::thread_rehydrate_in_background(&self.codex, thread_id));
-        async move {
-            match (claude, codex) {
-                (Some(claude), _) => Ok(ThreadRehydration {
-                    thread: claude.await?,
+        self.route(
+            thread_id,
+            move |claude| async move {
+                Ok(ThreadRehydration {
+                    thread: claude.read(thread_id).await?,
                     timeline: None,
                     agent_history_task: None,
-                }),
-                (None, Some(codex)) => codex.await,
-                (None, None) => Err(eyre!("no harness owns this session")),
-            }
-        }
+                })
+            },
+            move |codex| AppShellBackend::thread_rehydrate_in_background(codex, thread_id),
+        )
     }
 
     fn account_rate_limits_in_background(
@@ -523,14 +449,11 @@ impl AppShellBackend for HarnessBackend {
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<Option<ThreadUsage>>> + Send + 'static {
-        let codex = (!self.is_claude(thread_id))
-            .then(|| AppShellBackend::thread_usage_in_background(&self.codex, thread_id));
-        async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => Ok(None),
-            }
-        }
+        self.route(
+            thread_id,
+            move |_| std::future::ready(Ok(None)),
+            move |codex| AppShellBackend::thread_usage_in_background(codex, thread_id),
+        )
     }
 
     async fn login_account(&mut self, params: LoginAccountParams) -> Result<LoginAccountResponse> {
@@ -573,32 +496,22 @@ impl AppShellBackend for HarnessBackend {
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<()>> + Send + 'static {
-        let claude = self.is_claude(thread_id).then(|| self.claude.host.clone());
-        let codex = claude
-            .is_none()
-            .then(|| AppShellBackend::thread_delete_in_background(&self.codex, thread_id));
-        async move {
-            match (claude, codex) {
-                (Some(host), _) => Ok(host.delete(&thread_id.to_string()).await?),
-                (None, Some(codex)) => codex.await,
-                (None, None) => Err(eyre!("no harness owns this session")),
-            }
-        }
+        self.route(
+            thread_id,
+            move |claude| async move { Ok(claude.host.delete(&thread_id.to_string()).await?) },
+            move |codex| AppShellBackend::thread_delete_in_background(codex, thread_id),
+        )
     }
 
     fn thread_descendant_count_in_background(
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<usize>> + Send + 'static {
-        let codex = (!self.is_claude(thread_id)).then(|| {
-            AppShellBackend::thread_descendant_count_in_background(&self.codex, thread_id)
-        });
-        async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => Ok(0),
-            }
-        }
+        self.route(
+            thread_id,
+            move |_| std::future::ready(Ok(0)),
+            move |codex| AppShellBackend::thread_descendant_count_in_background(codex, thread_id),
+        )
     }
 
     async fn thread_set_name(&mut self, thread_id: ThreadId, name: String) -> Result<()> {
@@ -610,17 +523,17 @@ impl AppShellBackend for HarnessBackend {
         thread_id: ThreadId,
         name: String,
     ) -> impl Future<Output = Result<()>> + Send + 'static {
-        let claude = self.is_claude(thread_id).then(|| self.claude.host.clone());
-        let codex = claude.is_none().then(|| {
-            AppShellBackend::thread_set_name_in_background(&self.codex, thread_id, name.clone())
-        });
-        async move {
-            match (claude, codex) {
-                (Some(host), _) => Ok(host.rename(&thread_id.to_string(), name).await?),
-                (None, Some(codex)) => codex.await,
-                (None, None) => Err(eyre!("no harness owns this session")),
-            }
-        }
+        let claude_name = name.clone();
+        self.route(
+            thread_id,
+            move |claude| async move {
+                Ok(claude
+                    .host
+                    .rename(&thread_id.to_string(), claude_name)
+                    .await?)
+            },
+            move |codex| AppShellBackend::thread_set_name_in_background(codex, thread_id, name),
+        )
     }
 
     async fn thread_goal_get(&mut self, thread_id: ThreadId) -> Result<ThreadGoalGetResponse> {
@@ -634,14 +547,11 @@ impl AppShellBackend for HarnessBackend {
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<ThreadGoalGetResponse>> + Send + 'static {
-        let codex = (!self.is_claude(thread_id))
-            .then(|| AppShellBackend::thread_goal_get_in_background(&self.codex, thread_id));
-        async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => Ok(ThreadGoalGetResponse { goal: None }),
-            }
-        }
+        self.route(
+            thread_id,
+            move |_| std::future::ready(Ok(ThreadGoalGetResponse { goal: None })),
+            move |codex| AppShellBackend::thread_goal_get_in_background(codex, thread_id),
+        )
     }
 
     async fn thread_goal_set(
@@ -668,15 +578,11 @@ impl AppShellBackend for HarnessBackend {
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<ThreadGoalSetResponse>> + Send + 'static {
-        let codex = (!self.is_claude(thread_id)).then(|| {
-            AppShellBackend::resume_usage_limited_goal_in_background(&self.codex, thread_id)
-        });
-        async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => Err(eyre!(CLAUDE_GOALS)),
-            }
-        }
+        self.route(
+            thread_id,
+            move |_| std::future::ready(Err(eyre!(CLAUDE_GOALS))),
+            move |codex| AppShellBackend::resume_usage_limited_goal_in_background(codex, thread_id),
+        )
     }
 
     async fn thread_goal_clear(&mut self, thread_id: ThreadId) -> Result<ThreadGoalClearResponse> {
@@ -829,22 +735,16 @@ impl AppShellBackend for HarnessBackend {
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<Vec<QueuedSubmission>>> + Send + 'static {
-        let claude = self.is_claude(thread_id).then(|| {
-            self.claude
-                .host
-                .queue_list(&thread_id.to_string())
-                .unwrap_or_default()
-        });
-        let codex = claude
-            .is_none()
-            .then(|| AppShellBackend::thread_queue_list_in_background(&self.codex, thread_id));
-        async move {
-            match (claude, codex) {
-                (Some(queued), _) => Ok(queued),
-                (None, Some(codex)) => codex.await,
-                (None, None) => Ok(Vec::new()),
-            }
-        }
+        self.route(
+            thread_id,
+            move |claude| {
+                std::future::ready(Ok(claude
+                    .host
+                    .queue_list(&thread_id.to_string())
+                    .unwrap_or_default()))
+            },
+            move |codex| AppShellBackend::thread_queue_list_in_background(codex, thread_id),
+        )
     }
 
     fn thread_queue_mutate_in_background(
@@ -852,30 +752,23 @@ impl AppShellBackend for HarnessBackend {
         thread_id: ThreadId,
         rpc: QueueRpc,
     ) -> impl Future<Output = Result<QueueRpcResponse>> + Send + 'static {
-        let claude = self
-            .is_claude(thread_id)
-            .then(|| self.claude.queue(thread_id, rpc.clone()));
-        let codex = claude.is_none().then(|| {
-            AppShellBackend::thread_queue_mutate_in_background(&self.codex, thread_id, rpc)
-        });
-        either(claude, codex)
+        let claude_rpc = rpc.clone();
+        self.route(
+            thread_id,
+            move |claude| claude.queue(thread_id, claude_rpc),
+            move |codex| AppShellBackend::thread_queue_mutate_in_background(codex, thread_id, rpc),
+        )
     }
 
     fn thread_compact_start_in_background(
         &self,
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<()>> + Send + 'static {
-        let claude = self.is_claude(thread_id).then(|| self.claude.host.clone());
-        let codex = claude
-            .is_none()
-            .then(|| AppShellBackend::thread_compact_start_in_background(&self.codex, thread_id));
-        async move {
-            match (claude, codex) {
-                (Some(host), _) => Ok(host.compact(&thread_id.to_string()).await?),
-                (None, Some(codex)) => codex.await,
-                (None, None) => Err(eyre!("no harness owns this session")),
-            }
-        }
+        self.route(
+            thread_id,
+            move |claude| async move { Ok(claude.host.compact(&thread_id.to_string()).await?) },
+            move |codex| AppShellBackend::thread_compact_start_in_background(codex, thread_id),
+        )
     }
 
     async fn turn_interrupt(

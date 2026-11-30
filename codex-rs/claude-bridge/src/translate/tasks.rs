@@ -46,7 +46,8 @@ pub struct BackgroundTask {
     pub backgrounded: bool,
     pub started_at_ms: i64,
     pub ended_at_ms: Option<i64>,
-    tool_use_id: Option<String>,
+    /// The tool call that started the task, if any.
+    pub tool_use_id: Option<String>,
 }
 
 /// A tool call whose work continues in the background.
@@ -192,13 +193,6 @@ impl Translator {
                 task.ended_at_ms.get_or_insert_with(super::now_ms);
             }
         }
-    }
-}
-
-impl BackgroundTask {
-    /// The tool call that started the task, if any.
-    pub fn tool_use_id(&self) -> Option<&str> {
-        self.tool_use_id.as_deref()
     }
 }
 
