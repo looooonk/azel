@@ -22,7 +22,12 @@ fn a_started_claude_session_shows_its_fixed_harness_and_permission_mode() {
     assert!(shell.harness_locked());
     insta::assert_snapshot!(
         "claude_session_toolbar",
-        render_shell(&shell, Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24))
+        render_shell(
+            &shell,
+            Rect::new(
+                /*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24
+            )
+        )
     );
 }
 
@@ -35,7 +40,12 @@ fn a_new_session_offers_both_harnesses() {
     shell.open_harness_picker();
     insta::assert_snapshot!(
         "harness_picker_menu",
-        render_shell(&shell, Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24))
+        render_shell(
+            &shell,
+            Rect::new(
+                /*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24
+            )
+        )
     );
 }
 
@@ -71,13 +81,22 @@ fn the_composer_border_names_what_claude_code_waits_on() {
     );
     insta::assert_snapshot!(
         "claude_session_waiting_on_background_work",
-        render_shell(&shell, Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24))
+        render_shell(
+            &shell,
+            Rect::new(
+                /*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24
+            )
+        )
     );
 }
 
 #[tokio::test]
 async fn the_session_list_marks_each_sessions_harness() {
-    let mut claude = thread_fixture(ThreadId::new(), Some("Claude Code review"), "check the diff");
+    let mut claude = thread_fixture(
+        ThreadId::new(),
+        Some("Claude Code review"),
+        "check the diff",
+    );
     claude.model_provider = azel_claude_bridge::CLAUDE_PROVIDER_ID.to_string();
     claude.recency_at = Some(1_900_000_200);
     let codex = thread_fixture(ThreadId::new(), Some("Codex refactor"), "split the module");
@@ -89,6 +108,11 @@ async fn the_session_list_marks_each_sessions_harness() {
     assert!(shell.session_list.shows_harnesses());
     insta::assert_snapshot!(
         "mixed_harness_session_list",
-        render_shell(&shell, Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24))
+        render_shell(
+            &shell,
+            Rect::new(
+                /*x*/ 0, /*y*/ 0, /*width*/ 120, /*height*/ 24
+            )
+        )
     );
 }
