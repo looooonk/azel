@@ -1,0 +1,48 @@
+name: claude code compatibility
+
+# Claude Code is closed source, so Azel cannot follow an upstream. Instead, this
+# checks the newest published release against the releases Azel has been tested
+# with (codex-rs/claude-code/src/version.rs). A failure means a new release needs
+# the live tests, fresh fixtures, and a bump of the tested release.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest-release:
+    name: Latest Claude Code release
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: codex-rs
+    env:
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582 # 1.95.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: codex-rs
+          shared-key: claude-code
+          save-if: false
+          cache-bin: false
+      - name: Install the latest Claude Code
+        run: |
+          npm install --global @anthropic-ai/claude-code
+          {
+            echo "### Claude Code under test"
+            echo
+            echo "\`$(claude --version)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the release against Azel's tested releases
+        # Probes only `--version` and `--help`; no sign-in is needed.
+        run: |
+          cargo test --locked -p azel-claude-code --test live -- \
+            --ignored --exact the_installed_release_is_tested

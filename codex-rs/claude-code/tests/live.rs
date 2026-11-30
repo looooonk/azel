@@ -207,6 +207,26 @@ async fn runs_resumes_and_forks_a_session() {
     forked.shutdown().await.expect("exit");
 }
 
+/// The compatibility workflow runs this weekly against the newest Claude Code,
+/// which needs no sign-in, so a new release is noticed before users hit it.
+#[tokio::test]
+#[ignore = "live: needs an installed Claude Code; signing in is not required"]
+async fn the_installed_release_is_tested() {
+    let binary = ClaudeCodeBinary::locate()
+        .await
+        .expect("Claude Code is installed");
+    let missing = binary.missing_flags().await.expect("help");
+
+    assert_eq!(
+        (binary.compatibility(), missing),
+        (Compatibility::Supported, Vec::new()),
+        "Claude Code {} is outside the tested releases {:?}; run the live tests against it, \
+         record fresh fixtures, and raise the tested release in version.rs",
+        binary.version(),
+        azel_claude_code::supported_versions(),
+    );
+}
+
 #[test]
 #[ignore = "live: reads the local Claude home"]
 fn indexes_the_local_claude_home() {

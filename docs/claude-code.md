@@ -44,6 +44,10 @@ starting a session.
 Azel also confirms that `claude --help` still lists every headless flag it
 uses, so a release that drops one fails clearly before a session starts.
 
+A weekly GitHub Actions workflow (`claude-code-compat.yml`) installs the newest
+Claude Code release and fails when it falls outside the tested range, so new
+releases are verified before Azel users run into them.
+
 To support a newer release:
 
 1. Install it and run the live tests (see the crate's documentation).
