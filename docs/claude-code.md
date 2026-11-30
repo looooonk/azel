@@ -31,9 +31,27 @@ OpenAI models in one workspace, each through its own harness and subscription.
 ## Supported Claude Code versions
 
 Claude Code is closed source, so there is no upstream to merge. Azel records the
-range of `claude` versions it has been tested against and checks the installed
-version before starting a session. The supported range is introduced with the
-backend crate.
+range of `claude` releases it has been tested against in
+`codex-rs/claude-code/src/version.rs` and checks the installed release before
+starting a session.
+
+| Release                   | Behavior                                                   |
+| ------------------------- | ---------------------------------------------------------- |
+| Older than 2.1.332        | Refused; update with `claude update`                       |
+| 2.1.332                   | Supported and tested                                       |
+| Newer than 2.1.332        | Allowed with a warning that the release is untested        |
+
+Azel also confirms that `claude --help` still lists every headless flag it
+uses, so a release that drops one fails clearly before a session starts.
+
+To support a newer release:
+
+1. Install it and run the live tests (see the crate's documentation).
+2. Record a fresh session into `codex-rs/claude-code/tests/fixtures/<version>/`,
+   sanitized of local paths and account details, and keep the fixture tests
+   passing against it.
+3. Raise the tested release in `version.rs`. Raise the minimum only when Azel
+   starts depending on behavior older releases lack.
 
 ## Feature parity
 
@@ -62,7 +80,7 @@ sign-in, and never collects or intermediates Claude credentials.
 
 ## Progress
 
-- [ ] Backend crate: binary discovery and supported-version checks
+- [x] Backend crate: binary discovery and supported-version checks
 - [ ] Headless stream-json protocol and session process
 - [ ] Read-only index of Claude Code sessions in `~/.claude`
 - [ ] TUI routing: harness selection, capability states, and the unified session list

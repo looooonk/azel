@@ -1,0 +1,23 @@
+//! Drives the separately installed Claude Code binary for Azel.
+//!
+//! Azel treats Claude Code as an external, versioned dependency: it runs the
+//! unmodified `claude` binary in headless mode and never reads Claude
+//! credentials. This crate owns everything that depends on that binary's
+//! command-line and wire contracts, so presentation code never has to.
+//!
+//! Claude Code is closed source and has no upstream Azel can merge. Instead,
+//! [`supported_versions`] records the releases this crate has been tested
+//! against, and [`ClaudeCodeBinary`] checks an installation against that range
+//! and against the flags headless sessions require before anything starts.
+
+mod binary;
+mod error;
+mod version;
+
+pub use binary::ClaudeCodeBinary;
+pub use binary::REQUIRED_FLAGS;
+pub use error::ClaudeCodeError;
+pub use version::ClaudeCodeVersion;
+pub use version::Compatibility;
+pub use version::SupportedVersions;
+pub use version::supported_versions;

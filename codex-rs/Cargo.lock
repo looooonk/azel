@@ -1188,6 +1188,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "azel-claude-code"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "dirs",
+ "pretty_assertions",
+ "semver",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "which 8.0.0",
+]
+
+[[package]]
 name = "backtrace"
 version = "0.3.76"
 source = "registry+https://github.com/rust-lang/crates.io-index"

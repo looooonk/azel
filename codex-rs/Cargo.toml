@@ -10,6 +10,7 @@ members = [
     "cloud-client",
     "bwrap",
     "build-info",
+    "claude-code",
     "ansi-escape",
     "attachment-store",
     "async-utils",
@@ -179,6 +180,9 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
+# Azel-owned crates
+azel-claude-code = { path = "claude-code" }
+
 # Internal
 codex-realtime-webrtc = { path = "realtime-webrtc" }
 app_test_support = { path = "app-server/tests/common" }
