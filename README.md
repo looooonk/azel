@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/azel-logo-dark-mode.png">
-  <img src=".github/assets/azel-logo.png" alt="Azel" width="240">
+  <img src=".github/assets/azel-logo.png" alt="Azel" width="320">
 </picture>
 
 ---
