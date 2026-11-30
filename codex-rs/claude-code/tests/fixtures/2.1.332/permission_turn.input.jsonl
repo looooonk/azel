@@ -1,0 +1,4 @@
+{"type": "control_request", "request_id": "init-1", "request": {"subtype": "initialize"}}
+{"type": "user", "message": {"role": "user", "content": "Use the Write tool to create notes.txt containing the word azel. Then reply with the single word: done."}, "parent_tool_use_id": null, "session_id": ""}
+{"type": "control_response", "response": {"subtype": "success", "request_id": "ed30911b-5c6f-4530-bcd7-19898b5c0c25", "response": {"behavior": "allow", "updatedInput": {"file_path": "/workspace/project/notes.txt", "content": "azel"}}}}
+{"type": "user", "message": {"role": "user", "content": "What is 2+2? Reply with only the number."}, "parent_tool_use_id": null, "session_id": ""}

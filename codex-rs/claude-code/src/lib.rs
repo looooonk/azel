@@ -12,6 +12,7 @@
 
 mod binary;
 mod error;
+pub mod protocol;
 mod version;
 
 pub use binary::ClaudeCodeBinary;
