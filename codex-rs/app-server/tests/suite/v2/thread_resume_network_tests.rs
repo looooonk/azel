@@ -317,7 +317,7 @@ allow_local_binding = true
         );
     }
     assert_eq!(std::fs::read_to_string(rules_path)?, standard_rules);
-    let rules = std::fs::read_to_string(codex_home.path().join("better-codex.exec-policy"))?;
+    let rules = std::fs::read_to_string(codex_home.path().join("azel.exec-policy"))?;
     assert!(
         rules.contains("network_rule(host=\"127.0.0.3\", protocol=\"http\", decision=\"allow\""),
         "{rules}"

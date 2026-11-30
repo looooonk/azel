@@ -20,7 +20,7 @@ expression: "render_shell(&shell, area)"
                                                   │▎  untracked 3
                                                   │▎branch feature/app-shell-dashboard
                                                   │▎profile workspace write
-                                                  │▎cwd /workspace/better-codex
+                                                  │▎cwd /workspace/azel
                                                   │▎roots none selected
                                                   │
                                                   │▎◆ TOKENS

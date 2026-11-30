@@ -34,7 +34,7 @@ impl Drop for BedrockFlow {
 impl BedrockFlow {
     pub(crate) fn new(client: AppServerRequestHandle) -> Self {
         // An unanswered discovery keeps this slot, bounding canceled and timed-out retries.
-        let request_id = RequestId::String("better-codex-bedrock-discover".to_string());
+        let request_id = RequestId::String("azel-bedrock-discover".to_string());
         let state = BedrockState::discovering(request_id.clone());
         let request_client = client.clone();
         let pending = tokio::spawn(async move {
@@ -176,7 +176,7 @@ impl BedrockFlow {
 
     pub(crate) fn render(&self, area: Rect, buffer: &mut Buffer) {
         if self.write_timed_out {
-            let text = "Amazon Bedrock setup timed out.\n\nThe credential write may still have completed. Exit and restart Better Codex to check the saved configuration.\n\nEsc or Ctrl+C to exit";
+            let text = "Amazon Bedrock setup timed out.\n\nThe credential write may still have completed. Exit and restart Azel to check the saved configuration.\n\nEsc or Ctrl+C to exit";
             Paragraph::new(textwrap::fill(text, usize::from(area.width.max(1))))
                 .render(area, buffer);
         } else {

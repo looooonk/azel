@@ -7,7 +7,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use semver::Version;
 use serde::Deserialize;
 
-const BETTER_CODEX_MANAGED_ENV_VAR: &str = "BETTER_CODEX_MANAGED";
+const AZEL_MANAGED_ENV_VAR: &str = "AZEL_MANAGED";
 const BIN_DIRNAME: &str = "bin";
 const CODE_MODE_HOST_EXECUTABLE_NAME: &str = if cfg!(windows) {
     "codex-code-mode-host.exe"
@@ -129,7 +129,7 @@ impl InstallContext {
                 Some(InstallMethod::Npm)
             } else if std::env::var_os("CODEX_MANAGED_BY_BUN").is_some() {
                 Some(InstallMethod::Bun)
-            } else if std::env::var_os(BETTER_CODEX_MANAGED_ENV_VAR).is_some() {
+            } else if std::env::var_os(AZEL_MANAGED_ENV_VAR).is_some() {
                 current_exe
                     .as_deref()
                     .and_then(standalone_install_method_from_package)

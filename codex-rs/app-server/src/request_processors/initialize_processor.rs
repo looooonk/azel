@@ -216,7 +216,7 @@ impl InitializeRequestProcessor {
         }
 
         let user_agent = format!(
-            "{} better-codex-private-config/1 better-codex/{}",
+            "{} azel-private-config/1 azel/{}",
             get_codex_user_agent(),
             env!("CARGO_PKG_VERSION")
         );

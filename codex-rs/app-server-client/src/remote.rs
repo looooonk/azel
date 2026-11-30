@@ -761,7 +761,7 @@ impl RemoteAppServerRequestHandle {
         if !self.private_settings && writes_settings {
             return Err(IoError::new(
                 ErrorKind::Unsupported,
-                "This server saves settings to the standard Codex configuration. Connect to an updated Better Codex server to save changes.",
+                "This server saves settings to the standard Codex configuration. Connect to an updated Azel server to save changes.",
             ));
         }
         let (response_tx, response_rx) = oneshot::channel();
@@ -959,7 +959,7 @@ where
                         JSONRPCMessage::Response(response) if response.id == initialize_request_id => {
                             metadata.private_settings = response.result.get("userAgent")
                                 .and_then(serde_json::Value::as_str)
-                                .is_some_and(|agent| agent.split_ascii_whitespace().any(|token| token == "better-codex-private-config/1"));
+                                .is_some_and(|agent| agent.split_ascii_whitespace().any(|token| token == "azel-private-config/1"));
                             metadata.server_version = response
                                 .result
                                 .get("userAgent")

@@ -150,7 +150,7 @@ impl ShellState {
             return;
         }
         let input = self.composer.submission_items(&prompt);
-        let client_user_message_id = format!("better-codex-queue-{}", uuid::Uuid::new_v4());
+        let client_user_message_id = format!("azel-queue-{}", uuid::Uuid::new_v4());
         if !self
             .composer
             .queue_current_message_with_client_id(client_user_message_id.clone())

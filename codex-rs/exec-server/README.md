@@ -238,8 +238,8 @@ Response:
 `environmentInfo` contains the same executor metadata returned by
 `environment/info`, so clients can use it without a second request.
 
-`executorVersion` identifies the upstream Codex executor contract supported by Better
-Codex, independently of its package release. `codex-exec-server --version` reports
+`executorVersion` identifies the upstream Codex executor contract supported by
+Azel, independently of its package release. `codex-exec-server --version` reports
 the fork package version; `providerId` retains the compiled build identity.
 
 The executor caches optional `providerId` at startup using

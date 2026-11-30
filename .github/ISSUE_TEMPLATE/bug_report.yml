@@ -1,17 +1,17 @@
 name: Bug report
-description: Tell us about a reproducible problem in Better Codex.
+description: Tell us about a reproducible problem in Azel.
 title: "[Bug]: "
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve Better Codex. Please remove secrets, tokens, and private source code from logs and screenshots.
+        Thanks for helping improve Azel. Please remove secrets, tokens, and private source code from logs and screenshots.
   - type: input
     id: version
     attributes:
-      label: Better Codex version
-      description: Run `better-codex --version` to find this.
-      placeholder: 0.1.0-alpha.34
+      label: Azel version
+      description: Run `azel --version` to find this.
+      placeholder: 0.1.0-alpha.1
     validations:
       required: true
   - type: dropdown
@@ -26,6 +26,23 @@ body:
         - Other
     validations:
       required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness
+      description: Which agent harness was the session using?
+      options:
+        - Codex
+        - Claude Code
+        - Not harness-specific
+    validations:
+      required: true
+  - type: input
+    id: claude-code-version
+    attributes:
+      label: Claude Code version
+      description: For Claude Code sessions, run `claude --version`.
+      placeholder: 2.1.332 (Claude Code)
   - type: input
     id: terminal
     attributes:
@@ -45,7 +62,7 @@ body:
       label: Steps to reproduce
       description: Give the smallest sequence that reliably triggers the issue.
       placeholder: |
-        1. Open Better Codex in...
+        1. Open Azel in...
         2. Select...
         3. Press...
     validations:

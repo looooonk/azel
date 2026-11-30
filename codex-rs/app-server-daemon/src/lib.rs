@@ -65,7 +65,7 @@ const DAEMON_PID_FILE_NAME: &str = "daemon.pid";
 const DAEMON_UPDATE_PID_FILE_NAME: &str = "daemon-updater.pid";
 const OPERATION_LOCK_FILE_NAME: &str = "daemon.lock";
 const SETTINGS_FILE_NAME: &str = "settings.json";
-const STATE_DIR_NAME: &str = "better-codex-daemon";
+const STATE_DIR_NAME: &str = "azel-daemon";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LifecycleCommand {
@@ -358,7 +358,7 @@ impl Daemon {
         let managed_codex_bin = managed_codex_bin(codex_home.as_path());
         // Old CLIs must not mistake a daemon-owned installation for their backend.
         let (pid_file, update_pid_file) =
-            if managed_codex_bin.starts_with(codex_home.as_path().join("packages/better-codex")) {
+            if managed_codex_bin.starts_with(codex_home.as_path().join("packages/azel")) {
                 (LEGACY_PID_FILE_NAME, LEGACY_UPDATE_PID_FILE_NAME)
             } else {
                 (DAEMON_PID_FILE_NAME, DAEMON_UPDATE_PID_FILE_NAME)
@@ -400,7 +400,7 @@ impl Daemon {
             .parent()
             .and_then(Path::parent)
             .context("daemon settings path has no Codex home")?;
-        let (pid, updater) = if managed_codex_bin.starts_with(home.join("packages/better-codex")) {
+        let (pid, updater) = if managed_codex_bin.starts_with(home.join("packages/azel")) {
             (LEGACY_PID_FILE_NAME, LEGACY_UPDATE_PID_FILE_NAME)
         } else {
             (DAEMON_PID_FILE_NAME, DAEMON_UPDATE_PID_FILE_NAME)
@@ -641,7 +641,7 @@ impl Daemon {
         }
         // All exits for busy, not-ready or superseded selections precede cleanup.
         // Keep the operation lock, and recheck readiness's selection under both locks.
-        if package_root.ends_with("better-codex-daemon")
+        if package_root.ends_with("azel-daemon")
             && let Ok(_install_lock) = install_lock::acquire_install_lock(package_root).await
             && let Ok(current_bin) = self.current_managed_codex_bin()
             && managed_install::resolved_managed_codex_bin(&current_bin)
@@ -1081,7 +1081,7 @@ impl Daemon {
 
         let managed_codex_path = self.managed_codex_bin.display();
         Err(anyhow!(
-            "daemon executable not found at {managed_codex_path}; repair the existing installation, or run `better-codex app-server daemon start` to install a missing daemon"
+            "daemon executable not found at {managed_codex_path}; repair the existing installation, or run `azel app-server daemon start` to install a missing daemon"
         ))
     }
 
@@ -1387,8 +1387,8 @@ mod tests {
     #[tokio::test]
     async fn waiting_lifecycle_command_uses_migrated_installation() {
         let home = TempDir::new().expect("home");
-        let state = home.path().join("better-codex-daemon");
-        let legacy = home.path().join("packages/better-codex/current");
+        let state = home.path().join("azel-daemon");
+        let legacy = home.path().join("packages/azel/current");
         std::fs::create_dir_all(&legacy).expect("legacy selection");
         let daemon = Daemon {
             log_diagnostics: false,
@@ -1407,7 +1407,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        std::fs::create_dir_all(home.path().join("packages/better-codex-daemon/current"))
+        std::fs::create_dir_all(home.path().join("packages/azel-daemon/current"))
             .expect("migrate selection");
         drop(lock);
         let output = stop.await.expect("stop");
@@ -1446,7 +1446,7 @@ mod tests {
     #[tokio::test]
     async fn stop_and_fresh_start_discard_pending_thread_restore() {
         let home = TempDir::new().expect("home");
-        let state = home.path().join("better-codex-daemon");
+        let state = home.path().join("azel-daemon");
         codex_uds::prepare_private_socket_directory(&state)
             .await
             .expect("private state directory");
@@ -1490,7 +1490,7 @@ mod tests {
     #[tokio::test]
     async fn managed_local_backend_counts_as_bootstrapped_without_updater() {
         let home = TempDir::new().expect("home");
-        let standalone = home.path().join("packages/better-codex");
+        let standalone = home.path().join("packages/azel");
         let local_bin = standalone.join("local-main/bin/codex");
         tokio::fs::create_dir_all(local_bin.parent().expect("bin parent"))
             .await
@@ -1499,12 +1499,10 @@ mod tests {
             .expect("local bin");
         std::os::unix::fs::symlink("local-main", standalone.join("current"))
             .expect("current local build");
-        let state = home.path().join("better-codex-daemon");
+        let state = home.path().join("azel-daemon");
         let daemon = Daemon {
             log_diagnostics: false,
-            socket_path: home
-                .path()
-                .join("better-codex-control/app-server-control.sock"),
+            socket_path: home.path().join("azel-control/app-server-control.sock"),
             pid_file: state.join("app-server.pid"),
             update_pid_file: state.join("app-server-updater.pid"),
             operation_lock_file: state.join("daemon.lock"),

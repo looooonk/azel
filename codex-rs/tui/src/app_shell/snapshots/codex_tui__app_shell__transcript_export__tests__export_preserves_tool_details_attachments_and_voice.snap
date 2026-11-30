@@ -3,7 +3,7 @@ source: tui/src/app_shell/transcript_export_tests.rs
 assertion_line: 139
 expression: "std::fs::read_to_string(path).unwrap()"
 ---
-# Better Codex conversation
+# Azel conversation
 
 ## You
 

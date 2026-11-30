@@ -73,8 +73,7 @@ impl Graphics {
     pub fn enable(&mut self) -> Result<(), String> {
         let support = crate::pets::detect_pet_image_support();
         let protocol = support.protocol().ok_or_else(|| {
-            "This terminal does not expose supported Kitty or Sixel graphics to Better Codex."
-                .to_owned()
+            "This terminal does not expose supported Kitty or Sixel graphics to Azel.".to_owned()
         })?;
         if !crate::terminal_probe::EQUATION_GRAPHICS_CONFIRMED
             .load(std::sync::atomic::Ordering::Relaxed)

@@ -19,7 +19,7 @@ expression: "render_shell(&shell, area)"
        │                                 │        │
        │ Grant permissions               │        │
        │ Working directory: /workspace/  │        │
-       │ better-codex                    │        │
+       │ azel                            │        │
        │ Requested permissions:          │        │
        │ { network: { enabled: true },   │        │
        │ fileSystem: null }              │        │

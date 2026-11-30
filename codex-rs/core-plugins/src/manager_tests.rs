@@ -3649,7 +3649,7 @@ async fn install_plugin_updates_config_with_relative_path_and_plugin_key() {
         }
     );
 
-    let config = fs::read_to_string(tmp.path().join("better-codex.toml")).unwrap();
+    let config = fs::read_to_string(tmp.path().join("azel.toml")).unwrap();
     assert!(config.contains(r#"[plugins."sample-plugin@debug"]"#));
     assert!(config.contains("enabled = true"));
 }
@@ -4083,7 +4083,7 @@ enabled = true
             .join("plugins/cache/debug/sample-plugin")
             .exists()
     );
-    let config = fs::read_to_string(tmp.path().join("better-codex.toml")).unwrap();
+    let config = fs::read_to_string(tmp.path().join("azel.toml")).unwrap();
     assert!(!config.contains(r#"[plugins."sample-plugin@debug"]"#));
 }
 

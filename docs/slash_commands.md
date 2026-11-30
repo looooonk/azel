@@ -31,7 +31,7 @@ For example, `/sett` and `/opt` both suggest `/config`. Typing `/settings` or
 | `/ps`, `/clean` | Inspect or stop background terminals |
 | `/statusline`, `/title`, `/pets` | Customize the status line, terminal title, or pet |
 | `/voice`, `/daybreak` | Manage voice or Daybreak access |
-| `/daemon`, `/exit` | Inspect the local background server or exit Better Codex |
+| `/daemon`, `/exit` | Inspect the local background server or exit Azel |
 
 Long command results open in a separate panel. Scroll with the arrow keys,
 Page Up, Page Down, Home, or End. Press y to copy the result or Esc to return to the composer.

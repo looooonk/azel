@@ -35,7 +35,7 @@ class ReleasePackageTest(unittest.TestCase):
             inputs.mkdir()
             codex = self.write_executable(
                 inputs / "codex",
-                "#!/bin/sh\nprintf 'better-codex 0.1.0-alpha.1\\n'\n",
+                "#!/bin/sh\nprintf 'azel 0.1.0-alpha.1\\n'\n",
             )
             host = self.write_executable(
                 inputs / "codex-code-mode-host",
@@ -84,14 +84,14 @@ class ReleasePackageTest(unittest.TestCase):
             self.assertEqual(self.digest(first), self.digest(second))
             with tarfile.open(first, "r:gz") as archive:
                 metadata = json.load(
-                    archive.extractfile("better-codex-package/codex-package.json")
+                    archive.extractfile("azel-package/codex-package.json")
                 )
                 self.assertEqual(
                     metadata,
                     {
                         "entrypoint": "bin/codex",
                         "layoutVersion": 1,
-                        "name": "better-codex",
+                        "name": "azel",
                         "variant": "codex",
                         "pathDir": "codex-path",
                         "resourcesDir": "codex-resources",
@@ -105,13 +105,13 @@ class ReleasePackageTest(unittest.TestCase):
                     if member.isfile() and stat.S_IMODE(member.mode) == 0o755
                 }
                 expected_modes = {
-                    "better-codex-package/bin/codex": 0o755,
-                    "better-codex-package/bin/codex-code-mode-host": 0o755,
-                    "better-codex-package/bin/codex-exec-server": 0o755,
-                    "better-codex-package/codex-path/rg": 0o755,
+                    "azel-package/bin/codex": 0o755,
+                    "azel-package/bin/codex-code-mode-host": 0o755,
+                    "azel-package/bin/codex-exec-server": 0o755,
+                    "azel-package/codex-path/rg": 0o755,
                 }
                 if "linux" in target:
-                    expected_modes["better-codex-package/codex-resources/bwrap"] = 0o755
+                    expected_modes["azel-package/codex-resources/bwrap"] = 0o755
                 self.assertEqual(executable_modes, expected_modes)
 
             home = root / "home"
@@ -124,9 +124,9 @@ class ReleasePackageTest(unittest.TestCase):
                 "CODEX_INSTALL_DEFER_SELECTION": "0",
                 "CODEX_INSTALL_IF_LATEST": "0",
                 "CODEX_INSTALL_IF_CURRENT": "0",
-                "BETTER_CODEX_ARCHIVE_PATH": str(first),
-                "BETTER_CODEX_INSTALL_ROOT": str(install_root),
-                "BETTER_CODEX_BIN_DIR": str(bin_dir),
+                "AZEL_ARCHIVE_PATH": str(first),
+                "AZEL_INSTALL_ROOT": str(install_root),
+                "AZEL_BIN_DIR": str(bin_dir),
             }
             subprocess.run(
                 ["sh", str(INSTALLER), "--version", "0.1.0-alpha.1"],
@@ -136,13 +136,11 @@ class ReleasePackageTest(unittest.TestCase):
 
             self.write_executable(
                 codex,
-                "#!/bin/sh\nprintf 'better-codex 0.1.0-alpha.2\\n'\n",
+                "#!/bin/sh\nprintf 'azel 0.1.0-alpha.2\\n'\n",
             )
             upgrade = root / "upgrade.tar.gz"
             build_archive(upgrade, "0.1.0-alpha.2")
-            upgrade_environment = environment | {
-                "BETTER_CODEX_ARCHIVE_PATH": str(upgrade)
-            }
+            upgrade_environment = environment | {"AZEL_ARCHIVE_PATH": str(upgrade)}
             subprocess.run(
                 ["sh", str(INSTALLER), "--version", "0.1.0-alpha.2"],
                 check=True,
@@ -150,11 +148,11 @@ class ReleasePackageTest(unittest.TestCase):
             )
 
             output = subprocess.check_output(
-                [bin_dir / "better-codex", "--version"],
+                [bin_dir / "azel", "--version"],
                 env=upgrade_environment,
                 text=True,
             )
-            self.assertEqual(output, "better-codex 0.1.0-alpha.2\n")
+            self.assertEqual(output, "azel 0.1.0-alpha.2\n")
             self.assertEqual(
                 subprocess.check_output(
                     [install_root / "current/bin/codex-exec-server", "--help"],

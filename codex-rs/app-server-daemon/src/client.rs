@@ -175,7 +175,7 @@ fn parse_version_from_user_agent(user_agent: &str) -> Result<String> {
     if let Some(version) = user_agent
         .split_whitespace()
         .rev()
-        .find_map(|product| product.strip_prefix("better-codex/"))
+        .find_map(|product| product.strip_prefix("azel/"))
     {
         anyhow::ensure!(!version.is_empty(), "app-server product omitted version");
         return Ok(version.to_string());
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn daemon_uses_package_identity_instead_of_protocol_compatibility_version() {
         assert_eq!(parse_version_from_user_agent(
-            "codex_cli_rs/0.160.0 (macOS; arm64) (codex_app_server_daemon; 0.1.0-alpha.15) better-codex/0.1.0-alpha.15",
+            "codex_cli_rs/0.160.0 (macOS; arm64) (codex_app_server_daemon; 0.1.0-alpha.15) azel/0.1.0-alpha.15",
         ).unwrap(), "0.1.0-alpha.15");
     }
 

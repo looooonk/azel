@@ -160,7 +160,7 @@ fn strict_config_is_not_supported_for_cloud_command() -> Result<()> {
         .assert()
         .failure()
         .stderr(contains(
-            "`--strict-config` is not supported for `better-codex cloud`",
+            "`--strict-config` is not supported for `azel cloud`",
         ));
 
     Ok(())
@@ -179,10 +179,10 @@ async fn features_enable_writes_feature_flag_to_config() -> Result<()> {
             .assert()
             .success()
             .stdout(contains(format!(
-                "Enabled feature `{feature}` in Better Codex settings."
+                "Enabled feature `{feature}` in Azel settings."
             )));
 
-        let config = std::fs::read_to_string(codex_home.path().join("better-codex.toml"))?;
+        let config = std::fs::read_to_string(codex_home.path().join("azel.toml"))?;
         assert_eq!(std::fs::read_to_string(&shared)?, original);
         assert!(config.contains("shared-model"));
         assert!(config.contains("[features]"));
@@ -200,11 +200,9 @@ async fn features_disable_writes_feature_flag_to_config() -> Result<()> {
     cmd.args(["features", "disable", "shell_tool"])
         .assert()
         .success()
-        .stdout(contains(
-            "Disabled feature `shell_tool` in Better Codex settings.",
-        ));
+        .stdout(contains("Disabled feature `shell_tool` in Azel settings."));
 
-    let config = std::fs::read_to_string(codex_home.path().join("better-codex.toml"))?;
+    let config = std::fs::read_to_string(codex_home.path().join("azel.toml"))?;
     assert!(config.contains("[features]"));
     assert!(config.contains("shell_tool = false"));
 
@@ -431,7 +429,7 @@ fn no_daemon_rejects_queue_and_explicit_remote_targets() -> Result<()> {
             .assert()
             .failure()
             .stderr(contains(expected));
-        assert!(!home.path().join("better-codex-daemon").exists());
+        assert!(!home.path().join("azel-daemon").exists());
     }
     Ok(())
 }

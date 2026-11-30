@@ -1,10 +1,11 @@
 # Repository guide
 
-Better Codex is a full-screen terminal application built on the Codex Rust
-backend. The most important maintenance boundary is between reusable agent and
+Azel is a full-screen terminal application over two agent harnesses: the Codex
+Rust backend in this workspace and the separately installed Claude Code binary.
+The most important maintenance boundary is between reusable agent and
 execution behavior and the application-specific TUI. New UI state should not
-leak into backend crates, and retained backend code should not dictate the
-fork's user experience.
+leak into backend crates, and neither harness should dictate Azel's user
+experience.
 
 ## Directory map
 
@@ -12,13 +13,13 @@ fork's user experience.
 | --------------------------------- | ------------------------------------------------------------------------------------- |
 | `codex-rs/tui`                    | Full-screen dashboard, session workspace, views, input, and TUI orchestration         |
 | `codex-rs/cli`                    | Command-line entry point and dispatch into the TUI, exec mode, servers, and utilities |
-| `codex-rs/core`                   | Retained agent runtime; avoid expanding it when a focused crate can own new behavior  |
+| `codex-rs/core`                   | Retained Codex agent runtime; avoid expanding it when a focused crate can own new behavior |
 | `codex-rs/app-server*`            | Public app-server protocol, transports, clients, daemon, and server implementation    |
 | `codex-rs/exec-server*`           | Connected execution-server protocol and implementation                                |
 | `codex-rs/protocol`               | Shared conversation and session protocol types                                        |
 | `sdk`                             | Retained Python and TypeScript integration surfaces                                   |
 | `scripts`                         | Local formatting, packaging, installation, and development helpers                    |
-| `.github`                         | Better Codex issue forms, release automation, and CI support                          |
+| `.github`                         | Azel issue forms, CI, release automation, and compatibility checks                    |
 | `bazel`, `patches`, `third_party` | Cross-platform builds and vendored dependency support                                 |
 
 Most Rust crates have narrower ownership than this table can show. Read the
@@ -26,28 +27,42 @@ nearest module and crate documentation before choosing a destination. Prefer a
 small public API and private implementation modules over adding convenience
 code to a central crate.
 
+## Ownership and upstreams
+
+Azel-owned code is `codex-rs/tui`, every `azel-*` crate, and the modules this
+fork added to upstream crates. Everything else under `codex-rs` comes from
+[openai/codex](https://github.com/openai/codex), which is the `upstream` remote.
+Merge upstream into `main` to pick up backend changes, and keep Azel's edits to
+upstream-owned files small so those merges stay cheap.
+
+Claude Code has no source upstream. Azel treats the `claude` binary as an
+external, versioned dependency and records the versions it supports; see
+[Claude Code in Azel](claude-code.md).
+
 ## Naming boundaries
 
-Published archives install a `better-codex` launcher. The Cargo workspace and
+Published archives install an `azel` launcher. The Cargo workspace and
 several internal binaries and crate names still use `codex` for compatibility
 with the retained backend. Do not mechanically rename internal identifiers or
 document `codex` as the user-facing executable unless a command is explicitly
-for development.
+for development. New Azel-owned crates use the `azel-` prefix.
 
 The Python and TypeScript packages retain their published OpenAI package names.
-They are compatibility surfaces, not the primary Better Codex distribution.
+They are compatibility surfaces, not the primary Azel distribution.
 
 ## Choosing where a change belongs
 
 - Put presentation, focus, key handling, and view state in `codex-rs/tui`.
 - Put reusable behavior in the narrowest existing backend crate that owns the
   concept. Introduce a focused crate before defaulting to `codex-rs/core`.
+- Put Claude Code process, protocol, and transcript handling in an `azel-*`
+  crate, never in the TUI or in upstream crates.
 - Make new app-server API changes in v2 and update its public documentation and
   generated fixtures in the same change.
 - Keep connected app-server and exec-server behavior portable across macOS and
   Linux unless the feature is explicitly platform-specific.
-- Keep release, installation, and top-level documentation centered on Better
-  Codex. Link upstream only for retained backend behavior that is not usefully
+- Keep release, installation, and top-level documentation centered on Azel.
+  Link upstream only for retained backend behavior that is not usefully
   duplicated here.
 
 ## Generated files

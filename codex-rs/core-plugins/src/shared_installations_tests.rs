@@ -5,7 +5,7 @@ fn preserves_shared_references_in_named_profiles_and_ignores_private_registratio
 -> io::Result<()> {
     let home = tempfile::tempdir()?;
     fs::write(
-        home.path().join("better-codex.toml"),
+        home.path().join("azel.toml"),
         "[plugins.'only@fork']\nenabled = true\n",
     )?;
     fs::write(

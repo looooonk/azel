@@ -162,7 +162,7 @@ impl PreparedWorktree {
             .reported_or_bound
             .store(true, Ordering::Relaxed);
         eyre!(
-            "{reason}. The checkout was kept at {:?}. Resume there with Better Codex, or remove it with `git worktree remove <checkout-path>` from the source repository after checking that no session uses it. Do not use --force.",
+            "{reason}. The checkout was kept at {:?}. Resume there with Azel, or remove it with `git worktree remove <checkout-path>` from the source repository after checking that no session uses it. Do not use --force.",
             self.checkout.root
         )
     }
@@ -174,7 +174,7 @@ impl Drop for WorktreeRecovery {
             #[allow(clippy::print_stderr)]
             {
                 eprintln!(
-                    "Worktree startup did not finish binding a session. The checkout was kept at {:?}. Resume there with Better Codex, or remove it with `git worktree remove <checkout-path>` from the source repository after checking that no session uses it. Do not use --force.",
+                    "Worktree startup did not finish binding a session. The checkout was kept at {:?}. Resume there with Azel, or remove it with `git worktree remove <checkout-path>` from the source repository after checking that no session uses it. Do not use --force.",
                     self.root
                 );
             }

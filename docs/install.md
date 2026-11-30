@@ -1,4 +1,4 @@
-# Installing and building Better Codex
+# Installing and building Azel
 
 ## System requirements
 
@@ -10,20 +10,28 @@
 
 ## Install a GitHub release
 
-The installer downloads the archive for the current CPU from the Better Codex
-GitHub releases page, verifies its SHA-256 checksum, and installs a
-`better-codex` launcher:
+Azel has not published a release yet; build from source below until it does.
+Once releases exist, the installer downloads the archive for the current CPU
+from the Azel GitHub releases page, verifies its SHA-256 checksum, and installs
+an `azel` launcher:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
 ```
 
 To install a specific version:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh \
-  | sh -s -- --version 0.1.0-alpha.34
+curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh \
+  | sh -s -- --version 0.1.0-alpha.1
 ```
+
+## Claude Code
+
+Claude Code support is optional and uses the official `claude` binary you
+install and sign in to yourself (`claude auth login`). Azel finds it on `PATH`
+and checks that its version is supported before using it. See
+[Claude Code in Azel](claude-code.md).
 
 ## Build from source
 
@@ -32,8 +40,8 @@ Linux development builds also require `bubblewrap`.
 
 ```bash
 # Clone the repository and enter the Cargo workspace.
-git clone https://github.com/looooonk/better-codex.git
-cd better-codex/codex-rs
+git clone https://github.com/looooonk/azel.git
+cd azel/codex-rs
 
 # Install the Rust toolchain, if necessary.
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
@@ -45,7 +53,7 @@ cargo install --locked just
 cargo install --locked dotslash
 cargo install --locked cargo-nextest
 
-# Build the internal Cargo binary used by Better Codex.
+# Build the internal Cargo binary used by Azel.
 just build --profile dev-small
 
 # Launch the development build with a sample prompt. The Cargo target remains
@@ -86,18 +94,18 @@ use more disk space.
 
 ## Tracing / verbose logging
 
-Better Codex is written in Rust, so it honors the `RUST_LOG` environment
+Azel is written in Rust, so it honors the `RUST_LOG` environment
 variable to configure its logging behavior.
 
 The TUI records diagnostics in bounded local stores by default. Set `log_dir`
 explicitly to enable a plaintext TUI log for a run:
 
 ```bash
-better-codex -c log_dir=./.codex-log
+azel -c log_dir=./.codex-log
 tail -F ./.codex-log/codex-tui.log
 ```
 
-The non-interactive mode (`better-codex exec`) defaults to `RUST_LOG=error`,
+The non-interactive mode (`azel exec`) defaults to `RUST_LOG=error`,
 but messages are printed inline, so there is no need to monitor a separate
 file.
 

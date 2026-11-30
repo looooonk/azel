@@ -217,7 +217,7 @@ fn legacy_timing_files_reproduce_their_original_rate_on_resume() {
     let elapsed = Duration::from_secs(10);
     let directory = home
         .path()
-        .join("better-codex/turn-timings")
+        .join("azel/turn-timings")
         .join(shell.thread_id.to_string());
     std::fs::create_dir_all(&directory).unwrap();
     // The legacy filename is the SHA-256 digest of the turn ID.

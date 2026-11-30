@@ -10,7 +10,7 @@ import tarfile
 def verify_packages(directory: Path, targets: list[str], version: str, commit: str) -> None:
     expected = set()
     for target in targets:
-        archive = directory / f"better-codex-package-{target}.tar.gz"
+        archive = directory / f"azel-package-{target}.tar.gz"
         checksum = directory / f"{archive.name}.sha256"
         expected.update((archive, checksum))
 
@@ -21,7 +21,7 @@ def verify_packages(directory: Path, targets: list[str], version: str, commit: s
 
         with tarfile.open(archive, "r|gz") as package:
             for member in package:
-                if member.name == "better-codex-package/codex-resources/voice/manifest.json":
+                if member.name == "azel-package/codex-resources/voice/manifest.json":
                     if not member.isfile():
                         raise ValueError(f"invalid manifest in {archive.name}")
                     with package.extractfile(member) as source:

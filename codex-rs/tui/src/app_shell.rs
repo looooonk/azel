@@ -1,4 +1,4 @@
-//! First-stage standalone TUI shell for the Better Codex fork.
+//! First-stage standalone TUI shell for the Azel fork.
 //!
 //! This intentionally avoids the inherited chat widget and owns a small app-like
 //! fullscreen surface that talks to Codex through the app-server harness.
@@ -1232,7 +1232,7 @@ impl ShellState {
             self.model_provider_id == "openai",
             self.daybreak_enabled,
         )?;
-        let client_user_message_id = format!("better-codex-turn-{}", uuid::Uuid::new_v4());
+        let client_user_message_id = format!("azel-turn-{}", uuid::Uuid::new_v4());
         Ok(AppShellTurnStart {
             cyber_access_program,
             thread_id: self.thread_id,
@@ -1331,7 +1331,7 @@ impl ShellState {
             AppShellTurnSteer {
                 thread_id: self.thread_id,
                 turn_id: turn_id.clone(),
-                client_user_message_id: format!("better-codex-steer-{}", uuid::Uuid::new_v4()),
+                client_user_message_id: format!("azel-steer-{}", uuid::Uuid::new_v4()),
                 items: items.clone(),
             },
             prompt.clone(),
@@ -1339,7 +1339,7 @@ impl ShellState {
             return Ok(());
         }
         let display_text = format_user_inputs(&items);
-        let client_user_message_id = format!("better-codex-steer-{}", uuid::Uuid::new_v4());
+        let client_user_message_id = format!("azel-steer-{}", uuid::Uuid::new_v4());
         app_server
             .turn_steer(AppShellTurnSteer {
                 thread_id: self.thread_id,
@@ -2039,7 +2039,7 @@ impl ShellState {
             .thread_name
             .clone()
             .unwrap_or_else(|| self.thread_id.to_string());
-        Some(format!("better-codex resume {thread}"))
+        Some(format!("azel resume {thread}"))
     }
 
     fn dashboard_focused(&self) -> bool {
@@ -2090,7 +2090,7 @@ impl ShellState {
             available_models: Vec::new(),
             permission_modes: permission_modes::PermissionMode::ALL.to_vec(),
             service_tier_features: codex_features::Features::with_defaults(),
-            cwd: "/workspace/better-codex".to_string(),
+            cwd: "/workspace/azel".to_string(),
             approval_policy: codex_app_server_protocol::AskForApproval::OnRequest,
             approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer::User,
             permission_profile: codex_protocol::models::PermissionProfile::workspace_write(),
@@ -2132,7 +2132,7 @@ impl ShellState {
                 std::env::temp_dir(),
             ),
             resume_cwd_runtime: ResumeCwdRuntime {
-                launch_cwd: std::path::PathBuf::from("/workspace/better-codex"),
+                launch_cwd: std::path::PathBuf::from("/workspace/azel"),
                 explicit_cwd: None,
                 uses_remote_workspace_or_environment: false,
                 daemon_update_available: false,
@@ -2209,9 +2209,7 @@ impl ShellState {
             tool_output: None,
             tool_review: None,
             preview: None,
-            diff_store: DiffStore::with_display_root(std::path::Path::new(
-                "/workspace/better-codex",
-            )),
+            diff_store: DiffStore::with_display_root(std::path::Path::new("/workspace/azel")),
             diff_view: None,
             agent_history_task: None,
             active_agent_thread_ids: HashSet::new(),
@@ -2436,7 +2434,7 @@ pub mod bench_support {
             available_models: Vec::new(),
             permission_modes: permission_modes::PermissionMode::ALL.to_vec(),
             service_tier_features: codex_features::Features::with_defaults(),
-            cwd: "/workspace/better-codex".to_string(),
+            cwd: "/workspace/azel".to_string(),
             approval_policy: codex_app_server_protocol::AskForApproval::OnRequest,
             approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer::User,
             permission_profile: codex_protocol::models::PermissionProfile::workspace_write(),
@@ -2478,7 +2476,7 @@ pub mod bench_support {
                 std::env::temp_dir(),
             ),
             resume_cwd_runtime: ResumeCwdRuntime {
-                launch_cwd: std::path::PathBuf::from("/workspace/better-codex"),
+                launch_cwd: std::path::PathBuf::from("/workspace/azel"),
                 explicit_cwd: None,
                 uses_remote_workspace_or_environment: false,
                 daemon_update_available: false,
@@ -2551,9 +2549,7 @@ pub mod bench_support {
             tool_output: None,
             tool_review: None,
             preview: None,
-            diff_store: DiffStore::with_display_root(std::path::Path::new(
-                "/workspace/better-codex",
-            )),
+            diff_store: DiffStore::with_display_root(std::path::Path::new("/workspace/azel")),
             diff_view: None,
             agent_history_task: None,
             active_agent_thread_ids: HashSet::new(),
@@ -2590,7 +2586,7 @@ pub mod bench_support {
             model_context_window: Some(200_000),
             thread_usage: None,
         };
-        shell.push_system("Better Codex app shell benchmark");
+        shell.push_system("Azel app shell benchmark");
         shell
     }
 

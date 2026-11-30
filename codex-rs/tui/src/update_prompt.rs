@@ -26,7 +26,7 @@ use ratatui::widgets::Clear;
 use ratatui::widgets::WidgetRef;
 use tokio_stream::StreamExt;
 
-const RELEASE_NOTES_URL: &str = "https://github.com/looooonk/better-codex/releases";
+const RELEASE_NOTES_URL: &str = "https://github.com/looooonk/azel/releases";
 
 pub(crate) enum UpdatePromptOutcome {
     Continue,
@@ -193,7 +193,7 @@ impl WidgetRef for &UpdatePromptScreen {
         let mut column = ColumnRenderable::new();
 
         let update_description = match self.update_action {
-            UpdateAction::StandaloneUnix => "Update now (runs the Better Codex installer)",
+            UpdateAction::StandaloneUnix => "Update now (runs the Azel installer)",
             UpdateAction::Daemon(_) => "Update the local background server",
         };
 

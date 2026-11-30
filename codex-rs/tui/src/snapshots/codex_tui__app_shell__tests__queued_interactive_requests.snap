@@ -22,7 +22,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 28,),)"
                │ ○ Deny and interrupt                                               │
                │                                                                    │
                │ Run command: cargo test -p codex-tui                               │
-               │ Working directory: /workspace/better-codex                         │
+               │ Working directory: /workspace/azel                                 │
                ╰────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │> Summarize the new shell architecture                                                            │

@@ -344,7 +344,7 @@ async fn execute_inner(
             crate::experimental_features::fetch(
                 client,
                 Some(parsed_thread_id),
-                "better-codex-features",
+                "azel-features",
                 tx,
             );
             let features = rx.await?.map_err(color_eyre::eyre::Error::msg)?;

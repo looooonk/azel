@@ -35,8 +35,7 @@ pub fn get_upgrade_version(config: &Config) -> Option<String> {
 }
 
 #[cfg(not(debug_assertions))]
-const LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/looooonk/better-codex/releases?per_page=1";
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/looooonk/azel/releases?per_page=1";
 
 #[derive(Deserialize, Debug, Clone)]
 struct ReleaseInfo {
@@ -150,7 +149,7 @@ fn parse_latest_github_release_version(response: &[u8]) -> anyhow::Result<String
     let latest_tag_name = releases
         .into_iter()
         .next()
-        .ok_or_else(|| anyhow::anyhow!("Better Codex has no published releases"))?
+        .ok_or_else(|| anyhow::anyhow!("Azel has no published releases"))?
         .tag_name;
     extract_version_from_latest_tag(&latest_tag_name)
 }

@@ -193,7 +193,7 @@ mod tests {
             outcome.removed_installed_root,
             Some(AbsolutePathBuf::try_from(installed_root.clone()).unwrap())
         );
-        let config = fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap();
+        let config = fs::read_to_string(codex_home.path().join("azel.toml")).unwrap();
         assert!(!config.contains("[marketplaces.debug]"));
         assert!(!installed_root.exists());
     }
@@ -304,7 +304,7 @@ mod tests {
             "marketplace `Debug` does not match configured marketplace `debug` exactly"
         );
         assert!(installed_root.exists());
-        let config = fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap();
+        let config = fs::read_to_string(codex_home.path().join("azel.toml")).unwrap();
         assert!(config.contains("[marketplaces.debug]"));
     }
 
@@ -372,7 +372,7 @@ mod tests {
             }
         );
         assert!(!installed_root.exists());
-        let config = fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap();
+        let config = fs::read_to_string(codex_home.path().join("azel.toml")).unwrap();
         assert!(!config.contains("[marketplaces.debug]"));
     }
 
@@ -401,7 +401,7 @@ marketplaces = { debug = { source_type = "git", source = "https://github.com/own
         assert_eq!(outcome.marketplace_name, "debug");
         assert_eq!(outcome.removed_installed_root, None);
         assert!(installed_root.exists());
-        let config = fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap();
+        let config = fs::read_to_string(codex_home.path().join("azel.toml")).unwrap();
         assert!(!config.contains("debug"));
     }
 }

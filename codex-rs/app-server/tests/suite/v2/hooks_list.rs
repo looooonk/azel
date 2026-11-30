@@ -1167,7 +1167,7 @@ async fn hooks_list_shows_plugin_hook_load_warnings() -> Result<()> {
 }
 
 #[test_case::test_case("config.toml"; "inherited")]
-#[test_case::test_case("better-codex.toml"; "private")]
+#[test_case::test_case("azel.toml"; "private")]
 #[tokio::test]
 async fn hooks_list_uses_each_cwds_effective_feature_enablement(project_file: &str) -> Result<()> {
     let codex_home = TempDir::new()?;
@@ -1349,7 +1349,7 @@ async fn hooks_list_uses_root_repo_hooks_for_linked_worktrees() -> Result<()> {
         timeout(DEFAULT_TIMEOUT, mcp.read_response(write_id)).await??;
 
     let private_repo_config =
-        AbsolutePathBuf::from_absolute_path(repo_root.join(".codex/better-codex.toml"))?;
+        AbsolutePathBuf::from_absolute_path(repo_root.join(".codex/azel.toml"))?;
     std::fs::copy(&repo_config_path, &private_repo_config)?;
     let list_id = mcp
         .send_hooks_list_request(HooksListParams {

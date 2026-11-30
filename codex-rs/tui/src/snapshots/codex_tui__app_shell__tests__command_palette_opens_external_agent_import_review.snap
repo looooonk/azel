@@ -18,7 +18,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 32,))"
               │                                                                      │
               │> [x] Settings (settings.json -> config.toml) - home                  │
               │      Import settings from Claude Code                                │
-              │  [x] Skills - better-codex                                           │
+              │  [x] Skills - azel                                                   │
               │      1 skill: review                                                 │
               │                                                                      │
               │↑↓ / j k move  Enter import  Space toggle  Esc cancel                 │

@@ -13,7 +13,7 @@ expression: "render_shell(&permissions_shell, area)"
        │                                 │        │ + New session  Ctrl+N
       ▸│ Grant permissions               │        │ loading sessions
        │ Working directory: /workspace/  │        │
-   The │ better-codex                    │ce.     │
+   The │ azel                            │ce.     │
        │ Requested permissions:          │        │
        │ { network: { enabled: true },   │        │
        │ fileSystem: { read: null,       │        │

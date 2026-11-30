@@ -1,37 +1,61 @@
-# Better Codex
+# Azel
 
-This repository is a fork of the open source Codex CLI codebase, but its goal is
-not to stay a drop-in clone of upstream. The project is being reshaped into a
-standalone terminal application built on top of Codex's Rust backend.
+Azel is a full-screen terminal application for two coding-agent harnesses:
 
-When making changes in this fork:
+- **Codex**: the Rust backend in this workspace, inherited from the open source
+  Codex CLI and driven through the app-server protocol.
+- **Claude Code**: Anthropic's official `claude` binary, installed and signed in
+  by the user and driven through its headless stream-json interface.
 
-- Treat the existing Codex CLI as backend infrastructure and reference material,
-  not as the target user experience. However, make sure to never modify Codex's
-  agent harness.
-- Preserve compatibility with sessions created by the Codex CLI and desktop
-  app. Read their existing records in place for display features. Keep any new
-  Better Codex display data separate from shared rollouts and databases.
+The repository began as a copy of Better Codex, a fork of the Codex CLI, and
+tracks `openai/codex` as its `upstream` remote. Azel aims for one consistent
+terminal experience across both harnesses, not a drop-in clone of either CLI.
+
+When making changes:
+
+- Treat the Codex CLI as backend infrastructure and reference material, not as
+  the target user experience. Never modify Codex's agent harness.
+- Treat Claude Code as an external, versioned dependency. Never modify, patch,
+  bundle, or redistribute the `claude` binary, and never reimplement its agent
+  loop or call Anthropic's API on its behalf. Drive it only through its headless
+  CLI (`claude -p` with stream-json input and output).
+- Never read, copy, store, or forward Claude credentials or session tokens,
+  including `~/.claude/.credentials.json`, Keychain entries, and
+  `~/.claude/sessions/*.key`. Sign-in happens only through `claude auth login`.
+  Spawn `claude` with the user's environment unchanged so its own authentication
+  selection applies.
+- Preserve compatibility with sessions created by the Codex CLI and app
+  (`~/.codex`) and by the Claude Code CLI and app (`~/.claude`). Read their
+  records in place for display features. Change a Claude session only through
+  the `claude` binary, never by editing its transcript files. Keep Azel's own
+  display data separate from both stores.
+- Azel's session list is the union of Codex and Claude Code sessions. When one
+  harness lacks a capability, keep the same layout and controls and show an
+  unavailable state instead of a different UI.
 - Optimize new work for a full-screen, app-like TUI in the spirit of OpenCode,
   btop, and other dense terminal applications.
-- Prefer new UI architecture over incremental patches to the upstream chat UI
-  when the desired behavior diverges materially.
 - Keep the backend boundaries clean: isolate reusable agent/session/execution
   logic from presentation code, and avoid adding UI concerns to backend crates.
-- Avoid preserving upstream release, CI, publishing, issue triage, and
-  repository-maintenance machinery unless it directly supports local development
-  of this fork.
-- Keep dependencies and tooling pragmatic. Add only what is needed for the new
-  TUI or the retained Codex backend, and remove inherited infrastructure when it
-  becomes noise.
-- README and top-level project docs should describe this fork's direction, not
-  upstream Codex distribution channels.
+- Keep `upstream` merges cheap. Put Azel functionality in Azel-owned crates and
+  modules instead of editing upstream-owned files, and keep unavoidable edits to
+  upstream files small and isolated. Do not split, reformat, or rename
+  upstream-owned code for style reasons alone.
+- Keep Azel's own release and CI workflows; do not restore upstream release,
+  publishing, issue triage, or repository-maintenance machinery.
+- Keep dependencies and tooling pragmatic. Add only what the TUI, the retained
+  Codex backend, or the Claude Code integration needs.
+- README and top-level project docs describe Azel, not upstream Codex or Claude
+  Code distribution channels.
+
+Azel-owned code is `codex-rs/tui` (its crate keeps the `codex-tui` name), every
+`azel-*` crate, and the modules this fork added to upstream crates. Everything
+else under `codex-rs` is upstream-owned.
 
 # Rust/codex-rs
 
 In the codex-rs folder where the rust code lives:
 
-- Crate names are prefixed with `codex-`. For example, the `core` folder's crate is named `codex-core`
+- Upstream crate names are prefixed with `codex-`. For example, the `core` folder's crate is named `codex-core`. New Azel-owned crates use the `azel-` prefix. Do not rename existing crates.
 - When using format! and you can inline variables into {}, always do that.
 - Install any commands the repo relies on (for example `just`, `rg`, or `cargo-insta`) if they aren't already available before running instructions here.
 - Never add or modify any code related to `CODEX_SANDBOX_NETWORK_DISABLED_ENV_VAR` or `CODEX_SANDBOX_ENV_VAR`.
@@ -58,7 +82,7 @@ In the codex-rs folder where the rust code lives:
 - When writing tests, prefer comparing the equality of entire objects over fields one by one.
 - Do not add tests for values that are statically defined.
 - Do not add negative tests for logic that was removed.
-- Do not add general product or user-facing documentation to the `docs/` folder. The official Codex documentation lives elsewhere. The exception is app-server API documentation, which is covered by the app-server guidance below.
+- Keep `docs/` focused on Azel's own user and contributor documentation. Link to upstream Codex or Claude Code documentation for retained backend behavior instead of copying it. App-server API documentation is covered by the app-server guidance below.
 - Prefer private modules and explicitly exported public crate API.
 - If you change `ConfigToml` or nested config types, run `just write-config-schema` to update `codex-rs/core/config.schema.json`.
 - When working with MCP tool calls, prefer using `codex-rs/codex-mcp/src/mcp_connection_manager.rs` to handle mutation of tools and tool calls. Aim to minimize the footprint of changes and leverage existing abstractions rather than plumbing code through multiple levels of function calls.
@@ -81,13 +105,16 @@ In the codex-rs folder where the rust code lives:
   - If a file exceeds roughly 800 LoC, add new functionality in a new module instead of extending
     the existing file unless there is a strong documented reason not to.
   - This rule applies especially to high-touch files that already attract unrelated changes, such
-    as `codex-rs/tui/src/app.rs`, `codex-rs/tui/src/bottom_pane/chat_composer.rs`,
-    `codex-rs/tui/src/bottom_pane/footer.rs`, `codex-rs/tui/src/chatwidget.rs`,
-    `codex-rs/tui/src/bottom_pane/mod.rs`, and similarly central orchestration modules.
+    as `codex-rs/tui/src/app_shell.rs`, `codex-rs/tui/src/app_shell/runtime.rs`,
+    `codex-rs/tui/src/app_shell/input_router.rs`, `codex-rs/tui/src/app_shell/backend.rs`,
+    `codex-rs/tui/src/app_shell/session_events.rs`, `codex-rs/tui/src/lib.rs`, and similarly
+    central orchestration modules.
   - When extracting code from a large module, move the related tests and module/type docs toward
     the new implementation so the invariants stay close to the code that owns them.
-  - Avoid adding new standalone methods to `codex-rs/tui/src/chatwidget.rs` unless the change is
-    trivial; prefer new modules/files and keep `chatwidget.rs` focused on orchestration.
+  - Avoid adding new standalone methods to `codex-rs/tui/src/app_shell.rs` unless the change is
+    trivial; add a feature module under `codex-rs/tui/src/app_shell/` with its own
+    `impl ShellState` block and keep `app_shell.rs` focused on shell state and orchestration.
+  - These limits apply to Azel-owned code. Upstream-owned files keep upstream's layout.
 - When running Rust commands (e.g. `just fix` or `just test`) be patient with the command and never try to kill them using the PID. Rust lock can make the execution slow, this is expected.
 
 Run `just fmt` (in the `codex-rs` directory) automatically after you have finished making code changes anywhere in this repository; do not ask for approval to run it. Additionally, run the tests:
@@ -347,6 +374,6 @@ closest `pyproject.toml`'s `requires-python` field to see what minimum runtime v
 
 Tests and features must support Linux and macOS unless a feature is explicitly OS-specific.
 
-Better Codex supports connected app-server and exec-server deployments across
+Azel supports connected app-server and exec-server deployments across
 Linux and macOS. See the `$remote-tests` skill for details about integration
 testing these configurations.

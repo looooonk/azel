@@ -3,12 +3,12 @@ source: tui/src/app_shell/startup.rs
 expression: terminal.backend().to_string()
 ---
 "                                                                                                    "
-" Better Codex                                                          Startup                      "
+" Azel                                                                  Startup                      "
 "                                                                                                    "
 "                                                                       workspace                    "
 " First run setup                                                       /workspace/project/crate     "
 "                                                                                                    "
-" Choose how Better Codex should treat this workspace.                  trust target                 "
+" Choose how Azel should treat this workspace.                          trust target                 "
 "                                                                       /workspace/project           "
 " Trusting a workspace enables project-local config, hooks, MCP                                      "
 " servers, and execution policies before the first thread starts.       selected Trust workspace     "

@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use tokio::process::Command;
 
-pub(super) const VIM_ACTION_ENV: &str = "BETTER_CODEX_VIM_ACTION";
-pub(super) const VIM_INPUT_ENV: &str = "BETTER_CODEX_VIM_INPUT";
+pub(super) const VIM_ACTION_ENV: &str = "AZEL_VIM_ACTION";
+pub(super) const VIM_INPUT_ENV: &str = "AZEL_VIM_INPUT";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct VimEditorCommand {

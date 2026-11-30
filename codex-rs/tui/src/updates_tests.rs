@@ -284,7 +284,7 @@ fn empty_release_response_reports_that_no_release_exists() {
         parse_latest_github_release_version(b"[]")
             .expect_err("empty release response should fail")
             .to_string(),
-        "Better Codex has no published releases"
+        "Azel has no published releases"
     );
 }
 

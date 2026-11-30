@@ -78,7 +78,7 @@ impl Overview {
         .areas(area);
         fill_rect(buffer, header, palette::dark());
         Paragraph::new(Line::from(vec![
-            "Better Codex".fg(palette::purple()).bold(),
+            "Azel".fg(palette::purple()).bold(),
             "   Agents overview".into(),
         ]))
         .render(pane_content_rect(header), buffer);

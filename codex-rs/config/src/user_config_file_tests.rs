@@ -7,9 +7,9 @@ fn first_write_forks_the_latest_base_or_profile_and_subsequent_edits_use_the_for
 {
     let home = tempfile::tempdir()?;
     for (source, target) in [
-        ("config.toml", "better-codex.toml"),
-        ("work.config.toml", "work.better-codex.toml"),
-        ("config.config.toml", "config.better-codex.toml"),
+        ("config.toml", "azel.toml"),
+        ("work.config.toml", "work.azel.toml"),
+        ("config.config.toml", "config.azel.toml"),
     ] {
         let shared = home.path().join(source);
         let private = home.path().join(target);
@@ -34,7 +34,7 @@ fn first_write_forks_the_latest_base_or_profile_and_subsequent_edits_use_the_for
 fn private_symlink_is_replaced_without_following_it_on_write() -> io::Result<()> {
     let home = tempfile::tempdir()?;
     let shared = home.path().join("config.toml");
-    let private = home.path().join("better-codex.toml");
+    let private = home.path().join("azel.toml");
     fs::write(&shared, "original")?;
     std::os::unix::fs::symlink(&shared, &private)?;
     let edit = UserConfigEdit::open(home.path(), &private)?;
@@ -49,7 +49,7 @@ fn private_symlink_is_replaced_without_following_it_on_write() -> io::Result<()>
 fn refuses_a_reverse_symlink_or_symlinked_lock_without_changing_codex_settings() -> io::Result<()> {
     let home = tempfile::tempdir()?;
     let official = home.path().join("config.toml");
-    let private = home.path().join("better-codex.toml");
+    let private = home.path().join("azel.toml");
     fs::write(&private, "original")?;
     std::os::unix::fs::symlink(&private, &official)?;
     assert!(UserConfigEdit::open(home.path(), &official).is_err());

@@ -1919,8 +1919,8 @@ async fn reload_user_config_layer_updates_base_and_selected_profile_layers(priva
     }
     let (base_to_update, profile_to_update) = if private {
         (
-            codex_home.join("better-codex.toml"),
-            codex_home.join("work.better-codex.toml"),
+            codex_home.join("azel.toml"),
+            codex_home.join("work.azel.toml"),
         )
     } else {
         (base_config_path.clone(), profile_config_path.clone())

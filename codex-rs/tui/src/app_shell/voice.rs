@@ -111,7 +111,7 @@ impl ShellState {
                 }
                 if !RealtimeWebrtcSession::is_supported() {
                     return Err(eyre!(
-                        "Voice needs a Better Codex installation with its native voice runtime."
+                        "Voice needs an Azel installation with its native voice runtime."
                     ));
                 }
                 let client = app_server

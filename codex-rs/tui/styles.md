@@ -1,6 +1,6 @@
-# Better Codex TUI style
+# Azel TUI style
 
-Better Codex supports themed chrome in the standalone app shell and its onboarding screens. Keep
+Azel supports themed chrome in the standalone app shell and its onboarding screens. Keep
 color values in `src/app_theme.rs`; components should consume semantic roles instead of embedding
 RGB values. Tokyo Night remains the default. Users can select `tokyo-night`, `gruvbox-dark`,
 `catppuccin-mocha`, or `monochrome` through `tui.app_theme`. This is a terminal-client preference

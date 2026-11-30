@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded, isolated live-model checks for a built Better Codex executable."""
+"""Bounded, isolated live-model checks for a built Azel executable."""
 
 import argparse
 import contextlib
@@ -68,7 +68,7 @@ class Rpc:
                 "initialize",
                 {
                     "clientInfo": {
-                        "name": "better_codex_live_parity",
+                        "name": "azel_live_parity",
                         "version": "1.0",
                     },
                     "capabilities": {"experimentalApi": True},

@@ -184,7 +184,7 @@ impl ShellState {
                     return true;
                 }
                 if !prepared.config.active_project.is_trusted() {
-                    self.show_command_report("Worktree", prepared.retained_error("The new worktree is not trusted; start Better Codex there to review its trust").to_string());
+                    self.show_command_report("Worktree", prepared.retained_error("The new worktree is not trusted; start Azel there to review its trust").to_string());
                     return true;
                 }
                 if pending.mode == WorktreeMode::Fork

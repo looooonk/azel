@@ -276,7 +276,7 @@ jobs:
           esac
           python3 .github/scripts/build-release-voice.py \
             "${RUNNER_TEMP}/bazel-module-archives" "${RUNNER_TEMP}/bazel-release-downloads"
-          output="${RUNNER_TEMP}/better-codex-voice"
+          output="${RUNNER_TEMP}/azel-voice"
           mkdir -p "$output"
           python3 third_party/voice/release_runtime.py stage \
             --target "$voice_target" \
@@ -289,7 +289,7 @@ jobs:
 
       - name: Bundle voice runtime
         shell: bash
-        run: tar -cf "${RUNNER_TEMP}/voice.tar" -C "${RUNNER_TEMP}/better-codex-voice" .
+        run: tar -cf "${RUNNER_TEMP}/voice.tar" -C "${RUNNER_TEMP}/azel-voice" .
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: voice-${{ inputs.target }}
@@ -323,9 +323,9 @@ jobs:
       - name: Extract build outputs
         shell: bash
         run: |
-          mkdir -p release-binaries "${RUNNER_TEMP}/better-codex-voice"
+          mkdir -p release-binaries "${RUNNER_TEMP}/azel-voice"
           tar -xf "${RUNNER_TEMP}/binaries.tar" -C release-binaries
-          tar -xf "${RUNNER_TEMP}/voice.tar" -C "${RUNNER_TEMP}/better-codex-voice"
+          tar -xf "${RUNNER_TEMP}/voice.tar" -C "${RUNNER_TEMP}/azel-voice"
       - name: Build release archive
         shell: bash
         env:
@@ -335,15 +335,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          asset="better-codex-package-${TARGET}.tar.gz"
+          asset="azel-package-${TARGET}.tar.gz"
           args=(
             --target "$TARGET"
             --version "$VERSION"
             --codex-bin "release-binaries/codex"
             --code-mode-host-bin "release-binaries/codex-code-mode-host"
             --exec-server-bin "release-binaries/codex-exec-server"
-            --voice-host-bin "${RUNNER_TEMP}/better-codex-voice/codex-voice-host"
-            --voice-runtime-dir "${RUNNER_TEMP}/better-codex-voice/runtime"
+            --voice-host-bin "${RUNNER_TEMP}/azel-voice/codex-voice-host"
+            --voice-runtime-dir "${RUNNER_TEMP}/azel-voice/runtime"
             --build-commit "$STABLE_GIT_COMMIT"
             --output "dist/${asset}"
           )
@@ -360,9 +360,9 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          smoke_dir="${RUNNER_TEMP}/better-codex-smoke"
+          smoke_dir="${RUNNER_TEMP}/azel-smoke"
           mkdir -p "$smoke_dir"
-          tar -xzf "dist/better-codex-package-${TARGET}.tar.gz" \
+          tar -xzf "dist/azel-package-${TARGET}.tar.gz" \
             -C "$smoke_dir" --strip-components 1
           "$smoke_dir/bin/codex" --version | grep -F "$VERSION"
           python3 "${GITHUB_WORKSPACE}/.github/scripts/smoke-code-mode-host.py" \

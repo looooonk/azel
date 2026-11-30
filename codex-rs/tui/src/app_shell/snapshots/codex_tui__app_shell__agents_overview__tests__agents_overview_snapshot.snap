@@ -1,17 +1,16 @@
 ---
 source: tui/src/app_shell/agents_overview_tests.rs
-assertion_line: 42
 expression: "lines.join(\"\\n\")"
 ---
 
- Better Codex   Agents overview
+ Azel   Agents overview
 
 
    Review upstream compatibility  [working]         Task details: Run interface tests
-   /workspace/better-codex                          Model: Unknown
+   /workspace/azel                                  Model: Unknown
                                                     Reasoning: Unknown
- > Run interface tests  [needs input]               Project: /workspace/better-codex
-   /workspace/better-codex                          Prompt: Review the current workspace
+ > Run interface tests  [needs input]               Project: /workspace/azel
+   /workspace/azel                                  Prompt: Review the current workspace
 
 
 

@@ -157,10 +157,7 @@ pub(super) async fn export(
     }
     let mut markdown = format!(
         "# {}\n\n",
-        thread
-            .name
-            .as_deref()
-            .unwrap_or("Better Codex conversation")
+        thread.name.as_deref().unwrap_or("Azel conversation")
     );
     if legacy {
         let thread = read_thread_history(client, thread_id).await?;

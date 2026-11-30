@@ -1623,7 +1623,7 @@ async fn logout_managed_bedrock_restores_default_account(
         }
     );
 
-    let config_path = codex_home.path().join("better-codex.toml");
+    let config_path = codex_home.path().join("azel.toml");
     let config = std::fs::read_to_string(&config_path)?
         .replace(
             "model_provider = \"amazon-bedrock\"",

@@ -8,7 +8,7 @@ fn row(id: &str, title: &str, status: &'static str) -> AgentRow {
             path: None,
         },
         title: title.to_string(),
-        cwd: "/workspace/better-codex".to_string(),
+        cwd: "/workspace/azel".to_string(),
         model: None,
         reasoning_effort: None,
         preview: "Review the current workspace".into(),

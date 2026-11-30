@@ -76,7 +76,7 @@ class VoicePackageTest(unittest.TestCase):
                 build_package(args)
                 self.assertEqual(args.output.read_bytes(), first)
                 with tarfile.open(args.output, "r:gz") as archive:
-                    prefix = "better-codex-package/"
+                    prefix = "azel-package/"
                     executor = archive.getmember(prefix + "bin/codex-exec-server")
                     self.assertEqual(executor.mode, 0o755)
                     self.assertEqual(

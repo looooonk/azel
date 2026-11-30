@@ -530,9 +530,8 @@ mod tests {
                 persist_remembered_cwd_selection(&config, selection).await,
                 None
             );
-            let persisted: toml::Value = toml::from_str(&std::fs::read_to_string(
-                temp_dir.path().join("better-codex.toml"),
-            )?)?;
+            let persisted: toml::Value =
+                toml::from_str(&std::fs::read_to_string(temp_dir.path().join("azel.toml"))?)?;
             assert_eq!(persisted["tui"]["resume_cwd"].as_str(), Some(expected_mode));
         }
 

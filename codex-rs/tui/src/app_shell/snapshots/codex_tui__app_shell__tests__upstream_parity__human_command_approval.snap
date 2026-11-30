@@ -12,8 +12,9 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 28))"
    turns.                                                   │ Recents
                                                             │ + New session  Ctrl+N
       ▸ Edited files                                        │ loading sessions
-         ╭ Approval required ─────────────────────╮         │
-   The ne│ Needs network access                   │         │
+                                                            │
+   The ne╭ Approval required ─────────────────────╮         │
+         │ Needs network access                   │         │
          │                                        │         │
          │ ○ Run once                             │         │
          │ ○ Deny                                 │         │
@@ -21,8 +22,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 28))"
          │                                        │         │
          │ Human approval required: Run command:  │         │
          │ cargo test -p codex-tui                │         │
-         │ Working directory: /workspace/better-  │         │
-         │ codex                                  │         │
+         │ Working directory: /workspace/azel     │         │
          ╰────────────────────────────────────────╯         │
 ╭──────────────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture                    ││

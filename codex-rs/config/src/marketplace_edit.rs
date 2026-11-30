@@ -194,10 +194,9 @@ mod tests {
 
         record_user_marketplace(codex_home.path(), "debug", &update).unwrap();
 
-        let config: toml::Value = toml::from_str(
-            &fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap(),
-        )
-        .unwrap();
+        let config: toml::Value =
+            toml::from_str(&fs::read_to_string(codex_home.path().join("azel.toml")).unwrap())
+                .unwrap();
         let marketplace = config
             .get("marketplaces")
             .and_then(|marketplaces| marketplaces.get("debug"))
@@ -233,10 +232,9 @@ mod tests {
         let removed = remove_user_marketplace(codex_home.path(), "debug").unwrap();
 
         assert!(removed);
-        let config: toml::Value = toml::from_str(
-            &fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap(),
-        )
-        .unwrap();
+        let config: toml::Value =
+            toml::from_str(&fs::read_to_string(codex_home.path().join("azel.toml")).unwrap())
+                .unwrap();
         let marketplaces = config
             .get("marketplaces")
             .and_then(toml::Value::as_table)
@@ -292,10 +290,9 @@ marketplaces = {
         let outcome = remove_user_marketplace_config(codex_home.path(), "debug").unwrap();
 
         assert_eq!(outcome, RemoveMarketplaceConfigOutcome::Removed);
-        let config: toml::Value = toml::from_str(
-            &fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap(),
-        )
-        .unwrap();
+        let config: toml::Value =
+            toml::from_str(&fs::read_to_string(codex_home.path().join("azel.toml")).unwrap())
+                .unwrap();
         let marketplaces = config
             .get("marketplaces")
             .and_then(toml::Value::as_table)

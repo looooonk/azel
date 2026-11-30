@@ -90,18 +90,16 @@ pub(super) fn validate_options(command: &Command, root: &ArgMatches) -> Result<(
         };
         let message = match arg.get_long() {
             Some("cd") if remote.is_none() => continue,
-            Some("cd") => "`better-codex queue` does not support `--cd` with `--remote`".to_string(),
+            Some("cd") => "`azel queue` does not support `--cd` with `--remote`".to_string(),
             // These flags already have dedicated diagnostics in the CLI and session startup.
             Some("worktree" | "no-daemon") => continue,
             Some("model") => {
-                "`better-codex queue` does not support `--model`; queued messages use the thread's model"
+                "`azel queue` does not support `--model`; queued messages use the thread's model"
                     .to_string()
             }
-            Some("image") => "`better-codex queue` does not support image attachments".to_string(),
-            Some(name) => format!("`better-codex queue` does not support `--{name}`"),
-            None => {
-                "`better-codex queue` does not accept a positional prompt; use `--message`".to_string()
-            }
+            Some("image") => "`azel queue` does not support image attachments".to_string(),
+            Some(name) => format!("`azel queue` does not support `--{name}`"),
+            None => "`azel queue` does not accept a positional prompt; use `--message`".to_string(),
         };
         return Err(clap::Error::raw(ErrorKind::ArgumentConflict, message));
     }
@@ -126,7 +124,7 @@ pub(crate) async fn run_queue_command(
     let cli =
         finalize_session_archive_interactive(interactive, root_config_overrides, config_overrides);
     if !cli.images.is_empty() {
-        anyhow::bail!("`better-codex queue` does not support image attachments");
+        anyhow::bail!("`azel queue` does not support image attachments");
     }
     if cli.config_overrides.raw_overrides.iter().any(|entry| {
         entry
@@ -134,7 +132,7 @@ pub(crate) async fn run_queue_command(
             .is_some_and(|(key, _)| key.trim() == "model")
     }) {
         anyhow::bail!(
-            "`better-codex queue` does not support a `model` config override; queued messages use the thread's model"
+            "`azel queue` does not support a `model` config override; queued messages use the thread's model"
         );
     }
     let explicit_remote_endpoint = resolve_remote_endpoint(

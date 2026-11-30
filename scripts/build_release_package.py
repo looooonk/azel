@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-PACKAGE_ROOT = "better-codex-package"
+PACKAGE_ROOT = "azel-package"
 RIPGREP_VERSION = "15.1.0"
 VERSION_PATTERN = re.compile(
     r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"
@@ -55,7 +55,7 @@ RIPGREP_RELEASES = {
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build a Better Codex release package")
+    parser = argparse.ArgumentParser(description="Build an Azel release package")
     parser.add_argument("--target", required=True, choices=sorted(RIPGREP_RELEASES))
     parser.add_argument("--version", required=True)
     parser.add_argument("--codex-bin", required=True, type=Path)
@@ -105,7 +105,7 @@ def read_ripgrep_release(target: str) -> tuple[bytes, dict[str, bytes]]:
             capture_output=True,
         ).stdout
     except subprocess.CalledProcessError:
-        with tempfile.TemporaryDirectory(prefix="better-codex-ripgrep-") as directory:
+        with tempfile.TemporaryDirectory(prefix="azel-ripgrep-") as directory:
             subprocess.run(
                 [
                     "gh",
@@ -204,7 +204,7 @@ def build_base_package(args: argparse.Namespace, *, compress: bool = True) -> No
 
     metadata = {
         "layoutVersion": 1,
-        "name": "better-codex",
+        "name": "azel",
         "version": args.version,
         "target": args.target,
         "entrypoint": "bin/codex",
@@ -290,7 +290,7 @@ def build_package(args: argparse.Namespace) -> None:
     sys.path.insert(0, str(REPOSITORY_ROOT / "third_party/voice"))
     from assemble_package import assemble
 
-    with tempfile.TemporaryDirectory(prefix="better-codex-package-") as directory:
+    with tempfile.TemporaryDirectory(prefix="azel-package-") as directory:
         staging = Path(directory)
         base_args = argparse.Namespace(**vars(args))
         base_args.output = staging / "base.tar"

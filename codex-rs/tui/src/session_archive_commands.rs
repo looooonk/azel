@@ -108,7 +108,7 @@ pub async fn run_session_queue_command(
             ));
         }
         return Err(eyre!(
-            "No shared server is available. Start better-codex app-server daemon start or use --remote before queuing a message."
+            "No shared server is available. Start azel app-server daemon start or use --remote before queuing a message."
         ));
     }
     let resolved =

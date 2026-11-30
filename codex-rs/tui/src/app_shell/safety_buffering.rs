@@ -448,7 +448,7 @@ impl ShellState {
 
         let mut params = submitted.params;
         params.thread_id = self.thread_id;
-        params.client_user_message_id = format!("better-codex-turn-{}", uuid::Uuid::new_v4());
+        params.client_user_message_id = format!("azel-turn-{}", uuid::Uuid::new_v4());
         params.model = faster_model.clone();
         params.cyber_access_program = match crate::daybreak::program_for_turn(
             &self.available_models,

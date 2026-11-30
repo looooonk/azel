@@ -72,7 +72,7 @@ fn forked_agent_thread() -> Thread {
         recency_at: Some(2),
         status: ThreadStatus::NotLoaded,
         path: None,
-        cwd: AbsolutePathBuf::from_absolute_path_checked("/workspace/better-codex")
+        cwd: AbsolutePathBuf::from_absolute_path_checked("/workspace/azel")
             .expect("absolute workspace path"),
         cli_version: "test".to_string(),
         source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
@@ -112,7 +112,7 @@ fn forked_agent_thread() -> Thread {
 
                         id: "command".to_string(),
                         command: "just test -p codex-tui".to_string(),
-                        cwd: LegacyAppPathString::from_path(Path::new("/workspace/better-codex")),
+                        cwd: LegacyAppPathString::from_path(Path::new("/workspace/azel")),
                         process_id: None,
                         source: CommandExecutionSource::Agent,
                         status: CommandExecutionStatus::Completed,

@@ -121,7 +121,7 @@ async fn daemon_compatibility_respects_policy_and_recovers_from_broken_servers()
                 };
                 let response = match request.method.as_str() {
                     "initialize" => json!({"id": request.id, "result": {
-                        "userAgent": format!("codex_cli_rs/{} {}", if scenario == "old protocol" { "0.1.0" } else { codex_build_info::CODEX_BACKEND_COMPAT_VERSION }, if scenario == "shared settings" { "" } else { "better-codex-private-config/1" })
+                        "userAgent": format!("codex_cli_rs/{} {}", if scenario == "old protocol" { "0.1.0" } else { codex_build_info::CODEX_BACKEND_COMPAT_VERSION }, if scenario == "shared settings" { "" } else { "azel-private-config/1" })
                     }}),
                     "config/read" => json!({"id": request.id, "result": {"config": {}, "layers": [{
                         "name": {"type": "legacyManagedConfigTomlFromFile"},
@@ -204,14 +204,11 @@ async fn unreachable_daemon_allows_an_independent_session() -> anyhow::Result<()
 fn independent_launch_options_are_preserved() {
     use clap::Parser;
     for (args, expected) in [
-        (vec!["better-codex"], None),
-        (vec!["better-codex", "--no-daemon"], Some("--no-daemon")),
-        (vec!["better-codex", "--oss"], Some("--oss")),
-        (vec!["better-codex", "--profile", "test"], Some("--profile")),
-        (
-            vec!["better-codex", "--strict-config"],
-            Some("--strict-config"),
-        ),
+        (vec!["azel"], None),
+        (vec!["azel", "--no-daemon"], Some("--no-daemon")),
+        (vec!["azel", "--oss"], Some("--oss")),
+        (vec!["azel", "--profile", "test"], Some("--profile")),
+        (vec!["azel", "--strict-config"], Some("--strict-config")),
     ] {
         let cli = Cli::parse_from(args);
         assert_eq!(

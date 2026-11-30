@@ -107,7 +107,7 @@ async fn export_orders_pages_and_never_replaces_an_existing_file() {
         assert_eq!(result.is_ok(), attempt == 0);
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "# Better Codex conversation\n\n## Assistant\n\nOld reply\n\n## Assistant\n\nNew reply\n\n"
+            "# Azel conversation\n\n## Assistant\n\nOld reply\n\n## Assistant\n\nNew reply\n\n"
         );
     }
 }
@@ -172,7 +172,7 @@ async fn older_server_export_uses_full_turn_history() {
     export(reader, ThreadId::new(), path.clone()).await.unwrap();
     assert_eq!(
         std::fs::read_to_string(path).unwrap(),
-        "# Better Codex conversation\n\n## Assistant\n\nLegacy reply\n\n"
+        "# Azel conversation\n\n## Assistant\n\nLegacy reply\n\n"
     );
 }
 

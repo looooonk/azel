@@ -228,7 +228,7 @@ jobs:
           gh release create "v${VERSION}" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "Better Codex ${VERSION}" \
+            --title "Azel ${VERSION}" \
             --generate-notes \
             --notes "Unsigned macOS preview: Gatekeeper may require approval in System Settings." \
             "${options[@]}"

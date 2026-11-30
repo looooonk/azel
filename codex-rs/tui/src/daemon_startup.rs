@@ -222,7 +222,7 @@ pub(super) async fn check(
             let response: serde_json::Value = client
                 .request_handle()
                 .request_typed(ClientRequest::ConfigRead {
-                    request_id: RequestId::String("better-codex-daemon-config".into()),
+                    request_id: RequestId::String("azel-daemon-config".into()),
                     params: ConfigReadParams {
                         include_layers: true,
                         cwd: Some(config.cwd.display().to_string()),

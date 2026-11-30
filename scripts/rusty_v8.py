@@ -126,7 +126,7 @@ def prepare(arguments: list[str]) -> dict[str, str]:
     if manifest not in trusted:
         raise ValueError(f"no audited sandboxed V8 prebuild for {target}")
     cache = (
-        Path(os.environ.get("BETTER_CODEX_V8_CACHE", ROOT / "codex-rs/target/rusty-v8"))
+        Path(os.environ.get("AZEL_V8_CACHE", ROOT / "codex-rs/target/rusty-v8"))
         / version
         / target
     )

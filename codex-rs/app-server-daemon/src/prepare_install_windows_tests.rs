@@ -36,9 +36,7 @@ async fn publishing_release_retries_transient_access_denied() {
 #[test]
 fn daemon_junction_can_be_created_retargeted_and_replaced_without_cli_links() {
     let home = tempfile::TempDir::new().unwrap();
-    let root = home
-        .path()
-        .join("home & 100% ready!/packages/better-codex-daemon");
+    let root = home.path().join("home & 100% ready!/packages/azel-daemon");
     for (version, native_denied) in [("first", true), ("second", false), ("third", true)] {
         let release = root.join("releases").join(version);
         std::fs::create_dir_all(&release).unwrap();
@@ -56,5 +54,5 @@ fn daemon_junction_can_be_created_retargeted_and_replaced_without_cli_links() {
             release.canonicalize().unwrap()
         );
     }
-    assert!(!root.with_file_name("better-codex").exists());
+    assert!(!root.with_file_name("azel").exists());
 }

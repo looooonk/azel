@@ -68,7 +68,7 @@ async fn elevated_local_tui_uses_embedded_without_starting_daemon() -> Result<()
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    ensure!(!home.path().join("better-codex-daemon").exists());
+    ensure!(!home.path().join("azel-daemon").exists());
     Ok(())
 }
 
@@ -183,9 +183,9 @@ async fn daemon_startup(command: &str) -> Result<()> {
         // A selected package with a stopped daemon avoids installing a release.
         let managed = home
             .path()
-            .join("packages/better-codex-daemon/current/bin")
+            .join("packages/azel-daemon/current/bin")
             .join(if cfg!(windows) { "codex.exe" } else { "codex" });
-        fs::create_dir_all(home.path().join("packages/better-codex-daemon/current/bin"))?;
+        fs::create_dir_all(home.path().join("packages/azel-daemon/current/bin"))?;
         // Hard links change the executable's ctime and invalidate Rosetta's translation cache.
         #[cfg(unix)]
         std::os::unix::fs::symlink(&codex, &managed)?;
@@ -193,14 +193,14 @@ async fn daemon_startup(command: &str) -> Result<()> {
         fs::hard_link(&codex, &managed)
             .or_else(|_| codex_utils_cargo_bin::copy_executable(&codex, &managed))?;
         if command != "restrictive-job" {
-            fs::create_dir(home.path().join("better-codex-daemon"))?;
+            fs::create_dir(home.path().join("azel-daemon"))?;
             fs::write(
-                home.path().join("better-codex-daemon/settings.json"),
+                home.path().join("azel-daemon/settings.json"),
                 r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
             )?;
         }
     }
-    let pid_file = home.path().join("better-codex-daemon/daemon.pid");
+    let pid_file = home.path().join("azel-daemon/daemon.pid");
     let result = async {
         let existing_daemon =
             if matches!(command, "bedrock-running" | "agents-no-daemon") || mismatch {
@@ -340,12 +340,12 @@ async fn daemon_startup(command: &str) -> Result<()> {
                         ensure!(Some(fs::read(&pid_file)?) == existing_daemon);
                     } else if command == "start" {
                         ensure!(text.contains("Connectedtothelocalbackgroundserver."));
-                        ensure!(home.path().join("better-codex-daemon/daemon.pid").exists());
+                        ensure!(home.path().join("azel-daemon/daemon.pid").exists());
                     } else if let Some(existing_daemon) = &existing_daemon {
                         ensure!(fs::read(&pid_file)? == *existing_daemon);
                     } else if elevated_launch {
-                        ensure!(!home.path().join("better-codex-daemon").exists());
-                        ensure!(!home.path().join("packages/better-codex-daemon").exists());
+                        ensure!(!home.path().join("azel-daemon").exists());
+                        ensure!(!home.path().join("packages/azel-daemon").exists());
                     } else if bedrock_onboarding || command == "restrictive-job" {
                         ensure!(!pid_file.exists());
                         if command == "restrictive-job" && !elevated {

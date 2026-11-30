@@ -170,7 +170,7 @@ model_provider = "localapi_ws"
 model_reasoning_effort = "medium"
 
 
-start Better Codex with `better-codex --profile localapi_ws`
+start Azel with `azel --profile localapi_ws`
 """)
     sys.stdout.flush()
 

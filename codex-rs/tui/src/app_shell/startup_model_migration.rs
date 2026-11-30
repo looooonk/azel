@@ -450,7 +450,7 @@ impl ModelMigrationOnboardingView<'_> {
             ])
             .split(area);
         fill_rect(buf, vertical[0], palette::dark());
-        Paragraph::new(Line::from("Better Codex".fg(palette::purple()).bold()))
+        Paragraph::new(Line::from("Azel".fg(palette::purple()).bold()))
             .style(pane_style(palette::dark()))
             .render(pane_content_rect(vertical[0]), buf);
 

@@ -470,7 +470,7 @@ async fn active_thread_revert_rehydrates_the_retained_projection_snapshot() {
 
             id: "current-command".to_string(),
             command: "cargo test".to_string(),
-            cwd: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/better-codex")),
+            cwd: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/azel")),
             process_id: None,
             source: CommandExecutionSource::Agent,
             status: CommandExecutionStatus::InProgress,
@@ -1699,9 +1699,9 @@ fn renders_workspace_roots_snapshot() {
     let mut shell = ShellState::snapshot_fixture();
     shell.dashboard_route = DashboardRoute::Status;
     shell.runtime_workspace_roots = vec![
-        AbsolutePathBuf::from_absolute_path_checked("/workspace/better-codex")
+        AbsolutePathBuf::from_absolute_path_checked("/workspace/azel")
             .expect("absolute path should be valid"),
-        AbsolutePathBuf::from_absolute_path_checked("/workspace/better-codex/codex-rs")
+        AbsolutePathBuf::from_absolute_path_checked("/workspace/azel/codex-rs")
             .expect("absolute path should be valid"),
         AbsolutePathBuf::from_absolute_path_checked("/tmp/codex-cache")
             .expect("absolute path should be valid"),
@@ -1744,7 +1744,7 @@ fn renders_home_relative_workspace_cwd_snapshot() {
     shell.cwd = dirs::home_dir()
         .expect("home directory should be available")
         .join("Projects")
-        .join("better-codex")
+        .join("azel")
         .display()
         .to_string();
     let area = Rect::new(
@@ -1753,7 +1753,7 @@ fn renders_home_relative_workspace_cwd_snapshot() {
 
     let rendered = render_shell(&shell, area);
 
-    assert!(rendered.contains("cwd ~/Projects/better-codex"));
+    assert!(rendered.contains("cwd ~/Projects/azel"));
     insta::assert_snapshot!(rendered);
 }
 
@@ -2045,7 +2045,7 @@ fn renders_markdown_transcript_snapshot() {
     shell.push_assistant(
         "# Result\n\
         - Render `assistant` text as markdown.\n\
-        - Preserve local links like [render.rs](/workspace/better-codex/codex-rs/tui/src/app_shell/render.rs:1).\n\
+        - Preserve local links like [render.rs](/workspace/azel/codex-rs/tui/src/app_shell/render.rs:1).\n\
         \n\
         ```rust\n\
         fn transcript() -> &'static str {\n\
@@ -2754,7 +2754,7 @@ async fn agent_log_loads_complete_history_beyond_inspector_caps() {
                         questions: None,
 
                         id: "full-log-git-action".to_string(),
-                        text: "::git-stage{cwd=\"/workspace/better-codex\"}".to_string(),
+                        text: "::git-stage{cwd=\"/workspace/azel\"}".to_string(),
                         phase: None,
                         memory_citation: None,
                     }),
@@ -3297,7 +3297,7 @@ async fn command_palette_opens_external_agent_import_review() {
 }
 
 #[tokio::test]
-async fn external_agent_import_unavailable_messages_name_better_codex() {
+async fn external_agent_import_unavailable_messages_name_azel() {
     let mut remote_shell = ShellState::snapshot_fixture();
     let mut remote_backend = RecordingBackend {
         remote_workspace: true,
@@ -3780,7 +3780,7 @@ fn external_agent_items() -> Vec<ExternalAgentConfigMigrationItem> {
         ExternalAgentConfigMigrationItem {
             item_type: ExternalAgentConfigMigrationItemType::Skills,
             description: "Import skills from Claude Code".to_string(),
-            cwd: Some(PathBuf::from("/repo/better-codex")),
+            cwd: Some(PathBuf::from("/repo/azel")),
             details: Some(MigrationDetails {
                 skills: vec![SkillMigration {
                     name: "review".to_string(),
@@ -5737,7 +5737,7 @@ fn new_shell_starts_with_sessions_hidden_regardless_of_legacy_route_state() {
         },
         ResumeCwdRuntime {
             daemon_update_available: false,
-            launch_cwd: std::path::PathBuf::from("/workspace/better-codex"),
+            launch_cwd: std::path::PathBuf::from("/workspace/azel"),
             explicit_cwd: None,
             uses_remote_workspace_or_environment: false,
         },
@@ -5786,18 +5786,18 @@ fn shell_render_uses_the_selected_app_theme() {
 }
 
 #[test]
-fn resume_hint_uses_public_better_codex_command() {
+fn resume_hint_uses_public_azel_command() {
     let mut shell = ShellState::snapshot_fixture();
 
     assert_eq!(
         shell.resume_hint(),
-        Some("better-codex resume stage-one".to_string())
+        Some("azel resume stage-one".to_string())
     );
 
     shell.thread_name = None;
     assert_eq!(
         shell.resume_hint(),
-        Some(format!("better-codex resume {}", shell.thread_id))
+        Some(format!("azel resume {}", shell.thread_id))
     );
 }
 
@@ -6220,7 +6220,7 @@ async fn safety_buffering_retry_preserves_steered_input_and_notices_queued_follo
             RecordedBackendCall::TurnStart {
                 thread_id: source_thread_id,
                 prompt: "Explain the request".to_string(),
-                cwd: PathBuf::from("/workspace/better-codex"),
+                cwd: PathBuf::from("/workspace/azel"),
                 model: "gpt-5-codex".to_string(),
                 effort: None,
                 collaboration_mode: None,
@@ -6238,7 +6238,7 @@ async fn safety_buffering_retry_preserves_steered_input_and_notices_queued_follo
             RecordedBackendCall::TurnStart {
                 thread_id: retry_thread_id,
                 prompt: "Explain the request\n\n\nAlso keep this clarification".to_string(),
-                cwd: PathBuf::from("/workspace/better-codex"),
+                cwd: PathBuf::from("/workspace/azel"),
                 model: "faster-model".to_string(),
                 effort: Some(ReasoningEffort::Low),
                 collaboration_mode: None,
@@ -6267,7 +6267,7 @@ async fn safety_buffering_retry_preserves_steered_input_and_notices_queued_follo
         retry_line
             .item_id
             .as_deref()
-            .is_some_and(|item_id| item_id.starts_with("better-codex-turn-"))
+            .is_some_and(|item_id| item_id.starts_with("azel-turn-"))
     );
     assert_eq!(
         retry_line.rewind_anchor,
@@ -7837,9 +7837,7 @@ fn renders_pending_approval_snapshot() {
     params.command_actions = Some(vec![codex_app_server_protocol::CommandAction::Read {
         command: "cat Cargo.toml".to_string(),
         name: "Cargo.toml".to_string(),
-        path: LegacyAppPathString::from_abs_path(&test_absolute_path(
-            "workspace/better-codex/Cargo.toml",
-        )),
+        path: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/azel/Cargo.toml")),
     }]);
     params.additional_permissions = Some(codex_app_server_protocol::AdditionalPermissionProfile {
         network: Some(AdditionalNetworkPermissions {
@@ -9095,9 +9093,7 @@ fn command_output_deltas_update_one_output_block() {
 
                 id: "exec-1".to_string(),
                 command: "cargo test".to_string(),
-                cwd: LegacyAppPathString::from_abs_path(&test_absolute_path(
-                    "workspace/better-codex",
-                )),
+                cwd: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/azel")),
                 process_id: None,
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
@@ -9482,9 +9478,7 @@ async fn clicking_running_output_opens_a_live_full_output_popup() {
 
                 id: "exec-live".to_string(),
                 command: "cargo test".to_string(),
-                cwd: LegacyAppPathString::from_abs_path(&test_absolute_path(
-                    "workspace/better-codex",
-                )),
+                cwd: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/azel")),
                 process_id: None,
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
@@ -9585,7 +9579,7 @@ async fn workspace_refresh_waits_until_active_turn_finishes() {
     assert_eq!(
         shell.workspace_git_status,
         Some(WorkspaceGitStatus {
-            git_root: Some(PathBuf::from("/workspace/better-codex")),
+            git_root: Some(PathBuf::from("/workspace/azel")),
             ..WorkspaceGitStatus::default()
         })
     );
@@ -9606,7 +9600,7 @@ async fn visible_workspace_poll_runs_during_an_active_turn() {
     assert_eq!(
         shell.workspace_git_status,
         Some(WorkspaceGitStatus {
-            git_root: Some(PathBuf::from("/workspace/better-codex")),
+            git_root: Some(PathBuf::from("/workspace/azel")),
             ..WorkspaceGitStatus::default()
         })
     );
@@ -10386,7 +10380,7 @@ fn tool_transcript_items_render_with_single_blank_row_gaps() {
 #[test]
 fn dashboard_uses_available_width_for_long_values() {
     let mut shell = ShellState::snapshot_fixture();
-    shell.cwd = "/workspace/better-codex/codex-rs/tui".to_string();
+    shell.cwd = "/workspace/azel/codex-rs/tui".to_string();
     shell.workspace_git_status = Some(WorkspaceGitStatus {
         git_root: None,
         branch: Some("feature/dashboard-width-budget".to_string()),
@@ -10404,7 +10398,7 @@ fn dashboard_uses_available_width_for_long_values() {
 
     let rendered = render_shell(&shell, area);
 
-    assert!(rendered.contains("/workspace/better-codex/codex-rs/tui"));
+    assert!(rendered.contains("/workspace/azel/codex-rs/tui"));
     assert!(rendered.contains("feature/dashboard-width-budget"));
     assert!(rendered.contains("exec just test -p codex-tui app_shell_tests"));
 }
@@ -10737,7 +10731,7 @@ async fn turn_submission_and_history_preserve_boundary_whitespace() {
         vec![RecordedBackendCall::TurnStart {
             thread_id: shell.thread_id,
             prompt: prompt.to_string(),
-            cwd: PathBuf::from("/workspace/better-codex"),
+            cwd: PathBuf::from("/workspace/azel"),
             model: "gpt-5-codex".to_string(),
             effort: None,
             collaboration_mode: None,
@@ -10792,7 +10786,7 @@ async fn live_opening_user_message_is_rendered_once_with_rewind_anchor() {
         .find(|line| line.kind == TranscriptKind::User)
         .and_then(|line| line.item_id.clone())
         .expect("optimistic user message should have a client id");
-    assert!(client_user_message_id.starts_with("better-codex-turn-"));
+    assert!(client_user_message_id.starts_with("azel-turn-"));
     shell.push_system("skills budget loaded");
     let opening_item = ThreadItem::untimed(ThreadItemPayload::UserMessage {
         id: "opening-user".to_string(),
@@ -10857,7 +10851,7 @@ async fn steered_message_is_rendered_once() {
     else {
         panic!("expected one turn steer call");
     };
-    assert!(client_user_message_id.starts_with("better-codex-steer-"));
+    assert!(client_user_message_id.starts_with("azel-steer-"));
     assert_eq!(
         calls,
         vec![RecordedBackendCall::TurnSteer {
@@ -13492,7 +13486,7 @@ fn command_approval_request() -> ServerRequest {
             network_approval_context: None,
             command: Some("cargo test -p codex-tui".to_string()),
             cwd: Some(LegacyAppPathString::from_abs_path(&test_absolute_path(
-                "workspace/better-codex",
+                "workspace/azel",
             ))),
             command_actions: None,
             additional_permissions: None,
@@ -13515,7 +13509,7 @@ fn permissions_approval_request() -> ServerRequest {
             item_id: "permissions-1".to_string(),
             environment_id: None,
             started_at_ms: 0,
-            cwd: test_absolute_path("workspace/better-codex").into(),
+            cwd: test_absolute_path("workspace/azel").into(),
             reason: Some("Need package registry access".to_string()),
             permissions: codex_app_server_protocol::RequestPermissionProfile {
                 network: Some(AdditionalNetworkPermissions {
@@ -13536,7 +13530,7 @@ fn file_change_approval_request() -> ServerRequest {
             item_id: "patch-1".to_string(),
             started_at_ms: 0,
             reason: Some("Update the dashboard layout".to_string()),
-            grant_root: Some(test_absolute_path("workspace/better-codex").to_path_buf()),
+            grant_root: Some(test_absolute_path("workspace/azel").to_path_buf()),
         },
     }
 }
@@ -13725,7 +13719,7 @@ fn command_execution_item(
 
         id: id.to_string(),
         command: "cargo test".to_string(),
-        cwd: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/better-codex")),
+        cwd: LegacyAppPathString::from_abs_path(&test_absolute_path("workspace/azel")),
         process_id: None,
         source: CommandExecutionSource::Agent,
         status,
@@ -14386,7 +14380,7 @@ async fn native_session_list_resume_and_fork_switch_shell_thread() {
     let runner = Arc::new(RecordingWorkspaceRunner::new(
         crate::workspace_command::WorkspaceCommandOutput {
             exit_code: 0,
-            stdout: "@@better-codex-git-root /workspace/better-codex\n# branch.head hydrated\n@@better-codex-git-counts 1 0 1 0 0\n".to_string(),
+            stdout: "@@azel-git-root /workspace/azel\n# branch.head hydrated\n@@azel-git-counts 1 0 1 0 0\n".to_string(),
             stderr: String::new(),
         },
     ));
@@ -14479,7 +14473,7 @@ async fn native_session_list_resume_and_fork_switch_shell_thread() {
     assert_eq!(
         shell.workspace_git_status,
         Some(WorkspaceGitStatus {
-            git_root: Some(PathBuf::from("/workspace/better-codex")),
+            git_root: Some(PathBuf::from("/workspace/azel")),
             branch: Some("hydrated".to_string()),
             changes: workspace::WorkspaceChangeSummary {
                 paths: 1,
@@ -14501,11 +14495,11 @@ async fn native_session_list_resume_and_fork_switch_shell_thread() {
                     "-c".to_string(),
                     workspace::GIT_STATUS_SCRIPT.to_string(),
                     workspace::GIT_STATUS_ARG0.to_string(),
-                    "/workspace/better-codex".to_string(),
+                    "/workspace/azel".to_string(),
                     "/workspace".to_string(),
                     "/".to_string(),
                 ],
-                PathBuf::from("/workspace/better-codex"),
+                PathBuf::from("/workspace/azel"),
             ),
             (
                 vec![
@@ -14513,11 +14507,11 @@ async fn native_session_list_resume_and_fork_switch_shell_thread() {
                     "-c".to_string(),
                     workspace::GIT_STATUS_SCRIPT.to_string(),
                     workspace::GIT_STATUS_ARG0.to_string(),
-                    "/workspace/better-codex".to_string(),
+                    "/workspace/azel".to_string(),
                     "/workspace".to_string(),
                     "/".to_string(),
                 ],
-                PathBuf::from("/workspace/better-codex"),
+                PathBuf::from("/workspace/azel"),
             ),
         ]
     );
@@ -14534,7 +14528,7 @@ async fn session_switch_hydration_is_nonblocking_and_preserves_newer_state() {
     let (runner, gate) =
         RecordingWorkspaceRunner::blocked(crate::workspace_command::WorkspaceCommandOutput {
             exit_code: 0,
-            stdout: "@@better-codex-git-root /workspace/better-codex\n# branch.head stale\n@@better-codex-git-counts 1 0 1 0 0\n".to_string(),
+            stdout: "@@azel-git-root /workspace/azel\n# branch.head stale\n@@azel-git-counts 1 0 1 0 0\n".to_string(),
             stderr: String::new(),
         });
     shell.workspace_command_runner = Some(Arc::new(runner));
@@ -14585,14 +14579,14 @@ async fn session_switch_hydration_is_nonblocking_and_preserves_newer_state() {
     let fresh_runner =
         RecordingWorkspaceRunner::new(crate::workspace_command::WorkspaceCommandOutput {
             exit_code: 0,
-            stdout: "@@better-codex-git-root /workspace/better-codex\n# branch.head fresh\n@@better-codex-git-counts 1 0 0 0 1\n".to_string(),
+            stdout: "@@azel-git-root /workspace/azel\n# branch.head fresh\n@@azel-git-counts 1 0 0 0 1\n".to_string(),
             stderr: String::new(),
         });
     shell.refresh_workspace_status(&fresh_runner).await;
     assert_eq!(
         shell.workspace_git_status,
         Some(WorkspaceGitStatus {
-            git_root: Some(PathBuf::from("/workspace/better-codex")),
+            git_root: Some(PathBuf::from("/workspace/azel")),
             branch: Some("fresh".to_string()),
             changes: workspace::WorkspaceChangeSummary {
                 paths: 1,
@@ -14611,7 +14605,7 @@ async fn initial_hydration_applies_fast_lookups_while_workspace_is_still_loading
     let (runner, gate) =
         RecordingWorkspaceRunner::blocked(crate::workspace_command::WorkspaceCommandOutput {
             exit_code: 0,
-            stdout: "@@better-codex-git-root /workspace/better-codex\n# branch.head startup\n@@better-codex-git-counts 0 0 0 0 0\n".to_string(),
+            stdout: "@@azel-git-root /workspace/azel\n# branch.head startup\n@@azel-git-counts 0 0 0 0 0\n".to_string(),
             stderr: String::new(),
         });
     shell.workspace_command_runner = Some(Arc::new(runner));
@@ -14677,7 +14671,7 @@ async fn initial_hydration_applies_fast_lookups_while_workspace_is_still_loading
     assert_eq!(
         shell.workspace_git_status,
         Some(WorkspaceGitStatus {
-            git_root: Some(PathBuf::from("/workspace/better-codex")),
+            git_root: Some(PathBuf::from("/workspace/azel")),
             branch: Some("startup".to_string()),
             changes: workspace::WorkspaceChangeSummary::default(),
         })
@@ -15160,7 +15154,7 @@ async fn session_hydration_times_out_stalled_workspace_lookup() {
     let (runner, _gate) =
         RecordingWorkspaceRunner::blocked(crate::workspace_command::WorkspaceCommandOutput {
             exit_code: 0,
-            stdout: "@@better-codex-git-root /workspace/better-codex\n# branch.head never\n@@better-codex-git-counts 0 0 0 0 0\n".to_string(),
+            stdout: "@@azel-git-root /workspace/azel\n# branch.head never\n@@azel-git-counts 0 0 0 0 0\n".to_string(),
             stderr: String::new(),
         });
     shell.workspace_command_runner = Some(Arc::new(runner));
@@ -15445,7 +15439,7 @@ async fn native_settings_integrations_refresh_mcp_and_plugins() {
                 thread_id: Some(shell.thread_id.to_string()),
             },
             RecordedBackendCall::PluginList {
-                cwd: Some(vec![test_absolute_path("workspace/better-codex")]),
+                cwd: Some(vec![test_absolute_path("workspace/azel")]),
                 marketplace_kinds: None,
             },
         ]
@@ -16136,7 +16130,7 @@ async fn composer_model_switch_resets_unsupported_runtime_options() {
             RecordedBackendCall::TurnStart {
                 thread_id: shell.thread_id,
                 prompt: "Use current settings".to_string(),
-                cwd: PathBuf::from("/workspace/better-codex"),
+                cwd: PathBuf::from("/workspace/azel"),
                 model: "gpt-5.6-luna".to_string(),
                 effort: Some(ReasoningEffort::Medium),
                 collaboration_mode: Some(CollaborationMode {
@@ -18104,7 +18098,8 @@ impl crate::workspace_command::WorkspaceCommandExecutor for NoopWorkspaceRunner 
         Box::pin(async {
             Ok(crate::workspace_command::WorkspaceCommandOutput {
                 exit_code: 0,
-                stdout: "@@better-codex-git-root /workspace/better-codex\n@@better-codex-git-counts 0 0 0 0 0\n".to_string(),
+                stdout: "@@azel-git-root /workspace/azel\n@@azel-git-counts 0 0 0 0 0\n"
+                    .to_string(),
                 stderr: String::new(),
             })
         })
@@ -18142,8 +18137,8 @@ fn started_thread(
             approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer::User,
             permission_profile: codex_protocol::models::PermissionProfile::workspace_write(),
             active_permission_profile: None,
-            cwd: test_absolute_path("workspace/better-codex"),
-            runtime_workspace_roots: vec![test_absolute_path("workspace/better-codex")],
+            cwd: test_absolute_path("workspace/azel"),
+            runtime_workspace_roots: vec![test_absolute_path("workspace/azel")],
             instruction_source_paths: Vec::new(),
             reasoning_effort: None,
             collaboration_mode: None,
@@ -18191,7 +18186,7 @@ fn thread_fixture(
         recency_at: Some(1_900_000_100),
         status: ThreadStatus::NotLoaded,
         path: None,
-        cwd: test_absolute_path("workspace/better-codex"),
+        cwd: test_absolute_path("workspace/azel"),
         cli_version: "0.0.0-test".to_string(),
         source: SessionSource::Cli,
         thread_source: None,

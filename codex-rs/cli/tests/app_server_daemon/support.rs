@@ -30,7 +30,7 @@ impl TestDaemon {
         } else {
             format!("{}-unknown-linux-musl", std::env::consts::ARCH)
         };
-        let standalone = home.path().join("packages/better-codex");
+        let standalone = home.path().join("packages/azel");
         let release_name = format!("{}-{target}", env!("CARGO_PKG_VERSION"));
         let managed = standalone
             .join("releases")
@@ -62,7 +62,7 @@ impl TestDaemon {
             standalone.join("current"),
         )?;
         // Model a daemon that was previously launched and is currently stopped.
-        let state = home.path().join("better-codex-daemon");
+        let state = home.path().join("azel-daemon");
         std::fs::create_dir(&state)?;
         std::fs::write(state.join("app-server.stderr.log"), b"")?;
         Ok(Self {
@@ -92,7 +92,7 @@ impl TestDaemon {
     }
 
     pub(super) fn pid(&self, name: &str) -> Result<u32> {
-        let record = std::fs::read(self.home.path().join("better-codex-daemon").join(name))
+        let record = std::fs::read(self.home.path().join("azel-daemon").join(name))
             .with_context(|| format!("failed to read {name}"))?;
         Ok(serde_json::from_slice::<Value>(&record)?["pid"]
             .as_u64()

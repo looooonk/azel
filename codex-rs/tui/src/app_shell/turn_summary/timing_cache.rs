@@ -36,7 +36,7 @@ pub(super) fn model_time(
     // Remote servers can use arbitrary turn IDs. Keep them out of filesystem paths.
     let key = Sha256::digest(turn_id.as_bytes());
     let path = codex_home
-        .join("better-codex")
+        .join("azel")
         .join("turn-timings")
         .join(thread_id.to_string())
         .join(format!("{key:x}.json"));

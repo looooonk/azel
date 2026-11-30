@@ -3,12 +3,12 @@ source: tui/src/app_shell/startup_model_migration_tests.rs
 expression: terminal.backend().to_string()
 ---
 "                                                                                                    "
-" Better Codex                                                          Startup                      "
+" Azel                                                                  Startup                      "
 "                                                                                                    "
 "                                                                       current model                "
 " Model migration                                                       gpt-5.1-codex-max            "
 "                                                                                                    "
-" Better Codex just got an upgrade. Introducing GPT-5.2 Codex Max.      recommended model            "
+" Azel just got an upgrade. Introducing GPT-5.2 Codex Max.              recommended model            "
 "                                                                       gpt-5.2-codex-max            "
 " We recommend switching from gpt-5.1-codex-max to gpt-5.2-codex-max.                                "
 "                                                                       display name                 "

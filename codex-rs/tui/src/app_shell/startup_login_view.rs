@@ -90,7 +90,7 @@ pub(super) fn login_lines(state: &LoginOnboardingState, width: usize) -> Vec<Lin
                 .underlined()
                 .into(),
             "".into(),
-            "Only continue if you started this login in Better Codex."
+            "Only continue if you started this login in Azel."
                 .dim()
                 .into(),
             "Enter open link   L copy link   C copy code   Esc cancel and exit"

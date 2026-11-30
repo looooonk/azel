@@ -74,7 +74,7 @@ pub async fn update_from_cli(
             .ok()
             .map(|info| info.app_server_version),
         managed_codex_path,
-        message: "The CLI package is selected and pinned. Run `better-codex app-server daemon update` to follow the latest Better Codex release.".to_string(),
+        message: "The CLI package is selected and pinned. Run `azel app-server daemon update` to follow the latest Azel release.".to_string(),
     }))
 }
 
@@ -98,7 +98,7 @@ async fn prepare_from_package(
         .and_then(Path::parent)
         .context("daemon settings path has no Codex home")?;
     let previous_root = managed_install::package_root(home);
-    let root = home.join("packages/better-codex-daemon");
+    let root = home.join("packages/azel-daemon");
     anyhow::ensure!(
         daemon.managed_codex_bin.starts_with(&previous_root),
         "daemon package location changed; retry the command"
@@ -112,7 +112,7 @@ async fn prepare_from_package(
         }
         if !matches!(root.join("current").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
             || ["daemon.pid", "daemon.stderr.log", "daemon-updater.pid", "daemon-updater.stderr.log"]
-                .iter().any(|name| !matches!(home.join("better-codex-daemon").join(name).symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
+                .iter().any(|name| !matches!(home.join("azel-daemon").join(name).symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
         {
             daemon.ensure_managed_codex_bin()?;
             return Ok(true);
@@ -120,7 +120,7 @@ async fn prepare_from_package(
     } else {
         anyhow::ensure!(
             previous_root.join("current").symlink_metadata().is_ok(),
-            "no daemon package is selected; run `better-codex app-server daemon start` first"
+            "no daemon package is selected; run `azel app-server daemon start` first"
         );
     }
     std::fs::create_dir_all(&root)?;
@@ -146,7 +146,7 @@ async fn prepare_from_package(
         );
     }
     let source = source.context(
-        "this CLI has no complete local package; install a packaged Better Codex CLI or use the standalone installer",
+        "this CLI has no complete local package; install a packaged Azel CLI or use the standalone installer",
     )?;
     anyhow::ensure!(
         !root.canonicalize()?.starts_with(source.canonicalize()?),
@@ -414,7 +414,7 @@ async fn prepare_from_package(
             ..daemon.clone()
         };
         selected.start_managed_backend(settings).await.context(
-            "daemon package selected but could not start; retry with `better-codex app-server daemon start`",
+            "daemon package selected but could not start; retry with `azel app-server daemon start`",
         )?;
         selected.wait_until_ready().await?;
     }

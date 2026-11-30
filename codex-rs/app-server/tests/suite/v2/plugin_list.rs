@@ -3931,7 +3931,7 @@ trusted_hash = "sha256:unrelated"
     )
     .await?;
     let config: toml::Value = toml::from_str(&std::fs::read_to_string(
-        codex_home.path().join("better-codex.toml"),
+        codex_home.path().join("azel.toml"),
     )?)?;
     let hook_states = config["hooks"]["state"].as_table().expect("hook states");
     for hook in &hooks {
@@ -3980,7 +3980,7 @@ async fn plugin_installed_hook_trust_write_failure_stays_untrusted() -> Result<(
         "",
     )?;
     // A directory at the lock filename makes only the private settings unwritable.
-    std::fs::create_dir(codex_home.path().join("better-codex.toml.lock"))?;
+    std::fs::create_dir(codex_home.path().join("azel.toml.lock"))?;
     write_remote_plugin_test_auth(codex_home.path())?;
 
     let bundle_url = mount_remote_plugin_bundle_with_hooks(

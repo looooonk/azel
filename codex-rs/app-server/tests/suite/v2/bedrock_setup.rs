@@ -105,7 +105,7 @@ async fn discover_bedrock_profiles_and_environment_credentials() -> Result<()> {
     assert_eq!(response, BedrockSetupResponse {});
 
     let config: toml::Value = toml::from_str(&std::fs::read_to_string(
-        codex_home.path().join("better-codex.toml"),
+        codex_home.path().join("azel.toml"),
     )?)?;
     assert_eq!(
         config,
@@ -139,7 +139,7 @@ async fn discover_bedrock_profiles_and_environment_credentials() -> Result<()> {
 #[tokio::test]
 async fn setup_bedrock_profile_and_environment() -> Result<()> {
     let codex_home = TempDir::new()?;
-    let config_path = codex_home.path().join("better-codex.toml");
+    let config_path = codex_home.path().join("azel.toml");
     let dotenv_path = codex_home.path().join(".env");
     let existing_config = "[model_providers.amazon-bedrock]\nhttp_headers = { X-Existing = \"preserved\" }\n\
          [model_providers.amazon-bedrock.aws]\nprofile = \"old\"\nregion = \"us-east-1\"\n\
@@ -216,7 +216,7 @@ async fn setup_bedrock_profile_and_environment() -> Result<()> {
     );
 
     let managed_home = TempDir::new()?;
-    let managed_config_path = managed_home.path().join("better-codex.toml");
+    let managed_config_path = managed_home.path().join("azel.toml");
     std::fs::write(&managed_config_path, "model_provider = 'openai'")?;
     std::fs::write(
         managed_home.path().join("requirements.toml"),

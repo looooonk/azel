@@ -1,16 +1,18 @@
-# Better Codex documentation
+# Azel documentation
 
-This directory documents the Better Codex fork. The application retains many
-Codex backend interfaces, so some pages link to upstream Codex documentation
-for the underlying configuration or protocol. Those links are references, not
-statements that Better Codex has the same terminal experience or release path.
+This directory documents Azel. The application retains many Codex backend
+interfaces and drives the separately installed Claude Code binary, so some pages
+link to upstream Codex or Claude Code documentation for the underlying
+configuration or protocol. Those links are references, not statements that
+Azel has the same terminal experience or release path.
 
-## Using Better Codex
+## Using Azel
 
 - [Getting started](getting-started.md)
 - [Installing a release or building from source](install.md)
 - [Configuration](config.md)
 - [Authentication](authentication.md)
+- [Claude Code in Azel](claude-code.md)
 - [Sandboxing and approvals](sandbox.md)
 - [Skills](skills.md)
 - [Project instructions with `AGENTS.md`](agents_md.md)
@@ -33,5 +35,5 @@ map because available actions depend on the active view.
 - [TypeScript SDK](../sdk/typescript/README.md)
 
 The upstream Codex repository remains useful when investigating retained
-backend behavior. Better Codex-specific UI, packaging, and contributor guidance
+backend behavior, and Claude Code's own documentation covers its harness. Azel-specific UI, packaging, and contributor guidance
 in this repository takes precedence when the two projects differ.

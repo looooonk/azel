@@ -631,7 +631,7 @@ fn expected_turn_start(shell: &ShellState, prompt: &str) -> RecordedBackendCall 
     RecordedBackendCall::TurnStart {
         thread_id: shell.thread_id,
         prompt: prompt.to_string(),
-        cwd: PathBuf::from("/workspace/better-codex"),
+        cwd: PathBuf::from("/workspace/azel"),
         model: "gpt-5-codex".to_string(),
         effort: None,
         collaboration_mode: None,

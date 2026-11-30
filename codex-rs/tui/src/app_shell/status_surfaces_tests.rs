@@ -30,10 +30,7 @@ fn conversation_starts_at_the_top_with_saved_cli_status_items() {
         .iter()
         .filter_map(|item| shell.terminal_title_value(*item))
         .collect::<Vec<_>>();
-    assert_eq!(
-        title,
-        ["Better Codex", "Display controls", "Context 50% used"]
-    );
+    assert_eq!(title, ["Azel", "Display controls", "Context 50% used"]);
     for width in [100, 40] {
         let area = Rect::new(/*x*/ 0, /*y*/ 0, width, /*height*/ 24);
         let mut buffer = Buffer::empty(area);

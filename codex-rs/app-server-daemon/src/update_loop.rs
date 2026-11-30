@@ -72,11 +72,10 @@ const RESTART_RETRY_INTERVAL: Duration = Duration::from_millis(50);
 const INSTALLER_STDERR_TAIL_BYTES: usize = 2 * 1024;
 const INSTALLER_STDERR_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 #[cfg(unix)]
-const INSTALL_URL: &str =
-    "https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh";
+const INSTALL_URL: &str = "https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh";
 #[cfg(windows)]
 const INSTALL_URL: &str =
-    "https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.ps1";
+    "https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.ps1";
 
 pub(crate) async fn run(
     http_client_factory: HttpClientFactory,
@@ -384,7 +383,7 @@ async fn update_once(
             .any(|window| window == installer_guard.as_bytes()),
         "standalone installer does not support {installer_guard} guarded updates"
     );
-    if package_root.ends_with("better-codex-daemon") {
+    if package_root.ends_with("azel-daemon") {
         anyhow::ensure!(
             script
                 .windows(b"CODEX_INSTALL_DAEMON_ONLY".len())
@@ -612,7 +611,7 @@ async fn run_installer_script(
         .env("CODEX_INSTALL_DEFER_SELECTION", defer_selection)
         .env(
             "CODEX_INSTALL_DAEMON_ONLY",
-            if package_root.ends_with("better-codex-daemon") {
+            if package_root.ends_with("azel-daemon") {
                 "1"
             } else {
                 "0"

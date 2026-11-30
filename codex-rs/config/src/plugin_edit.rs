@@ -256,7 +256,7 @@ enabled = true
             .unwrap();
 
         assert_eq!(
-            fs::read_to_string(codex_home.path().join("better-codex.toml")).unwrap(),
+            fs::read_to_string(codex_home.path().join("azel.toml")).unwrap(),
             ""
         );
     }
@@ -269,7 +269,7 @@ enabled = true
             .await
             .unwrap();
 
-        assert!(!codex_home.path().join("better-codex.toml").exists());
+        assert!(!codex_home.path().join("azel.toml").exists());
     }
 
     #[tokio::test]
@@ -302,6 +302,6 @@ enabled = true
     }
 
     fn read_config(codex_home: &Path) -> toml::Value {
-        toml::from_str(&fs::read_to_string(codex_home.join("better-codex.toml")).unwrap()).unwrap()
+        toml::from_str(&fs::read_to_string(codex_home.join("azel.toml")).unwrap()).unwrap()
     }
 }

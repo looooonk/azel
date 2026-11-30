@@ -14,7 +14,7 @@ expression: "render_shell(&shell, area)"
       ▸│ Run command: cargo test -p      │        │ loading sessions
        │ codex-tui                       │        │
    The │ Working directory: /workspace/  │ce.     │
-       │ better-codex                    │        │
+       │ azel                            │        │
        │ Requested additional per-       │        │
        │ command permissions: { network: │        │
        │ { enabled: true }, fileSystem:  │        │

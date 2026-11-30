@@ -24,7 +24,7 @@ pub(super) async fn run(http: &impl InstallerHttp, legacy: &Daemon) -> Result<Up
     let _operation_lock = legacy.acquire_operation_lock().await?;
     let previous = selected_release(legacy)?;
     anyhow::ensure!(
-        previous.0.ends_with("better-codex") && super::manual_update::supported(legacy)?,
+        previous.0.ends_with("azel") && super::manual_update::supported(legacy)?,
         "daemon selection changed; retry the update"
     );
     let home = previous
@@ -32,7 +32,7 @@ pub(super) async fn run(http: &impl InstallerHttp, legacy: &Daemon) -> Result<Up
         .parent()
         .and_then(Path::parent)
         .context("package root has no Codex home")?;
-    let root = home.join("packages/better-codex-daemon");
+    let root = home.join("packages/azel-daemon");
     let settings = legacy.load_settings().await?;
     let running = legacy.running_backend_instance(&settings).await?;
     if running.is_none() && client::probe(&legacy.socket_path).await.is_ok() {
@@ -166,14 +166,14 @@ pub(super) async fn run(http: &impl InstallerHttp, legacy: &Daemon) -> Result<Up
     };
     let running_version = if running.is_some() {
         selected.start_managed_backend(&settings).await.context(
-            "daemon migrated but could not start; retry with `better-codex app-server daemon start`",
+            "daemon migrated but could not start; retry with `azel app-server daemon start`",
         )?;
         Some(
             selected
                 .wait_until_ready()
                 .await
                 .context(
-                    "daemon migrated but is not ready; retry with `better-codex app-server daemon start`",
+                    "daemon migrated but is not ready; retry with `azel app-server daemon start`",
                 )?
                 .app_server_version,
         )

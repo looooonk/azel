@@ -10,7 +10,7 @@ use codex_install_context::StandalonePlatform;
 pub enum UpdateAction {
     /// Update the background server after restoring the terminal.
     Daemon(DaemonUpdateSource),
-    /// Update via the Better Codex standalone installer.
+    /// Update via the Azel standalone installer.
     StandaloneUnix,
 }
 
@@ -34,12 +34,12 @@ impl UpdateAction {
     /// Returns the list of command-line arguments for invoking the update.
     pub fn command_args(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            UpdateAction::Daemon(source) => ("better-codex", source.command_args()),
+            UpdateAction::Daemon(source) => ("azel", source.command_args()),
             UpdateAction::StandaloneUnix => (
                 "sh",
                 &[
                     "-c",
-                    "curl -fsSL https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh | sh",
+                    "curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh",
                 ],
             ),
         }
@@ -137,7 +137,7 @@ mod tests {
                 "sh",
                 &[
                     "-c",
-                    "curl -fsSL https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh | sh"
+                    "curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh"
                 ][..],
             )
         );

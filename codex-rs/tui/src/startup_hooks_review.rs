@@ -309,11 +309,9 @@ impl StartupHooksReviewView<'_> {
             ])
             .split(area);
         fill_rect(buf, vertical[0], app_theme::palette().dark);
-        Paragraph::new(Line::from(
-            "Better Codex".fg(app_theme::palette().purple).bold(),
-        ))
-        .style(pane_style(app_theme::palette().dark))
-        .render(pane_content_rect(vertical[0]), buf);
+        Paragraph::new(Line::from("Azel".fg(app_theme::palette().purple).bold()))
+            .style(pane_style(app_theme::palette().dark))
+            .render(pane_content_rect(vertical[0]), buf);
 
         let content = pane_content_rect(vertical[1]);
         let count = review_needed_count(&self.state.entry);

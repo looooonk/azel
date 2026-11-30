@@ -12,8 +12,9 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 28))"
    server turns.                                  │ Recents
                                                   │ + New session  Ctrl+N
       ▸ Edited files                              │ loading sessions
-       ╭ Approval required ──────────────╮        │
-   The │ Update the dashboard layout     │ce.     │
+                                                  │
+   The ╭ Approval required ──────────────╮ce.     │
+       │ Update the dashboard layout     │        │
        │                                 │        │
        │ ○ Apply once                    │        │
        │ ○ Apply for this session        │        │
@@ -21,8 +22,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 28))"
        │ ○ Deny and interrupt            │        │
        │                                 │        │
        │ Apply file changes: patch-1     │        │
-       │ Grant root: /workspace/better-  │        │
-       │ codex                           │        │
+       │ Grant root: /workspace/azel     │        │
        ╰─────────────────────────────────╯        │
 ╭────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture          ││

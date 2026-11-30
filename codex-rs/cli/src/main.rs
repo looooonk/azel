@@ -110,21 +110,21 @@ use codex_protocol::protocol::AskForApproval;
 use codex_protocol::user_input::UserInput;
 use codex_terminal_detection::TerminalName;
 
-/// Better Codex CLI
+/// Azel CLI
 ///
 /// If no subcommand is specified, options will be forwarded to the interactive CLI.
 #[derive(Debug, Parser)]
 #[clap(
     author,
-    name = "better-codex",
+    name = "azel",
     version,
     // If a sub‑command is given, ignore requirements of the default args.
     subcommand_negates_reqs = true,
     // The executable is sometimes invoked via a platform‑specific name like
     // `codex-x86_64-unknown-linux-musl`, but the help output should always use
     // the generic `codex` command name that users run.
-    bin_name = "better-codex",
-    override_usage = "better-codex [OPTIONS] [PROMPT]\n       better-codex [OPTIONS] <COMMAND> [ARGS]"
+    bin_name = "azel",
+    override_usage = "azel [OPTIONS] [PROMPT]\n       azel [OPTIONS] <COMMAND> [ARGS]"
 )]
 struct MultitoolCli {
     #[clap(flatten)]
@@ -522,13 +522,13 @@ struct LoginCommand {
 
     #[arg(
         long = "with-api-key",
-        help = "Read the API key from stdin (e.g. `printenv OPENAI_API_KEY | better-codex login --with-api-key`)"
+        help = "Read the API key from stdin (e.g. `printenv OPENAI_API_KEY | azel login --with-api-key`)"
     )]
     with_api_key: bool,
 
     #[arg(
         long = "with-access-token",
-        help = "Read the access token from stdin (e.g. `printenv CODEX_ACCESS_TOKEN | better-codex login --with-access-token`)"
+        help = "Read the access token from stdin (e.g. `printenv CODEX_ACCESS_TOKEN | azel login --with-access-token`)"
     )]
     with_access_token: bool,
 
@@ -825,7 +825,7 @@ fn run_update_action(
 ) -> anyhow::Result<()> {
     if let UpdateAction::Daemon(source) = action {
         let executable = cli_executable
-            .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Better Codex CLI"))?;
+            .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Azel CLI"))?;
         println!("Updating the local background server...");
         let status = std::process::Command::new(executable)
             .args(source.command_args())
@@ -835,12 +835,12 @@ fn run_update_action(
             status.success(),
             "Daemon update failed with status {status}"
         );
-        println!("Relaunch Better Codex to reconnect.");
+        println!("Relaunch Azel to reconnect.");
         return Ok(());
     }
     println!();
     let cmd_str = action.command_str();
-    println!("Updating Better Codex via `{cmd_str}`...");
+    println!("Updating Azel via `{cmd_str}`...");
 
     let status = {
         #[cfg(windows)]
@@ -873,7 +873,7 @@ fn run_update_action(
     if !status.success() {
         anyhow::bail!("`{cmd_str}` failed with status {status}");
     }
-    println!("\n🎉 Update ran successfully! Please restart Better Codex.");
+    println!("\n🎉 Update ran successfully! Please restart Azel.");
     Ok(())
 }
 
@@ -898,7 +898,7 @@ fn run_update_command() -> anyhow::Result<()> {
     #[cfg(debug_assertions)]
     {
         anyhow::bail!(
-            "`better-codex update` is not available in debug builds. Install a release build of Better Codex to use this command."
+            "`azel update` is not available in debug builds. Install a release build of Azel to use this command."
         );
     }
 
@@ -906,7 +906,7 @@ fn run_update_command() -> anyhow::Result<()> {
     {
         let Some(action) = codex_tui::get_update_action() else {
             anyhow::bail!(
-                "Could not detect a managed Better Codex installation. Update by rerunning the installer:\n  curl -fsSL https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh | sh\n\nReleases are also available at https://github.com/looooonk/better-codex/releases."
+                "Could not detect a managed Azel installation. Update by rerunning the installer:\n  curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh\n\nReleases are also available at https://github.com/looooonk/azel/releases."
             );
         };
         run_update_action(action, /*cli_executable*/ None)
@@ -1029,9 +1029,9 @@ struct FeaturesCli {
 enum FeaturesSubcommand {
     /// List known features with their stage and effective state.
     List,
-    /// Enable a feature in Better Codex settings.
+    /// Enable a feature in Azel settings.
     Enable(FeatureSetArgs),
-    /// Disable a feature in Better Codex settings.
+    /// Disable a feature in Azel settings.
     Disable(FeatureSetArgs),
 }
 
@@ -1096,7 +1096,7 @@ async fn dispatch_cli(
         && let Some(agents_endpoint) = &options.remote.remote
         && root_endpoint != agents_endpoint
     {
-        anyhow::bail!("`better-codex agents` received conflicting remote server endpoints");
+        anyhow::bail!("`azel agents` received conflicting remote server endpoints");
     }
     let root_remote = agents_options
         .and_then(|options| options.remote.remote.clone())
@@ -1135,9 +1135,7 @@ async fn dispatch_cli(
             );
             if open_agents_overview {
                 if interactive.prompt.is_some() || !interactive.images.is_empty() {
-                    anyhow::bail!(
-                        "`better-codex agents` does not accept an initial prompt or images"
-                    );
+                    anyhow::bail!("`azel agents` does not accept an initial prompt or images");
                 }
                 if root_remote.is_some()
                     && (interactive.oss
@@ -1155,7 +1153,7 @@ async fn dispatch_cli(
                             }))
                 {
                     anyhow::bail!(
-                        "`better-codex agents` cannot apply local provider or additional-directory overrides to a remote server"
+                        "`azel agents` cannot apply local provider or additional-directory overrides to a remote server"
                     );
                 }
                 if root_remote.is_none() {
@@ -1164,7 +1162,7 @@ async fn dispatch_cli(
                         root_remote_auth_token_env.clone(),
                     )?;
                     #[cfg(not(any(unix, windows)))]
-                    anyhow::bail!("`better-codex agents` requires `--remote` on this platform");
+                    anyhow::bail!("`azel agents` requires `--remote` on this platform");
                 }
                 interactive.agents_overview = true;
             }
@@ -1697,7 +1695,7 @@ async fn dispatch_cli(
                         .await;
                     } else if login_cli.api_key.is_some() {
                         eprintln!(
-                            "The --api-key flag is no longer supported. Pipe the key instead, e.g. `printenv OPENAI_API_KEY | better-codex login --with-api-key`."
+                            "The --api-key flag is no longer supported. Pipe the key instead, e.g. `printenv OPENAI_API_KEY | azel login --with-api-key`."
                         );
                         std::process::exit(1);
                     } else if login_cli.with_api_key {
@@ -1827,7 +1825,7 @@ async fn dispatch_cli(
             #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
             {
                 let _ = loader_overrides;
-                anyhow::bail!("`better-codex sandbox` is not supported on this operating system");
+                anyhow::bail!("`azel sandbox` is not supported on this operating system");
             }
         }
         Some(Subcommand::Debug(DebugCommand { subcommand })) => match subcommand {
@@ -2008,7 +2006,7 @@ fn profile_v2_for_subcommand<'a>(
             subcommand: DebugSubcommand::PromptInput(_),
         }) => Ok(Some(profile_v2)),
         _ => anyhow::bail!(
-            "--profile only applies to runtime commands, `better-codex mcp`, and `better-codex migrate-nfs-db`: `better-codex`, `better-codex exec`, `better-codex review`, `better-codex resume`, `better-codex queue`, `better-codex archive`, `better-codex delete`, `better-codex unarchive`, `better-codex fork`, `better-codex mcp`, `better-codex migrate-nfs-db`, `better-codex sandbox`, and `better-codex debug prompt-input`."
+            "--profile only applies to runtime commands, `azel mcp`, and `azel migrate-nfs-db`: `azel`, `azel exec`, `azel review`, `azel resume`, `azel queue`, `azel archive`, `azel delete`, `azel unarchive`, `azel fork`, `azel mcp`, `azel migrate-nfs-db`, `azel sandbox`, and `azel debug prompt-input`."
         ),
     }
 }
@@ -2020,7 +2018,7 @@ async fn enable_feature_in_config(feature: &str) -> anyhow::Result<()> {
         .set_feature_enabled(feature, /*enabled*/ true)
         .apply()
         .await?;
-    println!("Enabled feature `{feature}` in Better Codex settings.");
+    println!("Enabled feature `{feature}` in Azel settings.");
     maybe_print_under_development_feature_warning(&codex_home, feature);
     Ok(())
 }
@@ -2032,7 +2030,7 @@ async fn disable_feature_in_config(feature: &str) -> anyhow::Result<()> {
         .set_feature_enabled(feature, /*enabled*/ false)
         .apply()
         .await?;
-    println!("Disabled feature `{feature}` in Better Codex settings.");
+    println!("Disabled feature `{feature}` in Azel settings.");
     Ok(())
 }
 
@@ -2282,12 +2280,12 @@ fn reject_remote_mode_for_subcommand(
 ) -> anyhow::Result<()> {
     if let Some(remote) = remote {
         anyhow::bail!(
-            "`--remote {remote}` is only supported for interactive TUI commands, not `better-codex {subcommand}`"
+            "`--remote {remote}` is only supported for interactive TUI commands, not `azel {subcommand}`"
         );
     }
     if remote_auth_token_env.is_some() {
         anyhow::bail!(
-            "`--remote-auth-token-env` is only supported for interactive TUI commands, not `better-codex {subcommand}`"
+            "`--remote-auth-token-env` is only supported for interactive TUI commands, not `azel {subcommand}`"
         );
     }
     Ok(())
@@ -2317,12 +2315,12 @@ fn reject_unsupported_worktree_for_subcommand(
         None => Ok(()),
         Some(Subcommand::Fork(command)) if command.session_id.is_some() && !command.last => Ok(()),
         Some(Subcommand::Fork(_)) => {
-            anyhow::bail!("`better-codex fork --worktree` requires an explicit session ID")
+            anyhow::bail!("`azel fork --worktree` requires an explicit session ID")
         }
         Some(Subcommand::Exec(command)) => match &command.command {
             None | Some(ExecCommand::Fork(_)) => Ok(()),
             Some(ExecCommand::Resume(_)) => anyhow::bail!(
-                "`--worktree` cannot resume an existing session; use `better-codex exec fork --worktree`"
+                "`--worktree` cannot resume an existing session; use `azel exec fork --worktree`"
             ),
             Some(ExecCommand::Review(_)) => {
                 anyhow::bail!("`--worktree` is not supported for code review")
@@ -2330,7 +2328,7 @@ fn reject_unsupported_worktree_for_subcommand(
         },
         _ => {
             anyhow::bail!(
-                "`--worktree` supports new interactive sessions, `better-codex fork`, `better-codex exec`, and `better-codex exec fork`"
+                "`--worktree` supports new interactive sessions, `azel fork`, `azel exec`, and `azel exec fork`"
             )
         }
     }
@@ -2356,7 +2354,7 @@ fn reject_root_strict_config_for_subcommand(
 /// flag should be rejected after parsing.
 ///
 /// `--strict-config` is parsed on the root interactive CLI so commands like
-/// `better-codex --strict-config` continue to work for the TUI and for wrappers that
+/// `azel --strict-config` continue to work for the TUI and for wrappers that
 /// forward root options into another command shape. Clap will still accept that
 /// root flag before the dispatcher knows which subcommand the user selected, so
 /// unsupported subcommands need an explicit post-parse reject path.
@@ -2425,7 +2423,7 @@ fn reject_strict_config_for_unsupported_subcommand(
     subcommand: &str,
 ) -> anyhow::Result<()> {
     if strict_config {
-        anyhow::bail!("`--strict-config` is not supported for `better-codex {subcommand}`");
+        anyhow::bail!("`--strict-config` is not supported for `azel {subcommand}`");
     }
     Ok(())
 }
@@ -2538,7 +2536,7 @@ async fn run_interactive_tui(
         }
 
         eprintln!(
-            "WARNING: TERM is set to \"dumb\". Better Codex's interactive TUI may not work in this terminal."
+            "WARNING: TERM is set to \"dumb\". Azel's interactive TUI may not work in this terminal."
         );
         if !confirm("Continue anyway? [y/N]: ")? {
             return Ok(AppExitInfo::fatal(
@@ -2663,7 +2661,7 @@ fn confirm(prompt: &str) -> std::io::Result<bool> {
     Ok(answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes"))
 }
 
-/// Build the final `TuiCli` for a `better-codex resume` invocation.
+/// Build the final `TuiCli` for a `azel resume` invocation.
 fn finalize_resume_interactive(
     mut interactive: TuiCli,
     root_config_overrides: CliConfigOverrides,
@@ -2698,7 +2696,7 @@ fn finalize_resume_interactive(
     interactive
 }
 
-/// Build the final `TuiCli` for a `better-codex fork` invocation.
+/// Build the final `TuiCli` for a `azel fork` invocation.
 fn finalize_fork_interactive(
     mut interactive: TuiCli,
     root_config_overrides: CliConfigOverrides,
@@ -2801,7 +2799,7 @@ fn merge_interactive_cli_flags(interactive: &mut TuiCli, subcommand_cli: TuiCli)
 
 fn print_completion(cmd: CompletionCommand) {
     let mut app = MultitoolCli::command();
-    let name = "better-codex";
+    let name = "azel";
     generate(cmd.shell, &mut app, name, &mut std::io::stdout());
 }
 
@@ -3539,15 +3537,15 @@ enabled = true
     fn plugin_marketplace_help_uses_plugin_namespace() {
         let help = help_from_args(&["codex", "plugin", "marketplace", "--help"]);
         assert!(
-            help.contains("Usage: better-codex plugin marketplace [OPTIONS] <COMMAND>"),
+            help.contains("Usage: azel plugin marketplace [OPTIONS] <COMMAND>"),
             "{help}"
         );
 
         for (subcommand, usage) in [
-            ("add", "Usage: better-codex plugin marketplace add"),
-            ("list", "Usage: better-codex plugin marketplace list"),
-            ("upgrade", "Usage: better-codex plugin marketplace upgrade"),
-            ("remove", "Usage: better-codex plugin marketplace remove"),
+            ("add", "Usage: azel plugin marketplace add"),
+            ("list", "Usage: azel plugin marketplace list"),
+            ("upgrade", "Usage: azel plugin marketplace upgrade"),
+            ("remove", "Usage: azel plugin marketplace remove"),
         ] {
             let help = help_from_args(&["codex", "plugin", "marketplace", subcommand, "--help"]);
             assert!(help.contains(usage), "{help}");
@@ -3868,7 +3866,7 @@ enabled = true
             lines,
             vec![
                 "Token usage: total=2 input=0 output=2".to_string(),
-                "To continue this session, run better-codex resume 123e4567-e89b-12d3-a456-426614174000"
+                "To continue this session, run azel resume 123e4567-e89b-12d3-a456-426614174000"
                     .to_string(),
             ]
         );
@@ -3885,7 +3883,7 @@ enabled = true
             lines,
             vec![
                 "Token usage: total=2 input=0 output=2".to_string(),
-                "To continue this session, run better-codex resume 123e4567-e89b-12d3-a456-426614174000"
+                "To continue this session, run azel resume 123e4567-e89b-12d3-a456-426614174000"
                     .to_string(),
             ]
         );
@@ -3913,7 +3911,7 @@ enabled = true
             lines,
             vec![
                 "Token usage: total=2 input=0 output=2".to_string(),
-                "To continue this session, run better-codex resume, then select my-thread (123e4567-e89b-12d3-a456-426614174000)".to_string(),
+                "To continue this session, run azel resume, then select my-thread (123e4567-e89b-12d3-a456-426614174000)".to_string(),
             ]
         );
     }
@@ -4314,7 +4312,7 @@ enabled = true
 
         assert_eq!(
             err.to_string(),
-            "`--strict-config` is not supported for `better-codex mcp`"
+            "`--strict-config` is not supported for `azel mcp`"
         );
 
         let cli = MultitoolCli::try_parse_from(["codex", "--strict-config", "remote-control"])
@@ -4327,7 +4325,7 @@ enabled = true
 
         assert_eq!(
             err.to_string(),
-            "`--strict-config` is not supported for `better-codex remote-control`"
+            "`--strict-config` is not supported for `azel remote-control`"
         );
     }
 
@@ -4343,7 +4341,7 @@ enabled = true
 
         assert_eq!(
             err.to_string(),
-            "`--strict-config` is not supported for `better-codex app-server proxy`"
+            "`--strict-config` is not supported for `azel app-server proxy`"
         );
     }
 

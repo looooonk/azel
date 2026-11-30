@@ -1313,7 +1313,7 @@ async fn model_provider_settings_use_the_active_profile_layer() -> Result<()> {
     use codex_app_server_protocol::ProviderSettingsPatch;
 
     let home = tempdir()?;
-    let profile = home.path().join("work.better-codex.toml");
+    let profile = home.path().join("work.azel.toml");
     let system = home.path().join("system.toml");
     std::fs::write(
         &system,
@@ -1443,7 +1443,7 @@ async fn model_provider_settings_use_the_active_profile_layer() -> Result<()> {
 async fn write_value_defaults_to_selected_user_config_path() {
     let tmp = tempdir().expect("tempdir");
     std::fs::write(tmp.path().join(CONFIG_TOML_FILE), "model = \"gpt-main\"").unwrap();
-    let selected_path = tmp.path().join("work.better-codex.toml");
+    let selected_path = tmp.path().join("work.azel.toml");
     std::fs::write(&selected_path, "").unwrap();
 
     let mut loader_overrides =
@@ -2594,7 +2594,7 @@ async fn structured_feature_toggle_ignores_unrelated_managed_settings() -> Resul
     assert_eq!(result.status, WriteStatus::Ok);
     assert_eq!(result.overridden_metadata, None);
 
-    let selected_path = tmp.path().join("work.better-codex.toml");
+    let selected_path = tmp.path().join("work.azel.toml");
     std::fs::write(&selected_path, "")?;
     let mut loader_overrides = LoaderOverrides::with_managed_config_path_for_tests(managed_path);
     loader_overrides.user_config_path = Some(AbsolutePathBuf::from_absolute_path(&selected_path)?);

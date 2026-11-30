@@ -35,7 +35,7 @@ fn classifies_every_install_method() {
             InstallClassification {
                 action_label: "unsupported npm install (use standalone installer)",
                 status: CheckStatus::Warning,
-                summary: "this package-manager install is not a Better Codex update channel",
+                summary: "this package-manager install is not an Azel update channel",
                 remediation: Some(STANDALONE_INSTALL_REMEDIATION),
             },
         ),
@@ -44,7 +44,7 @@ fn classifies_every_install_method() {
             InstallClassification {
                 action_label: "unsupported bun install (use standalone installer)",
                 status: CheckStatus::Warning,
-                summary: "this package-manager install is not a Better Codex update channel",
+                summary: "this package-manager install is not an Azel update channel",
                 remediation: Some(STANDALONE_INSTALL_REMEDIATION),
             },
         ),
@@ -53,7 +53,7 @@ fn classifies_every_install_method() {
             InstallClassification {
                 action_label: "unsupported pnpm install (use standalone installer)",
                 status: CheckStatus::Warning,
-                summary: "this package-manager install is not a Better Codex update channel",
+                summary: "this package-manager install is not an Azel update channel",
                 remediation: Some(STANDALONE_INSTALL_REMEDIATION),
             },
         ),
@@ -62,7 +62,7 @@ fn classifies_every_install_method() {
             InstallClassification {
                 action_label: "unsupported Homebrew install (use standalone installer)",
                 status: CheckStatus::Warning,
-                summary: "this package-manager install is not a Better Codex update channel",
+                summary: "this package-manager install is not an Azel update channel",
                 remediation: Some(STANDALONE_INSTALL_REMEDIATION),
             },
         ),
@@ -118,28 +118,28 @@ fn builds_complete_checks_for_every_install_method() {
             InstallMethod::Npm,
             "unsupported npm install (use standalone installer)",
             CheckStatus::Warning,
-            "this package-manager install is not a Better Codex update channel",
+            "this package-manager install is not an Azel update channel",
             Some(STANDALONE_INSTALL_REMEDIATION),
         ),
         (
             InstallMethod::Bun,
             "unsupported bun install (use standalone installer)",
             CheckStatus::Warning,
-            "this package-manager install is not a Better Codex update channel",
+            "this package-manager install is not an Azel update channel",
             Some(STANDALONE_INSTALL_REMEDIATION),
         ),
         (
             InstallMethod::Pnpm,
             "unsupported pnpm install (use standalone installer)",
             CheckStatus::Warning,
-            "this package-manager install is not a Better Codex update channel",
+            "this package-manager install is not an Azel update channel",
             Some(STANDALONE_INSTALL_REMEDIATION),
         ),
         (
             InstallMethod::Brew,
             "unsupported Homebrew install (use standalone installer)",
             CheckStatus::Warning,
-            "this package-manager install is not a Better Codex update channel",
+            "this package-manager install is not an Azel update channel",
             Some(STANDALONE_INSTALL_REMEDIATION),
         ),
         (
@@ -273,7 +273,7 @@ fn failed_probe_degrades_an_other_install_to_warning() {
 }
 
 fn release_dir() -> AbsolutePathBuf {
-    AbsolutePathBuf::from_absolute_path(std::env::temp_dir().join("better-codex-release"))
+    AbsolutePathBuf::from_absolute_path(std::env::temp_dir().join("azel-release"))
         .expect("release dir path should be absolute")
 }
 

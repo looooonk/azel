@@ -68,7 +68,7 @@ impl Tui {
     /// Temporarily release the terminal to an interactive child process.
     ///
     /// Crossterm's event reader must be dropped before the child starts so it cannot consume the
-    /// child's input. The Better Codex alternate screen and terminal modes are restored after the
+    /// child's input. The Azel alternate screen and terminal modes are restored after the
     /// child exits, then input polling resumes with a fresh event reader.
     pub(crate) async fn with_restored_terminal<R, F, Fut>(&mut self, run: F) -> Result<R>
     where

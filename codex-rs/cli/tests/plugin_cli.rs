@@ -991,7 +991,7 @@ async fn plugin_add_and_remove_updates_installed_plugin_config() -> Result<()> {
         .success()
         .stdout(contains("Added plugin `sample` from marketplace `debug`."));
 
-    let config = std::fs::read_to_string(codex_home.path().join("better-codex.toml"))?;
+    let config = std::fs::read_to_string(codex_home.path().join("azel.toml"))?;
     assert!(config.contains("[plugins.\"sample@debug\"]"));
 
     codex_command(codex_home.path())?
@@ -1002,7 +1002,7 @@ async fn plugin_add_and_remove_updates_installed_plugin_config() -> Result<()> {
             "Removed plugin `sample` from marketplace `debug`.",
         ));
 
-    let config = std::fs::read_to_string(codex_home.path().join("better-codex.toml"))?;
+    let config = std::fs::read_to_string(codex_home.path().join("azel.toml"))?;
     assert!(!config.contains("[plugins.\"sample@debug\"]"));
 
     Ok(())
@@ -1148,7 +1148,7 @@ async fn plugin_remove_works_after_marketplace_is_removed() -> Result<()> {
             "Removed plugin `sample` from marketplace `debug`.",
         ));
 
-    let config = std::fs::read_to_string(codex_home.path().join("better-codex.toml"))?;
+    let config = std::fs::read_to_string(codex_home.path().join("azel.toml"))?;
     assert!(!config.contains("[plugins.\"sample@debug\"]"));
 
     Ok(())

@@ -93,7 +93,7 @@ const ROWS: &[SettingRow] = &[
 
 impl ShellState {
     pub(super) fn equation_preference(&self) -> std::path::PathBuf {
-        self.codex_home.join("better-codex").join("graphical-math")
+        self.codex_home.join("azel").join("graphical-math")
     }
 
     fn toggle_graphical_math(&mut self) {
@@ -114,7 +114,7 @@ impl ShellState {
                 self.settings.set_error(reason);
                 return;
             }
-            let result = std::fs::create_dir_all(self.codex_home.join("better-codex"))
+            let result = std::fs::create_dir_all(self.codex_home.join("azel"))
                 .and_then(|()| std::fs::write(&path, []));
             if result.is_err() {
                 graphics.disable();

@@ -102,10 +102,7 @@ async fn remote_reply_handles_keep_original_connection() {
 
 #[tokio::test]
 async fn persistent_tool_suggestion_reply_requires_a_private_settings_server() {
-    for (agent, private) in [
-        ("codex/1", false),
-        ("codex/1 better-codex-private-config/1", true),
-    ] {
+    for (agent, private) in [("codex/1", false), ("codex/1 azel-private-config/1", true)] {
         let (done_tx, done_rx) = oneshot::channel();
         let url = start_test_remote_server(move |mut websocket| async move {
             expect_remote_initialize_with_metadata(&mut websocket, serde_json::json!({"userAgent": agent})).await;

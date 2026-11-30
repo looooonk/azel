@@ -872,7 +872,7 @@ impl QuickDial {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Tui {
-    /// Better Codex appearance preference, interpreted by the terminal interface.
+    /// Azel appearance preference, interpreted by the terminal interface.
     pub app_theme: Option<String>,
 
     #[serde(default, flatten)]

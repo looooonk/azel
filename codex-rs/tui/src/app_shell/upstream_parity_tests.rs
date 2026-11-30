@@ -291,11 +291,9 @@ fn hook_completion_updates_activity_with_its_output() {
         handler_type: codex_app_server_protocol::HookHandlerType::Command,
         execution_mode: codex_app_server_protocol::HookExecutionMode::Sync,
         scope: codex_app_server_protocol::HookScope::Turn,
-        source_path: AbsolutePathBuf::from_absolute_path_checked(
-            "/workspace/better-codex/config.toml",
-        )
-        .unwrap()
-        .into(),
+        source_path: AbsolutePathBuf::from_absolute_path_checked("/workspace/azel/config.toml")
+            .unwrap()
+            .into(),
         source: codex_app_server_protocol::HookSource::Project,
         display_order: 0,
         status: codex_app_server_protocol::HookRunStatus::Running,

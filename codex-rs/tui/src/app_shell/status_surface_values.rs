@@ -203,7 +203,7 @@ impl ShellState {
 
     pub(super) fn terminal_title_value(&self, item: TerminalTitleItem) -> Option<String> {
         let status_item = match item {
-            TerminalTitleItem::AppName => return Some("Better Codex".into()),
+            TerminalTitleItem::AppName => return Some("Azel".into()),
             TerminalTitleItem::Project => {
                 return self
                     .status_surface_value(StatusLineItem::ProjectRoot)

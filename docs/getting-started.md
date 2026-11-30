@@ -1,11 +1,11 @@
-# Getting started with Better Codex
+# Getting started with Azel
 
 Install the latest release by following the [installation guide](install.md),
-then start Better Codex from the project you want it to work in:
+then start Azel from the project you want it to work in:
 
 ```sh
 cd path/to/your/project
-better-codex
+azel
 ```
 
 The first launch opens authentication. Sign in with ChatGPT or provide an
@@ -14,7 +14,7 @@ keeps the conversation, active tools, plan, edits, and project status visible
 together.
 
 Start with a concrete request that includes the desired outcome and any
-important constraints. Better Codex can inspect the current workspace before
+important constraints. Azel can inspect the current workspace before
 making changes, so you do not need to paste files that are already present.
 
 Useful inputs in the session composer:
@@ -26,7 +26,7 @@ Useful inputs in the session composer:
 | `!<command>`            | Run a local shell command     |
 | `/`                     | Show available slash commands |
 | `Ctrl+D`                | Hide or restore the dashboard |
-| `Esc` or `Ctrl+C` twice | Exit Better Codex             |
+| `Esc` or `Ctrl+C` twice | Exit Azel             |
 
 Focused views show their own key bindings along the bottom edge. See the
 [configuration](config.md), [sandbox](sandbox.md), and [skills](skills.md)

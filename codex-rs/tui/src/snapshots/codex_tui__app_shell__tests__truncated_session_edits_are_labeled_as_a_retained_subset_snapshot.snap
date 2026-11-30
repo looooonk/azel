@@ -15,7 +15,7 @@ expression: rendered
                                                   │
    The new shell owns the fullscreen surface.     │▎◆ WORKSPACE
                                                   │▎profile workspace write
-                                                  │▎cwd /workspace/better-codex
+                                                  │▎cwd /workspace/azel
                                                   │▎roots none selected
                                                   │
                                                   │▎◆ TOKENS

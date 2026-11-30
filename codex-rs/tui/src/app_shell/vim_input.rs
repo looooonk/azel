@@ -130,7 +130,7 @@ async fn run_with_editor(
     editor: &VimEditorCommand,
 ) -> Result<VimInputOutcome> {
     let temp_dir = Builder::new()
-        .prefix("better-codex-vim-")
+        .prefix("azel-vim-")
         .tempdir()
         .wrap_err("failed to create Vim input directory")?;
     let input_path = temp_dir.path().join("input.md");

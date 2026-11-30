@@ -106,7 +106,7 @@ fn remote_worktree_rejects_before_connecting_or_creating_checkout() -> anyhow::R
             "Error: `--worktree` is only supported for local sessions\n"
         );
         assert!(!home.path().join("worktrees").exists());
-        assert!(!home.path().join("better-codex-daemon").exists());
+        assert!(!home.path().join("azel-daemon").exists());
     }
     Ok(())
 }
@@ -318,7 +318,7 @@ trust_level = "trusted"
         }
     }
     let _daemon = if backend == "daemon" {
-        let bin = home.join("packages/better-codex-daemon/current/bin");
+        let bin = home.join("packages/azel-daemon/current/bin");
         fs::create_dir_all(&bin)?;
         let managed = bin.join(if cfg!(windows) { "codex.exe" } else { "codex" });
         // Hard links change the executable's ctime and invalidate Rosetta's translation cache.
@@ -327,9 +327,9 @@ trust_level = "trusted"
         #[cfg(not(unix))]
         fs::hard_link(&program, &managed)
             .or_else(|_| codex_utils_cargo_bin::copy_executable(&program, &managed))?;
-        fs::create_dir(home.join("better-codex-daemon"))?;
+        fs::create_dir(home.join("azel-daemon"))?;
         fs::write(
-            home.join("better-codex-daemon/settings.json"),
+            home.join("azel-daemon/settings.json"),
             r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
         )?;
         let mut daemon_stop = Command::new(&program);

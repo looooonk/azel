@@ -1,4 +1,4 @@
-//! Store Better Codex approvals separately from the stock rules directory.
+//! Store Azel approvals separately from the stock rules directory.
 
 use super::RULE_EXTENSION;
 use super::RULES_DIR_NAME;
@@ -15,7 +15,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 pub(super) fn path(home: &Path) -> PathBuf {
-    home.join("better-codex.exec-policy")
+    home.join("azel.exec-policy")
 }
 
 /// The host's last allow or deny wins within each client. Apply Better's
@@ -56,17 +56,13 @@ pub(super) async fn exists(path: &Path) -> io::Result<bool> {
 
 fn check_regular_file(metadata: &fs::Metadata) -> io::Result<()> {
     if !metadata.is_file() {
-        return Err(io::Error::other(
-            "expected a regular Better Codex policy file",
-        ));
+        return Err(io::Error::other("expected a regular Azel policy file"));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if metadata.nlink() > 1 {
-            return Err(io::Error::other(
-                "Better Codex policy file has multiple hard links",
-            ));
+            return Err(io::Error::other("Azel policy file has multiple hard links"));
         }
     }
     Ok(())
@@ -86,7 +82,7 @@ fn write_line(path: &Path, line: &str) -> io::Result<()> {
     fs::create_dir_all(home)?;
     let lock_path = path.with_added_extension("lock");
     // Even a dangling stock symlink must not start pointing to our file or lock
-    // when the user first saves a Better Codex approval.
+    // when the user first saves an Azel approval.
     check_stock_symlink(&home.join(".sandbox_migration"), path, &lock_path)?;
     match fs::read_dir(home.join(RULES_DIR_NAME)) {
         Ok(entries) => {
@@ -151,7 +147,7 @@ fn check_stock_symlink(source: &Path, path: &Path, lock: &Path) -> io::Result<()
             || paths_match_after_normalization(target, lock)
         {
             return Err(io::Error::other(format!(
-                "stock Codex path {} points to the Better Codex policy or lock",
+                "stock Codex path {} points to the Azel policy or lock",
                 source.display()
             )));
         }

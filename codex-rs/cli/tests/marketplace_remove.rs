@@ -50,7 +50,7 @@ async fn removing_inherited_marketplace_preserves_the_standard_codex_registratio
 
     let config_path = codex_home.path().join("config.toml");
     assert!(std::fs::read_to_string(config_path)?.contains("[marketplaces.debug]"));
-    let private = std::fs::read_to_string(codex_home.path().join("better-codex.toml"))?;
+    let private = std::fs::read_to_string(codex_home.path().join("azel.toml"))?;
     assert!(!private.contains("[marketplaces.debug]"));
     assert!(
         marketplace_install_root(codex_home.path())
@@ -106,7 +106,7 @@ async fn marketplace_remove_preserves_marketplace_referenced_by_session_config()
     let codex_home = TempDir::new()?;
     record_user_marketplace(codex_home.path(), "debug", &configured_marketplace_update())?;
     write_installed_marketplace(codex_home.path(), "debug")?;
-    let config_path = codex_home.path().join("better-codex.toml");
+    let config_path = codex_home.path().join("azel.toml");
     let config = std::fs::read_to_string(&config_path)?;
 
     codex_command(codex_home.path())?

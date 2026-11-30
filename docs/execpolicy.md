@@ -1,12 +1,12 @@
 # Execution policy
 
 Execution-policy files classify shell command prefixes as allowed, approval
-required, or forbidden. Better Codex loads applicable user and project rules
+required, or forbidden. Azel loads applicable user and project rules
 before running commands.
 
 See the local [`codex-execpolicy` reference](../codex-rs/execpolicy/README.md)
 for the supported rule syntax, matching semantics, and the
-`better-codex execpolicy check` command. The policy language is still in
+`azel execpolicy check` command. The policy language is still in
 preview; validate important rules with positive and negative examples in the
 rule file.
 

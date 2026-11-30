@@ -58,7 +58,7 @@ def main():
     except subprocess.CalledProcessError as error:
         return error.returncode
     except (OSError, ValueError) as error:
-        print(f"Could not launch Better Codex: {error}", file=sys.stderr)
+        print(f"Could not launch Azel: {error}", file=sys.stderr)
         return 1
 
 

@@ -5122,7 +5122,7 @@
           "type": "boolean"
         },
         "app_theme": {
-          "description": "Better Codex appearance preference, interpreted by the terminal interface.",
+          "description": "Azel appearance preference, interpreted by the terminal interface.",
           "type": "string"
         },
         "auto_recap": {

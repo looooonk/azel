@@ -240,7 +240,7 @@ pub(super) const SLASH_COMMANDS: &[SlashCommandDefinition] = &[
     SlashCommandDefinition {
         id: SlashCommandId::Exit,
         names: &["/exit", "/quit"],
-        description: "Exit Better Codex",
+        description: "Exit Azel",
         accepts_arguments: false,
     },
     SlashCommandDefinition {

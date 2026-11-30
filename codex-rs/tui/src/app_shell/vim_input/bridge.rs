@@ -18,10 +18,10 @@ pub(super) fn script() -> String {
 
     format!(
         r#"set nomodeline
-silent execute 'edit ' . fnameescape($BETTER_CODEX_VIM_INPUT)
+silent execute 'edit ' . fnameescape($AZEL_VIM_INPUT)
 
-function! s:IsBetterCodexInputBuffer() abort
-  return !empty($BETTER_CODEX_VIM_INPUT) && expand('%:p') ==# fnamemodify($BETTER_CODEX_VIM_INPUT, ':p')
+function! s:IsAzelInputBuffer() abort
+  return !empty($AZEL_VIM_INPUT) && expand('%:p') ==# fnamemodify($AZEL_VIM_INPUT, ':p')
 endfunction
 
 let s:RustWhitespaceAtom = '\%(\%u0009\|\%u000a\|\%u000b\|\%u000c\|\%u000d\|\%u0020\|\%u0085\|\%u00a0\|\%u1680\|\%u2000\|\%u2001\|\%u2002\|\%u2003\|\%u2004\|\%u2005\|\%u2006\|\%u2007\|\%u2008\|\%u2009\|\%u200a\|\%u2028\|\%u2029\|\%u202f\|\%u205f\|\%u3000\)'
@@ -29,20 +29,20 @@ let s:RustWhitespaceAtom = '\%(\%u0009\|\%u000a\|\%u000b\|\%u000c\|\%u000d\|\%u0
 function! s:CodexSubmit() abort
   try
     silent write
-    call writefile(['submit'], $BETTER_CODEX_VIM_ACTION)
+    call writefile(['submit'], $AZEL_VIM_ACTION)
     qall!
   catch
-    call delete($BETTER_CODEX_VIM_ACTION)
+    call delete($AZEL_VIM_ACTION)
     echoerr v:exception
   endtry
 endfunction
 
 function! s:RefreshSlashCommandHighlight() abort
-  if !s:IsBetterCodexInputBuffer()
+  if !s:IsAzelInputBuffer()
     return
   endif
 
-  silent! syntax clear BetterCodexSlashCommand
+  silent! syntax clear AzelSlashCommand
   let l:text = join(getline(1, '$'), "\n")
   let l:start = matchend(l:text, '^' . s:RustWhitespaceAtom . '*')
   if l:start < 0 || l:start == strlen(l:text)
@@ -68,30 +68,30 @@ function! s:RefreshSlashCommandHighlight() abort
   let l:line = count(l:prefix, "\n") + 1
   let l:column = l:start - strridx(l:prefix, "\n")
 
-  execute printf('syntax match BetterCodexSlashCommand /\%%%dl\%%%dc%s/ containedin=ALL', l:line, l:column, escape(l:command, '/\'))
+  execute printf('syntax match AzelSlashCommand /\%%%dl\%%%dc%s/ containedin=ALL', l:line, l:column, escape(l:command, '/\'))
 endfunction
 
-function! s:ConfigureBetterCodexInputBuffer() abort
-  if !s:IsBetterCodexInputBuffer()
+function! s:ConfigureAzelInputBuffer() abort
+  if !s:IsAzelInputBuffer()
     return
   endif
 
   setlocal noswapfile nobackup nowritebackup noundofile nomodeline fileformat=unix
   command! -buffer Codex call <SID>CodexSubmit()
   nnoremap <silent><buffer> <C-J> :Codex<CR>
-  highlight default link BetterCodexSlashCommand Statement
+  highlight default link AzelSlashCommand Statement
   call s:RefreshSlashCommandHighlight()
 endfunction
 
-augroup BetterCodexVimInputBridge
+augroup AzelVimInputBridge
   autocmd!
-  autocmd VimEnter * call <SID>ConfigureBetterCodexInputBuffer()
-  autocmd BufWinEnter * call <SID>ConfigureBetterCodexInputBuffer()
+  autocmd VimEnter * call <SID>ConfigureAzelInputBuffer()
+  autocmd BufWinEnter * call <SID>ConfigureAzelInputBuffer()
   autocmd TextChanged,TextChangedI * call <SID>RefreshSlashCommandHighlight()
 augroup END
 
-call s:ConfigureBetterCodexInputBuffer()
-echo 'Ctrl-J or :Codex sends this buffer to Better Codex'
+call s:ConfigureAzelInputBuffer()
+echo 'Ctrl-J or :Codex sends this buffer to Azel'
 "#
     )
 }

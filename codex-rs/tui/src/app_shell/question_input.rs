@@ -189,7 +189,7 @@ impl ShellState {
     ) -> Result<()> {
         let display = super::format_user_inputs(&items);
         if let Some(turn_id) = self.active_turn_id.clone() {
-            let client_id = format!("better-codex-steer-{}", uuid::Uuid::new_v4());
+            let client_id = format!("azel-steer-{}", uuid::Uuid::new_v4());
             backend
                 .turn_steer(super::backend::AppShellTurnSteer {
                     thread_id: self.thread_id,

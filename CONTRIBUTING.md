@@ -1,12 +1,12 @@
-# Contributing to Better Codex
+# Contributing to Azel
 
-Thanks for taking the time to improve Better Codex. Bug reports, feature ideas,
+Thanks for taking the time to improve Azel. Bug reports, feature ideas,
 documentation fixes, design feedback, and focused code contributions are all
 welcome.
 
 ## Before you start
 
-- Search the [issue tracker](https://github.com/looooonk/better-codex/issues)
+- Search the [issue tracker](https://github.com/looooonk/azel/issues)
   before opening a new report.
 - Use the issue forms for bugs and feature proposals. Clear reproduction steps,
   terminal details, screenshots, and relevant logs make reports much easier to
@@ -19,13 +19,13 @@ welcome.
 
 ## Development setup
 
-Better Codex is a Rust workspace. Install Rust through
+Azel is a Rust workspace. Install Rust through
 [rustup](https://rustup.rs/), clone the repository, and install the workspace
 helpers:
 
 ```sh
-git clone https://github.com/looooonk/better-codex.git
-cd better-codex
+git clone https://github.com/looooonk/azel.git
+cd azel
 cargo install --locked just
 cargo install --locked dotslash
 cargo install --locked cargo-nextest
@@ -75,17 +75,28 @@ just test --workspace --features codex-v8-poc/sandbox --cargo-profile dev-small
 
 ## Updating the Codex backend
 
-Merge upstream changes while keeping the agent harness unchanged. Adapt native
-session, execution, and protocol APIs at the TUI and client boundaries, and keep
+The `upstream` remote is [openai/codex](https://github.com/openai/codex). Merge
+it into `main` while keeping the agent harness unchanged. Adapt native session,
+execution, and protocol APIs at the TUI and client boundaries, and keep
 presentation features in `codex-rs/tui`. Prefer reusing upstream parsers and
 renderers with small adapters for the full-screen workspace.
 
-The README records the imported revision. Update it together with the backend
-and model-catalog compatibility constants in `codex-rs/build-info/src/lib.rs`.
-Those constants are independent of Better Codex's release version. Preserve the
+Name the imported upstream revision in the merge commit message. Update the
+backend and model-catalog compatibility constants in
+`codex-rs/build-info/src/lib.rs` in the same change.
+Those constants are independent of Azel's release version. Preserve the
 legacy rollout and queue migration tests: imported work must retain its identity,
 and uncertain or paused inputs must not start automatically. Regenerate the Cargo,
 Bazel, configuration, and protocol fixtures when their inputs change.
+
+## Supporting a new Claude Code version
+
+Claude Code ships as a closed-source binary, so there is no upstream to merge.
+Azel drives the unmodified `claude` binary and records the versions it has been
+tested against. To support a newer release, install it, run the live
+compatibility tests against it, refresh the recorded protocol fixtures if its
+output changed, and then raise the tested version. See
+[Claude Code in Azel](docs/claude-code.md) for the exact steps.
 
 ## Open a pull request
 

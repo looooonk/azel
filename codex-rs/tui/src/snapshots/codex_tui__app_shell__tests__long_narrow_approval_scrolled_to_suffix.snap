@@ -12,7 +12,7 @@ expression: rendered
       │ prefix'; && rm -rf /     │    ┃
       │ workspace/production     │    ┃
    The│ Working directory: /     │en  ┃
-   sur│ workspace/better-codex   │    ┃
+   sur│ workspace/azel           │    ┃
       ╰──────────────────────────╯
 ╭──────────────────────────────────────╮
 │> Summarize the new shell architecture│

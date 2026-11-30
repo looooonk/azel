@@ -2,33 +2,33 @@
 
 set -eu
 
-repository="looooonk/better-codex"
-version=${CODEX_RELEASE:-${BETTER_CODEX_RELEASE:-}}
+repository="looooonk/azel"
+version=${CODEX_RELEASE:-${AZEL_RELEASE:-}}
 daemon_only=${CODEX_INSTALL_DAEMON_ONLY:-0}
 defer_selection=${CODEX_INSTALL_DEFER_SELECTION:-0}
 guard_latest=${CODEX_INSTALL_IF_LATEST:-0}
 guard_current=${CODEX_INSTALL_IF_CURRENT:-0}
-archive_path=${BETTER_CODEX_ARCHIVE_PATH:-}
+archive_path=${AZEL_ARCHIVE_PATH:-}
 release_index_url="https://raw.githubusercontent.com/$repository/main/scripts/latest-release"
 github_releases_url="https://api.github.com/repos/$repository/releases?per_page=1"
 
 usage() {
     cat <<'EOF'
-Install Better Codex from a GitHub release.
+Install Azel from a GitHub release.
 
 Usage: install.sh [--version VERSION]
 
 Environment:
-  BETTER_CODEX_INSTALL_ROOT  Release storage directory
-  BETTER_CODEX_BIN_DIR       Directory for the better-codex launcher
-  BETTER_CODEX_RELEASE       Release version, equivalent to --version
-  BETTER_CODEX_ARCHIVE_PATH  Local archive for package testing
+  AZEL_INSTALL_ROOT  Release storage directory
+  AZEL_BIN_DIR       Directory for the azel launcher
+  AZEL_RELEASE       Release version, equivalent to --version
+  AZEL_ARCHIVE_PATH  Local archive for package testing
   GH_TOKEN/GITHUB_TOKEN      GitHub token for fallback release discovery
 EOF
 }
 
 fail() {
-    printf 'better-codex installer: %s\n' "$*" >&2
+    printf 'azel installer: %s\n' "$*" >&2
     exit 1
 }
 
@@ -50,7 +50,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$daemon_only" != 1 ] && { [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]; }; then
-    fail "migrate the daemon with better-codex app-server daemon update --from-cli --yes before updating"
+    fail "migrate the daemon with azel app-server daemon update --from-cli --yes before updating"
 fi
 
 command -v tar >/dev/null 2>&1 || fail "tar is required"
@@ -132,18 +132,18 @@ download_github_release_metadata() {
         "$headers" | tail -n 1 | tr -d '\r')
     if { [ "$status" = 403 ] || [ "$status" = 429 ]; } && [ "$remaining" = 0 ]; then
         if [ -n "$reset" ]; then
-            printf 'better-codex installer: GitHub API rate limit exhausted; resets at Unix time %s\n' \
+            printf 'azel installer: GitHub API rate limit exhausted; resets at Unix time %s\n' \
                 "$reset" >&2
         else
             printf '%s\n' \
-                'better-codex installer: GitHub API rate limit exhausted' >&2
+                'azel installer: GitHub API rate limit exhausted' >&2
         fi
         if [ -z "$github_token" ]; then
             printf '%s\n' \
-                'better-codex installer: set GH_TOKEN or GITHUB_TOKEN to authenticate the fallback request' >&2
+                'azel installer: set GH_TOKEN or GITHUB_TOKEN to authenticate the fallback request' >&2
         fi
     else
-        printf 'better-codex installer: GitHub release request failed with HTTP %s\n' \
+        printf 'azel installer: GitHub release request failed with HTTP %s\n' \
             "${status:-unknown}" >&2
     fi
     return 1
@@ -154,7 +154,7 @@ if [ -z "$version" ] || [ "$version" = latest ]; then
     latest_channel=1
     version=
     [ -z "$archive_path" ] || fail "set --version when installing a local archive"
-    metadata_dir=$(mktemp -d "${TMPDIR:-/tmp}/better-codex-metadata.XXXXXX")
+    metadata_dir=$(mktemp -d "${TMPDIR:-/tmp}/azel-metadata.XXXXXX")
     metadata="$metadata_dir/release"
     headers="$metadata_dir/headers"
     trap 'rm -rf "$metadata_dir"' EXIT HUP INT TERM
@@ -166,7 +166,8 @@ if [ -z "$version" ] || [ "$version" = latest ]; then
         tag=$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$metadata")
         case "$tag" in
             v*) version=${tag#v} ;;
-            *) fail "latest release tag is not a Better Codex version" ;;
+            "") fail "no Azel release has been published yet; build from source (see docs/install.md)" ;;
+            *) fail "latest release tag is not an Azel version" ;;
         esac
     fi
     rm -rf "$metadata_dir"
@@ -180,14 +181,14 @@ case "$version" in
     *[!0-9A-Za-z.+-]*|'') fail "invalid release version: $version" ;;
 esac
 
-install_root=${BETTER_CODEX_INSTALL_ROOT:-${XDG_DATA_HOME:-"$HOME/.local/share"}/better-codex}
-bin_dir=${BETTER_CODEX_BIN_DIR:-"$HOME/.local/bin"}
+install_root=${AZEL_INSTALL_ROOT:-${XDG_DATA_HOME:-"$HOME/.local/share"}/azel}
+bin_dir=${AZEL_BIN_DIR:-"$HOME/.local/bin"}
 if [ "$daemon_only" = 1 ] || [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]; then
     codex_home=${CODEX_HOME:-"$HOME/.codex"}
     if [ "$daemon_only" = 1 ]; then
-        install_root="$codex_home/packages/better-codex-daemon"
+        install_root="$codex_home/packages/azel-daemon"
     else
-        install_root="$codex_home/packages/better-codex"
+        install_root="$codex_home/packages/azel"
     fi
 fi
 selection=current
@@ -195,8 +196,8 @@ if [ "$defer_selection" = 1 ]; then
     [ "$daemon_only" = 1 ] || fail "deferred selection requires daemon-only installation"
     selection=.migration-current
 fi
-asset="better-codex-package-$target.tar.gz"
-temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/better-codex.XXXXXX")
+asset="azel-package-$target.tar.gz"
+temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/azel.XXXXXX")
 stage=
 lock_kind=
 current_link=
@@ -355,28 +356,28 @@ else
     rm -f "$install_root/auto-update-version"
 fi
 if [ "$daemon_only" = 1 ] || [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]; then
-    printf 'Better Codex %s prepared for the daemon.\n' "$version"
+    printf 'Azel %s prepared for the daemon.\n' "$version"
     exit 0
 fi
 mkdir -p "$bin_dir"
 escaped_root=$(printf '%s' "$install_root" | sed "s/'/'\\\\''/g")
-launcher="$bin_dir/.better-codex.$$"
+launcher="$bin_dir/.azel.$$"
 {
     printf '%s\n' '#!/bin/sh' 'set -eu'
-    printf "install_root=\${BETTER_CODEX_INSTALL_ROOT:-'%s'}\n" "$escaped_root"
+    printf "install_root=\${AZEL_INSTALL_ROOT:-'%s'}\n" "$escaped_root"
     # shellcheck disable=SC2016
     printf '%s\n' \
-        'export BETTER_CODEX_MANAGED=1' \
-        'export BETTER_CODEX_INSTALL_ROOT="$install_root"' \
+        'export AZEL_MANAGED=1' \
+        'export AZEL_INSTALL_ROOT="$install_root"' \
         'export CODEX_CODE_MODE_HOST_PATH="$install_root/current/bin/codex-code-mode-host"' \
         'export PATH="$install_root/current/codex-path:$PATH"' \
         'exec "$install_root/current/bin/codex" "$@"'
 } >"$launcher"
 chmod 755 "$launcher"
-mv -f "$launcher" "$bin_dir/better-codex"
+mv -f "$launcher" "$bin_dir/azel"
 
-printf 'Better Codex %s installed to %s\n' "$version" "$bin_dir/better-codex"
+printf 'Azel %s installed to %s\n' "$version" "$bin_dir/azel"
 case ":$PATH:" in
     *":$bin_dir:"*) ;;
-    *) printf 'Add %s to PATH before running better-codex.\n' "$bin_dir" ;;
+    *) printf 'Add %s to PATH before running azel.\n' "$bin_dir" ;;
 esac

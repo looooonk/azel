@@ -8,8 +8,8 @@ use ratatui::text::Line;
 
 pub(crate) const EXTERNAL_AGENT_CONFIG_MIGRATION_NO_ITEMS_MESSAGE: &str =
     "No Claude Code setup was found to import.";
-pub(crate) const EXTERNAL_AGENT_CONFIG_MIGRATION_REMOTE_UNAVAILABLE_MESSAGE: &str = "To import a Claude Code setup, run Better Codex locally with --no-daemon and choose Import Claude Code setup in the command palette (Ctrl+P).";
-pub(crate) const EXTERNAL_AGENT_CONFIG_MIGRATION_DAEMON_UNAVAILABLE_MESSAGE: &str = "Restart Better Codex with --no-daemon and choose Import Claude Code setup in the command palette (Ctrl+P).";
+pub(crate) const EXTERNAL_AGENT_CONFIG_MIGRATION_REMOTE_UNAVAILABLE_MESSAGE: &str = "To import a Claude Code setup, run Azel locally with --no-daemon and choose Import Claude Code setup in the command palette (Ctrl+P).";
+pub(crate) const EXTERNAL_AGENT_CONFIG_MIGRATION_DAEMON_UNAVAILABLE_MESSAGE: &str = "Restart Azel with --no-daemon and choose Import Claude Code setup in the command palette (Ctrl+P).";
 
 pub(crate) fn external_agent_config_migration_started_lines(
     selected_items: &[ExternalAgentConfigMigrationItem],

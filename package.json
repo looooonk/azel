@@ -1,7 +1,7 @@
 {
   "name": "codex-monorepo",
   "private": true,
-  "description": "Local maintenance tools for Better Codex.",
+  "description": "Local maintenance tools for Azel.",
   "scripts": {
     "format": "prettier --check *.json *.md docs/*.md **/*.js",
     "format:fix": "prettier --write *.json *.md docs/*.md **/*.js",

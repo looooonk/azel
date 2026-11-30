@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose an improvement to the Better Codex experience.
+description: Propose an improvement to the Azel experience.
 title: "[Feature]: "
 body:
   - type: markdown
@@ -17,7 +17,7 @@ body:
     id: proposal
     attributes:
       label: Proposed experience
-      description: Describe how you would like Better Codex to behave.
+      description: Describe how you would like Azel to behave.
     validations:
       required: true
   - type: textarea

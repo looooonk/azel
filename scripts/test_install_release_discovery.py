@@ -85,12 +85,12 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             extra_env={"CODEX_INSTALL_DAEMON_ONLY": "1"},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        root = self.root / "home/.codex/packages/better-codex-daemon"
+        root = self.root / "home/.codex/packages/azel-daemon"
         self.assertEqual((root / "current").resolve().name, f"{VERSION}-{self.target}")
         self.assertEqual(
             (root / "auto-update-version").read_text(), f"{VERSION}-{self.target}"
         )
-        self.assertFalse((self.root / "launcher-bin/better-codex").exists())
+        self.assertFalse((self.root / "launcher-bin/azel").exists())
         self.assertFalse((self.root / "install/current").exists())
 
     def test_guarded_latest_update_preserves_pin_and_selection(self) -> None:
@@ -99,7 +99,7 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             index_mode="available", api_mode="unexpected", extra_env=options
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        root = self.root / "home/.codex/packages/better-codex-daemon"
+        root = self.root / "home/.codex/packages/azel-daemon"
         selected = (root / "current").resolve()
         guard = options | {
             "CODEX_RELEASE": "latest",
@@ -125,7 +125,7 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             index_mode="available", api_mode="unexpected", extra_env=options
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        root = self.root / "home/.codex/packages/better-codex-daemon"
+        root = self.root / "home/.codex/packages/azel-daemon"
         guard = options | {
             "CODEX_RELEASE": "latest",
             "CODEX_INSTALL_IF_CURRENT": "1",
@@ -169,7 +169,7 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             },
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        root = self.root / "home/.codex/packages/better-codex-daemon"
+        root = self.root / "home/.codex/packages/azel-daemon"
         self.assertFalse((root / "current").exists())
         self.assertTrue((root / ".migration-current/bin/codex").is_file())
         self.assertFalse((self.root / "launcher-bin").exists())
@@ -195,8 +195,8 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             "CODEX_INSTALL_IF_LATEST": "0",
             "CODEX_INSTALL_IF_CURRENT": "0",
             "PATH": f"{self.mock_bin}{os.pathsep}{os.environ['PATH']}",
-            "BETTER_CODEX_INSTALL_ROOT": str(install_root),
-            "BETTER_CODEX_BIN_DIR": str(launcher_bin),
+            "AZEL_INSTALL_ROOT": str(install_root),
+            "AZEL_BIN_DIR": str(launcher_bin),
             "MOCK_API_MODE": api_mode,
             "MOCK_ARCHIVE": str(self.archive),
             "MOCK_CHECKSUM": str(self.checksum),
@@ -218,12 +218,12 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
         )
 
     def create_archive(self) -> Path:
-        package = self.root / "better-codex-package"
+        package = self.root / "azel-package"
         binary_dir = package / "bin"
         binary_dir.mkdir(parents=True)
         self.write_executable(
             binary_dir / "codex",
-            f"#!/bin/sh\nprintf 'better-codex {VERSION}\\n'\n",
+            f"#!/bin/sh\nprintf 'azel {VERSION}\\n'\n",
         )
         self.write_executable(
             binary_dir / "codex-code-mode-host",
@@ -236,7 +236,7 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             path = package / name
             path.parent.mkdir(exist_ok=True)
             self.write_executable(path, "#!/bin/sh\nexit 0\n")
-        archive = self.root / f"better-codex-package-{self.target}.tar.gz"
+        archive = self.root / f"azel-package-{self.target}.tar.gz"
         with tarfile.open(archive, "w:gz") as output:
             output.add(package, arcname=package.name)
         return archive

@@ -1624,7 +1624,7 @@ async fn run_ratatui_app(
             resume_hint: None,
             update_action: None,
             exit_reason: ExitReason::Fatal(format!(
-                "No saved session found with ID {id_str}. Run `better-codex {action}` without an ID to choose from existing sessions."
+                "No saved session found with ID {id_str}. Run `azel {action}` without an ID to choose from existing sessions."
             )),
         })
     };

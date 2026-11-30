@@ -45,7 +45,7 @@ pub(super) fn lines(state: &AccountAuthState, width: usize) -> Vec<Line<'static>
                     .underlined()
                     .into(),
                 "".into(),
-                "Only continue if you started this login in Better Codex."
+                "Only continue if you started this login in Azel."
                     .dim()
                     .into(),
                 "Enter open link   L copy link   C copy code   Esc cancel"

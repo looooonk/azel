@@ -14,7 +14,7 @@ expression: "render_shell(&shell, area)"
                                                                       │
    The new shell owns the fullscreen surface.                         │▎◆ WORKSPACE
                                                                       │▎profile workspace write
-        Thinking... · — tok/s                                         │▎cwd /workspace/better-codex
+        Thinking... · — tok/s                                         │▎cwd /workspace/azel
                                                                       │▎roots none selected
                                                                       │
                                                                       │▎◆ TOKENS
@@ -48,7 +48,7 @@ expression: "render_shell(&shell, area)"
           │ ○ Deny and interrupt                          │           │
           │                                               │           │
           │ Run command: cargo test -p codex-tui          │           │
-          │ Working directory: /workspace/better-codex    │           │
+          │ Working directory: /workspace/azel            │           │
           ╰───────────────────────────────────────────────╯           │
 ╭────────────────────────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture                              ││

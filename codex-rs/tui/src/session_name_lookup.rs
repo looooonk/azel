@@ -36,7 +36,7 @@ impl SessionNameReader for AppServerRequestHandle {
     ) -> impl std::future::Future<Output = Result<ThreadListResponse, TypedRequestError>> + Send
     {
         self.request_typed(ClientRequest::ThreadList {
-            request_id: RequestId::String("better-codex-session-name-list".to_string()),
+            request_id: RequestId::String("azel-session-name-list".to_string()),
             params,
         })
     }
@@ -44,7 +44,7 @@ impl SessionNameReader for AppServerRequestHandle {
     async fn read(&self, thread_id: String) -> Result<Thread, TypedRequestError> {
         let response: ThreadReadResponse = self
             .request_typed(ClientRequest::ThreadRead {
-                request_id: RequestId::String("better-codex-session-name-read".to_string()),
+                request_id: RequestId::String("azel-session-name-read".to_string()),
                 params: ThreadReadParams {
                     thread_id,
                     include_turns: false,

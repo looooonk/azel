@@ -14,7 +14,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 28,))"
       ▸ Edited files                              │
                                                   │▎◆ WORKSPACE
    The new shell owns the fullscreen surface.     │▎profile workspace write
-                                                  │▎cwd /workspace/better-codex
+                                                  │▎cwd /workspace/azel
                                                   │▎roots none selected
                                                   │
                                                   │▎◆ TOKENS

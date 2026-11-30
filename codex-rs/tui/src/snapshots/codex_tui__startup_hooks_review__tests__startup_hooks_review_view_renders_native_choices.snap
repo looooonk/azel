@@ -3,7 +3,7 @@ source: tui/src/startup_hooks_review_tests.rs
 expression: terminal.backend().to_string()
 ---
 "                                                                                                    "
-" Better Codex                                                          Startup                      "
+" Azel                                                                  Startup                      "
 "                                                                                                    "
 "                                                                       workspace                    "
 " Hooks need review                                                     /tmp                         "

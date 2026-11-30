@@ -3,19 +3,19 @@ use std::path::Path;
 use crate::workspace_command::WorkspaceCommand;
 use crate::workspace_command::WorkspaceCommandExecutor;
 
-const GIT_ROOT_PREFIX: &str = "@@better-codex-git-root ";
-const GIT_ROOT_DEPTH_PREFIX: &str = "@@better-codex-git-root-depth ";
-const GIT_COUNTS_PREFIX: &str = "@@better-codex-git-counts ";
-const GIT_NOT_REPOSITORY_MARKER: &str = "@@better-codex-not-a-git-repository";
+const GIT_ROOT_PREFIX: &str = "@@azel-git-root ";
+const GIT_ROOT_DEPTH_PREFIX: &str = "@@azel-git-root-depth ";
+const GIT_COUNTS_PREFIX: &str = "@@azel-git-counts ";
+const GIT_NOT_REPOSITORY_MARKER: &str = "@@azel-not-a-git-repository";
 const GIT_BRANCH_HEAD_PREFIX: &str = "# branch.head ";
 const GIT_BRANCH_OID_PREFIX: &str = "# branch.oid ";
-pub(super) const GIT_STATUS_ARG0: &str = "better-codex-git-status";
+pub(super) const GIT_STATUS_ARG0: &str = "azel-git-status";
 pub(super) const GIT_STATUS_SCRIPT: &str = r###"git_probe=$(LC_ALL=C git rev-parse --is-inside-work-tree 2>&1)
 git_probe_exit=$?
 if [ "$git_probe_exit" -ne 0 ]; then
     case "$git_probe" in
         "fatal: not a git repository"*)
-            printf '@@better-codex-not-a-git-repository\n'
+            printf '@@azel-not-a-git-repository\n'
             exit 0
             ;;
         *)
@@ -28,7 +28,7 @@ case "$git_probe" in
     true)
         ;;
     false)
-        printf '@@better-codex-not-a-git-repository\n'
+        printf '@@azel-not-a-git-repository\n'
         exit 0
         ;;
     *)
@@ -80,14 +80,14 @@ done
 if [ "$root_found" -ne 1 ]; then
     root_depth=0
 fi
-printf '@@better-codex-git-root-depth %s\n' "$root_depth"
+printf '@@azel-git-root-depth %s\n' "$root_depth"
 {
     git status --porcelain=v2 --branch --untracked-files=all
-    printf '@@better-codex-git-exit %s\n' "$?"
+    printf '@@azel-git-exit %s\n' "$?"
 } |
 awk '
 BEGIN {
-    exit_prefix = "@@better-codex-git-exit "
+    exit_prefix = "@@azel-git-exit "
 }
 index($0, exit_prefix) == 1 {
     git_status = substr($0, length(exit_prefix) + 1)
@@ -121,7 +121,7 @@ END {
     if (!saw_git_status || git_status != 0) {
         exit 1
     }
-    printf "@@better-codex-git-counts %d %d %d %d %d\n", paths, staged, unstaged, conflicted, untracked
+    printf "@@azel-git-counts %d %d %d %d %d\n", paths, staged, unstaged, conflicted, untracked
 }
 '"###;
 
@@ -320,7 +320,7 @@ mod tests {
     fn parses_clean_branch_status() {
         assert_eq!(
             parse_git_status(
-                "@@better-codex-git-root /workspace/project\n# branch.oid abcdef1234567890\n# branch.head main\n"
+                "@@azel-git-root /workspace/project\n# branch.oid abcdef1234567890\n# branch.head main\n"
             ),
             WorkspaceGitStatus {
                 git_root: Some(std::path::PathBuf::from("/workspace/project")),
@@ -362,11 +362,11 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
     #[test]
     fn compact_counts_override_raw_entries_without_double_counting() {
         let stdout = "\
-@@better-codex-git-root /workspace/project
+@@azel-git-root /workspace/project
 # branch.oid abcdef1234567890
 # branch.head feature/workspace
 1 .M N... 100644 100644 100644 abcdef1234567890 abcdef1234567890 partial-entry-before-aggregation.rs
-@@better-codex-git-counts 1019 7 11 19 1000000
+@@azel-git-counts 1019 7 11 19 1000000
 ";
         let expected = WorkspaceGitStatus {
             git_root: Some(std::path::PathBuf::from("/workspace/project")),
@@ -390,10 +390,10 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
     #[test]
     fn root_depth_derives_the_git_root_from_the_lexical_cwd() {
         let stdout = "\
-@@better-codex-git-root-depth 2
+@@azel-git-root-depth 2
 # branch.oid abcdef1234567890
 # branch.head main
-@@better-codex-git-counts 0 0 0 0 0
+@@azel-git-counts 0 0 0 0 0
 ";
 
         assert_eq!(
@@ -414,14 +414,14 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
         );
         assert_eq!(
             parse_git_status_probe(
-                "@@better-codex-not-a-git-repository\nextra output\n",
+                "@@azel-not-a-git-repository\nextra output\n",
                 Path::new("/workspace/project"),
             ),
             WorkspaceGitStatusProbe::Unavailable
         );
         assert_eq!(
             parse_git_status_probe(
-                "@@better-codex-git-root-depth 0\n@@better-codex-git-counts 0 0 0 0 0\n",
+                "@@azel-git-root-depth 0\n@@azel-git-counts 0 0 0 0 0\n",
                 Path::new("/workspace/project"),
             ),
             WorkspaceGitStatusProbe::Found(WorkspaceGitStatus {
@@ -435,7 +435,7 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
     fn bounded_status_rejects_missing_or_malformed_counts() {
         assert_eq!(
             parse_bounded_git_status(
-                "@@better-codex-git-root /workspace/project\n# branch.head main\n",
+                "@@azel-git-root /workspace/project\n# branch.head main\n",
                 Path::new("/workspace/project"),
             ),
             None
@@ -443,9 +443,9 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
         assert_eq!(
             parse_bounded_git_status(
                 "\
-@@better-codex-git-root /workspace/project
+@@azel-git-root /workspace/project
 # branch.head main
-@@better-codex-git-counts 1 2 invalid 4 5
+@@azel-git-counts 1 2 invalid 4 5
 ",
                 Path::new("/workspace/project"),
             ),
@@ -455,7 +455,7 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
             parse_bounded_git_status(
                 "\
 # branch.head main
-@@better-codex-git-counts 1 2 3 4 5
+@@azel-git-counts 1 2 3 4 5
 ",
                 Path::new("/workspace/project"),
             ),
@@ -464,9 +464,9 @@ u UU N... 100644 100644 100644 100644 abcdef1234567890 abcdef1234567890 abcdef12
         assert_eq!(
             parse_bounded_git_status(
                 "\
-@@better-codex-git-root-depth 1
-@@better-codex-git-root-depth 2
-@@better-codex-git-counts 1 2 3 4 5
+@@azel-git-root-depth 1
+@@azel-git-root-depth 2
+@@azel-git-counts 1 2 3 4 5
 ",
                 Path::new("/workspace/project/a/b"),
             ),

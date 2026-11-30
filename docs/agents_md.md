@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `AGENTS.md` files give coding agents durable instructions for a repository or
-subtree. Better Codex loads them through the retained Codex backend and includes
+subtree. Azel loads them through the retained Codex backend and includes
 the applicable instructions when a session starts work in that directory.
 
 Put broad project conventions in the repository root. Add a nested
@@ -14,4 +14,4 @@ Rust conventions, testing workflow, and API compatibility rules contributors
 must follow.
 
 See the [Codex `AGENTS.md` guide](https://developers.openai.com/codex/guides/agents-md)
-for discovery and precedence details inherited by Better Codex.
+for discovery and precedence details inherited by Azel.

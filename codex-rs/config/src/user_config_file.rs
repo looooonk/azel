@@ -1,4 +1,4 @@
-//! Better Codex shares Codex's home and reads its user settings until the first
+//! Azel shares Codex's home and reads its user settings until the first
 //! edit. Each base file or named profile then has an independent sibling file.
 //! Using the same parent preserves relative paths and hook discovery.
 
@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
-pub const PRIVATE_CONFIG_TOML_FILE: &str = "better-codex.toml";
+pub const PRIVATE_CONFIG_TOML_FILE: &str = "azel.toml";
 
 struct SettingsFiles {
     inherited: PathBuf,
@@ -31,12 +31,12 @@ impl SettingsFiles {
             _ => {
                 let profile: crate::ProfileV2Name = name
                     .strip_suffix(".config.toml")
-                    .or_else(|| name.strip_suffix(".better-codex.toml"))?
+                    .or_else(|| name.strip_suffix(".azel.toml"))?
                     .parse()
                     .ok()?;
                 (
                     directory.join(format!("{profile}.config.toml")),
-                    directory.join(format!("{profile}.better-codex.toml")),
+                    directory.join(format!("{profile}.azel.toml")),
                 )
             }
         };

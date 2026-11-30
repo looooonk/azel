@@ -1,4 +1,4 @@
-//! Diagnoses Better Codex update availability.
+//! Diagnoses Azel update availability.
 //!
 //! Update diagnostics combine cached version metadata, install-channel hints,
 //! and bounded latest-version probes.
@@ -28,11 +28,12 @@ pub(super) use desktop::append_desktop_update;
 
 const MAX_VERSION_RESPONSE_BYTES: usize = 1024 * 1024;
 
-const VERSION_FILE_NAME: &str = "better-codex-version.json";
+const VERSION_FILE_NAME: &str = "azel-version.json";
 const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/looooonk/better-codex/releases?per_page=1";
-const STANDALONE_INSTALL_REMEDIATION: &str = "Install the Better Codex standalone release with `curl -fsSL https://raw.githubusercontent.com/looooonk/better-codex/main/scripts/install.sh | sh`.";
-const WINDOWS_UPDATE_REMEDIATION: &str = "Download the latest Better Codex release from https://github.com/looooonk/better-codex/releases.";
+    "https://api.github.com/repos/looooonk/azel/releases?per_page=1";
+const STANDALONE_INSTALL_REMEDIATION: &str = "Install the Azel standalone release with `curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh`.";
+const WINDOWS_UPDATE_REMEDIATION: &str =
+    "Download the latest Azel release from https://github.com/looooonk/azel/releases.";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct InstallClassification {
@@ -158,7 +159,7 @@ fn package_manager_install_classification(action_label: &'static str) -> Install
     InstallClassification {
         action_label,
         status: CheckStatus::Warning,
-        summary: "this package-manager install is not a Better Codex update channel",
+        summary: "this package-manager install is not an Azel update channel",
         remediation: Some(STANDALONE_INSTALL_REMEDIATION),
     }
 }
@@ -197,7 +198,7 @@ async fn fetch_latest_github_release_version(
         .await?
         .into_iter()
         .next()
-        .ok_or_else(|| "Better Codex has no published releases".to_string())?;
+        .ok_or_else(|| "Azel has no published releases".to_string())?;
     let version = info
         .tag_name
         .strip_prefix('v')
@@ -216,7 +217,7 @@ where
             .request(Method::GET, url)
             .header(
                 http::header::USER_AGENT,
-                concat!("better-codex-doctor/", env!("CARGO_PKG_VERSION")),
+                concat!("azel-doctor/", env!("CARGO_PKG_VERSION")),
             )
             .send()
             .await

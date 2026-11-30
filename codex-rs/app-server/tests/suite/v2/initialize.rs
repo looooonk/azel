@@ -62,7 +62,7 @@ async fn initialize_uses_client_info_name_as_originator() -> Result<()> {
     } = to_response::<InitializeResponse>(response)?;
 
     assert!(user_agent.starts_with("codex_vscode/"));
-    assert!(user_agent.ends_with(&format!(" better-codex/{}", env!("CARGO_PKG_VERSION"))));
+    assert!(user_agent.ends_with(&format!(" azel/{}", env!("CARGO_PKG_VERSION"))));
     assert_eq!(response_codex_home, expected_codex_home);
     assert_eq!(platform_family, std::env::consts::FAMILY);
     assert_eq!(platform_os, std::env::consts::OS);

@@ -16,7 +16,7 @@ fn fake_vim(body: &str) -> (tempfile::TempDir, PathBuf) {
     fs::write(
         &program,
         format!(
-            "#!/bin/sh\nset -eu\ninput=$BETTER_CODEX_VIM_INPUT\ntest \"$1\" = --from-user\nshift\nbridge=\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = -S ]; then shift; bridge=$1; fi\n  shift\ndone\ntest -f \"$bridge\"\n{body}\n"
+            "#!/bin/sh\nset -eu\ninput=$AZEL_VIM_INPUT\ntest \"$1\" = --from-user\nshift\nbridge=\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = -S ]; then shift; bridge=$1; fi\n  shift\ndone\ntest -f \"$bridge\"\n{body}\n"
         ),
     )
     .expect("fake Vim script");
@@ -333,10 +333,10 @@ fn editor_command_preserves_user_arguments_without_disabling_config() {
 #[tokio::test]
 async fn process_exit_and_marker_contract_controls_the_outcome() {
     let scripts = [
-        "printf 'first\n界  \n\n' > \"$input\"\nprintf 'submit\n' > \"$BETTER_CODEX_VIM_ACTION\"",
+        "printf 'first\n界  \n\n' > \"$input\"\nprintf 'submit\n' > \"$AZEL_VIM_ACTION\"",
         "printf 'edited draft\n' > \"$input\"",
         ":",
-        "printf 'must not send\n' > \"$input\"\nprintf 'submit\n' > \"$BETTER_CODEX_VIM_ACTION\"\nexit 7",
+        "printf 'must not send\n' > \"$input\"\nprintf 'submit\n' > \"$AZEL_VIM_ACTION\"\nexit 7",
     ];
     let mut outcomes = Vec::new();
     for script in scripts {
@@ -383,10 +383,10 @@ async fn assert_real_editor_bridge(editor_name: &str) {
     let (config_path, config) = if editor_name == "nvim" {
         (
             xdg_config_home.join("nvim/init.lua"),
-            r#"vim.g.better_codex_user_config = "nvim"
-vim.cmd("highlight BetterCodexSlashCommand ctermfg=123")
+            r#"vim.g.azel_user_config = "nvim"
+vim.cmd("highlight AzelSlashCommand ctermfg=123")
 vim.cmd([[
-  augroup BetterCodexUserConfigProbe
+  augroup AzelUserConfigProbe
     autocmd!
     autocmd VimEnter * nnoremap <buffer> <C-J> :echo 'user mapping'<CR>
   augroup END
@@ -396,9 +396,9 @@ vim.cmd([[
     } else {
         (
             home.join(".vimrc"),
-            r#"let g:better_codex_user_config = 'vim'
-highlight BetterCodexSlashCommand ctermfg=123
-augroup BetterCodexUserConfigProbe
+            r#"let g:azel_user_config = 'vim'
+highlight AzelSlashCommand ctermfg=123
+augroup AzelUserConfigProbe
   autocmd!
   autocmd VimEnter * nnoremap <buffer> <C-J> :echo 'user mapping'<CR>
 augroup END
@@ -408,7 +408,7 @@ augroup END
     fs::write(config_path, config).expect("user editor config");
     fs::write(
         &probe,
-        r#"function! s:IsBetterCodexSlashCommand(lines) abort
+        r#"function! s:IsAzelSlashCommand(lines) abort
   silent %delete _
   call setline(1, a:lines)
   doautocmd <nomodeline> TextChanged
@@ -420,36 +420,36 @@ augroup END
   if l:column <= 0
     return 0
   endif
-  return synIDattr(synID(l:lnum, l:column, 1), 'name') ==# 'BetterCodexSlashCommand'
+  return synIDattr(synID(l:lnum, l:column, 1), 'name') ==# 'AzelSlashCommand'
 endfunction
 
 doautocmd <nomodeline> VimEnter
 let exact_groups = []
 for command in ['/clear', '/exit', '/login', '/logout', '/vim']
-  call add(exact_groups, s:IsBetterCodexSlashCommand([command]))
+  call add(exact_groups, s:IsAzelSlashCommand([command]))
 endfor
 let invalid_groups = []
 for command in ['/vim extra', '/goalpost', '/unknown', '/Clear']
-  call add(invalid_groups, s:IsBetterCodexSlashCommand([command]))
+  call add(invalid_groups, s:IsAzelSlashCommand([command]))
 endfor
 let results = []
-call add(results, 'config=' . get(g:, 'better_codex_user_config', 'missing'))
+call add(results, 'config=' . get(g:, 'azel_user_config', 'missing'))
 call add(results, 'mapping=' . maparg('<C-J>', 'n'))
-call add(results, 'style=' . synIDattr(hlID('BetterCodexSlashCommand'), 'fg', 'cterm'))
+call add(results, 'style=' . synIDattr(hlID('AzelSlashCommand'), 'fg', 'cterm'))
 call add(results, 'exact=' . join(exact_groups, ','))
-call add(results, 'copy=' . s:IsBetterCodexSlashCommand(['/copy 9']))
-call add(results, 'goal=' . s:IsBetterCodexSlashCommand(['/goal objective']))
-call add(results, 'leading=' . s:IsBetterCodexSlashCommand(['', '  /goal objective']))
+call add(results, 'copy=' . s:IsAzelSlashCommand(['/copy 9']))
+call add(results, 'goal=' . s:IsAzelSlashCommand(['/goal objective']))
+call add(results, 'leading=' . s:IsAzelSlashCommand(['', '  /goal objective']))
 let nbsp = nr2char(0xa0)
 let unicode_groups = [
-      \ s:IsBetterCodexSlashCommand([nbsp . '/clear' . nbsp]),
-      \ s:IsBetterCodexSlashCommand([nbsp . '/goal' . nbsp . 'objective']),
-      \ s:IsBetterCodexSlashCommand([nbsp . '/vim' . nbsp . 'extra']),
+      \ s:IsAzelSlashCommand([nbsp . '/clear' . nbsp]),
+      \ s:IsAzelSlashCommand([nbsp . '/goal' . nbsp . 'objective']),
+      \ s:IsAzelSlashCommand([nbsp . '/vim' . nbsp . 'extra']),
       \ ]
 call add(results, 'unicode=' . join(unicode_groups, ','))
 call add(results, 'invalid=' . join(invalid_groups, ','))
-call add(results, 'large=' . s:IsBetterCodexSlashCommand([repeat('x', 100000)]))
-call writefile(results, $BETTER_CODEX_VIM_PROBE_OUTPUT)
+call add(results, 'large=' . s:IsAzelSlashCommand([repeat('x', 100000)]))
+call writefile(results, $AZEL_VIM_PROBE_OUTPUT)
 silent %delete _
 call setline(1, ['from bridge', 'second line'])
 Codex
@@ -467,12 +467,9 @@ Codex
     };
     let mut command = build_editor_command(&editor, &bridge, &input, &marker);
     command
-        .args([
-            "-c",
-            "execute 'source ' . fnameescape($BETTER_CODEX_VIM_PROBE)",
-        ])
-        .env("BETTER_CODEX_VIM_PROBE", &probe)
-        .env("BETTER_CODEX_VIM_PROBE_OUTPUT", &probe_output)
+        .args(["-c", "execute 'source ' . fnameescape($AZEL_VIM_PROBE)"])
+        .env("AZEL_VIM_PROBE", &probe)
+        .env("AZEL_VIM_PROBE_OUTPUT", &probe_output)
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", &xdg_config_home)
         .env_remove("EXINIT")
