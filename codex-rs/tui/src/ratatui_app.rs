@@ -24,8 +24,6 @@ use super::should_show_trust_screen;
 use super::shutdown_app_server_if_present;
 use super::start_app_server;
 use super::tui;
-#[cfg(not(debug_assertions))]
-use super::update_action::get_update_action;
 use super::uses_remote_workspace_or_environment;
 use crate::legacy_core::config::Config;
 use crate::legacy_core::config::ConfigOverrides;

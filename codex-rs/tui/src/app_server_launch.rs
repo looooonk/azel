@@ -6,8 +6,6 @@ use super::TUI_CLIENT_NAME;
 use super::app_server_session::AppServerSession;
 use super::app_server_session::ThreadParamsMode;
 use super::daemon_startup;
-#[cfg(not(debug_assertions))]
-use super::update_action::get_update_action;
 use crate::legacy_core::config::Config;
 use crate::startup_error::LocalStateDbStartupError;
 use codex_app_server_client::AppServerClient;

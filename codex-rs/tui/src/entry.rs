@@ -22,8 +22,6 @@ use super::run_ratatui_app;
 use super::should_load_configured_environments;
 use super::should_show_bedrock_setup_wizard;
 use super::tui;
-#[cfg(not(debug_assertions))]
-use super::update_action::get_update_action;
 use crate::legacy_core::config::ConfigOverrides;
 use crate::legacy_core::config::bootstrap_auth_config;
 use crate::legacy_core::config::resolve_oss_provider;

@@ -5,8 +5,6 @@ use super::app_server_session::AppServerSession;
 use super::cwd_prompt::CwdPromptAction;
 use super::resume_picker;
 use super::session_archive_commands;
-#[cfg(not(debug_assertions))]
-use super::update_action::get_update_action;
 use crate::legacy_core::config::Config;
 use crate::session_resume::ResolveCwdOutcome;
 use crate::session_resume::ResumeCwdContext;

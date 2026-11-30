@@ -2,8 +2,6 @@
 
 use super::AppServerTarget;
 use super::app_server_session::AppServerSession;
-#[cfg(not(debug_assertions))]
-use super::update_action::get_update_action;
 use crate::legacy_core::config::Config;
 use crate::legacy_core::config::ConfigBuilder;
 use crate::legacy_core::config::ConfigOverrides;
