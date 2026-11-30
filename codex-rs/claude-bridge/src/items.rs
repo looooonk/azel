@@ -2,6 +2,11 @@
 //! harnesses with the same cards: commands, file changes, MCP calls, web
 //! searches, and generic tools.
 
+use codex_app_server_protocol::CollabAgentState;
+use codex_app_server_protocol::CollabAgentStatus;
+use codex_app_server_protocol::CollabAgentTool;
+use codex_app_server_protocol::CollabAgentToolCallStatus;
+use codex_app_server_protocol::CommandAction;
 use codex_app_server_protocol::CommandExecutionSource;
 use codex_app_server_protocol::CommandExecutionStatus;
 use codex_app_server_protocol::DynamicToolCallOutputContentItem;
@@ -16,6 +21,7 @@ use codex_app_server_protocol::WebSearchAction;
 use codex_app_server_protocol::WebSearchItem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// A tool call the model made.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,10 +60,15 @@ pub(crate) fn tool_item(
     progress: Progress<'_>,
 ) -> ThreadItemPayload {
     match call.name.as_str() {
-        "Bash" => command_item(call, cwd, progress),
+        "Bash" | "Monitor" => command_item(call, cwd, progress),
+        "Read" | "Grep" | "Glob" | "LS" => exploration_item(call, cwd, progress),
         name if is_file_tool(name) => file_item(call, progress),
         name if name.starts_with("mcp__") => mcp_item(call, progress),
         "WebSearch" => web_search_item(call),
+        "ExitPlanMode" => ThreadItemPayload::Plan {
+            id: call.id.clone(),
+            text: input_str(&call.input, "plan").to_string(),
+        },
         _ => dynamic_item(call, progress),
     }
 }
@@ -86,6 +97,80 @@ fn was_declined(outcome: &ToolOutcome<'_>) -> bool {
         text.contains("permission") && (text.contains("denied") || text.contains("declined"))
             || text.contains("rejected")
     }
+}
+
+/// Read-only file tools, shown the way Codex shows file reads and searches.
+fn exploration_item(
+    call: &ToolCall,
+    cwd: &AbsolutePathBuf,
+    progress: Progress<'_>,
+) -> ThreadItemPayload {
+    let input = &call.input;
+    let path = [input_str(input, "file_path"), input_str(input, "path")]
+        .into_iter()
+        .find(|path| !path.is_empty())
+        .map(str::to_string);
+    let display_path = path.as_deref().map(|path| relative_to(path, cwd));
+    let (command, action) = match call.name.as_str() {
+        "Read" => {
+            let path = path.unwrap_or_default();
+            let name = std::path::Path::new(&path)
+                .file_name()
+                .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+            let command = format!("Read({})", display_path.unwrap_or_default());
+            let absolute = AbsolutePathBuf::resolve_path_against_base(&path, cwd.as_path());
+            let action = CommandAction::Read {
+                command: command.clone(),
+                name,
+                path: absolute.into(),
+            };
+            (command, action)
+        }
+        "LS" => {
+            let command = format!("LS({})", display_path.clone().unwrap_or_default());
+            let action = CommandAction::ListFiles {
+                command: command.clone(),
+                path: display_path,
+            };
+            (command, action)
+        }
+        tool => {
+            let pattern = input_str(input, "pattern").to_string();
+            let command = format!("{tool}({pattern})");
+            let action = CommandAction::Search {
+                command: command.clone(),
+                query: (!pattern.is_empty()).then_some(pattern),
+                path: display_path,
+            };
+            (command, action)
+        }
+    };
+    let mut item = command_item(call, cwd, progress);
+    if let ThreadItemPayload::CommandExecution {
+        command: shown,
+        command_actions,
+        aggregated_output,
+        ..
+    } = &mut item
+    {
+        *shown = command;
+        *command_actions = vec![action];
+        if let Progress::Finished(outcome) = progress
+            && !outcome.is_error
+        {
+            *aggregated_output = Some(result_text(outcome.content));
+        }
+    }
+    item
+}
+
+fn relative_to(path: &str, cwd: &AbsolutePathBuf) -> String {
+    std::path::Path::new(path)
+        .strip_prefix(cwd.as_path())
+        .map(|relative| relative.to_string_lossy().into_owned())
+        .ok()
+        .filter(|relative| !relative.is_empty())
+        .unwrap_or_else(|| path.to_string())
 }
 
 fn command_item(
@@ -322,6 +407,60 @@ fn dynamic_item(call: &ToolCall, progress: Progress<'_>) -> ThreadItemPayload {
         content_items,
         success,
         duration_ms: None,
+    }
+}
+
+/// What an agent call item says about the call and the agent it reaches.
+pub(crate) struct AgentCall<'a> {
+    pub(crate) tool: CollabAgentTool,
+    pub(crate) sender: &'a str,
+    /// The agent's thread ID, empty while it is unknown.
+    pub(crate) receiver: &'a str,
+    pub(crate) status: CollabAgentToolCallStatus,
+    pub(crate) agent_status: CollabAgentStatus,
+    pub(crate) message: Option<String>,
+    pub(crate) model: Option<String>,
+}
+
+/// The record of an `Agent` call, or of a subagent's report back.
+pub(crate) fn agent_call_item(call: &ToolCall, agent: AgentCall<'_>) -> ThreadItemPayload {
+    let AgentCall {
+        tool,
+        sender,
+        receiver,
+        status,
+        agent_status,
+        message,
+        model,
+    } = agent;
+    let prompt = call
+        .input
+        .get("prompt")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let mut agents_states = HashMap::new();
+    if !receiver.is_empty() {
+        agents_states.insert(
+            receiver.to_string(),
+            CollabAgentState {
+                status: agent_status,
+                message,
+            },
+        );
+    }
+    ThreadItemPayload::CollabAgentToolCall {
+        id: call.id.clone(),
+        tool,
+        status,
+        sender_thread_id: sender.to_string(),
+        receiver_thread_ids: (!receiver.is_empty())
+            .then(|| receiver.to_string())
+            .into_iter()
+            .collect(),
+        prompt,
+        model,
+        reasoning_effort: None,
+        agents_states,
     }
 }
 

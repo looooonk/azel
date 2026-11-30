@@ -7,28 +7,28 @@ expression: "render_shell(&shell, area)"
                                                   │━━━━━━━━━━━━━───────────────────────────────────
    > Create a divergent standalone TUI.           │
                                                   │ Projects
-                                                  │ No projects
-   Started a f╭──────────────────────────────────────────────────────────────────────╮
-   server turn│◆ ACTIONS  Ctrl+P                                                     │
-              │                                                                      │
-      ▸ Edited│▌ New session  Start an empty session in the c...                     │
-              │  Copy transcript item                                                │
-   The new she│  Clear visible transcript                                            │
-              │  Select latest transcript item                                       │
+              ╭──────────────────────────────────────────────────────────────────────╮
+   Started a f│◆ ACTIONS  Ctrl+P                                                     │
+   server turn│                                                                      │
+              │▌ New session  Start an empty session in the c...                     │
+      ▸ Edited│  Copy transcript item                                                │
+              │  Clear visible transcript                                            │
+   The new she│  Select latest transcript item                                       │
               │  Jump transcript to top                                              │
               │  Jump transcript to bottom                                           │
               │  Interrupt active turn                                               │
               │  Switch model                                                        │
+              │  Switch harness                                                      │
               │  Change permissions                                                  │
               │  Resume thread                                                       │
               │  Fork thread                                                         │
               │  Import Claude Code setup                                            │
               │  Compact context                                                     │
-              │↑↓ / j k navigate   Enter select   Esc close  1/13                    │
+              │↑↓ / j k navigate   Enter select   Esc close  1/14                    │
               ╰──────────────────────────────────────────────────────────────────────╯
 ╭────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture          ││
 │                                                ││
 │                                                ││
-│ⓘ Ask for approval▾ gpt-5-…▾ Default▾ ◷ Default▾││
+│ⓘ Ask for approval▾  ◆ gpt…▾ Default▾ ◷ Default▾││
 ╰────────────────────────────────────────────────╯│

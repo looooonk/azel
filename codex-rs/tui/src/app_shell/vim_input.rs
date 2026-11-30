@@ -319,7 +319,9 @@ impl ShellState {
                 if self.reject_oversized_input(text.len()) {
                     return Ok(LocalSlashCommandOutcome::Continue);
                 }
-                if let Some(command) = LocalSlashCommand::parse(&text) {
+                if let Some(command) =
+                    LocalSlashCommand::parse_for_session(&text, self.claude.is_some())
+                {
                     let composer_draft = self.composer.submission_text();
                     let outcome = self
                         .run_local_slash_command(command, text, config, app_server)

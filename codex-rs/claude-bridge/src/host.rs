@@ -2,14 +2,11 @@
 
 use crate::HostEvent;
 use crate::approvals;
-use crate::history::turns_from_transcript;
 use crate::live::LiveSession;
 use crate::live::Origin;
 use crate::live::ThreadSettings;
 use crate::live::lock;
-use crate::threads;
 use crate::threads::LocalStore;
-use crate::translate::PendingTurn;
 use crate::usage;
 use azel_claude_code::ClaudeCodeBinary;
 use azel_claude_code::ClaudeCodeError;
@@ -21,7 +18,6 @@ use azel_claude_code::protocol::AgentInfo;
 use azel_claude_code::protocol::ClaudeRequest;
 use azel_claude_code::protocol::InitializeResponse;
 use azel_claude_code::protocol::ModelInfo;
-use azel_claude_code::protocol::PermissionDecision;
 use azel_claude_code::protocol::PermissionMode;
 use azel_claude_code::protocol::SlashCommand;
 use codex_app_server_protocol::QueuedSubmission;
@@ -32,7 +28,6 @@ use codex_app_server_protocol::ThreadStatus;
 use codex_app_server_protocol::Turn;
 use codex_app_server_protocol::TurnItemsView;
 use codex_app_server_protocol::TurnStatus;
-use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
 use std::path::Path;
@@ -42,6 +37,9 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 use tokio::sync::OnceCell;
 use tokio::sync::mpsc;
+
+mod sessions;
+mod turns;
 
 /// Errors from Claude Code sessions, worded for the person using Azel.
 #[derive(Debug, thiserror::Error)]
@@ -91,11 +89,21 @@ pub struct ClaudeThread {
     pub turns: Vec<Turn>,
 }
 
+/// Where a stored subagent's transcript is.
+#[derive(Debug, Clone)]
+struct StoredAgentRef {
+    session_id: String,
+    /// The session's transcript, beside which its subagents' transcripts live.
+    session_transcript: PathBuf,
+    cwd: AbsolutePathBuf,
+    agent: crate::history::StoredAgent,
+}
+
 /// What happened to a message the user queued.
 #[derive(Debug, Clone)]
 pub enum QueueOutcome {
     Queued(QueuedSubmission),
-    Started(Turn),
+    Started(Box<Turn>),
 }
 
 /// Runs Claude Code sessions for the TUI.
@@ -113,6 +121,8 @@ struct Inner {
     store: Mutex<LocalStore>,
     sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
     summaries: Mutex<HashMap<PathBuf, (SystemTime, StoredSession)>>,
+    /// Subagents found in stored sessions, by their thread ID.
+    stored_agents: Mutex<HashMap<String, StoredAgentRef>>,
     events: mpsc::UnboundedSender<HostEvent>,
     catalog: Mutex<Option<ClaudeCatalog>>,
     rate_limits: Mutex<Option<RateLimitSnapshot>>,
@@ -130,6 +140,7 @@ impl ClaudeHost {
             store: Mutex::new(LocalStore::load(azel_home.join("claude-sessions.json"))),
             sessions: Mutex::new(HashMap::new()),
             summaries: Mutex::new(HashMap::new()),
+            stored_agents: Mutex::new(HashMap::new()),
             events,
             catalog: Mutex::new(None),
             rate_limits: Mutex::new(None),
@@ -242,358 +253,14 @@ impl ClaudeHost {
     /// Whether a thread ID names a Claude Code session.
     pub fn owns(&self, thread_id: &str) -> bool {
         lock(&self.inner.sessions).contains_key(thread_id)
+            || self.subagent(thread_id).is_some()
+            || lock(&self.inner.stored_agents).contains_key(thread_id)
             || self
                 .inner
                 .home
                 .as_ref()
                 .and_then(|home| home.transcript_path(thread_id).ok().flatten())
                 .is_some()
-    }
-
-    /// Lists stored sessions, newest first.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the Claude Code session store cannot be read.
-    pub async fn list_threads(
-        &self,
-        archived: bool,
-        search: Option<String>,
-        fallback_cwd: AbsolutePathBuf,
-    ) -> Result<Vec<Thread>, BridgeError> {
-        let host = self.clone();
-        let stored = tokio::task::spawn_blocking(move || host.stored_sessions())
-            .await
-            .map_err(|error| std::io::Error::other(error.to_string()))??;
-        let store = lock(&self.inner.store).clone();
-        let sessions = lock(&self.inner.sessions).clone();
-        let mut threads: Vec<Thread> = stored
-            .iter()
-            .filter(|session| session.first_prompt.is_some() || session.custom_title.is_some())
-            .filter(|session| store.is_archived(&session.id) == archived)
-            .map(|session| {
-                let mut thread = threads::stored_thread(session, &store, &fallback_cwd);
-                if let Some(live) = sessions.get(&session.id) {
-                    thread.status = live_status(live);
-                }
-                thread
-            })
-            .filter(|thread| {
-                search
-                    .as_deref()
-                    .is_none_or(|term| threads::matches_search(thread, term))
-            })
-            .collect();
-        threads.sort_by(|a, b| {
-            b.recency_at
-                .cmp(&a.recency_at)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        Ok(threads)
-    }
-
-    /// Opens a new session in `cwd`.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Claude Code is unavailable.
-    pub async fn start_thread(
-        &self,
-        cwd: AbsolutePathBuf,
-        settings: ThreadSettings,
-    ) -> Result<ClaudeThread, BridgeError> {
-        self.binary().await?;
-        let spare = {
-            let mut spare = self.inner.spare.lock().await;
-            match spare.as_ref() {
-                Some((_, spare_cwd, _)) if spare_cwd == &cwd => spare.take(),
-                _ => None,
-            }
-        };
-        let id = spare
-            .as_ref()
-            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(id, _, _)| id.clone());
-        let live = self.register(LiveSession::new(
-            id.clone(),
-            cwd.clone(),
-            Origin::New,
-            settings,
-            self.inner.events.clone(),
-        ));
-        match spare {
-            Some((_, _, session)) => live.adopt(session, ThreadSettings::default()).await,
-            None => {
-                // Launch now so the first turn does not wait for Claude Code.
-                let host = self.clone();
-                let warming = live.clone();
-                tokio::spawn(async move {
-                    if let Ok(binary) = host.binary().await
-                        && let Err(error) = warming.controller(binary).await
-                    {
-                        tracing::warn!("could not start Claude Code: {error}");
-                    }
-                });
-            }
-        }
-        let mut thread = threads::new_thread(&id, cwd, crate::translate::now_ms() / 1000);
-        thread.status = ThreadStatus::Idle;
-        Ok(ClaudeThread {
-            thread,
-            turns: Vec::new(),
-        })
-    }
-
-    /// Opens a stored session and reads its history.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the session does not exist or cannot be read.
-    pub async fn resume_thread(
-        &self,
-        thread_id: &str,
-        settings: ThreadSettings,
-        fallback_cwd: AbsolutePathBuf,
-    ) -> Result<ClaudeThread, BridgeError> {
-        let mut opened = self.read_thread(thread_id, fallback_cwd).await?;
-        let live = lock(&self.inner.sessions).get(thread_id).cloned();
-        if opened.thread.status == ThreadStatus::NotLoaded {
-            opened.thread.status = ThreadStatus::Idle;
-        }
-        if live.is_none() {
-            // Continue with the model the session last used.
-            let model = opened
-                .thread
-                .model
-                .as_deref()
-                .map(|model| self.catalog_value(model));
-            let settings = ThreadSettings {
-                model: model.or(settings.model),
-                ..settings
-            };
-            self.register(LiveSession::new(
-                thread_id.to_string(),
-                opened.thread.cwd.clone(),
-                Origin::Stored,
-                settings,
-                self.inner.events.clone(),
-            ));
-        }
-        Ok(opened)
-    }
-
-    /// Copies a session into a new one that continues from the same history.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the session does not exist or cannot be read.
-    pub async fn fork_thread(
-        &self,
-        thread_id: &str,
-        settings: ThreadSettings,
-        fallback_cwd: AbsolutePathBuf,
-    ) -> Result<ClaudeThread, BridgeError> {
-        let parent = self.read_thread(thread_id, fallback_cwd).await?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let cwd = parent.thread.cwd.clone();
-        self.register(LiveSession::new(
-            id.clone(),
-            cwd.clone(),
-            Origin::ForkOf(thread_id.to_string()),
-            settings,
-            self.inner.events.clone(),
-        ));
-        let mut thread = threads::new_thread(&id, cwd, crate::translate::now_ms() / 1000);
-        thread.forked_from_id = Some(thread_id.to_string());
-        thread.status = ThreadStatus::Idle;
-        thread.name = parent
-            .thread
-            .name
-            .clone()
-            .map(|name| format!("{name} (fork)"));
-        thread.preview = parent.thread.preview.clone();
-        Ok(ClaudeThread {
-            thread,
-            turns: parent.turns,
-        })
-    }
-
-    /// Reads a session and its history without opening it.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the session does not exist or cannot be read.
-    pub async fn read_thread(
-        &self,
-        thread_id: &str,
-        fallback_cwd: AbsolutePathBuf,
-    ) -> Result<ClaudeThread, BridgeError> {
-        let live = lock(&self.inner.sessions).get(thread_id).cloned();
-        let transcript = self
-            .inner
-            .home
-            .as_ref()
-            .and_then(|home| home.transcript_path(thread_id).ok().flatten());
-        let Some(transcript) = transcript else {
-            // A new session has no transcript until its first turn.
-            let live = live.ok_or_else(|| BridgeError::UnknownSession(thread_id.to_string()))?;
-            let mut thread = threads::new_thread(
-                thread_id,
-                live.cwd.clone(),
-                crate::translate::now_ms() / 1000,
-            );
-            thread.status = live_status(&live);
-            return Ok(ClaudeThread {
-                thread,
-                turns: Vec::new(),
-            });
-        };
-        let (session, records) = tokio::task::spawn_blocking(move || {
-            Ok::<_, std::io::Error>((
-                StoredSession::read(transcript.clone())?,
-                azel_claude_code::read_transcript(&transcript)?,
-            ))
-        })
-        .await
-        .map_err(|error| std::io::Error::other(error.to_string()))??;
-        let store = lock(&self.inner.store).clone();
-        let mut thread = threads::stored_thread(&session, &store, &fallback_cwd);
-        if let Some(live) = &live {
-            thread.status = live_status(live);
-        }
-        thread.model = records.iter().rev().find_map(|record| {
-            let message = record.get("message").filter(|_| {
-                record.get("type").and_then(serde_json::Value::as_str) == Some("assistant")
-            })?;
-            let model = message.get("model").and_then(serde_json::Value::as_str)?;
-            // Synthetic replies, such as local command output, name no real model.
-            (!model.starts_with('<')).then(|| model.to_string())
-        });
-        let turns = turns_from_transcript(&records, &thread.cwd);
-        Ok(ClaudeThread { thread, turns })
-    }
-
-    /// Starts a user turn, or queues it behind the running turn.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the session is unknown or Claude Code cannot start.
-    pub async fn start_turn(
-        &self,
-        thread_id: &str,
-        input: Vec<UserInput>,
-        client_id: String,
-        settings: ThreadSettings,
-    ) -> Result<Turn, BridgeError> {
-        let live = self.live(thread_id)?;
-        {
-            let mut desired = lock(&live.desired);
-            *desired = merge_settings(desired.clone(), settings);
-        }
-        let pending = PendingTurn {
-            id: uuid::Uuid::new_v4().to_string(),
-            input,
-            client_id,
-        };
-        let controller = live.controller(self.binary().await?).await?;
-        live.apply_settings(&controller).await?;
-        let started = lock(&live.shared).translator.begin_turn(&pending);
-        let Some(events) = started else {
-            let events = lock(&live.shared).translator.enqueue(pending.clone());
-            live.emit(events);
-            return Ok(pending_turn(&pending.id));
-        };
-        live.emit(events);
-        LiveSession::send_input(&controller, &pending.input).await?;
-        Ok(pending_turn(&pending.id))
-    }
-
-    /// Adds a message to the running turn, or starts a turn when none runs.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the session is unknown or Claude Code cannot be reached.
-    pub async fn steer(
-        &self,
-        thread_id: &str,
-        input: Vec<UserInput>,
-        client_id: String,
-    ) -> Result<String, BridgeError> {
-        let live = self.live(thread_id)?;
-        let steered = lock(&live.shared)
-            .translator
-            .steer(input.clone(), client_id.clone());
-        match (steered, live.running_controller().await) {
-            (Some((turn_id, events)), Some(controller)) => {
-                live.emit(events);
-                LiveSession::send_input(&controller, &input).await?;
-                Ok(turn_id)
-            }
-            _ => Ok(self
-                .start_turn(thread_id, input, client_id, ThreadSettings::default())
-                .await?
-                .id),
-        }
-    }
-
-    /// Stops the running turn.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Claude Code rejects the interrupt.
-    pub async fn interrupt(&self, thread_id: &str) -> Result<(), BridgeError> {
-        let live = self.live(thread_id)?;
-        lock(&live.shared).translator.mark_interrupted();
-        if let Some(controller) = live.running_controller().await {
-            controller.interrupt().await?;
-        }
-        Ok(())
-    }
-
-    /// Answers a Claude Code prompt the TUI showed.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the prompt is no longer waiting or the answer does not fit it.
-    pub async fn resolve(
-        &self,
-        request_id: &RequestId,
-        result: serde_json::Value,
-    ) -> Result<(), BridgeError> {
-        let (live, prompt) = self.take_prompt(request_id)?;
-        let answer = approvals::answer(&prompt, result)?;
-        let controller = live
-            .running_controller()
-            .await
-            .ok_or(BridgeError::UnknownPrompt)?;
-        controller
-            .respond_to_permission(prompt.claude_request_id, answer.decision)
-            .await?;
-        if let Some(mode) = answer.permission_mode {
-            lock(&live.desired).permission_mode = Some(mode.clone());
-            controller.set_permission_mode(mode).await?;
-        }
-        Ok(())
-    }
-
-    /// Declines a Claude Code prompt without an answer.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the prompt is no longer waiting.
-    pub async fn reject(&self, request_id: &RequestId, message: String) -> Result<(), BridgeError> {
-        let (live, prompt) = self.take_prompt(request_id)?;
-        let controller = live
-            .running_controller()
-            .await
-            .ok_or(BridgeError::UnknownPrompt)?;
-        let decision = PermissionDecision::Deny {
-            message,
-            interrupt: false,
-        };
-        controller
-            .respond_to_permission(prompt.claude_request_id, decision)
-            .await?;
-        Ok(())
     }
 
     /// The Claude subscription's limits, refreshed from any running session.
@@ -644,98 +311,6 @@ impl ClaudeHost {
         }
     }
 
-    /// Renames a session through Claude Code.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Claude Code cannot be started or rejects the title.
-    pub async fn rename(&self, thread_id: &str, title: String) -> Result<(), BridgeError> {
-        let live = self.live_or_resume(thread_id)?;
-        let controller = live.controller(self.binary().await?).await?;
-        controller
-            .request(ClaudeRequest::RenameSession { title })
-            .await?;
-        Ok(())
-    }
-
-    /// Archives or restores a session in Azel's own store.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Azel's store cannot be written.
-    pub fn set_archived(&self, thread_id: &str, archived: bool) -> Result<(), BridgeError> {
-        lock(&self.inner.store).set_archived(thread_id, archived)?;
-        Ok(())
-    }
-
-    /// Moves a session into a project, or out of every project.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Azel's store cannot be written.
-    pub fn set_project(
-        &self,
-        thread_id: &str,
-        project_id: Option<String>,
-    ) -> Result<(), BridgeError> {
-        lock(&self.inner.store).set_project(thread_id, project_id)?;
-        Ok(())
-    }
-
-    /// Deletes a session's transcript after stopping its process.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the transcript cannot be removed.
-    pub async fn delete(&self, thread_id: &str) -> Result<(), BridgeError> {
-        let live = lock(&self.inner.sessions).remove(thread_id);
-        if let Some(live) = live {
-            live.stop().await;
-        }
-        if let Some(transcript) = self
-            .inner
-            .home
-            .as_ref()
-            .and_then(|home| home.transcript_path(thread_id).ok().flatten())
-        {
-            threads::delete_transcript(&transcript)?;
-        }
-        lock(&self.inner.store).forget(thread_id)?;
-        Ok(())
-    }
-
-    /// Compacts a session's context with Claude Code's `/compact`.
-    ///
-    /// # Errors
-    ///
-    /// Fails while a turn runs or when Claude Code cannot be reached.
-    pub async fn compact(&self, thread_id: &str) -> Result<(), BridgeError> {
-        let live = self.live(thread_id)?;
-        let controller = live.controller(self.binary().await?).await?;
-        let events = lock(&live.shared)
-            .translator
-            .begin_command_turn(uuid::Uuid::new_v4().to_string())
-            .ok_or(BridgeError::Busy)?;
-        live.emit(events);
-        controller.send_text("/compact").await?;
-        Ok(())
-    }
-
-    /// Sends a Claude Code control request to a session's process.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Claude Code cannot be reached or rejects the request.
-    pub async fn control(
-        &self,
-        thread_id: &str,
-        request: ClaudeRequest,
-    ) -> Result<serde_json::Value, BridgeError> {
-        let live = self.live_or_resume(thread_id)?;
-        let controller = live.controller(self.binary().await?).await?;
-        Ok(controller.request(request).await?)
-    }
-
     /// Closes a session the TUI no longer shows: its process stops unless a
     /// turn is running, and a later resume starts a new one.
     pub async fn close(&self, thread_id: &str) {
@@ -759,11 +334,164 @@ impl ClaudeHost {
         for live in sessions {
             live.stop().await;
         }
-        if let Some((_, _, session)) = self.inner.spare.lock().await.take()
+        let spare = self.inner.spare.lock().await.take();
+        if let Some((_, _, session)) = spare
             && let Err(error) = session.shutdown().await
         {
             tracing::debug!("spare Claude Code process did not exit cleanly: {error}");
         }
+    }
+
+    /// A session's background tasks, running ones first.
+    pub fn background_tasks(&self, thread_id: &str) -> Vec<crate::BackgroundTask> {
+        let live = lock(&self.inner.sessions).get(thread_id).cloned();
+        live.map(|live| lock(&live.shared).translator.background_tasks())
+            .unwrap_or_default()
+    }
+
+    /// Stops a session's running background tasks. Returns how many it stopped.
+    ///
+    /// # Errors
+    ///
+    /// Fails when Claude Code rejects a stop request.
+    pub async fn stop_background_tasks(&self, thread_id: &str) -> Result<usize, BridgeError> {
+        let running: Vec<_> = self
+            .background_tasks(thread_id)
+            .into_iter()
+            .filter(|task| task.status == crate::TaskStatus::Running)
+            .collect();
+        let Some(controller) = self.live(thread_id)?.running_controller().await else {
+            return Ok(0);
+        };
+        for task in &running {
+            controller
+                .request(ClaudeRequest::StopTask {
+                    task_id: task.task_id.clone(),
+                })
+                .await?;
+        }
+        Ok(running.len())
+    }
+
+    /// The subagent threads of an open session, with their history.
+    pub async fn subagent_threads(&self, thread_id: &str) -> Vec<ClaudeThread> {
+        let mut threads: Vec<ClaudeThread> = match self.live(thread_id) {
+            Ok(live) => {
+                let records = lock(&live.shared).translator.subagent_records();
+                records
+                    .into_iter()
+                    .map(|record| subagent_thread(record, live.cwd.clone()))
+                    .collect()
+            }
+            Err(_) => Vec::new(),
+        };
+        let stored: Vec<String> = lock(&self.inner.stored_agents)
+            .iter()
+            .filter(|(id, agent)| {
+                agent.session_id == thread_id
+                    && !threads.iter().any(|known| &known.thread.id == *id)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stored {
+            match self.stored_agent_thread(&id).await {
+                Some(Ok(thread)) => threads.push(thread),
+                Some(Err(error)) => tracing::debug!("could not read a stored subagent: {error}"),
+                None => {}
+            }
+        }
+        threads
+    }
+
+    /// Reads a stored subagent's transcript.
+    async fn stored_agent_thread(
+        &self,
+        thread_id: &str,
+    ) -> Option<Result<ClaudeThread, BridgeError>> {
+        let stored = lock(&self.inner.stored_agents).get(thread_id).cloned()?;
+        let transcript = stored
+            .session_transcript
+            .with_extension("")
+            .join("subagents")
+            .join(format!("agent-{}.jsonl", stored.agent.agent_id));
+        let cwd = stored.cwd.clone();
+        let read =
+            tokio::task::spawn_blocking(move || azel_claude_code::read_transcript(&transcript))
+                .await
+                .map_err(|error| std::io::Error::other(error.to_string()));
+        let records = match read {
+            Ok(Ok(records)) => records,
+            Ok(Err(error)) | Err(error) => return Some(Err(error.into())),
+        };
+        let history = crate::history::turns_from_transcript(
+            &records,
+            &cwd,
+            crate::history::Transcript::Subagent,
+        );
+        let created_at = history
+            .turns
+            .first()
+            .and_then(|turn| turn.started_at)
+            .unwrap_or_default();
+        let mut thread = crate::threads::new_thread(thread_id, cwd, created_at);
+        thread.parent_thread_id = Some(stored.session_id);
+        thread.agent_nickname = Some(stored.agent.kind.clone());
+        thread.agent_role = Some(stored.agent.kind);
+        thread.preview = stored.agent.name;
+        thread.status = ThreadStatus::Idle;
+        Some(Ok(ClaudeThread {
+            thread,
+            turns: history.turns,
+        }))
+    }
+
+    /// Remembers the subagents a stored session started so their threads open.
+    pub(crate) fn register_stored_agents(
+        &self,
+        session_id: &str,
+        session_transcript: &std::path::Path,
+        cwd: &AbsolutePathBuf,
+        agents: Vec<crate::history::StoredAgent>,
+    ) {
+        let mut stored = lock(&self.inner.stored_agents);
+        for agent in agents {
+            stored.insert(
+                agent.thread_id.clone(),
+                StoredAgentRef {
+                    session_id: session_id.to_string(),
+                    session_transcript: session_transcript.to_path_buf(),
+                    cwd: cwd.clone(),
+                    agent,
+                },
+            );
+        }
+    }
+
+    /// The thread IDs of an open session's live subagents.
+    pub(crate) fn live_agent_ids(&self, thread_id: &str) -> HashMap<String, String> {
+        self.live(thread_id)
+            .map(|live| lock(&live.shared).translator.subagent_ids())
+            .unwrap_or_default()
+    }
+
+    /// Reads a stored subagent thread when the ID names one.
+    pub(crate) async fn read_stored_agent(
+        &self,
+        thread_id: &str,
+    ) -> Option<Result<ClaudeThread, BridgeError>> {
+        self.stored_agent_thread(thread_id).await
+    }
+
+    /// A subagent thread of any open session, with that session's directory.
+    fn subagent(
+        &self,
+        thread_id: &str,
+    ) -> Option<(crate::translate::SubagentRecord, AbsolutePathBuf)> {
+        let sessions = lock(&self.inner.sessions);
+        sessions.values().find_map(|live| {
+            let record = lock(&live.shared).translator.subagent_record(thread_id)?;
+            Some((record, live.cwd.clone()))
+        })
     }
 
     pub(crate) fn live(&self, thread_id: &str) -> Result<Arc<LiveSession>, BridgeError> {
@@ -814,12 +542,12 @@ impl ClaudeHost {
         let RequestId::String(id) = request_id else {
             return Err(BridgeError::UnknownPrompt);
         };
-        let sessions: Vec<_> = lock(&self.inner.sessions).values().cloned().collect();
+        let sessions = lock(&self.inner.sessions);
         sessions
-            .into_iter()
+            .values()
             .find_map(|live| {
                 let prompt = lock(&live.shared).prompts.remove(id)?;
-                Some((live, prompt))
+                Some((live.clone(), prompt))
             })
             .ok_or(BridgeError::UnknownPrompt)
     }
@@ -846,6 +574,33 @@ impl ClaudeHost {
             }
         }
         Ok(sessions)
+    }
+}
+
+/// The thread record of a subagent.
+pub(crate) fn subagent_thread(
+    record: crate::translate::SubagentRecord,
+    cwd: AbsolutePathBuf,
+) -> ClaudeThread {
+    let created_at = record
+        .turns
+        .first()
+        .and_then(|turn| turn.started_at)
+        .unwrap_or_else(|| crate::translate::now_ms() / 1000);
+    let mut thread = crate::threads::new_thread(&record.thread_id, cwd, created_at);
+    thread.parent_thread_id = Some(record.parent_thread_id);
+    thread.agent_nickname = Some(record.name);
+    thread.agent_role = Some(record.kind);
+    thread.status = match record.turns.last().map(|turn| turn.status.clone()) {
+        Some(codex_app_server_protocol::TurnStatus::InProgress) => ThreadStatus::Active {
+            active_flags: Vec::new(),
+        },
+        _ => ThreadStatus::Idle,
+    };
+    thread.preview = record.path;
+    ClaudeThread {
+        thread,
+        turns: record.turns,
     }
 }
 

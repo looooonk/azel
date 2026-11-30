@@ -171,10 +171,12 @@ impl ComposerToolbar {
             }
             // A locked harness is shown without a dropdown arrow.
             let locked = button.control == ComposerControl::Harness && harness_locked;
-            button
-                .label
-                .spans
-                .push(if locked { " ".into() } else { suffix.into() });
+            let locked_suffix = if compact { "" } else { " " };
+            button.label.spans.push(if locked {
+                locked_suffix.into()
+            } else {
+                suffix.into()
+            });
             let width = button.label.width() as u16;
             let x = if button.control == ComposerControl::Permissions {
                 row.x

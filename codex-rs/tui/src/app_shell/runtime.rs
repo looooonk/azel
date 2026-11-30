@@ -275,6 +275,9 @@ pub(crate) async fn run(
             let animate_ultra = shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
             let animate_activity = shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
             shell.refresh_status_metadata(&app_server);
+            if shell.poll_claude_state(&app_server) {
+                tui.frame_requester().schedule_frame();
+            }
             shell.poll_automatic_recap(tui.is_focused(), &config, &app_server);
             let terminal_size = tui.terminal.size()?;
             if !crate::terminal_size_telemetry::enabled(&config) || terminal_size_tags.is_empty() {

@@ -47,7 +47,7 @@ impl ClaudeHost {
             let turn = self
                 .start_turn(thread_id, input, client_id, ThreadSettings::default())
                 .await?;
-            return Ok(QueueOutcome::Started(turn));
+            return Ok(QueueOutcome::Started(Box::new(turn)));
         }
         let pending = PendingTurn {
             id: uuid::Uuid::new_v4().to_string(),

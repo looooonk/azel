@@ -24,6 +24,7 @@ use azel_claude_code::protocol::SystemMessage;
 use codex_app_server_protocol::ImageReference;
 use codex_app_server_protocol::RequestId;
 use codex_app_server_protocol::ServerNotification;
+use codex_app_server_protocol::ThreadActiveFlag;
 use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
@@ -33,6 +34,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
+use tokio::sync::watch;
 
 /// How a session's process is launched the first time it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,12 +74,37 @@ pub(crate) struct LiveSession {
     pub(crate) cwd: AbsolutePathBuf,
     origin: Mutex<Origin>,
     pub(crate) shared: Arc<Mutex<Shared>>,
-    running: tokio::sync::Mutex<Option<Running>>,
+    process: Mutex<Process>,
     /// The settings most recently applied to the process.
     applied: Mutex<ThreadSettings>,
     /// The settings the next turn should run with.
     pub(crate) desired: Mutex<ThreadSettings>,
     events: mpsc::UnboundedSender<HostEvent>,
+}
+
+/// Whether a session's process is running.
+enum Process {
+    Stopped,
+    /// Another caller is starting it; the receiver turns true once it is done.
+    Starting(watch::Receiver<bool>),
+    Running(Running),
+}
+
+/// Returns a starting process to `Stopped` if its start is abandoned midway,
+/// such as when the turn that started it is cancelled.
+struct StartGuard<'a> {
+    process: &'a Mutex<Process>,
+    done: watch::Sender<bool>,
+    armed: bool,
+}
+
+impl Drop for StartGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            *lock(self.process) = Process::Stopped;
+        }
+        let _ = self.done.send(true);
+    }
 }
 
 struct Running {
@@ -104,7 +131,7 @@ impl LiveSession {
                 translator,
                 prompts: HashMap::new(),
             })),
-            running: tokio::sync::Mutex::new(None),
+            process: Mutex::new(Process::Stopped),
             applied: Mutex::new(ThreadSettings::default()),
             desired: Mutex::new(settings),
             events,
@@ -115,12 +142,12 @@ impl LiveSession {
     pub(crate) async fn adopt(&self, session: ClaudeCodeSession, applied: ThreadSettings) {
         *lock(&self.applied) = applied;
         let running = self.spawn_reader(session);
-        *self.running.lock().await = Some(running);
+        *lock(&self.process) = Process::Running(running);
     }
 
     pub(crate) fn emit(&self, events: Vec<ServerNotification>) {
         for event in events {
-            let _ = self.events.send(HostEvent::Notification(event));
+            let _ = self.events.send(HostEvent::Notification(Box::new(event)));
         }
     }
 
@@ -129,12 +156,28 @@ impl LiveSession {
         &self,
         binary: &ClaudeCodeBinary,
     ) -> Result<ClaudeCodeController, ClaudeCodeError> {
-        let mut running = self.running.lock().await;
-        if let Some(running) = running.as_ref()
-            && running.alive.load(Ordering::Acquire)
-        {
-            return Ok(running.controller.clone());
-        }
+        let guard = loop {
+            let mut waiting = {
+                let mut process = lock(&self.process);
+                match &*process {
+                    Process::Running(running) if running.alive.load(Ordering::Acquire) => {
+                        return Ok(running.controller.clone());
+                    }
+                    Process::Starting(waiting) => waiting.clone(),
+                    Process::Running(_) | Process::Stopped => {
+                        let (done, waiting) = watch::channel(false);
+                        *process = Process::Starting(waiting);
+                        break StartGuard {
+                            process: &self.process,
+                            done,
+                            armed: true,
+                        };
+                    }
+                }
+            };
+            // A starter that gives up drops its sender, which also ends the wait.
+            let _ = waiting.wait_for(|done| *done).await;
+        };
         let desired = lock(&self.desired).clone();
         let origin = lock(&self.origin).clone();
         let mut launch = SessionLaunch::new(self.cwd.as_path());
@@ -152,6 +195,7 @@ impl LiveSession {
         if let Some(mode) = &desired.permission_mode {
             launch = launch.permission_mode(mode.clone());
         }
+        let mut guard = guard;
         let session = ClaudeCodeSession::start(binary, launch).await?;
         // Once the process has written a transcript, later launches resume it.
         *lock(&self.origin) = Origin::Stored;
@@ -161,18 +205,19 @@ impl LiveSession {
         };
         let started = self.spawn_reader(session);
         let controller = started.controller.clone();
-        *running = Some(started);
+        *lock(&self.process) = Process::Running(started);
+        guard.armed = false;
         Ok(controller)
     }
 
     /// The controller of the running process, without starting one.
     pub(crate) async fn running_controller(&self) -> Option<ClaudeCodeController> {
-        self.running
-            .lock()
-            .await
-            .as_ref()
-            .filter(|running| running.alive.load(Ordering::Acquire))
-            .map(|running| running.controller.clone())
+        match &*lock(&self.process) {
+            Process::Running(running) if running.alive.load(Ordering::Acquire) => {
+                Some(running.controller.clone())
+            }
+            Process::Running(_) | Process::Starting(_) | Process::Stopped => None,
+        }
     }
 
     /// Applies settings that changed since the last turn.
@@ -224,7 +269,8 @@ impl LiveSession {
 
     /// Stops the process, if running.
     pub(crate) async fn stop(&self) {
-        if let Some(mut running) = self.running.lock().await.take()
+        let process = std::mem::replace(&mut *lock(&self.process), Process::Stopped);
+        if let Process::Running(mut running) = process
             && let Some(stop) = running.stop.take()
         {
             let _ = stop.send(());
@@ -275,7 +321,7 @@ async fn read_session(
     } = reader;
     let emit = |notifications: Vec<ServerNotification>| {
         for event in notifications {
-            let _ = events.send(HostEvent::Notification(event));
+            let _ = events.send(HostEvent::Notification(Box::new(event)));
         }
     };
     loop {
@@ -313,7 +359,7 @@ async fn read_session(
                         crate::translate::now_ms(),
                     );
                     state.prompts.insert(
-                        request_id,
+                        request_id.clone(),
                         Prompt {
                             claude_request_id: request.request_id.clone(),
                             kind,
@@ -321,9 +367,19 @@ async fn read_session(
                             suggestions: permission.permission_suggestions.clone(),
                         },
                     );
+                    let flag = match &state.prompts[&request_id].kind {
+                        approvals::PromptKind::Questions(_) | approvals::PromptKind::PlanExit => {
+                            ThreadActiveFlag::WaitingOnUserInput
+                        }
+                        approvals::PromptKind::Command | approvals::PromptKind::FileChange => {
+                            ThreadActiveFlag::WaitingOnApproval
+                        }
+                    };
+                    let waiting = state.translator.waiting_status(Some(flag));
                     drop(state);
                     emit(opened);
-                    let _ = events.send(HostEvent::Request(server_request));
+                    emit(waiting.into_iter().collect());
+                    let _ = events.send(HostEvent::Request(Box::new(server_request)));
                 }
             }
             OutputMessage::ControlCancelRequest { request_id } => {

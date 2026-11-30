@@ -29,7 +29,7 @@ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA122222222222222222222222222222
 AAA5555555555555555555555555555555555555555555555A12222222222222222222222222222222222222222222222222
 A555555555555555555555555555555555555555555555555A12222222222222222222222222222222222222222222222222
 A555555555555555555555555555555555555555555555555A12222222222222222222222222222222222222222222222222
-ABBBBBBBBBBBBBBBBBBB5CCCCCCCC5BBBBBBBB5BBBBBBBBBBA12222222222222222222222222222222222222222222222222
+ABBBBBBBBBBBBBBBBBBB55C5DDDDD5BBBBBBBB5BBBBBBBBBBA12222222222222222222222222222222222222222222222222
 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA12222222222222222222222222222222222222222222222222
 legend:
 0 (960 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(26, 27, 38)).underline_color(Color::Reset)
@@ -37,11 +37,12 @@ legend:
 2 (1226 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(22, 22, 30)).underline_color(Color::Reset)
 3 (26 cells): Style::new().fg(Color::Rgb(122, 162, 247)).bg(Color::Rgb(22, 22, 30)).underline_color(Color::Reset).bold()
 4 (67 cells): Style::new().fg(Color::Rgb(86, 95, 137)).bg(Color::Rgb(22, 22, 30)).underline_color(Color::Reset)
-5 (281 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(36, 40, 59)).underline_color(Color::Reset)
+5 (283 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(36, 40, 59)).underline_color(Color::Reset)
 6 (2 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(36, 40, 59)).underline_color(Color::Reset).bold()
 7 (8 cells): Style::new().fg(Color::Rgb(86, 95, 137)).bg(Color::Rgb(22, 22, 30)).underline_color(Color::Reset).bold()
 8 (7 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(22, 22, 30)).underline_color(Color::Reset).bold()
 9 (2 cells): Style::new().fg(Color::Rgb(125, 207, 255)).bg(Color::Rgb(26, 27, 38)).underline_color(Color::Reset).bold()
 A (110 cells): Style::new().fg(Color::Rgb(122, 162, 247)).bg(Color::Rgb(36, 40, 59)).underline_color(Color::Reset)
 B (37 cells): Style::new().fg(Color::Rgb(187, 154, 247)).bg(Color::Rgb(41, 46, 66)).underline_color(Color::Reset)
-C (8 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(41, 46, 66)).underline_color(Color::Reset)
+C (1 cells): Style::new().fg(Color::Rgb(86, 95, 137)).bg(Color::Rgb(41, 46, 66)).underline_color(Color::Reset)
+D (5 cells): Style::new().fg(Color::Rgb(192, 202, 245)).bg(Color::Rgb(41, 46, 66)).underline_color(Color::Reset)

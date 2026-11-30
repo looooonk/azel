@@ -80,6 +80,8 @@ impl ShellState {
             model_provider_id: session.model_provider_id,
             claude: session.claude,
             harness_switch: Default::default(),
+            harness_commands: Vec::new(),
+            claude_tasks: Vec::new(),
             next_model_provider: None,
             next_provider_model: None,
             voice: voice::VoiceState::default(),

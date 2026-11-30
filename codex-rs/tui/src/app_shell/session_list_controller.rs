@@ -447,6 +447,7 @@ impl ShellState {
                 title.clone(),
                 cwd.clone(),
                 project_id.clone(),
+                self.harness(),
             )));
         self.projects.new_chat = project_id.map(|id| {
             (
@@ -456,6 +457,7 @@ impl ShellState {
                     title,
                     cwd,
                     external_writer: false,
+                    harness: self.harness(),
                 },
             )
         });

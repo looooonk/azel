@@ -311,19 +311,23 @@ impl ShellState {
                 id,
                 namespace,
                 tool,
+                arguments,
                 status,
                 success,
                 content_items,
                 duration_ms,
-                ..
             } => {
+                let summary = tool_payload::argument_summary(&tool, &arguments);
                 let prefix = namespace
                     .map(|namespace| format!("{namespace}/{tool}"))
                     .unwrap_or(tool);
                 let result = success
                     .map(|success| if success { "ok" } else { "failed" })
                     .unwrap_or("pending");
-                let mut title = format!("tool {prefix}: {result}");
+                let mut title = match summary {
+                    Some(summary) => format!("tool {prefix} · {summary}: {result}"),
+                    None => format!("tool {prefix}: {result}"),
+                };
                 if let Some(duration_ms) = duration_ms {
                     title.push_str(&format!(" ({duration_ms}ms)"));
                 }

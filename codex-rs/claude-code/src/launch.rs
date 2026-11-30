@@ -17,6 +17,9 @@ const HEADLESS_ARGUMENTS: &[&str] = &[
     "--include-partial-messages",
     "--permission-prompt-tool",
     "stdio",
+    // Lets the user pick bypass mode later, as Codex lets them pick full
+    // access; it is never on unless chosen.
+    "--allow-dangerously-skip-permissions",
 ];
 
 /// Which conversation a session continues.
@@ -25,7 +28,10 @@ enum Origin {
     New,
     NewWithId(String),
     Resume(String),
-    Fork(String),
+    Fork {
+        parent: String,
+        session_id: Option<String>,
+    },
 }
 
 /// A settings file Claude Code may load.
@@ -75,8 +81,16 @@ impl SessionLaunch {
     }
 
     /// Starts a new conversation with a caller-chosen session ID (a UUID).
+    /// After [`SessionLaunch::fork`], it names the copy instead.
     pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
-        self.origin = Origin::NewWithId(session_id.into());
+        let session_id = session_id.into();
+        self.origin = match self.origin {
+            Origin::Fork { parent, .. } => Origin::Fork {
+                parent,
+                session_id: Some(session_id),
+            },
+            Origin::New | Origin::NewWithId(_) | Origin::Resume(_) => Origin::NewWithId(session_id),
+        };
         self
     }
 
@@ -88,7 +102,10 @@ impl SessionLaunch {
 
     /// Copies an existing conversation into a new session ID and continues the copy.
     pub fn fork(mut self, session_id: impl Into<String>) -> Self {
-        self.origin = Origin::Fork(session_id.into());
+        self.origin = Origin::Fork {
+            parent: session_id.into(),
+            session_id: None,
+        };
         self
     }
 
@@ -133,7 +150,12 @@ impl SessionLaunch {
             Origin::New => {}
             Origin::NewWithId(session_id) => push("--session-id", session_id),
             Origin::Resume(session_id) => push("--resume", session_id),
-            Origin::Fork(session_id) => push("--resume", session_id),
+            Origin::Fork { parent, session_id } => {
+                push("--resume", parent);
+                if let Some(session_id) = session_id {
+                    push("--session-id", session_id);
+                }
+            }
         }
         if let Some(model) = &self.model {
             push("--model", model);
@@ -148,7 +170,7 @@ impl SessionLaunch {
             let joined: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
             push("--setting-sources", &joined.join(","));
         }
-        if matches!(self.origin, Origin::Fork(_)) {
+        if matches!(self.origin, Origin::Fork { .. }) {
             arguments.push("--fork-session".into());
         }
         arguments

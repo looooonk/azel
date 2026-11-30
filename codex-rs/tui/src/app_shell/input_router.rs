@@ -491,7 +491,9 @@ impl ShellState {
                     }
                 }
                 if !prompt_is_empty {
-                    if let Some(command) = LocalSlashCommand::parse(&prompt) {
+                    if let Some(command) =
+                        LocalSlashCommand::parse_for_session(&prompt, self.claude.is_some())
+                    {
                         let outcome = self
                             .run_local_slash_command(command, prompt, config, app_server)
                             .await?;

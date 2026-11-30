@@ -25,7 +25,7 @@ pub(super) fn render(shell: &ShellState, transcript: Rect, input: Rect, buf: &mu
     let Some(suggestions) = shell.slash_command_suggestions() else {
         return;
     };
-    let height = u16::try_from(suggestions.entries().len().min(MAX_VISIBLE_COMMANDS))
+    let height = u16::try_from(suggestions.len().min(MAX_VISIBLE_COMMANDS))
         .unwrap_or(u16::MAX)
         .saturating_add(4)
         .min(transcript.height);
@@ -40,11 +40,10 @@ pub(super) fn render(shell: &ShellState, transcript: Rect, input: Rect, buf: &mu
     );
     let content = pane_content_rect(area);
     let visible = usize::from(content.height.saturating_sub(2));
-    let range = visible_range(suggestions.selected(), suggestions.entries().len(), visible);
+    let range = visible_range(suggestions.selected(), suggestions.len(), visible);
     let command_width = suggestions
-        .entries()
-        .iter()
-        .map(|definition| definition.name().len())
+        .rows()
+        .map(|(name, _, _)| name.len())
         .max()
         .unwrap_or_default()
         .saturating_add(2);
@@ -62,13 +61,9 @@ pub(super) fn render(shell: &ShellState, transcript: Rect, input: Rect, buf: &mu
         vec![
             "◆ ".fg(palette::purple()),
             "COMMANDS".fg(palette::text()).bold(),
-            if visible < suggestions.entries().len() {
-                format!(
-                    "  {} / {}",
-                    suggestions.selected() + 1,
-                    suggestions.entries().len()
-                )
-                .fg(palette::muted())
+            if visible < suggestions.len() {
+                format!("  {} / {}", suggestions.selected() + 1, suggestions.len())
+                    .fg(palette::muted())
             } else {
                 "".into()
             },
@@ -77,12 +72,11 @@ pub(super) fn render(shell: &ShellState, transcript: Rect, input: Rect, buf: &mu
     ];
     lines.extend(
         suggestions
-            .entries()
-            .iter()
+            .rows()
             .enumerate()
             .skip(range.start)
             .take(range.len())
-            .map(|(index, definition)| {
+            .map(|(index, (name, description, harness))| {
                 let selected = index == suggestions.selected();
                 let marker = if selected {
                     "▌".fg(palette::focus())
@@ -92,10 +86,13 @@ pub(super) fn render(shell: &ShellState, transcript: Rect, input: Rect, buf: &mu
                 let line = vec![
                     marker,
                     " ".into(),
-                    format!("{:<command_width$}", definition.name())
-                        .fg(palette::cyan())
-                        .bold(),
-                    definition.description().fg(palette::muted()),
+                    format!("{name:<command_width$}").fg(palette::cyan()).bold(),
+                    if harness {
+                        "✳ ".fg(palette::warning())
+                    } else {
+                        "".into()
+                    },
+                    description.to_string().fg(palette::muted()),
                 ]
                 .into();
                 let line =

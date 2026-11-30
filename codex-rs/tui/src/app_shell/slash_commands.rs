@@ -411,7 +411,50 @@ pub(super) enum GoalSlashCommand {
     Edit,
 }
 
+/// Commands that only Codex sessions support. In Claude Code sessions they
+/// are sent to Claude Code, which has its own versions of most of them.
+pub(super) fn codex_only(id: SlashCommandId) -> bool {
+    match id {
+        SlashCommandId::Goal => true,
+        SlashCommandId::Workspace(command) => matches!(
+            command,
+            WorkspaceCommand::Init
+                | WorkspaceCommand::Approve
+                | WorkspaceCommand::Export
+                | WorkspaceCommand::Recap
+                | WorkspaceCommand::Daybreak
+                | WorkspaceCommand::Apps
+                | WorkspaceCommand::Plugins
+                | WorkspaceCommand::Review
+                | WorkspaceCommand::Skills
+                | WorkspaceCommand::Hooks
+                | WorkspaceCommand::Experimental
+                | WorkspaceCommand::Memory
+        ),
+        SlashCommandId::Clear
+        | SlashCommandId::Copy
+        | SlashCommandId::Exit
+        | SlashCommandId::Login
+        | SlashCommandId::Logout
+        | SlashCommandId::Vim => false,
+    }
+}
+
 impl LocalSlashCommand {
+    /// Parses a command Azel runs itself. In Claude Code sessions, commands
+    /// only Codex supports are left for Claude Code.
+    pub(super) fn parse_for_session(text: &str, claude_session: bool) -> Option<Self> {
+        if claude_session {
+            let command = text.trim().split(char::is_whitespace).next()?;
+            if SLASH_COMMANDS.iter().any(|definition| {
+                definition.names.contains(&command) && codex_only(definition.id())
+            }) {
+                return None;
+            }
+        }
+        Self::parse(text)
+    }
+
     pub(super) fn parse(text: &str) -> Option<Self> {
         let trimmed = text.trim();
         let mut parts = trimmed.splitn(2, char::is_whitespace);

@@ -7,6 +7,7 @@ use crate::app_shell::dashboard::dashboard_action_row;
 use crate::app_shell::dashboard::dashboard_value;
 use crate::app_shell::design::palette;
 use crate::app_shell::design::selection_style;
+use crate::harness::Harness;
 use codex_app_server_protocol::Thread;
 use codex_protocol::ThreadId;
 use ratatui::style::Style;
@@ -36,7 +37,17 @@ impl SessionListState {
                 count.fg(palette::muted()),
             ]));
         } else {
-            lines.push(Line::from("Recents".fg(palette::text()).bold()));
+            let mut recents = vec!["Recents".fg(palette::text()).bold()];
+            if self.shows_harnesses() {
+                recents.extend([
+                    "   ".into(),
+                    harness_mark(Harness::Codex),
+                    " Codex  ".fg(palette::muted()),
+                    harness_mark(Harness::ClaudeCode),
+                    " Claude Code".fg(palette::muted()),
+                ]);
+            }
+            lines.push(Line::from(recents));
             lines.push(Line::from(vec![
                 "+ New session".fg(palette::text()),
                 "  Ctrl+N".fg(palette::muted()),
@@ -107,6 +118,7 @@ impl SessionListState {
         if visible > 0 {
             self.scroll_top.set(top);
         }
+        let harnesses = self.shows_harnesses();
         self.rows
             .iter()
             .enumerate()
@@ -115,6 +127,7 @@ impl SessionListState {
             .map(|(index, row)| {
                 let line = row_line(
                     row,
+                    harnesses,
                     focused && index == self.selected,
                     !self.show_archived,
                     width,
@@ -131,12 +144,23 @@ impl SessionListState {
     }
 }
 
+impl SessionListState {
+    /// Whether the list mixes harnesses, so rows need a harness mark.
+    pub(in crate::app_shell) fn shows_harnesses(&self) -> bool {
+        self.rows
+            .iter()
+            .chain(&self.open_rows)
+            .any(|row| row.harness == Harness::ClaudeCode)
+    }
+}
+
 impl SessionRow {
     pub(in crate::app_shell) fn new_chat(
         thread_id: ThreadId,
         title: String,
         cwd: PathBuf,
         project_id: Option<String>,
+        harness: Harness,
     ) -> Self {
         Self {
             thread_id,
@@ -145,6 +169,7 @@ impl SessionRow {
             cwd,
             project_id,
             external_writer: false,
+            harness,
         }
     }
 
@@ -169,11 +194,20 @@ impl SessionRow {
             cwd: thread.cwd.to_path_buf(),
             project_id: thread.project_id,
             external_writer: thread.extra.is_some_and(|extra| extra.external_writer),
+            harness: Harness::of_provider(&thread.model_provider),
         })
     }
 
     pub(super) fn matches_search(&self, query: &str) -> bool {
         self.title.contains(query) || self.preview.contains(query)
+    }
+}
+
+/// The colored glyph that marks which harness runs a session.
+pub(in crate::app_shell) fn harness_mark(harness: Harness) -> ratatui::text::Span<'static> {
+    match harness {
+        Harness::Codex => harness.icon().fg(palette::cyan()),
+        Harness::ClaudeCode => harness.icon().fg(palette::warning()),
     }
 }
 
@@ -197,6 +231,7 @@ pub(in crate::app_shell) fn highlight_active_chat(mut line: Line<'static>) -> Li
 
 pub(super) fn row_line(
     row: &SessionRow,
+    harnesses: bool,
     selected: bool,
     movable: bool,
     width: usize,
@@ -210,12 +245,13 @@ pub(super) fn row_line(
     } else {
         row.title.clone().into()
     };
-    let line = dashboard_action_row(
-        Line::from(vec![marker.fg(palette::focus()), title]),
-        width,
-        activity,
-        suffix,
-    );
+    let mut spans = vec![marker.fg(palette::focus())];
+    // Harness marks appear once Claude Code sessions join the list.
+    if harnesses {
+        spans.extend([harness_mark(row.harness), " ".into()]);
+    }
+    spans.push(title);
+    let line = dashboard_action_row(Line::from(spans), width, activity, suffix);
     if selected {
         line.set_style(selection_style())
     } else {

@@ -59,7 +59,7 @@ jobs:
           shared-key: claude-code
           cache-bin: false
       - name: Lint
-        run: cargo clippy --locked -p azel-claude-code --all-targets -- -D warnings
+        run: cargo clippy --locked -p azel-claude-code -p azel-claude-bridge --all-targets -- -D warnings
       - name: Test
         # Live tests need a signed-in Claude Code and stay ignored here.
-        run: cargo test --locked -p azel-claude-code
+        run: cargo test --locked -p azel-claude-code -p azel-claude-bridge

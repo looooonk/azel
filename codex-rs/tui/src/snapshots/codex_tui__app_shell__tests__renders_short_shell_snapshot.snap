@@ -12,5 +12,5 @@ expression: "render_shell(&shell, area)"
 │> Summarize the new shell architecture          ││ Recents
 │                                                ││ + New session  Ctrl+N
 │                                                ││ loading sessions
-│ⓘ Ask for approval▾ gpt-5-…▾ Default▾ ◷ Default▾││
+│ⓘ Ask for approval▾  ◆ gpt…▾ Default▾ ◷ Default▾││
 ╰────────────────────────────────────────────────╯│

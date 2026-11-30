@@ -32,6 +32,9 @@ pub use host::ClaudeThread;
 pub use host::QueueOutcome;
 pub use live::ThreadSettings;
 pub use threads::CLAUDE_PROVIDER_ID;
+pub use translate::BackgroundTask;
+pub use translate::TaskKind;
+pub use translate::TaskStatus;
 pub use usage::CLAUDE_LIMIT_ID;
 
 use codex_app_server_protocol::ServerNotification;
@@ -40,6 +43,6 @@ use codex_app_server_protocol::ServerRequest;
 /// Something a Claude Code session reported, in app-server terms.
 #[derive(Debug, Clone)]
 pub enum HostEvent {
-    Notification(ServerNotification),
-    Request(ServerRequest),
+    Notification(Box<ServerNotification>),
+    Request(Box<ServerRequest>),
 }

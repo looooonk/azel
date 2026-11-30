@@ -211,7 +211,7 @@ impl ClaudeSide {
                     client_user_message_id,
                 } => match host.queue_add(&id, input, client_user_message_id).await? {
                     QueueOutcome::Queued(submission) => QueueRpcResponse::Added(submission),
-                    QueueOutcome::Started(turn) => QueueRpcResponse::Started(turn),
+                    QueueOutcome::Started(turn) => QueueRpcResponse::Started(*turn),
                 },
                 QueueRpc::Update {
                     queued_submission_id,
@@ -262,6 +262,42 @@ impl ClaudeSide {
             Ok(())
         }
     }
+}
+
+/// The `/ps` report for a Claude Code session's background tasks.
+pub(super) fn describe_tasks(tasks: &[azel_claude_bridge::BackgroundTask]) -> String {
+    use azel_claude_bridge::TaskKind;
+    use azel_claude_bridge::TaskStatus;
+    if tasks.is_empty() {
+        return "No background tasks.".to_string();
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    tasks
+        .iter()
+        .map(|task| {
+            let status = match task.status {
+                TaskStatus::Running => "● running",
+                TaskStatus::Completed => "✓ done",
+                TaskStatus::Failed => "✗ failed",
+                TaskStatus::Stopped => "■ stopped",
+            };
+            let kind = match task.kind {
+                TaskKind::Shell => "shell",
+                TaskKind::Monitor => "monitor",
+                TaskKind::Agent => "agent",
+                TaskKind::Other => "task",
+            };
+            let elapsed = task.ended_at_ms.unwrap_or(now) - task.started_at_ms;
+            let seconds = elapsed.max(0) / 1000;
+            let elapsed = if seconds >= 60 {
+                format!("{}m{:02}s", seconds / 60, seconds % 60)
+            } else {
+                format!("{seconds}s")
+            };
+            format!("{status:<10} {kind:<8} {elapsed:>7}  {}", task.description)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Builds the shell's session state for a Claude Code session.

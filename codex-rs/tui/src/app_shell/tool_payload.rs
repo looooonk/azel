@@ -44,6 +44,61 @@ pub(super) fn function_output(output: &FunctionCallOutputBody) -> Option<ToolOut
     body.finish()
 }
 
+/// A short description of a tool call's arguments for its title, such as the
+/// URL a fetch reads or the delay of a scheduled wake-up.
+pub(super) fn argument_summary(tool: &str, arguments: &Value) -> Option<String> {
+    const LIMIT: usize = 80;
+    let field = |key: &str| {
+        arguments
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    let summary = match tool {
+        "ScheduleWakeup" => {
+            let delay = arguments.get("delaySeconds").and_then(Value::as_u64)?;
+            let when = match delay {
+                0..60 => format!("in {delay}s"),
+                60..3600 => format!("in {}m", delay / 60),
+                _ => format!("in {}h{:02}m", delay / 3600, delay % 3600 / 60),
+            };
+            match field("reason") {
+                Some(reason) => format!("{when} · {reason}"),
+                None => when,
+            }
+        }
+        "CronCreate" => [field("cron"), field("prompt")]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · "),
+        "TaskStop" => field("task_id").or_else(|| field("shell_id"))?.to_string(),
+        _ => [
+            "description",
+            "url",
+            "query",
+            "skill",
+            "pattern",
+            "path",
+            "file_path",
+            "prompt",
+            "name",
+            "command",
+        ]
+        .into_iter()
+        .find_map(field)?
+        .to_string(),
+    };
+    let line = summary.lines().next().unwrap_or_default().trim();
+    if line.is_empty() {
+        return None;
+    }
+    Some(match line.char_indices().nth(LIMIT) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line.to_string(),
+    })
+}
+
 pub(super) fn dynamic_output(
     items: &[DynamicToolCallOutputContentItem],
 ) -> Option<ToolOutputBuffer> {

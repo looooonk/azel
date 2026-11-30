@@ -488,6 +488,9 @@ impl ShellView<'_> {
         if self.shell.composer.has_images() {
             hints.push(self.shell.composer.image_summary());
         }
+        if let Some(hint) = self.shell.background_task_hint() {
+            hints.push(hint);
+        }
         if self.shell.pending_approval.is_none()
             && self.shell.pending_user_input.is_none()
             && let Some(hint) = &self.shell.input_hint

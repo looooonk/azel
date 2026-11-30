@@ -3085,6 +3085,7 @@ fn command_palette_lists_common_actions() {
             (CommandPaletteAction::ScrollTranscriptBottom, true),
             (CommandPaletteAction::InterruptTurn, false),
             (CommandPaletteAction::SwitchModel, true),
+            (CommandPaletteAction::SwitchHarness, false),
             (CommandPaletteAction::ChangePermissions, true),
             (CommandPaletteAction::ResumeThread, true),
             (CommandPaletteAction::ForkThread, true),

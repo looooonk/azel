@@ -57,6 +57,7 @@ pub(super) struct Chat {
     pub title: String,
     pub cwd: std::path::PathBuf,
     pub external_writer: bool,
+    pub harness: crate::harness::Harness,
 }
 
 impl Chat {
@@ -70,6 +71,7 @@ impl Chat {
                 .or_else(|| thread.preview.lines().next().map(str::to_owned))
                 .unwrap_or_else(|| "Untitled chat".into()),
             cwd: thread.cwd.to_path_buf(),
+            harness: crate::harness::Harness::of_provider(&thread.model_provider),
         })
     }
 }
@@ -187,6 +189,13 @@ impl ProjectHub {
             };
         let muted = Style::new().fg(palette::muted());
         let normal = Style::new().fg(palette::text());
+        // Harness marks appear once Claude Code sessions join a project.
+        let harnesses = self
+            .groups
+            .iter()
+            .flat_map(|group| &group.chats)
+            .chain(self.new_chat.as_ref().map(|(_, chat)| chat))
+            .any(|chat| chat.harness == crate::harness::Harness::ClaudeCode);
         if let Some(error) = self.error.as_ref().or(self.load_error.as_ref()) {
             for line in textwrap::wrap(error, width.max(1)) {
                 add(
@@ -224,7 +233,11 @@ impl ProjectHub {
                         .map(|(_, chat)| chat);
                     for chat in new_chat.into_iter().chain(&group.chats) {
                         add(
-                            format!("    {}", chat.title),
+                            if harnesses {
+                                format!("    {} {}", chat.harness.icon(), chat.title)
+                            } else {
+                                format!("    {}", chat.title)
+                            },
                             if chat.external_writer || self.failed_resumes.contains(&chat.id) {
                                 normal.fg(palette::warning())
                             } else {

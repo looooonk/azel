@@ -56,11 +56,13 @@ impl ShellState {
     fn apply_permission_defaults(&mut self, defaults: PickerDefaults) {
         self.permission_modes = defaults.modes;
         self.set_configured_permissions(defaults.configured);
-        if self
-            .selector
-            .as_ref()
-            .and_then(SelectorState::composer_control)
-            == Some(ComposerControl::Permissions)
+        // Claude Code sessions show Claude Code's own permission modes.
+        if self.claude.is_none()
+            && self
+                .selector
+                .as_ref()
+                .and_then(SelectorState::composer_control)
+                == Some(ComposerControl::Permissions)
         {
             let updated = SelectorState::permissions(self);
             if let Some(selector) = &mut self.selector {

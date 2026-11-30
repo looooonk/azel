@@ -14,5 +14,5 @@ expression: "render_shell(&shell, area)"
 │> Type a message                                                ││     + New chat
 │                                                                ││
 │                                                                ││ Recents
-│ ⓘ Ask for approval ▾   gpt-5-codex ▾   Default ▾   ◷ Default ▾ ││ + New session  Ctrl+N
+│ ⓘ Ask for approval ▾    ◆ Codex    ▾   Default ▾   ◷ Default ▾ ││ + New session  Ctrl+N
 ╰────────────────────────────────────────────────────────────────╯│

@@ -29,6 +29,7 @@ pub const REQUIRED_FLAGS: &[&str] = &[
     "--fork-session",
     "--session-id",
     "--setting-sources",
+    "--allow-dangerously-skip-permissions",
 ];
 
 /// An installed Claude Code executable and the release it reports.

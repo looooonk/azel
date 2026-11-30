@@ -16,5 +16,5 @@ expression: "render_shell(&shell, Rect::new(0, 0, 48, 16))"
 │> Summa│ gpt-5-9                ▾cture        │
 │       ╰────────────────────────╯             │
 │ⓘ Ask for approval ▾                          │
-│                gpt-5-0 ▾ medium ▾ ◷ Default ▾│
+│              ◆ gpt-5-0 ▾ medium ▾ ◷ Default ▾│
 ╰──────────────────────────────────────────────╯

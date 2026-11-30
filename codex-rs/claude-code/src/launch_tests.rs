@@ -66,3 +66,23 @@ fn resuming_and_choosing_an_id_use_their_own_flags() {
         chosen
     );
 }
+
+#[test]
+fn a_named_fork_keeps_its_source() {
+    let launch = SessionLaunch::new("/work")
+        .fork("source-session")
+        .with_session_id("copy-session");
+
+    let mut expected = headless();
+    expected.extend(
+        [
+            "--resume",
+            "source-session",
+            "--session-id",
+            "copy-session",
+            "--fork-session",
+        ]
+        .map(String::from),
+    );
+    assert_eq!(strings(launch.arguments()), expected);
+}

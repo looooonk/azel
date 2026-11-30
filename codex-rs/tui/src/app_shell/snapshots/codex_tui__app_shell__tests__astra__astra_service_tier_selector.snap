@@ -30,5 +30,5 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 30))"
 │> Summarize the new shell ar│ ◷ Default      ✓ │││
 │                            │ ↯ Fast           │││
 │                            ╰──────────────────╯││
-│ⓘ Ask for approval▾ gpt-6.2-…▾ ultra▾ ◷ Default▾││
+│ⓘ Ask for approval▾  ◆ gpt-6…▾ ultra▾ ◷ Default▾││
 ╰────────────────────────────────────────────────╯│

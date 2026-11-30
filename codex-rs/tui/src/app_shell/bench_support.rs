@@ -162,6 +162,8 @@ fn bench_fixture() -> ShellState {
         model_provider_id: "openai".to_string(),
         claude: None,
         harness_switch: Default::default(),
+        harness_commands: Vec::new(),
+        claude_tasks: Vec::new(),
         next_model_provider: None,
         next_provider_model: None,
         voice: voice::VoiceState::default(),

@@ -277,6 +277,7 @@ fn wheel_over_project_chats_scrolls_the_dashboard_without_requesting_a_page() {
                 id: ThreadId::default(),
                 title: format!("Experiment {index}"),
                 cwd: group.project.roots[0].path.to_path_buf(),
+                harness: crate::harness::Harness::Codex,
             });
         }
         let area = Rect::new(/*x*/ 0, /*y*/ 0, width, /*height*/ 14);

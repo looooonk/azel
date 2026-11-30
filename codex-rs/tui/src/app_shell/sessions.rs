@@ -93,6 +93,7 @@ pub(super) struct SessionRow {
     cwd: PathBuf,
     project_id: Option<String>,
     external_writer: bool,
+    harness: crate::harness::Harness,
 }
 
 impl SessionListState {
@@ -123,6 +124,7 @@ impl SessionListState {
                         .unwrap_or_else(|| "Untitled chat".into()),
                     shell.cwd.clone().into(),
                     None,
+                    shell.harness(),
                 )
             });
         let selected = self.selected_thread_id();

@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+mod claude;
 mod history;
+pub(super) use claude::trace as claude_trace;
 pub(super) use history::fill_unindexed_turns;
 mod load;
 mod projected;

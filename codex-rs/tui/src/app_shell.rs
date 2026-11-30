@@ -456,6 +456,10 @@ struct ShellState {
     /// Claude Code settings; `None` for Codex sessions.
     claude: Option<crate::harness::ClaudeSessionSettings>,
     harness_switch: harness_picker::HarnessSwitch,
+    /// Slash commands Claude Code offers, shown in Claude Code sessions.
+    harness_commands: Vec<slash_command_popup::HarnessCommand>,
+    /// Claude Code background tasks of this session, running ones first.
+    claude_tasks: Vec<azel_claude_bridge::BackgroundTask>,
     next_model_provider: Option<String>,
     next_provider_model: Option<String>,
     voice: voice::VoiceState,

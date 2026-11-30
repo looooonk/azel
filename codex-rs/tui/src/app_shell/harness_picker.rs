@@ -14,6 +14,7 @@ use super::composer_toolbar::ComposerControl;
 use super::selector::SelectorOption;
 use super::selector::SelectorState;
 use super::selector::SelectorValue;
+use super::slash_command_popup::HarnessCommand;
 use crate::harness::ClaudePermissionMode;
 use crate::harness::Harness;
 use crate::legacy_core::config::Config;
@@ -120,6 +121,52 @@ impl ShellState {
         if !draft.is_empty() && self.composer.is_empty() {
             self.composer.set_text(draft);
         }
+    }
+
+    /// Picks up Claude Code's commands and this session's background tasks.
+    /// Both are in-memory reads, so this runs on every loop of the shell.
+    pub(super) fn poll_claude_state<S: AppShellBackend>(&mut self, app_server: &S) -> bool {
+        if self.claude.is_none() {
+            return false;
+        }
+        let Some(host) = app_server.claude_host() else {
+            return false;
+        };
+        let mut changed = false;
+        if self.harness_commands.is_empty()
+            && let Some(catalog) = host.cached_catalog()
+        {
+            self.harness_commands = catalog
+                .commands
+                .iter()
+                .map(|command| HarnessCommand {
+                    name: format!("/{}", command.name),
+                    description: command.description.clone(),
+                })
+                .collect();
+            changed = true;
+        }
+        let tasks = host.background_tasks(&self.thread_id.to_string());
+        if tasks != self.claude_tasks {
+            self.claude_tasks = tasks;
+            changed = true;
+        }
+        changed
+    }
+
+    /// What the composer border shows while Claude Code works in the
+    /// background, such as a monitor waiting for a CI run to finish.
+    pub(super) fn background_task_hint(&self) -> Option<String> {
+        let mut running = self.claude_tasks.iter().filter(|task| {
+            task.status == azel_claude_bridge::TaskStatus::Running && task.backgrounded
+        });
+        let first = running.next()?;
+        let others = running.count();
+        let description: String = first.description.chars().take(48).collect();
+        Some(match others {
+            0 => format!("⧗ {description} · /ps"),
+            others => format!("⧗ {description} +{others} more · /ps"),
+        })
     }
 
     /// The Claude Code permission menu, in place of Codex's.

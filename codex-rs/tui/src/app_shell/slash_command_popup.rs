@@ -2,6 +2,7 @@ use super::ShellState;
 use super::slash_commands::SLASH_COMMANDS;
 use super::slash_commands::SlashCommandDefinition;
 use super::slash_commands::SlashCommandId;
+use super::slash_commands::codex_only;
 use super::workspace_commands::WorkspaceCommand;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
@@ -32,7 +33,17 @@ pub(super) struct SlashCommandSuggestions {
     query: String,
     token_range: Range<usize>,
     entries: Vec<SlashCommandDefinition>,
+    /// Commands the session's harness provides, listed after Azel's own.
+    harness: Vec<HarnessCommand>,
     selected: usize,
+}
+
+/// A slash command Claude Code provides, such as a skill or plugin command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct HarnessCommand {
+    /// With the leading slash, such as `/deep-research`.
+    pub(super) name: String,
+    pub(super) description: String,
 }
 
 impl SlashCommandPopupState {
@@ -71,6 +82,7 @@ impl SlashCommandSuggestions {
                 entry.id() != SlashCommandId::Workspace(WorkspaceCommand::Daemon)
                     || shell.resume_cwd_runtime.daemon_update_available
             })
+            .filter(|entry| shell.claude.is_none() || !codex_only(entry.id()))
             .filter(|definition| definition.names.iter().any(|name| name.starts_with(&query)))
             .collect::<Vec<_>>();
         // Prefer an exact spelling, then canonical prefixes, then alias prefixes.
@@ -80,24 +92,65 @@ impl SlashCommandSuggestions {
                 !entry.name().starts_with(&query),
             )
         });
-        (!entries.is_empty()).then_some(Self {
+        let harness = if shell.claude.is_some() {
+            shell
+                .harness_commands
+                .iter()
+                .filter(|command| command.name.starts_with(&query))
+                .filter(|command| {
+                    !entries
+                        .iter()
+                        .any(|entry| entry.names.contains(&command.name.as_str()))
+                })
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (!entries.is_empty() || !harness.is_empty()).then_some(Self {
             query,
             token_range: 0..token_end,
             entries,
+            harness,
             selected: 0,
         })
     }
 
+    #[cfg(test)]
     pub(super) fn entries(&self) -> &[SlashCommandDefinition] {
         &self.entries
+    }
+
+    /// Every suggestion as `(name, description, from the harness)`.
+    pub(super) fn rows(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        self.entries
+            .iter()
+            .map(|entry| (entry.name(), entry.description(), false))
+            .chain(
+                self.harness
+                    .iter()
+                    .map(|command| (command.name.as_str(), command.description.as_str(), true)),
+            )
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries.len() + self.harness.len()
     }
 
     pub(super) fn selected(&self) -> usize {
         self.selected
     }
 
+    #[cfg(test)]
     fn selected_definition(&self) -> SlashCommandDefinition {
         self.entries[self.selected]
+    }
+
+    fn selected_name(&self) -> &str {
+        self.rows()
+            .nth(self.selected)
+            .map(|(name, _, _)| name)
+            .unwrap_or_default()
     }
 }
 
@@ -114,7 +167,7 @@ impl ShellState {
             suggestions.selected = self
                 .slash_command_popup
                 .selected
-                .min(suggestions.entries.len().saturating_sub(1));
+                .min(suggestions.len().saturating_sub(1));
         }
         Some(suggestions)
     }
@@ -130,7 +183,7 @@ impl ShellState {
             return SlashCommandPopupKeyResult::Unhandled;
         };
         self.slash_command_popup
-            .sync(&suggestions.query, suggestions.entries.len());
+            .sync(&suggestions.query, suggestions.len());
         if self.slash_command_popup.dismissed_query.as_deref() == Some(&suggestions.query) {
             return SlashCommandPopupKeyResult::Unhandled;
         }
@@ -142,12 +195,12 @@ impl ShellState {
                     .slash_command_popup
                     .selected
                     .checked_sub(1)
-                    .unwrap_or(suggestions.entries.len() - 1);
+                    .unwrap_or(suggestions.len() - 1);
                 SlashCommandPopupKeyResult::Consumed
             }
             KeyCode::Down => {
                 self.slash_command_popup.selected =
-                    (self.slash_command_popup.selected + 1) % suggestions.entries.len();
+                    (self.slash_command_popup.selected + 1) % suggestions.len();
                 SlashCommandPopupKeyResult::Consumed
             }
             KeyCode::Tab => {
@@ -192,7 +245,8 @@ impl ShellState {
         suggestions: &SlashCommandSuggestions,
         mode: CompletionMode,
     ) {
-        let command = suggestions.selected_definition().name();
+        let command = suggestions.selected_name().to_string();
+        let command = command.as_str();
         let suffix = &self.composer.text()[suggestions.token_range.end..];
         let existing_horizontal_space = suffix
             .chars()

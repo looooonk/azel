@@ -122,12 +122,13 @@ impl HarnessBackend {
     fn translate_event(&self, event: HostEvent) -> AppServerEvent {
         match event {
             HostEvent::Notification(notification) => {
-                if let ServerNotification::AccountRateLimitsUpdated(updated) = &notification {
+                if let ServerNotification::AccountRateLimitsUpdated(updated) = notification.as_ref()
+                {
                     self.claude.host.note_rate_limits(&updated.rate_limits);
                 }
-                AppServerEvent::ServerNotification(Box::new(notification))
+                AppServerEvent::ServerNotification(notification)
             }
-            HostEvent::Request(request) => AppServerEvent::ServerRequest(Box::new(request)),
+            HostEvent::Request(request) => AppServerEvent::ServerRequest(request),
         }
     }
 }
@@ -148,7 +149,11 @@ impl AppShellBackend for HarnessBackend {
                 command: AccountCommand::Refresh,
                 provider,
             } if provider == CLAUDE_PROVIDER_ID => None,
-            WorkspaceRequest::Archive | WorkspaceRequest::Rename(_) | WorkspaceRequest::Plan(_)
+            WorkspaceRequest::Archive
+            | WorkspaceRequest::Rename(_)
+            | WorkspaceRequest::Plan(_)
+            | WorkspaceRequest::Background
+            | WorkspaceRequest::Clean
                 if self.is_claude(thread_id) =>
             {
                 None
@@ -199,6 +204,18 @@ impl AppShellBackend for HarnessBackend {
                         )
                         .await?;
                     Ok(WorkspaceResponse::Mode(mode))
+                }
+                WorkspaceRequest::Background => Ok(WorkspaceResponse::Report(
+                    "Background tasks",
+                    claude_side::describe_tasks(&claude.host.background_tasks(&id)),
+                )),
+                WorkspaceRequest::Clean => {
+                    let stopped = claude.host.stop_background_tasks(&id).await?;
+                    Ok(WorkspaceResponse::Notice(match stopped {
+                        0 => "No background tasks are running.".to_string(),
+                        1 => "Stopped 1 background task.".to_string(),
+                        count => format!("Stopped {count} background tasks."),
+                    }))
                 }
                 _ => unsupported("This action"),
             }
@@ -417,12 +434,33 @@ impl AppShellBackend for HarnessBackend {
         root: ThreadId,
         previous: std::sync::Arc<super::agent_trace::Trace>,
     ) -> impl Future<Output = Result<super::agent_trace::Trace>> + Send + 'static {
-        let codex = (!self.is_claude(root))
+        let claude = self.is_claude(root).then(|| self.claude.clone());
+        let codex = claude
+            .is_none()
             .then(|| AppShellBackend::agent_trace_in_background(&self.codex, root, previous));
         async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => Ok(super::agent_trace::Trace::default()),
+            match (claude, codex) {
+                (Some(claude), _) => {
+                    let id = root.to_string();
+                    let opened = claude.host.read_thread(&id, claude.fallback_cwd()).await?;
+                    let mut thread = opened.thread;
+                    thread.turns = opened.turns;
+                    let subagents: Vec<Thread> = claude
+                        .host
+                        .subagent_threads(&id)
+                        .await
+                        .into_iter()
+                        .map(|subagent| {
+                            claude.remember(&subagent.thread.id);
+                            let mut thread = subagent.thread;
+                            thread.turns = subagent.turns;
+                            thread
+                        })
+                        .collect();
+                    Ok(super::agent_trace::claude_trace(&thread, &subagents))
+                }
+                (None, Some(codex)) => codex.await,
+                (None, None) => Ok(super::agent_trace::Trace::default()),
             }
         }
     }
