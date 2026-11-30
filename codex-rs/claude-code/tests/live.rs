@@ -8,12 +8,15 @@
 //! ```
 //!
 //! Each test runs in a temporary directory and loads only project settings, so
-//! the user's own hooks and permission rules do not change the outcome.
+//! the user's own hooks and permission rules do not change the outcome. The
+//! sessions a test creates are deleted afterwards so they do not appear in the
+//! user's Claude Code session list.
 
 #![allow(clippy::expect_used)]
 
 use azel_claude_code::ClaudeCodeBinary;
 use azel_claude_code::ClaudeCodeSession;
+use azel_claude_code::ClaudeHome;
 use azel_claude_code::Compatibility;
 use azel_claude_code::SessionLaunch;
 use azel_claude_code::SettingSource;
@@ -30,6 +33,50 @@ use std::time::Duration;
 
 const MODEL: &str = "haiku";
 const TURN_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// A temporary working directory whose Claude Code sessions are deleted with it.
+struct Workspace {
+    dir: tempfile::TempDir,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().expect("tempdir"),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let (Some(home), Ok(cwd)) = (ClaudeHome::locate(), self.dir.path().canonicalize()) else {
+            return;
+        };
+        let Ok(sessions) = home.list_sessions() else {
+            return;
+        };
+        // Claude Code keeps one project directory per working directory, so
+        // this removes only sessions that ran in this temporary directory.
+        for session in sessions
+            .iter()
+            .filter(|session| session.cwd.as_deref() == Some(cwd.as_path()))
+        {
+            if let Some(project) = session.transcript.parent()
+                && let Err(error) = std::fs::remove_dir_all(project)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!(
+                    "could not remove test sessions in {}: {error}",
+                    project.display()
+                );
+            }
+        }
+    }
+}
 
 fn launch(dir: &Path) -> SessionLaunch {
     SessionLaunch::new(dir)
@@ -94,7 +141,7 @@ async fn finish_turn(session: &mut ClaudeCodeSession) -> (ResultMessage, usize) 
 #[ignore = "live: needs an installed, signed-in Claude Code"]
 async fn runs_resumes_and_forks_a_session() {
     let binary = installed_claude().await;
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = Workspace::new();
 
     let mut session = ClaudeCodeSession::start(&binary, launch(dir.path()))
         .await
@@ -160,11 +207,39 @@ async fn runs_resumes_and_forks_a_session() {
     forked.shutdown().await.expect("exit");
 }
 
+#[test]
+#[ignore = "live: reads the local Claude home"]
+fn indexes_the_local_claude_home() {
+    let home = ClaudeHome::locate().expect("a home directory");
+    let started = std::time::Instant::now();
+    let sessions = home.list_sessions().expect("sessions are readable");
+    let running = home.running_sessions().expect("registry is readable");
+
+    assert!(
+        sessions
+            .iter()
+            .all(|session| uuid::Uuid::parse_str(&session.id).is_ok()),
+        "every stored session is named by its UUID"
+    );
+    assert!(
+        sessions
+            .windows(2)
+            .all(|pair| pair[0].modified >= pair[1].modified),
+        "sessions are listed newest first"
+    );
+    eprintln!(
+        "indexed {} stored and {} running sessions in {:?}",
+        sessions.len(),
+        running.len(),
+        started.elapsed()
+    );
+}
+
 #[tokio::test]
 #[ignore = "live: needs an installed, signed-in Claude Code"]
 async fn interrupts_a_turn_and_keeps_the_session_usable() {
     let binary = installed_claude().await;
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = Workspace::new();
     let mut session = ClaudeCodeSession::start(&binary, launch(dir.path()))
         .await
         .expect("session starts");

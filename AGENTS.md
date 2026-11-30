@@ -125,6 +125,28 @@ Run `just fmt` (in the `codex-rs` directory) automatically after you have finish
 
 Before finalizing a large change to `codex-rs`, run `just fix -p <project>` (in `codex-rs` directory) to fix any linter issues in the code. Prefer scoping with `-p` to avoid slow workspace‑wide Clippy builds; only run `just fix` without `-p` if you changed shared crates. Do not re-run tests after running `fix` or `fmt`.
 
+## The Claude Code integration
+
+`codex-rs/claude-code` (`azel-claude-code`) owns everything that depends on the Claude Code binary:
+locating it, checking its release, running headless sessions, the stream-json protocol, and the
+read-only index of `~/.claude`. Keep those details out of the TUI and out of upstream crates.
+
+- The supported releases live in `codex-rs/claude-code/src/version.rs`. Raise the tested release
+  only after the live tests pass against it and a sanitized session recorded from it is added under
+  `codex-rs/claude-code/tests/fixtures/<version>/`. Raise the minimum only when Azel starts relying
+  on behavior older releases lack.
+- Decode Claude Code output leniently. Unknown message types, fields, and content blocks must
+  degrade to `Unrecognized` or `Other` values, never end a session.
+- Answer every control request Claude Code sends; requests Azel does not handle get an error
+  response.
+- Never add code that reads Claude credentials, edits Claude transcripts, or strips authentication
+  settings from the environment passed to `claude`.
+- Live tests are ignored by default. Run them with
+  `just test -p azel-claude-code --run-ignored only`; they use Claude Haiku 5.5 through the user's
+  own `claude` login and delete the sessions they create.
+- Fixtures must not contain local paths, account details, MCP server or plugin names, or personal
+  commands. Check streamed fragments as well as whole lines when sanitizing.
+
 ## The `codex-core` crate
 
 Over time, the `codex-core` crate (defined in `codex-rs/core/`) has become bloated because it is the largest crate, so it is often easier to add something new to `codex-core` rather than refactor out the library code you need so your new code neither takes a dependency on, nor contributes to the size of, `codex-core`.

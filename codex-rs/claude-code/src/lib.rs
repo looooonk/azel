@@ -3,7 +3,8 @@
 //! Azel treats Claude Code as an external, versioned dependency: it runs the
 //! unmodified `claude` binary in headless mode and never reads Claude
 //! credentials. This crate owns everything that depends on that binary's
-//! command-line and wire contracts, so presentation code never has to.
+//! command-line and wire contracts, plus a read-only index of the sessions it
+//! stores under `~/.claude`, so presentation code never has to.
 //!
 //! Claude Code is closed source and has no upstream Azel can merge. Instead,
 //! [`supported_versions`] records the releases this crate has been tested
@@ -11,6 +12,7 @@
 //! and against the flags headless sessions require before anything starts.
 
 mod binary;
+mod claude_home;
 mod error;
 mod launch;
 pub mod protocol;
@@ -19,6 +21,9 @@ mod version;
 
 pub use binary::ClaudeCodeBinary;
 pub use binary::REQUIRED_FLAGS;
+pub use claude_home::ClaudeHome;
+pub use claude_home::RunningSession;
+pub use claude_home::StoredSession;
 pub use error::ClaudeCodeError;
 pub use launch::SessionLaunch;
 pub use launch::SettingSource;
