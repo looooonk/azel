@@ -340,3 +340,60 @@ async fn startup_rejects_an_unrecognized_checksum_at_63() -> anyhow::Result<()> 
     ));
     Ok(())
 }
+
+/// Databases record the checksum of every applied migration, and SQLx refuses
+/// to open one whose applied migrations changed. These fork migrations have
+/// shipped, so their files must stay byte-identical, even through renames.
+#[test]
+fn shipped_fork_migrations_keep_their_checksums() {
+    let checksums = |migrator: &Migrator| -> Vec<(i64, String)> {
+        migrator
+            .migrations
+            .iter()
+            .filter(|migration| migration.version >= 10_000)
+            .map(|migration| {
+                let hex = migration
+                    .checksum
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                (migration.version, hex)
+            })
+            .collect()
+    };
+
+    assert_eq!(
+        checksums(&STATE_MIGRATOR),
+        vec![
+            (
+                10001,
+                "9638873637b9220b8db6c83d730ec7949da134dfc0ee564e20d7ec8a611217cdc5f8e62ce1c19dfd84bf5ada45affb19".to_string(),
+            ),
+            (
+                10002,
+                "7bfbbc4d1719b24767663e435e5ce6e4f3d33a868d3a08d1293c34906f062ddfe7b09deeb74ed559f3ffcd091e1c1587".to_string(),
+            ),
+            (
+                10003,
+                "15089cfa444d1f06ceeaede1404c8f565ecaca29fc08680a38cf3ab26e16ec8f9fa3bbca9987712dcd5d3d8886fae1bd".to_string(),
+            ),
+            (
+                10004,
+                "86bcc4f64adbe2fcdc7f34a12a0e488b4963934204ef96a8700612934e7a4c80f4d284fedd0afc6c9ef5ce5d8836cfb4".to_string(),
+            ),
+            (
+                10005,
+                "d6657b66aab48be8a9575b29c5425a1e781a695fb806a9f9ad45fd9b0d58ae3d590d6ea17ee730d6e3d70ffd6bce3f76".to_string(),
+            ),
+        ]
+    );
+    assert_eq!(
+        checksums(&QUEUE_MIGRATOR),
+        vec![
+            (
+                10001,
+                "981a91be40e72a193075365cd589b7635c9992a047279b983bfd1b4826da0ba8648c612e0398269a3008d4d070910d12".to_string(),
+            ),
+        ]
+    );
+}

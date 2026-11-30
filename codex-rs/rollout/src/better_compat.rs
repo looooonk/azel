@@ -17,7 +17,7 @@ pub(crate) fn revision_id(path: &Path) -> Option<RolloutId> {
     RolloutId::from_string(name).ok()
 }
 
-/// Reads immutable storage identity from older Azel metadata or current filenames.
+/// Reads immutable storage identity from older Better Codex metadata or current filenames.
 pub async fn rollout_id_for_path(path: &Path) -> io::Result<Option<RolloutId>> {
     #[derive(Deserialize)]
     struct Identity {
