@@ -5,11 +5,11 @@ use super::*;
 use crate::protocol::ModelInfo;
 use crate::protocol::PermissionRequest;
 use crate::protocol::ResultMessage;
+use crate::test_support::write_executable;
 use crate::version::supported_versions;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -32,9 +32,7 @@ impl FakeClaude {
              {session_body}\n",
             arguments = arguments.display(),
         );
-        std::fs::write(&path, script).expect("write fake claude");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .expect("make fake claude executable");
+        write_executable(&path, &script);
         let binary = ClaudeCodeBinary::at_path(&path).await.expect("probe fake");
         Self {
             binary,

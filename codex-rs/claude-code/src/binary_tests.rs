@@ -2,9 +2,9 @@
 #![cfg(unix)]
 
 use super::*;
+use crate::test_support::write_executable;
 use crate::version::supported_versions;
 use pretty_assertions::assert_eq;
-use std::os::unix::fs::PermissionsExt;
 
 /// Writes an executable stand-in for `claude` that answers the probe commands.
 fn fake_claude(dir: &Path, version_output: &str, help_output: &str) -> PathBuf {
@@ -12,9 +12,7 @@ fn fake_claude(dir: &Path, version_output: &str, help_output: &str) -> PathBuf {
     let script = format!(
         "#!/bin/sh\ncase \"$1\" in\n--version) printf '%s\\n' '{version_output}' ;;\n--help) printf '%s\\n' '{help_output}' ;;\nesac\n"
     );
-    std::fs::write(&path, script).expect("write fake claude");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-        .expect("make fake claude executable");
+    write_executable(&path, &script);
     path
 }
 

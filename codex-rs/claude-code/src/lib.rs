@@ -17,6 +17,8 @@ mod error;
 mod launch;
 pub mod protocol;
 mod session;
+#[cfg(test)]
+mod test_support;
 mod version;
 
 pub use binary::ClaudeCodeBinary;
