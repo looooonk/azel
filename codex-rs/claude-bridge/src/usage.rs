@@ -2,7 +2,6 @@
 //! snapshots, so the dashboard shows both subscriptions the same way.
 
 use azel_claude_code::protocol::RateLimitInfo;
-use codex_app_server_protocol::CreditsSnapshot;
 use codex_app_server_protocol::RateLimitSnapshot;
 use codex_app_server_protocol::RateLimitWindow;
 use serde_json::Value;
@@ -30,7 +29,6 @@ pub(crate) fn rate_limit_snapshot(info: &RateLimitInfo) -> RateLimitSnapshot {
     snapshot(
         window("five_hour", FIVE_HOURS_MINS),
         window("seven_day", SEVEN_DAYS_MINS),
-        None,
     )
 }
 
@@ -54,50 +52,15 @@ pub(crate) fn usage_snapshot(usage: &Value) -> Option<RateLimitSnapshot> {
             resets_at,
         })
     };
-    let credits = limits
-        .get("extra_usage")
-        .filter(|extra| extra.is_object())
-        .map(|extra| {
-            let enabled = extra.get("is_enabled").and_then(Value::as_bool) == Some(true);
-            let amount = |key: &str| extra.get(key).and_then(Value::as_f64).unwrap_or_default();
-            let places = extra
-                .get("decimal_places")
-                .and_then(Value::as_i64)
-                .unwrap_or(2);
-            let scale = 10f64.powi(i32::try_from(places).unwrap_or(2));
-            let currency = extra
-                .get("currency")
-                .and_then(Value::as_str)
-                .unwrap_or("USD");
-            // Extra usage that is switched off, rather than used up, shows as off.
-            let used_up =
-                extra.get("disabled_reason").and_then(Value::as_str) == Some("out_of_credits");
-            let balance = if enabled {
-                Some(format!(
-                    "{:.2}/{:.2} {currency}",
-                    amount("used_credits") / scale,
-                    amount("monthly_limit") / scale
-                ))
-            } else {
-                (!used_up).then(|| "off".to_string())
-            };
-            CreditsSnapshot {
-                has_credits: enabled,
-                unlimited: false,
-                balance,
-            }
-        });
     Some(snapshot(
         window("five_hour", FIVE_HOURS_MINS),
         window("seven_day", SEVEN_DAYS_MINS),
-        credits,
     ))
 }
 
 fn snapshot(
     primary: Option<RateLimitWindow>,
     secondary: Option<RateLimitWindow>,
-    credits: Option<CreditsSnapshot>,
 ) -> RateLimitSnapshot {
     RateLimitSnapshot {
         limit_id: Some(CLAUDE_LIMIT_ID.to_string()),
@@ -105,7 +68,7 @@ fn snapshot(
         normal_model_slug: None,
         primary,
         secondary,
-        credits,
+        credits: None,
         individual_limit: None,
         spend_control_reached: None,
         plan_type: None,

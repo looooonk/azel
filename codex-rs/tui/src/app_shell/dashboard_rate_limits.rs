@@ -1,9 +1,6 @@
-use super::dashboard::format_i64;
 use super::design::palette;
 use crate::harness::Harness;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
-use azel_claude_bridge::CLAUDE_LIMIT_ID;
-use codex_app_server_protocol::CreditsSnapshot;
 use codex_app_server_protocol::RateLimitSnapshot;
 use ratatui::style::Color;
 use ratatui::style::Stylize;
@@ -97,50 +94,6 @@ pub(super) fn rate_limit_lines(
         .collect()
 }
 
-/// Credits and limit resets, one row per harness. Claude Code's extra usage
-/// stands in for credits; only Codex accounts carry limit resets.
-pub(super) fn credits_and_resets_lines(
-    limits: &[RateLimitSnapshot],
-    reset_credits: Option<i64>,
-) -> Vec<Line<'static>> {
-    let (claude, codex): (Vec<_>, Vec<_>) = limits
-        .iter()
-        .partition(|limit| limit.limit_id.as_deref() == Some(CLAUDE_LIMIT_ID));
-    let codex_resets = match reset_credits {
-        Some(reset_credits) => format_i64(reset_credits).into(),
-        None => "unavailable".dim(),
-    };
-    let mut rows = vec![(
-        Harness::Codex,
-        credits_span(codex.iter().find_map(|limit| limit.credits.as_ref())),
-        codex_resets,
-    )];
-    if let Some(claude) = claude.first() {
-        rows.push((
-            Harness::ClaudeCode,
-            credits_span(claude.credits.as_ref()),
-            "n/a".dim(),
-        ));
-    }
-    let label_width = rows
-        .iter()
-        .map(|(harness, ..)| harness.label().len())
-        .max()
-        .unwrap_or_default();
-    rows.into_iter()
-        .map(|(harness, credits, resets)| {
-            Line::from(vec![
-                format!("{:<label_width$} ", harness.label()).into(),
-                "credits ".dim(),
-                credits,
-                " | ".dim(),
-                "resets ".dim(),
-                resets,
-            ])
-        })
-        .collect()
-}
-
 /// The name a usage row shows: the limit's own name, else its harness.
 fn limit_label(limit: &RateLimitSnapshot) -> &str {
     match (limit.limit_name.as_deref(), limit.limit_id.as_deref()) {
@@ -156,26 +109,6 @@ fn percent_label(used_percent: i32) -> String {
         "{}%",
         used_percent.clamp(MIN_USED_PERCENT, MAX_USED_PERCENT)
     )
-}
-
-fn credits_span(credits: Option<&CreditsSnapshot>) -> Span<'static> {
-    let Some(credits) = credits else {
-        return "unavailable".dim();
-    };
-    if credits.unlimited {
-        "unlimited".fg(palette::success())
-    } else if let Some(balance) = &credits.balance {
-        balance
-            .parse::<f64>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .map_or_else(|| balance.clone(), |value| format!("{:.0}", value.round()))
-            .into()
-    } else if !credits.has_credits {
-        "depleted".fg(palette::error())
-    } else {
-        "available".fg(palette::success())
-    }
 }
 
 fn usage_color(used_percent: i32) -> Color {

@@ -1941,7 +1941,6 @@ fn renders_rate_limits_snapshot() {
             rate_limit_reached_type: None,
         },
     ];
-    shell.rate_limit_reset_credits = Some(2);
     let area = Rect::new(
         /*x*/ 0, /*y*/ 0, /*width*/ 100, /*height*/ 43,
     );

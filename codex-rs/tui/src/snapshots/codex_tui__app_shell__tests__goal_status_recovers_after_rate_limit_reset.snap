@@ -28,7 +28,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 34,))"
                                                   │
                                                   │▎◆ RATE LIMITS
                                                   │▎━━━━━━━━━━ 41% Codex unknown
-                                                  │▎Codex credits unavailable | resets unavailable
+                                                  │
                                                   │
 ╭────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture          ││

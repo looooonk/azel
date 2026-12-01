@@ -2,46 +2,6 @@ use super::*;
 use pretty_assertions::assert_eq;
 
 #[test]
-fn credit_balances_round_to_whole_numbers_and_preserve_non_numeric_values() {
-    let cases = [
-        ("62500.000000", "62500"),
-        ("12.49", "12"),
-        ("12.50", "13"),
-        ("0.6", "1"),
-        ("0.4", "0"),
-        ("$12.34", "$12.34"),
-        ("unavailable", "unavailable"),
-        ("NaN", "NaN"),
-        ("inf", "inf"),
-    ];
-    for (balance, expected) in cases {
-        let limit = RateLimitSnapshot {
-            limit_id: None,
-            limit_name: None,
-            normal_model_slug: None,
-            primary: None,
-            secondary: None,
-            credits: Some(codex_app_server_protocol::CreditsSnapshot {
-                has_credits: true,
-                unlimited: false,
-                balance: Some(balance.into()),
-            }),
-            individual_limit: None,
-            spend_control_reached: None,
-            plan_type: None,
-            rate_limit_reached_type: None,
-        };
-        assert_eq!(
-            credits_and_resets_lines(&[limit], Some(2))
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-            vec![format!("Codex credits {expected} | resets 2")]
-        );
-    }
-}
-
-#[test]
 fn usage_bar_rounds_to_nearest_segment_and_clamps_to_ten_segments() {
     let cases = [
         (-10, 0),
@@ -292,37 +252,34 @@ fn quota_details_render_on_a_separate_indented_line() {
     );
 }
 
-fn limit(
-    limit_id: &str,
-    limit_name: Option<&str>,
-    window: codex_app_server_protocol::RateLimitWindow,
-    credits: Option<codex_app_server_protocol::CreditsSnapshot>,
-) -> RateLimitSnapshot {
-    RateLimitSnapshot {
-        limit_id: Some(limit_id.to_string()),
-        limit_name: limit_name.map(str::to_string),
-        normal_model_slug: None,
-        primary: Some(window),
-        secondary: None,
-        credits,
-        individual_limit: None,
-        spend_control_reached: None,
-        plan_type: None,
-        rate_limit_reached_type: None,
-    }
-}
-
 #[test]
 fn both_subscriptions_share_percent_name_and_countdown_columns() {
     const CURRENT_TIME_AT: i64 = 1_900_000_000;
-    let window = |used_percent, hours: i64| codex_app_server_protocol::RateLimitWindow {
-        used_percent,
-        window_duration_mins: None,
-        resets_at: Some(CURRENT_TIME_AT + hours * 60 * 60),
-    };
+    let limit =
+        |limit_id: &str, limit_name: Option<&str>, used_percent, hours: i64| RateLimitSnapshot {
+            limit_id: Some(limit_id.to_string()),
+            limit_name: limit_name.map(str::to_string),
+            normal_model_slug: None,
+            primary: Some(codex_app_server_protocol::RateLimitWindow {
+                used_percent,
+                window_duration_mins: None,
+                resets_at: Some(CURRENT_TIME_AT + hours * 60 * 60),
+            }),
+            secondary: None,
+            credits: None,
+            individual_limit: None,
+            spend_control_reached: None,
+            plan_type: None,
+            rate_limit_reached_type: None,
+        };
     let limits = [
-        limit("codex", None, window(37, 138), None),
-        limit(CLAUDE_LIMIT_ID, Some("Claude Code"), window(7, 69), None),
+        limit("codex", None, 37, 138),
+        limit(
+            azel_claude_bridge::CLAUDE_LIMIT_ID,
+            Some("Claude Code"),
+            7,
+            69,
+        ),
     ];
 
     assert_eq!(
@@ -333,42 +290,6 @@ fn both_subscriptions_share_percent_name_and_countdown_columns() {
         vec![
             "━━━━━━━━━━ 37% Codex       5d 18h".to_string(),
             "━━━━━━━━━━  7% Claude Code 2d 21h".to_string(),
-        ]
-    );
-}
-
-#[test]
-fn each_subscription_names_its_credits_and_only_codex_has_resets() {
-    let window = codex_app_server_protocol::RateLimitWindow {
-        used_percent: 0,
-        window_duration_mins: None,
-        resets_at: None,
-    };
-    let credits = |has_credits, balance: Option<&str>| {
-        Some(codex_app_server_protocol::CreditsSnapshot {
-            has_credits,
-            unlimited: false,
-            balance: balance.map(str::to_string),
-        })
-    };
-    let limits = [
-        limit(
-            CLAUDE_LIMIT_ID,
-            Some("Claude Code"),
-            window.clone(),
-            credits(false, None),
-        ),
-        limit("codex", None, window, credits(true, Some("62500.000000"))),
-    ];
-
-    assert_eq!(
-        credits_and_resets_lines(&limits, Some(1))
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>(),
-        vec![
-            "Codex       credits 62500 | resets 1".to_string(),
-            "Claude Code credits depleted | resets n/a".to_string(),
         ]
     );
 }

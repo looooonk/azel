@@ -576,7 +576,6 @@ struct ShellState {
     workspace_git_status: Option<WorkspaceGitStatus>,
     workspace_status_refresh_due: bool,
     rate_limits: Vec<RateLimitSnapshot>,
-    rate_limit_reset_credits: Option<i64>,
     status: String,
     chrome_animation_frame: usize,
     token_usage: TokenUsage,

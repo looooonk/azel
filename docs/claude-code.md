@@ -48,9 +48,7 @@ pickers, dashboards, and agent views.
   dashboard lists it, its trajectory view shows its own turns, and the
   communications view shows the task it was given and the report it sent back.
 - **Usage.** The Status dashboard shows both subscriptions' limits and reset
-  times side by side, with each subscription's credits on its own row. Claude
-  Code's credits are its extra usage; limit resets exist only for Codex. Every
-  turn shows its duration and output speed.
+  times side by side. Every turn shows its duration and output speed.
 
 Run a development build with your live subscriptions with `just azt` from the
 directory you want to work in.

@@ -2,7 +2,6 @@ use super::ShellState;
 use super::ToolActivity;
 use super::agent_activity_render::agent_activity_inspector_lines;
 use super::agent_activity_render::agent_activity_overview_lines;
-use super::dashboard_rate_limits::credits_and_resets_lines;
 use super::dashboard_rate_limits::rate_limit_lines;
 use super::dashboard_workspace::workspace_lines;
 use super::design::Tone;
@@ -222,16 +221,12 @@ fn dashboard_panel(
             || shell.pending_elicitation.is_some()
             || shell.pending_user_input.is_some())
         .then(|| DashboardPanel::new("Approvals", approval_activity_lines(shell, content_width))),
-        DashboardPanelKind::RateLimits => (!shell.rate_limits.is_empty()
-            || shell.rate_limit_reset_credits.is_some())
-        .then(|| {
+        DashboardPanelKind::RateLimits => (!shell.rate_limits.is_empty()).then(|| {
             let current_time_at = chrono::Utc::now().timestamp();
-            let mut lines = rate_limit_lines(&shell.rate_limits, content_width, current_time_at);
-            lines.extend(credits_and_resets_lines(
-                &shell.rate_limits,
-                shell.rate_limit_reset_credits,
-            ));
-            DashboardPanel::new("Rate Limits", lines)
+            DashboardPanel::new(
+                "Rate Limits",
+                rate_limit_lines(&shell.rate_limits, content_width, current_time_at),
+            )
         }),
         DashboardPanelKind::Edits => {
             let session = shell.diff_store.session_stats();

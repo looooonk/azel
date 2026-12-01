@@ -20,9 +20,11 @@ use azel_claude_code::protocol::InitializeResponse;
 use azel_claude_code::protocol::ModelInfo;
 use azel_claude_code::protocol::PermissionMode;
 use azel_claude_code::protocol::SlashCommand;
+use codex_app_server_protocol::AccountRateLimitsUpdatedNotification;
 use codex_app_server_protocol::QueuedSubmission;
 use codex_app_server_protocol::RateLimitSnapshot;
 use codex_app_server_protocol::RequestId;
+use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
 use codex_app_server_protocol::Turn;
@@ -210,7 +212,17 @@ impl ClaudeHost {
             })
             .await
         {
-            *lock(&self.inner.rate_limits) = usage::usage_snapshot(&reply);
+            let rate_limits = usage::usage_snapshot(&reply);
+            lock(&self.inner.rate_limits).clone_from(&rate_limits);
+            // The shell asks for limits at startup, before Claude Code is
+            // running, so announce them once they are known.
+            if let Some(rate_limits) = rate_limits {
+                let _ = self.inner.events.send(HostEvent::Notification(Box::new(
+                    ServerNotification::AccountRateLimitsUpdated(
+                        AccountRateLimitsUpdatedNotification { rate_limits },
+                    ),
+                )));
+            }
         }
         Ok(catalog)
     }
@@ -309,7 +321,7 @@ impl ClaudeHost {
     pub fn note_rate_limits(&self, snapshot: &RateLimitSnapshot) {
         let mut cached = lock(&self.inner.rate_limits);
         match cached.as_mut() {
-            // Events carry windows but not the plan name or credits.
+            // An event can leave out a window; keep the last one known.
             Some(current) => {
                 current.primary = snapshot.primary.clone().or(current.primary.take());
                 current.secondary = snapshot.secondary.clone().or(current.secondary.take());

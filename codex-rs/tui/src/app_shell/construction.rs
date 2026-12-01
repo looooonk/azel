@@ -197,7 +197,6 @@ impl ShellState {
             workspace_git_status: None,
             workspace_status_refresh_due: false,
             rate_limits: Vec::new(),
-            rate_limit_reset_credits: None,
             status: "ready".to_string(),
             chrome_animation_frame: 0,
             token_usage: TokenUsage::default(),

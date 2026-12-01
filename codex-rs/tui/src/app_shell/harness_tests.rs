@@ -297,24 +297,23 @@ fn the_claude_code_model_picker_lists_models_by_release_then_strength() {
 }
 
 #[test]
-fn the_status_tab_shows_each_subscription_with_its_own_credits() {
+fn the_status_tab_lines_up_both_subscriptions_limits() {
     let mut shell = claude_shell();
     shell.dashboard_route = DashboardRoute::Status;
     let now = chrono::Utc::now().timestamp();
     // Resets land just before a whole hour, so the countdown is stable.
-    let window = |used_percent, hours: i64| codex_app_server_protocol::RateLimitWindow {
-        used_percent,
-        window_duration_mins: None,
-        resets_at: Some(now + hours * 60 * 60 - 60),
-    };
-    let limit = |limit_id: &str, limit_name: Option<&str>, used_percent, hours, credits| {
+    let limit = |limit_id: &str, limit_name: Option<&str>, used_percent, hours: i64| {
         codex_app_server_protocol::RateLimitSnapshot {
             limit_id: Some(limit_id.to_string()),
             limit_name: limit_name.map(str::to_string),
             normal_model_slug: None,
-            primary: Some(window(used_percent, hours)),
+            primary: Some(codex_app_server_protocol::RateLimitWindow {
+                used_percent,
+                window_duration_mins: None,
+                resets_at: Some(now + hours * 60 * 60 - 60),
+            }),
             secondary: None,
-            credits,
+            credits: None,
             individual_limit: None,
             spend_control_reached: None,
             plan_type: None,
@@ -322,30 +321,14 @@ fn the_status_tab_shows_each_subscription_with_its_own_credits() {
         }
     };
     shell.rate_limits = vec![
-        limit(
-            "codex",
-            None,
-            37,
-            138,
-            Some(codex_app_server_protocol::CreditsSnapshot {
-                has_credits: true,
-                unlimited: false,
-                balance: Some("62500".to_string()),
-            }),
-        ),
+        limit("codex", None, 37, 138),
         limit(
             azel_claude_bridge::CLAUDE_LIMIT_ID,
             Some("Claude Code"),
             7,
             69,
-            Some(codex_app_server_protocol::CreditsSnapshot {
-                has_credits: false,
-                unlimited: false,
-                balance: None,
-            }),
         ),
     ];
-    shell.rate_limit_reset_credits = Some(1);
     insta::assert_snapshot!(
         "claude_session_status_tab",
         render_shell(

@@ -71,7 +71,6 @@ struct SessionLookup<T> {
 impl ShellState {
     pub(super) fn inherit_rate_limits(&mut self, source: &ShellState) {
         self.rate_limits.clone_from(&source.rate_limits);
-        self.rate_limit_reset_credits = source.rate_limit_reset_credits;
         self.session_hydration.rate_limits_loaded = source.session_hydration.rate_limits_loaded;
     }
 
@@ -740,10 +739,6 @@ impl ShellState {
         self.session_hydration.rate_limits_refresh_due = false;
         self.session_hydration.rate_limits_revision =
             self.session_hydration.rate_limits_revision.wrapping_add(1);
-        self.rate_limit_reset_credits = response
-            .rate_limit_reset_credits
-            .as_ref()
-            .map(|credits| credits.available_count);
         self.rate_limits = app_server_rate_limit_snapshots(response);
     }
 

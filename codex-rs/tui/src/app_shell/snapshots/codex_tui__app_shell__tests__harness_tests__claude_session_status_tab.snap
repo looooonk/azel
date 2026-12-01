@@ -24,8 +24,8 @@ expression: "render_shell(&shell, Rect::new(0, 0, 120, 40))"
                                                                       │▎◆ RATE LIMITS
                                                                       │▎━━━━━━━━━━ 37% Codex       5d 18h
                                                                       │▎━━━━━━━━━━  7% Claude Code 2d 21h
-                                                                      │▎Codex       credits 62500 | resets 1
-                                                                      │▎Claude Code credits depleted | resets n/a
+                                                                      │
+                                                                      │
                                                                       │
                                                                       │
                                                                       │
