@@ -13,8 +13,8 @@ const MINOR_AXIS: f32 = 0.443;
 const TILT_DEGREES: f32 = 35.0;
 /// The planet's angle in the README logo, measured from the orbit's upper-right end.
 const PLANET_START_DEGREES: f32 = 41.4;
-/// Logo frames per revolution. Frames advance every 40 ms, so one revolution takes 3.6 seconds.
-const FRAMES_PER_ORBIT: usize = 90;
+/// Logo frames per revolution. Frames advance every 40 ms, so one revolution takes 4.4 seconds.
+const FRAMES_PER_ORBIT: usize = 110;
 /// How far the planet's angular speed swings from its mean: it falls to `1 - EASING` times the
 /// mean at the ends of the orbit and rises to `1 + EASING` times along the long sides.
 const EASING: f32 = 0.5;
