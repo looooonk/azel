@@ -12,6 +12,7 @@ Azel has the same terminal experience or release path.
 - [Installing a release or building from source](install.md)
 - [Configuration](config.md)
 - [Authentication](authentication.md)
+- [Codex in Azel](codex.md)
 - [Claude Code in Azel](claude-code.md)
 - [Sandboxing and approvals](sandbox.md)
 - [Skills](skills.md)

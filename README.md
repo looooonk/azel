@@ -12,7 +12,7 @@
 Run agents, inspect tools, review edits, and manage every coding session from
 both harnesses without leaving your terminal.
 
-[Status](#status) · [Install](#install) · [Features](#features) ·
+[Install](#install) · [Features](#features) ·
 [Documentation](#documentation) · [Contribute](CONTRIBUTING.md)
 
 </div>
@@ -28,22 +28,6 @@ both harnesses without leaving your terminal.
   </tr>
 </table>
 
-Azel is a terminal app for two coding-agent harnesses: OpenAI models through the
-Codex Rust backend, and Anthropic models through the official Claude Code
-binary. Each harness keeps its own subscription and login, and Azel reads the
-sessions you already have in both.
-
-## Status
-
-| Harness     | Status      | Sessions shared with                  |
-| ----------- | ----------- | ------------------------------------- |
-| Codex       | Supported   | Codex CLI and Codex app (`~/.codex`)  |
-| Claude Code | Supported   | Claude Code CLI and app (`~/.claude`) |
-
-Choose a harness per session with the picker beside the model picker. See
-[Claude Code in Azel](docs/claude-code.md) for how the integration works, the
-supported Claude Code versions, and feature parity.
-
 ## Install
 
 Install the latest release on macOS or Linux:
@@ -52,13 +36,26 @@ Install the latest release on macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
 ```
 
-The installer downloads the package for your CPU from the
-[releases page](https://github.com/looooonk/azel/releases), verifies its SHA-256
-checksum, and installs an `azel` launcher in `~/.local/bin`. Releases are alpha
-previews, and the macOS builds are not yet signed.
+Once installed, type `azel` to start. Pressing `Ctrl+D` toggles the dashboard.
 
-To build from source instead, install [rustup](https://rustup.rs/), Git, CMake,
-a C/C++ compiler, and `pkg-config`. Linux builds also require `bubblewrap`.
+### System requirements
+
+| Platform | Supported releases                                      | Architectures           |
+| -------- | ------------------------------------------------------- | ----------------------- |
+| macOS    | macOS 12 and newer                                      | Apple Silicon and Intel |
+| Linux    | Ubuntu 20.04+, Debian 10+, and compatible distributions | ARM64 and x86_64        |
+
+Git is optional but highly recommended for the built-in repository and review
+features. Realtime voice additionally requires macOS 14+ or a Linux distribution
+with glibc 2.28+ and a working audio device. Claude Code support requires a
+supported version of the official `claude` binary. Native Windows and WSL are
+not currently supported.
+
+<details>
+<summary><strong>Build from source</strong></summary>
+
+Install Rust through [rustup](https://rustup.rs/), plus Git, CMake, a C/C++
+compiler, and `pkg-config`. Linux builds also require `bubblewrap`.
 
 ```sh
 git clone https://github.com/looooonk/azel.git
@@ -76,23 +73,7 @@ ln -sfn "$install_dir/azel" "$HOME/.local/bin/azel"
 See the [complete build guide](docs/install.md) for development tools, test
 commands, and logging.
 
-Azel uses the Codex login and saved chats already in your Codex home. Press
-`Ctrl+D` to toggle the dashboard. Claude Code sessions use your existing
-`claude` installation and its own sign-in (`claude auth login`). Azel never
-reads Claude credentials.
-
-### System requirements
-
-| Platform | Supported releases                                      | Architectures           |
-| -------- | ------------------------------------------------------- | ----------------------- |
-| macOS    | macOS 12 and newer                                      | Apple Silicon and Intel |
-| Linux    | Ubuntu 20.04+, Debian 10+, and compatible distributions | ARM64 and x86_64        |
-
-Git is optional but highly recommended for the built-in repository and review
-features. Realtime voice additionally requires macOS 14+ or a Linux distribution
-with glibc 2.28+ and a working audio device. Claude Code support requires a
-supported version of the official `claude` binary. Native Windows and WSL are
-not currently supported.
+</details>
 
 ## Features
 
@@ -108,7 +89,6 @@ not currently supported.
 | **Session management**     | Manage Codex and Claude Code sessions together, including projects, ChatGPT app sessions, and Claude app sessions. |
 | **LaTeX rendering**        | View rendered LaTeX math in supported terminals.                                                                |
 | **TPS estimation**         | View live estimates of the model's output in tokens per second throughout a turn.                               |
-| **Claude Code**            | Run Claude Code sessions in the same workspace, with the same pickers, tool views, agent views, and usage meters. |
 
 <table>
   <tr>
@@ -155,6 +135,7 @@ Rerunning the installer works as well.
 - [Installation and development setup](docs/install.md)
 - [Configuration](docs/config.md)
 - [Authentication](docs/authentication.md)
+- [Codex in Azel](docs/codex.md)
 - [Claude Code in Azel](docs/claude-code.md)
 - [Sandboxing and approvals](docs/sandbox.md)
 - [Skills](docs/skills.md)
@@ -175,7 +156,4 @@ expectations.
 
 ## License
 
-Licensed under [Apache-2.0](LICENSE). Azel builds on Better Codex and retains
-the notices required by the upstream Codex project; we thank the Codex team for
-the backend. Claude Code is a separate product by Anthropic, installed and
-licensed independently; Azel does not include or modify it.
+Licensed under [Apache-2.0](LICENSE).
