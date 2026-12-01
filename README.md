@@ -20,7 +20,7 @@ both harnesses without leaving your terminal.
 <table>
   <tr>
     <td width="50%">
-      <a href=".github/assets/main-tui.png"><img src=".github/assets/main-tui.png" alt="Empty Azel conversation with the Codex logo above the prompt"></a>
+      <a href=".github/assets/main-tui.png"><img src=".github/assets/main-tui.png" alt="Empty Azel conversation with the orbiting Azel logo above the prompt"></a>
     </td>
     <td width="50%">
       <a href=".github/assets/latex-conversation.png"><img src=".github/assets/latex-conversation.png" alt="Azel rendering a LaTeX equation in a conversation with the session timeline open"></a>
@@ -46,9 +46,19 @@ supported Claude Code versions, and feature parity.
 
 ## Install
 
-Azel has no published release yet. Build it from source with
-[rustup](https://rustup.rs/), Git, CMake, a C/C++ compiler, and `pkg-config`.
-Linux builds also require `bubblewrap`.
+Install the latest release on macOS or Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
+```
+
+The installer downloads the package for your CPU from the
+[releases page](https://github.com/looooonk/azel/releases), verifies its SHA-256
+checksum, and installs an `azel` launcher in `~/.local/bin`. Releases are alpha
+previews, and the macOS builds are not yet signed.
+
+To build from source instead, install [rustup](https://rustup.rs/), Git, CMake,
+a C/C++ compiler, and `pkg-config`. Linux builds also require `bubblewrap`.
 
 ```sh
 git clone https://github.com/looooonk/azel.git
@@ -64,11 +74,7 @@ ln -sfn "$install_dir/azel" "$HOME/.local/bin/azel"
 ```
 
 See the [complete build guide](docs/install.md) for development tools, test
-commands, and logging. Once releases are published, the installer will work too:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
-```
+commands, and logging.
 
 Azel uses the Codex login and saved chats already in your Codex home. Press
 `Ctrl+D` to toggle the dashboard. Claude Code sessions use your existing
@@ -116,6 +122,18 @@ not currently supported.
   <tr>
     <td><strong>Stay on top of tools.</strong> Open a focused result viewer for commands and other agent activity without losing the surrounding conversation.</td>
     <td><strong>Review the whole change.</strong> Move between changed files and inspect additions and removals in a full-screen diff.</td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <a href=".github/assets/agent-communications.png"><img src=".github/assets/agent-communications.png" alt="Azel agent communications view with message lanes for the main agent and three subagents"></a>
+    </td>
+    <td width="50%">
+      <a href=".github/assets/agent-trajectory.png"><img src=".github/assets/agent-trajectory.png" alt="Azel trajectory view listing a subagent's task, updates, and tool calls"></a>
+    </td>
+  </tr>
+  <tr>
+    <td><strong>Follow every agent.</strong> See the messages passed between the main agent and its subagents, and open any message to read it in full.</td>
+    <td><strong>Retrace an agent's work.</strong> Open a subagent's trajectory to step through its task, updates, and tool calls turn by turn.</td>
   </tr>
 </table>
 

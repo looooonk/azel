@@ -10,10 +10,9 @@
 
 ## Install a GitHub release
 
-Azel has not published a release yet; build from source below until it does.
-Once releases exist, the installer downloads the archive for the current CPU
-from the Azel GitHub releases page, verifies its SHA-256 checksum, and installs
-an `azel` launcher:
+The installer downloads the archive for the current CPU from the
+[Azel GitHub releases page](https://github.com/looooonk/azel/releases), verifies
+its SHA-256 checksum, and installs an `azel` launcher in `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
