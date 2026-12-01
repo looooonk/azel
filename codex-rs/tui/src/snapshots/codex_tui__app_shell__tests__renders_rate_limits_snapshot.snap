@@ -22,12 +22,12 @@ expression: "render_shell(&shell, area)"
                                                   │▎Context 100% left
                                                   │
                                                   │▎◆ RATE LIMITS
-                                                  │▎━━━━━━━━━━ 82% codex 3d 6h
-                                                  │▎━━━━━━━━━━ 18% codex 7d 13h
+                                                  │▎━━━━━━━━━━ 82% Codex               3d 6h
+                                                  │▎━━━━━━━━━━ 18% Codex               7d 13h
                                                   │▎  spend 75% left
-                                                  │▎━━━━━━━━━━ 95% Background 2h
+                                                  │▎━━━━━━━━━━ 95% Background          2h
                                                   │▎━━━━━━━━━━ 41% GPT-5.3-Codex-Spark 6h
-                                                  │▎credits 62500 | resets 2
+                                                  │▎Codex credits 62500 | resets 2
                                                   │
                                                   │
                                                   │

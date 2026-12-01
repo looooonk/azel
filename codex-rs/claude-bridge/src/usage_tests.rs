@@ -36,7 +36,7 @@ fn a_rate_limit_event_reports_both_windows_as_percentages() {
 }
 
 #[test]
-fn a_usage_reply_names_the_plan_and_extra_usage() {
+fn a_usage_reply_reports_the_subscription_and_extra_usage() {
     let reply = json!({
         "subscription_type": "max",
         "rate_limits_available": true,
@@ -57,11 +57,40 @@ fn a_usage_reply_names_the_plan_and_extra_usage() {
             snapshot.credits.and_then(|credits| credits.balance),
         ),
         (
-            Some("Claude Max"),
+            Some("Claude Code"),
             None,
             Some((3, Some(1_796_338_799))),
-            Some("1.50 of 20.00 USD extra usage".to_string()),
+            Some("1.50/20.00 USD".to_string()),
         )
+    );
+}
+
+#[test]
+fn extra_usage_that_is_used_up_differs_from_extra_usage_that_is_off() {
+    let credits = |extra_usage: Value| {
+        usage_snapshot(&json!({
+            "rate_limits_available": true,
+            "rate_limits": {"extra_usage": extra_usage},
+        }))
+        .and_then(|snapshot| snapshot.credits)
+    };
+    assert_eq!(
+        [
+            credits(json!({"is_enabled": false, "disabled_reason": "out_of_credits"})),
+            credits(json!({"is_enabled": false, "disabled_reason": "user_disabled"})),
+        ],
+        [
+            Some(CreditsSnapshot {
+                has_credits: false,
+                unlimited: false,
+                balance: None,
+            }),
+            Some(CreditsSnapshot {
+                has_credits: false,
+                unlimited: false,
+                balance: Some("off".to_string()),
+            }),
+        ]
     );
 }
 

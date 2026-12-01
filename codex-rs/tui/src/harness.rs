@@ -8,10 +8,12 @@
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use azel_claude_bridge::ClaudeCatalog;
 use azel_claude_bridge::PermissionMode;
+use azel_claude_bridge::ULTRACODE_EFFORT;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ModelServiceTier;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::openai_models::ReasoningEffortPreset;
+use std::cmp::Reverse;
 
 /// The agent harness behind a session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -37,14 +39,6 @@ impl Harness {
         match self {
             Self::Codex => "Codex",
             Self::ClaudeCode => "Claude Code",
-        }
-    }
-
-    /// The name the composer toolbar shows, where space is tight.
-    pub(crate) fn short_label(self) -> &'static str {
-        match self {
-            Self::Codex => "Codex",
-            Self::ClaudeCode => "Claude",
         }
     }
 
@@ -169,19 +163,40 @@ pub(crate) struct ClaudeSessionSettings {
 /// The service tier ID that turns on Claude Code's fast mode.
 pub(crate) const CLAUDE_FAST_TIER: &str = "fast";
 
-/// The model Claude Code recommends when the user has not picked one.
+/// The model Claude Code recommends when the user has not picked one. The
+/// picker lists the model it selects instead.
 pub(crate) const CLAUDE_DEFAULT_MODEL: &str = "default";
 
-/// Converts Claude Code's model catalog into model-picker presets.
+/// Claude model families, strongest first.
+const CLAUDE_FAMILIES: [&str; 5] = ["Mythos", "Fable", "Opus", "Sonnet", "Haiku"];
+
+/// Converts Claude Code's model catalog into model-picker presets, newest
+/// release first and the strongest family first within a release.
 pub(crate) fn claude_model_presets(catalog: &ClaudeCatalog) -> Vec<ModelPreset> {
-    catalog
+    // Claude Code lists ultracode under `/effort` only where the installation
+    // and account allow it; it needs a model with xhigh effort.
+    let ultracode = catalog.commands.iter().any(|command| {
+        command.name == "effort"
+            && command
+                .argument_hint
+                .as_deref()
+                .is_some_and(|hint| hint.contains(ULTRACODE_EFFORT))
+    });
+    let mut presets: Vec<ModelPreset> = catalog
         .models
         .iter()
         .map(|model| {
-            let supported_reasoning_efforts = model
+            let mut levels: Vec<&str> = model
                 .supported_effort_levels
                 .iter()
-                .filter_map(|level| claude_effort(level))
+                .map(String::as_str)
+                .collect();
+            if ultracode && levels.contains(&"xhigh") {
+                levels.push(ULTRACODE_EFFORT);
+            }
+            let supported_reasoning_efforts = levels
+                .into_iter()
+                .filter_map(claude_effort)
                 .map(|effort| ReasoningEffortPreset {
                     description: claude_effort_description(&effort).to_string(),
                     effort,
@@ -215,9 +230,7 @@ pub(crate) fn claude_model_presets(catalog: &ClaudeCatalog) -> Vec<ModelPreset> 
             };
             // Claude Code names its default "Default (recommended)"; name the model it picks.
             let display_name = match model.description.split_once(" · ") {
-                Some((picked, _)) if model.value == CLAUDE_DEFAULT_MODEL => {
-                    format!("Default · {picked}")
-                }
+                Some((picked, _)) if model.value == CLAUDE_DEFAULT_MODEL => picked.to_string(),
                 _ => model.display_name.clone(),
             };
             ModelPreset {
@@ -235,14 +248,31 @@ pub(crate) fn claude_model_presets(catalog: &ClaudeCatalog) -> Vec<ModelPreset> 
                 available_access_programs: None,
                 is_default: model.value == CLAUDE_DEFAULT_MODEL,
                 upgrade: None,
-                show_in_picker: true,
+                show_in_picker: model.value != CLAUDE_DEFAULT_MODEL,
                 multi_agent_version: None,
                 availability_nux: None,
                 supported_in_api: true,
                 input_modalities: codex_protocol::openai_models::default_input_modalities(),
             }
         })
-        .collect()
+        .collect();
+    presets.sort_by_cached_key(|preset| {
+        let mut words = preset.display_name.split_whitespace();
+        let family = words.next().unwrap_or_default();
+        let release = words.last().and_then(|version| {
+            version
+                .split('.')
+                .map(str::parse::<u32>)
+                .collect::<Result<Vec<_>, _>>()
+                .ok()
+        });
+        let strength = CLAUDE_FAMILIES
+            .iter()
+            .position(|name| *name == family)
+            .unwrap_or(CLAUDE_FAMILIES.len());
+        (Reverse(release), strength)
+    });
+    presets
 }
 
 /// Maps a Claude Code effort level onto Codex's effort scale.
@@ -253,6 +283,7 @@ pub(crate) fn claude_effort(level: &str) -> Option<ReasoningEffort> {
         "high" => Some(ReasoningEffort::High),
         "xhigh" => Some(ReasoningEffort::XHigh),
         "max" => Some(ReasoningEffort::Max),
+        ULTRACODE_EFFORT => Some(ReasoningEffort::Ultra),
         _ => None,
     }
 }
@@ -264,7 +295,9 @@ pub(crate) fn claude_effort_level(effort: &ReasoningEffort) -> Option<&'static s
         ReasoningEffort::Medium => Some("medium"),
         ReasoningEffort::High => Some("high"),
         ReasoningEffort::XHigh => Some("xhigh"),
-        ReasoningEffort::Max | ReasoningEffort::Ultra | ReasoningEffort::Persistent => Some("max"),
+        ReasoningEffort::Max | ReasoningEffort::Persistent => Some("max"),
+        // Claude Code's ultracode sits where Codex shows Ultra.
+        ReasoningEffort::Ultra => Some(ULTRACODE_EFFORT),
         ReasoningEffort::None | ReasoningEffort::Minimal => Some("low"),
         ReasoningEffort::Custom(_) => None,
     }
@@ -277,6 +310,7 @@ fn claude_effort_description(effort: &ReasoningEffort) -> &'static str {
         ReasoningEffort::High => "Thorough reasoning for most work.",
         ReasoningEffort::XHigh => "Extended reasoning for hard problems.",
         ReasoningEffort::Max => "The deepest reasoning Claude Code offers.",
+        ReasoningEffort::Ultra => "Extended reasoning, with multi-agent workflows on every task.",
         _ => "",
     }
 }

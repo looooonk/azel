@@ -36,6 +36,7 @@ fn reasoning_default_is_an_explicit_typed_choice() {
             &[ReasoningEffort::High],
             &[],
         ),
+        Harness::Codex,
     );
 
     assert_eq!(state.selected, 0);

@@ -2,7 +2,7 @@ use super::ShellState;
 use super::ToolActivity;
 use super::agent_activity_render::agent_activity_inspector_lines;
 use super::agent_activity_render::agent_activity_overview_lines;
-use super::dashboard_rate_limits::credits_and_resets_line;
+use super::dashboard_rate_limits::credits_and_resets_lines;
 use super::dashboard_rate_limits::rate_limit_lines;
 use super::dashboard_workspace::workspace_lines;
 use super::design::Tone;
@@ -227,7 +227,7 @@ fn dashboard_panel(
         .then(|| {
             let current_time_at = chrono::Utc::now().timestamp();
             let mut lines = rate_limit_lines(&shell.rate_limits, content_width, current_time_at);
-            lines.push(credits_and_resets_line(
+            lines.extend(credits_and_resets_lines(
                 &shell.rate_limits,
                 shell.rate_limit_reset_credits,
             ));

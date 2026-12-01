@@ -10,6 +10,9 @@ use serde_json::Value;
 /// The limit ID Azel uses for the Claude subscription.
 pub const CLAUDE_LIMIT_ID: &str = "claude-code";
 
+/// The name the dashboard shows for the Claude subscription's limits.
+const CLAUDE_LIMIT_NAME: &str = "Claude Code";
+
 const FIVE_HOURS_MINS: i64 = 5 * 60;
 const SEVEN_DAYS_MINS: i64 = 7 * 24 * 60;
 
@@ -25,7 +28,6 @@ pub(crate) fn rate_limit_snapshot(info: &RateLimitInfo) -> RateLimitSnapshot {
         })
     };
     snapshot(
-        None,
         window("five_hour", FIVE_HOURS_MINS),
         window("seven_day", SEVEN_DAYS_MINS),
         None,
@@ -52,7 +54,6 @@ pub(crate) fn usage_snapshot(usage: &Value) -> Option<RateLimitSnapshot> {
             resets_at,
         })
     };
-    let plan = usage.get("subscription_type").and_then(Value::as_str);
     let credits = limits
         .get("extra_usage")
         .filter(|extra| extra.is_object())
@@ -68,20 +69,25 @@ pub(crate) fn usage_snapshot(usage: &Value) -> Option<RateLimitSnapshot> {
                 .get("currency")
                 .and_then(Value::as_str)
                 .unwrap_or("USD");
+            // Extra usage that is switched off, rather than used up, shows as off.
+            let used_up =
+                extra.get("disabled_reason").and_then(Value::as_str) == Some("out_of_credits");
+            let balance = if enabled {
+                Some(format!(
+                    "{:.2}/{:.2} {currency}",
+                    amount("used_credits") / scale,
+                    amount("monthly_limit") / scale
+                ))
+            } else {
+                (!used_up).then(|| "off".to_string())
+            };
             CreditsSnapshot {
                 has_credits: enabled,
                 unlimited: false,
-                balance: enabled.then(|| {
-                    format!(
-                        "{:.2} of {:.2} {currency} extra usage",
-                        amount("used_credits") / scale,
-                        amount("monthly_limit") / scale
-                    )
-                }),
+                balance,
             }
         });
     Some(snapshot(
-        plan,
         window("five_hour", FIVE_HOURS_MINS),
         window("seven_day", SEVEN_DAYS_MINS),
         credits,
@@ -89,25 +95,13 @@ pub(crate) fn usage_snapshot(usage: &Value) -> Option<RateLimitSnapshot> {
 }
 
 fn snapshot(
-    plan: Option<&str>,
     primary: Option<RateLimitWindow>,
     secondary: Option<RateLimitWindow>,
     credits: Option<CreditsSnapshot>,
 ) -> RateLimitSnapshot {
-    let name = match plan {
-        Some(plan) if !plan.is_empty() => {
-            let mut letters = plan.chars();
-            let capitalized: String = letters
-                .next()
-                .map(|first| first.to_uppercase().chain(letters).collect())
-                .unwrap_or_default();
-            format!("Claude {capitalized}")
-        }
-        _ => "Claude".to_string(),
-    };
     RateLimitSnapshot {
         limit_id: Some(CLAUDE_LIMIT_ID.to_string()),
-        limit_name: Some(name),
+        limit_name: Some(CLAUDE_LIMIT_NAME.to_string()),
         normal_model_slug: None,
         primary,
         secondary,

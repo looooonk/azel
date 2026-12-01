@@ -421,7 +421,9 @@ fn app_theme_label(theme: TuiAppTheme) -> &'static str {
     }
 }
 
-pub(super) fn reasoning_effort_label(effort: &ReasoningEffort) -> String {
+/// An effort level's name in the harness the session runs on. Claude Code's
+/// level past max is ultracode, where Codex has Ultra.
+pub(super) fn reasoning_effort_label(effort: &ReasoningEffort, harness: Harness) -> String {
     match effort {
         ReasoningEffort::None => "None".to_string(),
         ReasoningEffort::Minimal => "Minimal".to_string(),
@@ -430,7 +432,10 @@ pub(super) fn reasoning_effort_label(effort: &ReasoningEffort) -> String {
         ReasoningEffort::High => "High".to_string(),
         ReasoningEffort::XHigh => "Extra high".to_string(),
         ReasoningEffort::Max => "Max".to_string(),
-        ReasoningEffort::Ultra => "Ultra".to_string(),
+        ReasoningEffort::Ultra => match harness {
+            Harness::Codex => "Ultra".to_string(),
+            Harness::ClaudeCode => "Ultracode".to_string(),
+        },
         ReasoningEffort::Persistent => "Persistent".to_string(),
         ReasoningEffort::Custom(effort) => effort.clone(),
     }

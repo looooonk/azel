@@ -35,10 +35,6 @@ pub(super) fn workspace_lines(shell: &ShellState, width: usize) -> Vec<Line<'sta
     if let Some(claude) = shell.claude {
         // Claude Code decides approvals itself; show its mode, not Codex's profile.
         workspace_lines.push(Line::from(vec![
-            "harness ".dim(),
-            "Claude Code".fg(palette::warning()),
-        ]));
-        workspace_lines.push(Line::from(vec![
             "permissions ".dim(),
             dashboard_value(
                 claude.permission_mode.caption(),

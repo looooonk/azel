@@ -31,6 +31,7 @@ pub use host::ClaudeHost;
 pub use host::ClaudeThread;
 pub use host::QueueOutcome;
 pub use live::ThreadSettings;
+pub use live::ULTRACODE_EFFORT;
 pub use threads::CLAUDE_PROVIDER_ID;
 pub use translate::BackgroundTask;
 pub use translate::TaskKind;

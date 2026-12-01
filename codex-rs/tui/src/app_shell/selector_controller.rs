@@ -50,7 +50,7 @@ impl ShellState {
             ReasoningEffortValue::Default,
             ReasoningEffortValue::Explicit,
         );
-        let selector = SelectorState::reasoning_efforts(&current, preset);
+        let selector = SelectorState::reasoning_efforts(&current, preset, self.harness());
         self.open_selector(selector);
     }
 

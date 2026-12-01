@@ -21,7 +21,7 @@ impl ShellState {
             StatusLineItem::Reasoning => self
                 .reasoning_effort
                 .as_ref()
-                .map(super::settings::reasoning_effort_label)
+                .map(|effort| super::settings::reasoning_effort_label(effort, self.harness()))
                 .unwrap_or_else(|| "default".into()),
             StatusLineItem::CurrentDir => {
                 format_directory_display(Path::new(&self.cwd), /*max_width*/ None)

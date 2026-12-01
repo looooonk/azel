@@ -3,6 +3,7 @@ use super::composer_toolbar::service_tier_caption;
 use super::design::palette;
 use super::permission_modes::PermissionMode;
 use super::settings::reasoning_effort_label;
+use crate::harness::Harness;
 use codex_protocol::config_types::ServiceTier;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ModelServiceTier;
@@ -334,7 +335,11 @@ impl SelectorState<SelectorValue> {
         Self::new("Select model", options).anchored_menu(ComposerControl::Model)
     }
 
-    pub(super) fn reasoning_efforts(current: &ReasoningEffortValue, model: &ModelPreset) -> Self {
+    pub(super) fn reasoning_efforts(
+        current: &ReasoningEffortValue,
+        model: &ModelPreset,
+        harness: Harness,
+    ) -> Self {
         let mut options = vec![
             SelectorOption::new(
                 SelectorValue::ReasoningEffort(ReasoningEffortValue::Default),
@@ -347,7 +352,7 @@ impl SelectorState<SelectorValue> {
             let value = ReasoningEffortValue::Explicit(preset.effort.clone());
             SelectorOption::new(
                 SelectorValue::ReasoningEffort(value.clone()),
-                reasoning_effort_label(&preset.effort),
+                reasoning_effort_label(&preset.effort, harness),
                 preset.description.clone(),
             )
             .current(current == &value)

@@ -49,6 +49,10 @@ pub(crate) enum Origin {
     ForkOf { parent: String, at: Option<String> },
 }
 
+/// The effort level that turns on Claude Code's ultracode, which `--effort`
+/// accepts at launch.
+pub const ULTRACODE_EFFORT: &str = "ultracode";
+
 /// The settings a turn runs with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ThreadSettings {
@@ -242,8 +246,21 @@ impl LiveSession {
                 .await?;
         }
         let mut flags = serde_json::Map::new();
-        if desired.effort.is_some() && desired.effort != applied.effort {
-            flags.insert("effortLevel".to_string(), desired.effort.clone().into());
+        if let Some(effort) = &desired.effort
+            && desired.effort != applied.effort
+        {
+            // Ultracode is xhigh effort plus a session switch, as `/effort
+            // ultracode` sets it; leaving it turns the switch back off.
+            let was_ultracode = applied.effort.as_deref() == Some(ULTRACODE_EFFORT);
+            let level = if effort == ULTRACODE_EFFORT {
+                "xhigh"
+            } else {
+                effort
+            };
+            flags.insert("effortLevel".to_string(), level.into());
+            if effort == ULTRACODE_EFFORT || was_ultracode {
+                flags.insert("ultracode".to_string(), (effort == ULTRACODE_EFFORT).into());
+            }
         }
         if desired.fast_mode.is_some() && desired.fast_mode != applied.fast_mode {
             flags.insert("fastMode".to_string(), desired.fast_mode.into());

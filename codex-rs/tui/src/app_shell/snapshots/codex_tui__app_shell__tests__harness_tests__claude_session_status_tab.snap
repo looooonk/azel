@@ -1,0 +1,44 @@
+---
+source: tui/src/app_shell/harness_tests.rs
+expression: "render_shell(&shell, Rect::new(0, 0, 120, 40))"
+---
+                                                                      │
+                                                                      │  Sessions   │  Status  │  Agents  │  Settings
+                                                                      │──────────────━━━━━━━━━━────────────────────────
+   > Create a divergent standalone TUI.                               │
+                                                                      │▎◆ TOOLS
+                                                                      │▎completed exec just test -p codex-tui
+   Started a fullscreen app shell backed by app-server turns.         │
+                                                                      │▎◆ EDITS
+      ▸ Edited files                                                  │▎3 files +128 -24
+                                                                      │
+   The new shell owns the fullscreen surface.                         │▎◆ WORKSPACE
+                                                                      │▎permissions ✎ Accept edits
+                                                                      │▎cwd /workspace/azel
+                                                                      │▎roots none selected
+                                                                      │
+                                                                      │▎◆ TOKENS
+                                                                      │▎input 1k | output 240
+                                                                      │▎Context 100% left
+                                                                      │
+                                                                      │▎◆ RATE LIMITS
+                                                                      │▎━━━━━━━━━━ 37% Codex       5d 18h
+                                                                      │▎━━━━━━━━━━  7% Claude Code 2d 21h
+                                                                      │▎Codex       credits 62500 | resets 1
+                                                                      │▎Claude Code credits depleted | resets n/a
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+╭────────────────────────────────────────────────────────────────────╮│
+│> Summarize the new shell architecture                              ││
+│                                                                    ││
+│                                                                    ││
+│ ✎ Accept edits ▾             ✳   haiku ▾   Default ▾   ◷ Default ▾ ││
+╰────────────────────────────────────────────────────────────────────╯│

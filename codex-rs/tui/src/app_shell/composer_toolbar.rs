@@ -6,6 +6,7 @@ use crate::harness::Harness;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
 use codex_protocol::config_types::SERVICE_TIER_DEFAULT_REQUEST_VALUE;
 use codex_protocol::config_types::ServiceTier;
+use codex_protocol::openai_models::ReasoningEffort;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
 use ratatui::layout::Rect;
@@ -72,11 +73,17 @@ impl ComposerToolbar {
             .available_models
             .iter()
             .find(|preset| preset.model == shell.model);
+        let harness = shell.harness();
         let effort = shell
             .reasoning_effort
             .as_ref()
             .or_else(|| preset.map(|preset| &preset.default_reasoning_effort))
-            .map(ToString::to_string)
+            .map(|effort| match (harness, effort) {
+                (Harness::ClaudeCode, ReasoningEffort::Ultra) => {
+                    azel_claude_bridge::ULTRACODE_EFFORT.to_owned()
+                }
+                _ => effort.to_string(),
+            })
             .unwrap_or_else(|| "Default".to_owned());
         let service_tier = shell.service_tier.as_deref();
         let speed = match service_tier {
@@ -104,12 +111,11 @@ impl ComposerToolbar {
         } else {
             palette::purple()
         };
-        let harness = shell.harness();
         let harness_locked = shell.harness_locked();
         let harness_label = if compact {
             harness.icon().to_string()
         } else {
-            format!("{} {}", harness.icon(), harness.short_label())
+            format!("{} {}", harness.icon(), harness.label())
         };
         let harness_color = match (harness_locked, harness) {
             (true, _) => palette::muted(),

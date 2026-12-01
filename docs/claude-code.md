@@ -15,7 +15,11 @@ pickers, dashboards, and agent views.
   and `/clear` start a fresh session that can switch again. A draft typed
   before switching moves to the new session.
 - **Models, effort, speed, permissions.** The model picker lists Claude Code's
-  models, the effort slider offers Claude Code's levels (low to max), the speed
+  models, newest release first and the strongest family first within a
+  release, and starts new sessions on the model Claude Code recommends. The
+  effort slider offers Claude Code's levels (low to max), and Ultracode past
+  max where Claude Code offers it: xhigh effort with multi-agent workflows on
+  every task, which `/effort ultracode` turns on in Claude Code. The speed
   picker offers fast mode on models that support it, and the permission picker
   offers Claude Code's modes: Plan only, Ask for approval, Accept edits,
   Approve for me (auto mode), and Full access. The Settings dashboard lists the
@@ -44,7 +48,9 @@ pickers, dashboards, and agent views.
   dashboard lists it, its trajectory view shows its own turns, and the
   communications view shows the task it was given and the report it sent back.
 - **Usage.** The Status dashboard shows both subscriptions' limits and reset
-  times side by side, and every turn shows its duration and output speed.
+  times side by side, with each subscription's credits on its own row. Claude
+  Code's credits are its extra usage; limit resets exist only for Codex. Every
+  turn shows its duration and output speed.
 
 Run a development build with your live subscriptions with `just azt` from the
 directory you want to work in.

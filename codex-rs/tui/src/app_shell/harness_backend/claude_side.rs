@@ -95,7 +95,7 @@ impl ClaudeSide {
             if let Some(project_id) = project_id {
                 side.host.set_project(&opened.thread.id, Some(project_id))?;
             }
-            started_thread(config, opened, settings).await
+            started_thread(config, opened, settings, &side.host).await
         }
     }
 
@@ -112,7 +112,7 @@ impl ClaudeSide {
                 .resume_thread(&id, side.host.default_settings(), side.fallback_cwd.clone())
                 .await?;
             let settings = side.host.thread_settings(&id).unwrap_or_default();
-            started_thread(config, opened, settings).await
+            started_thread(config, opened, settings, &side.host).await
         }
     }
 
@@ -133,7 +133,7 @@ impl ClaudeSide {
                 .fork_thread(&id, settings.clone(), side.fallback_cwd.clone())
                 .await?;
             side.remember(&opened.thread.id);
-            started_thread(config, opened, settings).await
+            started_thread(config, opened, settings, &side.host).await
         }
     }
 
@@ -161,7 +161,7 @@ impl ClaudeSide {
                 )
                 .await?;
             side.remember(&opened.thread.id);
-            started_thread(config, opened, settings).await
+            started_thread(config, opened, settings, &side.host).await
         }
     }
 
@@ -325,12 +325,14 @@ async fn started_thread(
     config: Config,
     opened: ClaudeThread,
     settings: ThreadSettings,
+    host: &ClaudeHost,
 ) -> Result<AppServerStartedThread> {
     let ClaudeThread { thread, turns } = opened;
+    // The picker lists the model Claude Code's default selects, not the default.
     let model = settings
         .model
         .clone()
-        .unwrap_or_else(|| CLAUDE_DEFAULT_MODEL.to_string());
+        .unwrap_or_else(|| host.catalog_value(CLAUDE_DEFAULT_MODEL));
     let effort = settings.effort.as_deref().and_then(claude_effort);
     let service_tier = (settings.fast_mode == Some(true)).then(|| CLAUDE_FAST_TIER.to_string());
     let permission_mode = settings

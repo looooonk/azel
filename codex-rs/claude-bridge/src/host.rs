@@ -220,13 +220,19 @@ impl ClaudeHost {
     }
 
     /// The catalog value that selects a model ID, preferring a short alias
-    /// such as `opus` over the full ID.
+    /// such as `opus` over the full ID. `default` names the model Claude Code
+    /// picks for it.
     pub fn catalog_value(&self, model: &str) -> String {
         let catalog = lock(&self.inner.catalog);
         let models = catalog
             .as_ref()
             .map(|catalog| catalog.models.as_slice())
             .unwrap_or_default();
+        let model = models
+            .iter()
+            .find(|info| info.value == "default" && model == "default")
+            .and_then(|info| info.resolved_model.as_deref())
+            .unwrap_or(model);
         models
             .iter()
             .filter(|info| info.value != "default")
