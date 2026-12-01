@@ -18,9 +18,12 @@ pickers, dashboards, and agent views.
   models, the effort slider offers Claude Code's levels (low to max), the speed
   picker offers fast mode on models that support it, and the permission picker
   offers Claude Code's modes: Plan only, Ask for approval, Accept edits,
-  Approve for me (auto mode), and Full access. Azel remembers the last choices
-  for new Claude Code sessions in its own store, never in Codex's
-  `config.toml`.
+  Approve for me (auto mode), and Full access. The Settings dashboard lists the
+  same modes for Claude Code sessions. A mode shows as current once Claude Code
+  accepts it, and when Claude Code changes mode itself, such as entering plan
+  mode or leaving it after you approve a plan, both controls follow. Azel
+  remembers the last choices for new Claude Code sessions in its own store,
+  never in Codex's `config.toml`.
 - **Sessions.** The Sessions dashboard lists Codex and Claude Code sessions
   together, newest first. Once Claude Code sessions appear, each row shows its
   harness: `◆` for Codex and `✳` for Claude Code. Resume, fork, rename,

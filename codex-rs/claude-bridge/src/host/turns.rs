@@ -115,8 +115,8 @@ impl ClaudeHost {
         let resumed = lock(&live.shared).translator.waiting_status(/*flag*/ None);
         live.emit(resumed.into_iter().collect());
         if let Some(mode) = answer.permission_mode {
-            lock(&live.desired).permission_mode = Some(mode.clone());
-            controller.set_permission_mode(mode).await?;
+            controller.set_permission_mode(mode.clone()).await?;
+            crate::live::keep_permission_mode(&live.desired, &live.applied, mode);
         }
         Ok(())
     }

@@ -1,5 +1,6 @@
-//! The harness picker beside the model picker in the Message pane, and the
-//! Claude Code permission menu that replaces Codex's for Claude Code sessions.
+//! The harness picker beside the model picker in the Message pane, the
+//! Claude Code permission menu that replaces Codex's for Claude Code sessions,
+//! and the Claude Code state the shell mirrors from the bridge.
 //!
 //! A session can switch harnesses until its first message. Switching starts
 //! a fresh session on the other harness in the same project; after the first
@@ -9,7 +10,6 @@ use super::ShellState;
 use super::TranscriptKind;
 use super::backend::AppShellBackend;
 use super::backend_actions::ActionGroup;
-use super::backend_actions::BackendActionResult;
 use super::composer_toolbar::ComposerControl;
 use super::selector::SelectorOption;
 use super::selector::SelectorState;
@@ -19,7 +19,6 @@ use crate::harness::ClaudePermissionMode;
 use crate::harness::Harness;
 use crate::legacy_core::config::Config;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
-use codex_app_server_protocol::ThreadSettingsUpdateParams;
 use codex_protocol::ThreadId;
 use color_eyre::Result;
 
@@ -123,8 +122,10 @@ impl ShellState {
         }
     }
 
-    /// Picks up Claude Code's commands and this session's background tasks.
-    /// Both are in-memory reads, so this runs on every loop of the shell.
+    /// Picks up Claude Code's commands, and this session's background tasks
+    /// and permission mode, which Claude Code also changes on its own, such
+    /// as when it enters plan mode. These are in-memory reads, so this runs on
+    /// every loop of the shell.
     pub(super) fn poll_claude_state<S: AppShellBackend>(&mut self, app_server: &S) -> bool {
         if self.claude.is_none() {
             return false;
@@ -132,7 +133,19 @@ impl ShellState {
         let Some(host) = app_server.claude_host() else {
             return false;
         };
+        let thread_id = self.thread_id.to_string();
         let mut changed = false;
+        // A permission save in flight shows its own result when it finishes.
+        if !self.has_pending_backend_action(ActionGroup::Settings)
+            && let Some(mode) = host
+                .thread_settings(&thread_id)
+                .and_then(|settings| settings.permission_mode)
+            && let Some(claude) = self.claude.as_mut()
+        {
+            let mode = ClaudePermissionMode::from_claude(&mode);
+            changed = claude.permission_mode != mode;
+            claude.permission_mode = mode;
+        }
         if self.harness_commands.is_empty()
             && let Some(catalog) = host.cached_catalog()
         {
@@ -146,7 +159,7 @@ impl ShellState {
                 .collect();
             changed = true;
         }
-        let tasks = host.background_tasks(&self.thread_id.to_string());
+        let tasks = host.background_tasks(&thread_id);
         if tasks != self.claude_tasks {
             self.claude_tasks = tasks;
             changed = true;
@@ -187,28 +200,5 @@ impl ShellState {
             })
             .collect();
         SelectorState::new("Permissions", options).anchored_menu(ComposerControl::Permissions)
-    }
-
-    pub(super) fn apply_claude_permission<S: AppShellBackend>(
-        &mut self,
-        mode: ClaudePermissionMode,
-        app_server: &S,
-    ) {
-        self.selector = None;
-        let Some(settings) = self.claude.as_mut() else {
-            return;
-        };
-        settings.permission_mode = mode;
-        let update = ThreadSettingsUpdateParams {
-            thread_id: self.thread_id.to_string(),
-            permissions: Some(mode.id().to_string()),
-            ..Default::default()
-        };
-        let persist = app_server.persist_settings_update_in_background(Vec::new(), Some(update));
-        self.start_backend_action(ActionGroup::Settings, "saving permissions", async move {
-            BackendActionResult::ClaudeSettingsSaved(
-                persist.await.map_err(|error| error.to_string()),
-            )
-        });
     }
 }

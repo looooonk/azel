@@ -208,6 +208,9 @@ impl ShellState {
     }
 
     pub(super) fn permission_caption(&self) -> &str {
+        if let Some(claude) = self.claude {
+            return claude.permission_mode.caption();
+        }
         self.permission_mode()
             .map(PermissionMode::caption)
             .unwrap_or("⚙ Custom")

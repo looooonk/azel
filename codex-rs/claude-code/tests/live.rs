@@ -28,6 +28,7 @@ use azel_claude_code::protocol::PermissionDecision;
 use azel_claude_code::protocol::PermissionMode;
 use azel_claude_code::protocol::ResultMessage;
 use azel_claude_code::protocol::StreamEventPayload;
+use azel_claude_code::protocol::SystemMessage;
 use pretty_assertions::assert_eq;
 use std::path::Path;
 use std::time::Duration;
@@ -258,6 +259,59 @@ fn indexes_the_local_claude_home() {
         running.len(),
         started.elapsed()
     );
+}
+
+/// Azel keeps its permission menu in step with the modes Claude Code reports,
+/// which include the ones Claude Code switches to on its own, such as leaving
+/// plan mode once a plan is approved.
+#[tokio::test]
+#[ignore = "live: needs an installed, signed-in Claude Code"]
+async fn reports_permission_mode_changes() {
+    let binary = installed_claude().await;
+    let dir = Workspace::new();
+    let mut session = ClaudeCodeSession::start(&binary, launch(dir.path()))
+        .await
+        .expect("session starts");
+
+    session
+        .controller()
+        .set_permission_mode(PermissionMode::Plan)
+        .await
+        .expect("permission mode changes");
+    session
+        .controller()
+        .send_text("Reply with only the word: ready")
+        .await
+        .expect("send turn");
+    let mut reported = Vec::new();
+    let turn = async {
+        while let Some(message) = session.next_message().await {
+            match message {
+                OutputMessage::System(SystemMessage::Status {
+                    permission_mode: Some(mode),
+                    ..
+                }) => reported.push(("status", mode)),
+                OutputMessage::System(SystemMessage::Init(init)) => {
+                    reported.push(("init", init.permission_mode));
+                }
+                OutputMessage::Result(_) => return,
+                _ => {}
+            }
+        }
+        panic!("Claude Code exited before finishing the turn");
+    };
+    tokio::time::timeout(TURN_TIMEOUT, turn)
+        .await
+        .expect("turn finishes in time");
+
+    assert_eq!(
+        reported,
+        vec![
+            ("status", PermissionMode::Plan),
+            ("init", PermissionMode::Plan)
+        ]
+    );
+    session.shutdown().await.expect("exit");
 }
 
 #[tokio::test]

@@ -145,7 +145,6 @@ pub(super) enum BackendActionResult {
         update: SettingsUpdate,
         result: Result<()>,
     },
-    ClaudeSettingsSaved(std::result::Result<(), String>),
     QueueHydration {
         thread_id: ThreadId,
         result: Result<Vec<QueuedSubmission>>,
@@ -525,12 +524,6 @@ impl ShellState {
                 self.complete_settings_update(update, result);
                 if let super::settings::EffortSave::Queued(choice) = effort_save {
                     self.apply_reasoning_effort(choice, app_server);
-                }
-            }
-            BackendActionResult::ClaudeSettingsSaved(result) => {
-                if let Err(error) = result {
-                    self.settings
-                        .set_error(format!("Could not save Claude Code settings: {error}"));
                 }
             }
             BackendActionResult::QueueHydration { thread_id, result } => {

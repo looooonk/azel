@@ -14,6 +14,7 @@ use crate::config_update::build_service_tier_selection_edits;
 use crate::config_update::build_syntax_theme_edit;
 use crate::config_update::clear_config_value;
 use crate::config_update::replace_config_value;
+use crate::harness::ClaudePermissionMode;
 use crate::render::highlight::validate_theme_name;
 use crate::text_input::text_input_action_from_key;
 use codex_app_server_protocol::ThreadSettingsUpdateParams;
@@ -177,6 +178,9 @@ impl ShellState {
             }
             SettingsAction::PermissionMode(mode) => self.select_permission_mode(mode, app_server),
             SettingsAction::CustomPermissions => self.select_custom_permissions(app_server),
+            SettingsAction::ClaudePermission(mode) => {
+                self.apply_claude_permission(mode, app_server);
+            }
             SettingsAction::GraphicalMath => self.toggle_graphical_math(),
             SettingsAction::Animations => {
                 let animations = !self.animations;
@@ -400,6 +404,31 @@ impl ShellState {
         self.schedule_settings_update(
             app_server,
             SettingsChange::Permissions,
+            Vec::new(),
+            Some(params),
+        );
+    }
+
+    /// Saves a Claude Code permission mode for the active session. The mode
+    /// shows as current once Claude Code accepts it; Azel's store keeps it,
+    /// never Codex's config.
+    pub(in crate::app_shell) fn apply_claude_permission<S: AppShellBackend>(
+        &mut self,
+        mode: ClaudePermissionMode,
+        app_server: &S,
+    ) {
+        if self.claude.is_none() {
+            self.selector = None;
+            return;
+        }
+        let params = ThreadSettingsUpdateParams {
+            thread_id: self.thread_id.to_string(),
+            permissions: Some(mode.id().to_string()),
+            ..Default::default()
+        };
+        self.schedule_settings_update(
+            app_server,
+            SettingsChange::ClaudePermission(mode),
             Vec::new(),
             Some(params),
         );

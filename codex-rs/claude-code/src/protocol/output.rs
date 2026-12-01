@@ -115,10 +115,14 @@ struct CancelEnvelope {
 pub enum SystemMessage {
     /// Sent at the start of each turn with the session's effective setup.
     Init(SystemInit),
-    /// Claude Code changed activity, for example to `requesting` a model response.
+    /// Claude Code changed activity, for example to `requesting` a model
+    /// response, or changed the session's permission mode.
     Status {
         session_id: String,
         status: Option<String>,
+        /// Set when the permission mode changed, including changes Claude
+        /// Code makes itself, such as entering plan mode.
+        permission_mode: Option<PermissionMode>,
     },
     /// A tool call was denied without asking the host.
     PermissionDenied(PermissionDenied),
@@ -132,6 +136,8 @@ impl SystemMessage {
         struct Status {
             session_id: String,
             status: Option<String>,
+            #[serde(rename = "permissionMode", default)]
+            permission_mode: Option<PermissionMode>,
         }
         let subtype = raw
             .get("subtype")
@@ -144,6 +150,7 @@ impl SystemMessage {
                 OutputMessage::System(Self::Status {
                     session_id: status.session_id,
                     status: status.status,
+                    permission_mode: status.permission_mode,
                 })
             }),
             "permission_denied" => decode(raw, |denied| {

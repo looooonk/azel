@@ -355,3 +355,31 @@ fn permission_modes_keep_unknown_names() {
         r#"["default","acceptEdits","auto","laterMode"]"#
     );
 }
+
+#[test]
+fn status_messages_report_permission_mode_changes() {
+    let lines = [
+        r#"{"type":"system","subtype":"status","status":"requesting","session_id":"s","uuid":"u1"}"#,
+        r#"{"type":"system","subtype":"status","status":null,"permissionMode":"plan","session_id":"s","uuid":"u2"}"#,
+    ];
+    let decoded: Vec<OutputMessage> = lines
+        .iter()
+        .map(|line| OutputMessage::parse_line(line).expect("status decodes"))
+        .collect();
+
+    assert_eq!(
+        decoded,
+        vec![
+            OutputMessage::System(SystemMessage::Status {
+                session_id: "s".to_string(),
+                status: Some("requesting".to_string()),
+                permission_mode: None,
+            }),
+            OutputMessage::System(SystemMessage::Status {
+                session_id: "s".to_string(),
+                status: None,
+                permission_mode: Some(PermissionMode::Plan),
+            }),
+        ]
+    );
+}

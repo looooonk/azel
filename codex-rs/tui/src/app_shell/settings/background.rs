@@ -6,6 +6,7 @@ use super::super::selector::SelectorState;
 use super::super::selector::SelectorValue;
 use super::EffortSave;
 use crate::app_theme::TuiAppTheme;
+use crate::harness::ClaudePermissionMode;
 use codex_app_server_protocol::ConfigEdit;
 use codex_app_server_protocol::ThreadSettingsUpdateParams;
 use codex_protocol::openai_models::ReasoningEffort;
@@ -29,6 +30,7 @@ pub(super) enum SettingsChange {
     ServiceTier(Option<String>),
     ReasoningEffort(Option<ReasoningEffort>),
     Permissions,
+    ClaudePermission(ClaudePermissionMode),
     AppTheme(TuiAppTheme),
     Theme(Option<String>),
     Animations(bool),
@@ -144,6 +146,11 @@ impl ShellState {
             // The RPC acknowledges a queued change. ThreadSettingsUpdated carries the
             // effective sandbox and reviewer, including server-enforced restrictions.
             SettingsChange::Permissions => {}
+            SettingsChange::ClaudePermission(mode) => {
+                if let Some(claude) = self.claude.as_mut() {
+                    claude.permission_mode = mode;
+                }
+            }
             SettingsChange::AppTheme(app_theme) => self.app_theme = app_theme,
             SettingsChange::Theme(theme) => {
                 crate::render::highlight::set_syntax_theme(

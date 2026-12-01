@@ -6,6 +6,8 @@ use super::permission_modes::ConfiguredPermissions;
 use super::permission_modes::PermissionMode;
 use super::selector::ReasoningEffortValue;
 use crate::app_theme::TuiAppTheme;
+use crate::harness::ClaudePermissionMode;
+use crate::harness::Harness;
 use crate::text_input::EditableText;
 use crate::text_input::TextInputAction;
 use codex_protocol::openai_models::ReasoningEffort;
@@ -26,6 +28,9 @@ pub(super) use persistence::persist_settings_update;
 pub(super) struct SettingsState {
     selected: SettingsAction,
     pub(super) custom_permissions: Option<ConfiguredPermissions>,
+    /// The harness of the active session, whose permission modes the
+    /// Permissions section lists.
+    harness: Harness,
     pub(super) focused: bool,
     edit: Option<EditableText>,
     feedback: Option<String>,
@@ -46,6 +51,7 @@ pub(super) enum EffortSave {
 pub(super) enum SettingsAction {
     PermissionMode(PermissionMode),
     CustomPermissions,
+    ClaudePermission(ClaudePermissionMode),
     AppTheme,
     Theme,
     Animations,
@@ -68,14 +74,31 @@ enum SettingRow {
     Spacer,
 }
 
-// Navigation, rendering, and hit testing use the same ordered rows.
-const ROWS: &[SettingRow] = &[
+// Navigation, rendering, and hit testing use the same ordered rows: the
+// active harness's permission modes, then the rows both harnesses share.
+const CODEX_PERMISSION_ROWS: &[SettingRow] = &[
     SettingRow::Heading("Permissions"),
     SettingRow::Action(SettingsAction::PermissionMode(PermissionMode::ReadOnly)),
     SettingRow::Action(SettingsAction::PermissionMode(PermissionMode::Ask)),
     SettingRow::Action(SettingsAction::PermissionMode(PermissionMode::AutoReview)),
     SettingRow::Action(SettingsAction::CustomPermissions),
     SettingRow::Action(SettingsAction::PermissionMode(PermissionMode::FullAccess)),
+];
+
+const CLAUDE_PERMISSION_ROWS: &[SettingRow] = &[
+    SettingRow::Heading("Permissions"),
+    SettingRow::Action(SettingsAction::ClaudePermission(ClaudePermissionMode::Plan)),
+    SettingRow::Action(SettingsAction::ClaudePermission(ClaudePermissionMode::Ask)),
+    SettingRow::Action(SettingsAction::ClaudePermission(
+        ClaudePermissionMode::AcceptEdits,
+    )),
+    SettingRow::Action(SettingsAction::ClaudePermission(ClaudePermissionMode::Auto)),
+    SettingRow::Action(SettingsAction::ClaudePermission(
+        ClaudePermissionMode::Bypass,
+    )),
+];
+
+const SHARED_ROWS: &[SettingRow] = &[
     SettingRow::Spacer,
     SettingRow::Heading("Appearance"),
     SettingRow::Action(SettingsAction::AppTheme),
@@ -137,15 +160,39 @@ impl SettingsState {
         self.custom_permissions = permissions;
     }
 
+    /// Lists the permission modes of the harness the active session runs on.
+    /// A selected permission row of the other harness moves to its Ask row.
+    pub(super) fn set_harness(&mut self, harness: Harness) {
+        if self.harness == harness {
+            return;
+        }
+        self.harness = harness;
+        if matches!(
+            self.selected,
+            SettingsAction::PermissionMode(_)
+                | SettingsAction::CustomPermissions
+                | SettingsAction::ClaudePermission(_)
+        ) {
+            self.focus_action(match harness {
+                Harness::Codex => SettingsAction::default(),
+                Harness::ClaudeCode => SettingsAction::ClaudePermission(ClaudePermissionMode::Ask),
+            });
+        }
+    }
+
     fn rows(&self) -> impl DoubleEndedIterator<Item = &SettingRow> + Clone {
-        ROWS.iter().filter(|row| {
+        let permissions = match self.harness {
+            Harness::Codex => CODEX_PERMISSION_ROWS,
+            Harness::ClaudeCode => CLAUDE_PERMISSION_ROWS,
+        };
+        permissions.iter().chain(SHARED_ROWS).filter(|row| {
             !matches!(row, SettingRow::Action(SettingsAction::CustomPermissions))
                 || self.custom_permissions.is_some()
         })
     }
 
     pub(super) fn lines(&self, shell: &ShellState, width: usize) -> Vec<Line<'static>> {
-        let mut lines = Vec::with_capacity(ROWS.len() + 2);
+        let mut lines = Vec::with_capacity(self.rows().count() + 2);
         for row in self.rows() {
             match *row {
                 SettingRow::Heading(title) => {
@@ -329,6 +376,12 @@ fn setting_row(action: SettingsAction, selected: bool, shell: &ShellState) -> Li
             label
         }
         SettingsAction::CustomPermissions => choice("⚙ Custom", shell.custom_permissions_active()),
+        SettingsAction::ClaudePermission(mode) => choice(
+            mode.caption(),
+            shell
+                .claude
+                .is_some_and(|claude| claude.permission_mode == mode),
+        ),
         SettingsAction::AppTheme => format!("Theme: {} ▾", app_theme_label(shell.app_theme)),
         SettingsAction::Theme => format!(
             "Syntax theme: {} ▾",
@@ -345,7 +398,8 @@ fn setting_row(action: SettingsAction, selected: bool, shell: &ShellState) -> Li
     let color = if matches!(
         action,
         SettingsAction::PermissionMode(PermissionMode::FullAccess)
-    ) {
+    ) || matches!(action, SettingsAction::ClaudePermission(mode) if mode.is_dangerous())
+    {
         palette::error()
     } else {
         palette::text()

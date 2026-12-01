@@ -2,6 +2,27 @@ use super::*;
 use pretty_assertions::assert_eq;
 
 #[test]
+fn a_harness_switch_moves_a_permission_selection_to_the_new_list() {
+    let mut settings = SettingsState::default();
+    settings.focus_action(SettingsAction::PermissionMode(PermissionMode::FullAccess));
+    settings.set_harness(Harness::ClaudeCode);
+    let on_claude = settings.selected_action();
+    settings.set_harness(Harness::Codex);
+    let back_on_codex = settings.selected_action();
+    settings.focus_action(SettingsAction::Theme);
+    settings.set_harness(Harness::ClaudeCode);
+
+    assert_eq!(
+        (on_claude, back_on_codex, settings.selected_action()),
+        (
+            SettingsAction::ClaudePermission(ClaudePermissionMode::Ask),
+            SettingsAction::PermissionMode(PermissionMode::Ask),
+            SettingsAction::Theme,
+        )
+    );
+}
+
+#[test]
 fn hit_testing_skips_the_editor_and_feedback_before_later_actions() {
     let mut settings = SettingsState::default();
     settings.start_theme_edit("missing".to_owned());

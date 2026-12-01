@@ -495,6 +495,7 @@ impl ShellState {
         self.preview = None;
         self.model_provider_id = session.model_provider_id;
         self.claude = session.claude;
+        self.settings.set_harness(self.harness());
         self.session_unavailable_reason = None;
         self.thread_name = session.thread_name;
         if !session.model.is_empty() {

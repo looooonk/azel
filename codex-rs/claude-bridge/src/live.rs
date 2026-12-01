@@ -77,10 +77,11 @@ pub(crate) struct LiveSession {
     origin: Mutex<Origin>,
     pub(crate) shared: Arc<Mutex<Shared>>,
     process: Mutex<Process>,
-    /// The settings most recently applied to the process.
-    applied: Mutex<ThreadSettings>,
+    /// The settings most recently applied to the process. The reader keeps
+    /// its permission mode current with the mode Claude Code reports.
+    pub(crate) applied: Arc<Mutex<ThreadSettings>>,
     /// The settings the next turn should run with.
-    pub(crate) desired: Mutex<ThreadSettings>,
+    pub(crate) desired: Arc<Mutex<ThreadSettings>>,
     events: mpsc::UnboundedSender<HostEvent>,
 }
 
@@ -134,8 +135,8 @@ impl LiveSession {
                 prompts: HashMap::new(),
             })),
             process: Mutex::new(Process::Stopped),
-            applied: Mutex::new(ThreadSettings::default()),
-            desired: Mutex::new(settings),
+            applied: Arc::new(Mutex::new(ThreadSettings::default())),
+            desired: Arc::new(Mutex::new(settings)),
             events,
         }
     }
@@ -301,6 +302,8 @@ impl LiveSession {
             stopped,
             Reader {
                 shared: self.shared.clone(),
+                desired: self.desired.clone(),
+                applied: self.applied.clone(),
                 events: self.events.clone(),
                 controller: controller.clone(),
                 alive: alive.clone(),
@@ -317,6 +320,8 @@ impl LiveSession {
 /// What a session's reader task shares with the session.
 struct Reader {
     shared: Arc<Mutex<Shared>>,
+    desired: Arc<Mutex<ThreadSettings>>,
+    applied: Arc<Mutex<ThreadSettings>>,
     events: mpsc::UnboundedSender<HostEvent>,
     controller: ClaudeCodeController,
     alive: Arc<AtomicBool>,
@@ -330,6 +335,8 @@ async fn read_session(
 ) {
     let Reader {
         shared,
+        desired,
+        applied,
         events,
         controller,
         alive,
@@ -353,6 +360,16 @@ async fn read_session(
         let Some(message) = message else {
             break;
         };
+        let reported_mode = match &message {
+            OutputMessage::System(SystemMessage::Init(init)) => Some(&init.permission_mode),
+            OutputMessage::System(SystemMessage::Status {
+                permission_mode, ..
+            }) => permission_mode.as_ref(),
+            _ => None,
+        };
+        if let Some(mode) = reported_mode {
+            keep_permission_mode(&desired, &applied, mode.clone());
+        }
         match &message {
             OutputMessage::ControlRequest(request) => {
                 if let HostRequest::CanUseTool(permission) = &request.request {
@@ -430,6 +447,19 @@ async fn read_session(
     state.prompts.clear();
     drop(state);
     emit(exited);
+}
+
+/// Records the permission mode Claude Code reports as both applied and
+/// desired. Claude Code changes modes on its own, such as entering plan mode
+/// or leaving it once a plan is approved, so later turns keep its mode
+/// instead of returning to the last one Azel sent.
+pub(crate) fn keep_permission_mode(
+    desired: &Mutex<ThreadSettings>,
+    applied: &Mutex<ThreadSettings>,
+    mode: PermissionMode,
+) {
+    lock(applied).permission_mode = Some(mode.clone());
+    lock(desired).permission_mode = Some(mode);
 }
 
 /// Converts Azel's user input into Claude Code content blocks.

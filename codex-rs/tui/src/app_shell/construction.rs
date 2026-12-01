@@ -61,7 +61,7 @@ impl ShellState {
         } else {
             session.model.clone()
         };
-        Self {
+        let mut shell = Self {
             graphics: Default::default(),
             pets: pets::PetState::default(),
             status_surfaces: status_surfaces::StatusSurfaces::default(),
@@ -204,6 +204,8 @@ impl ShellState {
             context_token_usage: TokenUsage::default(),
             model_context_window: None,
             thread_usage: None,
-        }
+        };
+        shell.settings.set_harness(shell.harness());
+        shell
     }
 }

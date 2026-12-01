@@ -128,28 +128,33 @@ impl ClaudeHost {
     }
 
     /// Changes the settings later turns run with, applying them at once when
-    /// the session's process is running.
+    /// the session's process is running. New sessions start with them too,
+    /// once Claude Code accepts them.
     ///
     /// # Errors
     ///
-    /// Fails when Claude Code rejects a setting.
+    /// Fails when Claude Code rejects a setting, which leaves the session's
+    /// settings as they were.
     pub async fn update_settings(
         &self,
         thread_id: &str,
         settings: ThreadSettings,
     ) -> Result<(), BridgeError> {
-        let defaults = crate::host::merge_settings(self.default_settings(), settings.clone());
-        self.save_defaults(defaults)?;
-        let Ok(live) = self.live(thread_id) else {
-            return Ok(());
-        };
-        {
-            let mut desired = lock(&live.desired);
-            *desired = crate::host::merge_settings(desired.clone(), settings);
+        if let Ok(live) = self.live(thread_id) {
+            let previous = {
+                let mut desired = lock(&live.desired);
+                let previous = desired.clone();
+                *desired = crate::host::merge_settings(previous.clone(), settings.clone());
+                previous
+            };
+            if let Some(controller) = live.running_controller().await
+                && let Err(error) = live.apply_settings(&controller).await
+            {
+                *lock(&live.desired) = previous;
+                return Err(error.into());
+            }
         }
-        if let Some(controller) = live.running_controller().await {
-            live.apply_settings(&controller).await?;
-        }
-        Ok(())
+        let defaults = crate::host::merge_settings(self.default_settings(), settings);
+        self.save_defaults(defaults)
     }
 }

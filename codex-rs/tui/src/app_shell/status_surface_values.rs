@@ -66,10 +66,16 @@ impl ShellState {
                 }
             }
             StatusLineItem::Status => self.session_status().into_owned(),
+            // Claude Code sessions have no permission profile; show the mode by
+            // Claude Code's own name.
             StatusLineItem::Permissions => self
-                .active_permission_profile
-                .as_ref()
-                .map(|profile| profile.id.clone())
+                .claude
+                .map(|claude| claude.permission_mode.id().to_string())
+                .or_else(|| {
+                    self.active_permission_profile
+                        .as_ref()
+                        .map(|profile| profile.id.clone())
+                })
                 .unwrap_or_else(|| {
                     match &self.permission_profile {
                         PermissionProfile::Disabled => "full access",

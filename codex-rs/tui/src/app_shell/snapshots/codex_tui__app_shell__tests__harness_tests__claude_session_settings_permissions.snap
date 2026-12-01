@@ -1,0 +1,28 @@
+---
+source: tui/src/app_shell/harness_tests.rs
+expression: "render_shell(&shell, Rect::new(0, 0, 120, 24))"
+---
+                                                                      │
+                                                                      │  Sessions   │  Status  │  Agents  │  Settings
+                                                                      │────────────────────────────────────━━━━━━━━━━━━
+   > Create a divergent standalone TUI.                               │
+                                                                      │◆ PERMISSIONS
+                                                                      │  ○ ◈ Plan only
+   Started a fullscreen app shell backed by app-server turns.         │  ○ ⓘ Ask for approval
+                                                                      │  ● ✎ Accept edits
+      ▸ Edited files                                                  │  ○ ⛨ Approve for me
+                                                                      │  ○ ⚠ Full access
+   The new shell owns the fullscreen surface.                         │
+                                                                      │◆ APPEARANCE
+                                                                      │  Theme: Tokyo Night ▾
+                                                                      │  Syntax theme: default ▾
+                                                                      │  ● Animations
+                                                                      │  ● Tooltips
+                                                                      │
+                                                                      │◆ EXPERIMENTAL
+╭────────────────────────────────────────────────────────────────────╮│  ○ Render LaTeX as images
+│> Summarize the new shell architecture                              ││
+│                                                                    ││◆ INTEGRATIONS
+│                                                                    ││  MCP servers: not loaded ▾
+│ ✎ Accept edits ▾      ✳ Claude   haiku ▾   Default ▾   ◷ Default ▾ ││  Plugins: not loaded ▾
+╰────────────────────────────────────────────────────────────────────╯│
