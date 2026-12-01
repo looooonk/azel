@@ -30,6 +30,7 @@ result
 CLAUDE.md
 .claude/
 AGENTS.override.md
+CLAUDE.local.md
 
 # caches
 .cache/
