@@ -199,6 +199,7 @@ impl ShellState {
             rate_limits: Vec::new(),
             status: "ready".to_string(),
             chrome_animation_frame: 0,
+            start_logo_frame: 0,
             token_usage: TokenUsage::default(),
             context_token_usage: TokenUsage::default(),
             model_context_window: None,

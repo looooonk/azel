@@ -79,6 +79,7 @@ fn compact_logo_orbits_with_animations_and_glints_with_shimmer() {
     };
     let still = logo_cells(&shell);
     let base = still.first().expect("the logo is drawn").2;
+    shell.start_logo_frame = 20;
     shell.chrome_animation_frame = 8;
     let glinting = logo_cells(&shell);
     shell.shimmer_enabled = false;

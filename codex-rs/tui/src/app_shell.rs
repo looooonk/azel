@@ -578,6 +578,8 @@ struct ShellState {
     rate_limits: Vec<RateLimitSnapshot>,
     status: String,
     chrome_animation_frame: usize,
+    /// Advances on the fast animation tick while the start logo's planet orbits.
+    start_logo_frame: usize,
     token_usage: TokenUsage,
     context_token_usage: TokenUsage,
     model_context_window: Option<i64>,

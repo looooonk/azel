@@ -20,10 +20,10 @@ fn large_mark(frame: usize) -> String {
 
 #[test]
 fn planet_circles_the_tilted_orbit_once_per_revolution() {
-    // Equal time steps: the planet covers more of the screen across the long sides of the orbit
-    // than around its ends.
+    // Equal time steps: the planet covers far more of the screen along the long sides of the
+    // orbit than around its ends.
     let frames = (0..FRAMES_PER_ORBIT)
-        .step_by(5)
+        .step_by(FRAMES_PER_ORBIT / 10)
         .map(|frame| format!("frame {frame}\n{}", large_mark(frame)))
         .collect::<Vec<_>>()
         .join("\n\n");

@@ -45,7 +45,7 @@ pub(super) fn render(
         return;
     }
     let frame = if shell.animations {
-        shell.chrome_animation_frame
+        shell.start_logo_frame
     } else {
         0
     };

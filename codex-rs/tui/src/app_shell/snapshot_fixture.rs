@@ -220,6 +220,7 @@ impl ShellState {
             rate_limits: Vec::new(),
             status: "thinking".to_string(),
             chrome_animation_frame: 0,
+            start_logo_frame: 0,
             token_usage: TokenUsage {
                 input_tokens: 1200,
                 cached_input_tokens: 300,

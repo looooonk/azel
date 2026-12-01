@@ -310,6 +310,7 @@ fn bench_fixture() -> ShellState {
         rate_limits: Vec::new(),
         status: "benchmarking".to_string(),
         chrome_animation_frame: 0,
+        start_logo_frame: 0,
         token_usage: TokenUsage {
             input_tokens: 120_000,
             cached_input_tokens: 30_000,

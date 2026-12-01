@@ -274,6 +274,7 @@ pub(crate) async fn run(
             }
             let animate_ultra = shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
             let animate_activity = shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
+            let animate_logo = tui.is_focused() && shell.start_logo_animates();
             shell.refresh_status_metadata(&app_server);
             if shell.poll_claude_state(&app_server) {
                 tui.frame_requester().schedule_frame();
@@ -574,9 +575,12 @@ pub(crate) async fn run(
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = animation_refresh.tick(), if animate_ultra || animate_activity => {
+                _ = animation_refresh.tick(), if animate_ultra || animate_activity || animate_logo => {
                     if animate_ultra && let Some(selector) = shell.selector.as_mut() {
                         selector.advance_rainbow();
+                    }
+                    if animate_logo {
+                        shell.start_logo_frame = shell.start_logo_frame.wrapping_add(1);
                     }
                     tui.frame_requester().schedule_frame();
                 }

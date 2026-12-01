@@ -1,8 +1,9 @@
 //! Azel's orbit mark drawn in braille dots.
 //!
-//! The mark is a circular orbit seen at a tilt, so it appears as an ellipse. The planet moves
-//! through equal angles of that circle in equal times. After projection it covers more screen
-//! distance per frame across the long sides of the ellipse than around its ends.
+//! The mark is a circular orbit seen at a tilt, so it appears as an ellipse. Seen at that tilt, a
+//! planet moving at a steady angular speed already covers less screen distance around the ends of
+//! the ellipse than along its long sides. The planet also eases its angular speed down at the ends
+//! and up along the sides to deepen that slowdown.
 
 use std::f32::consts::TAU;
 
@@ -12,9 +13,11 @@ const MINOR_AXIS: f32 = 0.443;
 const TILT_DEGREES: f32 = 35.0;
 /// The planet's angle in the README logo, measured from the orbit's upper-right end.
 const PLANET_START_DEGREES: f32 = 41.4;
-/// Shell animation frames per revolution. Frames advance every 120 ms, so one revolution
-/// takes 7.2 seconds.
-const FRAMES_PER_ORBIT: usize = 60;
+/// Logo frames per revolution. Frames advance every 40 ms, so one revolution takes 3.6 seconds.
+const FRAMES_PER_ORBIT: usize = 90;
+/// How far the planet's angular speed swings from its mean: it falls to `1 - EASING` times the
+/// mean at the ends of the orbit and rises to `1 + EASING` times along the long sides.
+const EASING: f32 = 0.5;
 
 /// Braille dot bits by row within a cell, then by column.
 const DOT_BITS: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
@@ -73,11 +76,7 @@ impl OrbitMark {
         let size = SIZES
             .iter()
             .find(|size| size.width <= width && size.height <= height)?;
-        let turn = (frame % FRAMES_PER_ORBIT) as f32 / FRAMES_PER_ORBIT as f32;
-        Some(Self::draw(
-            size,
-            PLANET_START_DEGREES.to_radians() + TAU * turn,
-        ))
+        Some(Self::draw(size, planet_angle(frame)))
     }
 
     pub(super) fn width(&self) -> u16 {
@@ -136,6 +135,19 @@ impl OrbitMark {
             cells,
         }
     }
+}
+
+/// Returns the planet's angle from the orbit's upper-right end at `frame`.
+///
+/// The phase advances uniformly, and easing it by `sin 2φ` slows the planet at phases 0 and π,
+/// which are the ends of the orbit.
+fn planet_angle(frame: usize) -> f32 {
+    let start = PLANET_START_DEGREES.to_radians();
+    // Find the phase that eases to the README pose. The easing's slope stays within
+    // 1 ± EASING, so this fixed-point iteration converges.
+    let start_phase = (0..12).fold(start, |phase, _| start + EASING / 2.0 * (2.0 * phase).sin());
+    let phase = start_phase + TAU * (frame % FRAMES_PER_ORBIT) as f32 / FRAMES_PER_ORBIT as f32;
+    phase - EASING / 2.0 * (2.0 * phase).sin()
 }
 
 /// Returns the point on the orbit nearest `(u, v)` when it lies within `reach`.
