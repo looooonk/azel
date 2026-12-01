@@ -18,17 +18,17 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 30))"
                                                   │
               ╭────────────────────────╮          │
               │ Select model           │          │
-              │ GPT-6.2-Sol            │          │
-              │ GPT-6.2-Astra        ✓ │          │
-              │ GPT-6.1-Sol            │          │
+              │ GPT-6.2 Sol            │          │
+              │ GPT-6.2 Astra        ✓ │          │
+              │ GPT-6.1 Sol            │          │
               │ GPT-6.1 Terra          │          │
-              │ GPT-6-Astra            │          │
-              │ GPT-6-Sol              │          │
-              │ GPT-6-Luna             │          │
-              │ GPT-5.6-Sol            │          │
-╭─────────────│ GPT-5.6-Terra          │─────────╮│
-│> Summarize t│ GPT-5.6-Luna           │         ││
+              │ GPT-6 Astra            │          │
+              │ GPT-6 Sol              │          │
+              │ GPT-6 Luna             │          │
+              │ GPT-5.6 Sol            │          │
+╭─────────────│ GPT-5.6 Terra          │─────────╮│
+│> Summarize t│ GPT-5.6 Luna           │         ││
 │             │ GPT-5.5                │         ││
 │             ╰────────────────────────╯         ││
-│ⓘ Ask for approval▾  ◆ gpt-6…▾ ultra▾ ◷ Default▾││
+│ⓘ Ask for approval▾  ◆ GPT-6…▾ Ultra▾ ◷ Default▾││
 ╰────────────────────────────────────────────────╯│

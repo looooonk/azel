@@ -21,37 +21,37 @@ fn composer_buttons_reflect_the_active_policy_speed_and_model_effort() {
             AskForApproval::OnRequest,
             None,
             None,
-            ["ⓘ Ask for approval", "low", "◷ Default"],
+            ["ⓘ Ask for approval", "Low", "◷ Default"],
         ),
         (
             AskForApproval::UnlessTrusted,
             Some("fast"),
             None,
-            ["⚙ Custom", "low", "↯ Fast"],
+            ["⚙ Custom", "Low", "↯ Fast"],
         ),
         (
             AskForApproval::Never,
             Some("priority"),
             Some(ReasoningEffort::High),
-            ["⚠ Full access", "high", "↯ Fast"],
+            ["⚠ Full access", "High", "↯ Fast"],
         ),
         (
             AskForApproval::OnRequest,
             Some("flex"),
             None,
-            ["ⓘ Ask for approval", "low", "≈ flex"],
+            ["ⓘ Ask for approval", "Low", "≈ flex"],
         ),
         (
             AskForApproval::OnRequest,
             Some("ultrafast"),
             None,
-            ["ⓘ Ask for approval", "low", "⇈ ultrafast"],
+            ["ⓘ Ask for approval", "Low", "⇈ ultrafast"],
         ),
         (
             AskForApproval::OnRequest,
             Some("custom"),
             None,
-            ["ⓘ Ask for approval", "low", "◆ custom"],
+            ["ⓘ Ask for approval", "Low", "◆ custom"],
         ),
     ] {
         shell.approval_policy = policy;
@@ -96,6 +96,30 @@ fn composer_buttons_reflect_the_active_policy_speed_and_model_effort() {
             );
         }
     }
+}
+
+#[test]
+fn composer_model_button_shows_the_catalog_name_with_a_space_before_the_variant() {
+    use composer_toolbar::ComposerControl;
+    use composer_toolbar::ComposerToolbar;
+
+    let mut shell = ShellState::snapshot_fixture();
+    shell.dashboard_visible = false;
+    shell.model = "gpt-6.2-astra".into();
+    shell.available_models = codex_models_manager::bundled_models_response()
+        .unwrap()
+        .models
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let area = Rect::new(0, 0, 80, 20);
+    let toolbar = ComposerToolbar::new(&shell, ShellView { shell: &shell }.input_area(area));
+    let buffer = render_shell_buffer(&shell, area);
+    let label = buffer_contents(&buffer, toolbar.button_area(ComposerControl::Model));
+    assert_eq!(
+        label.trim().trim_end_matches('▾').trim_end(),
+        "GPT-6.2 Astra"
+    );
 }
 
 #[test]

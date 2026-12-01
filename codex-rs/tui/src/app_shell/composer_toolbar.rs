@@ -6,6 +6,7 @@ use crate::harness::Harness;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
 use codex_protocol::config_types::SERVICE_TIER_DEFAULT_REQUEST_VALUE;
 use codex_protocol::config_types::ServiceTier;
+use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ReasoningEffort;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
@@ -47,6 +48,31 @@ pub(super) fn service_tier_caption(id: Option<&str>, name: &str) -> String {
     format!("{icon} {name}")
 }
 
+/// A model's name as the shell shows it. The catalog spells most GPT names
+/// `GPT-6.2-Sol` but some `GPT-6.1 Terra`; show them all in the second form.
+pub(super) fn model_caption(preset: &ModelPreset) -> String {
+    let name = preset.display_name.trim();
+    if name.is_empty() {
+        return preset.model.clone();
+    }
+    match name
+        .strip_prefix("GPT-")
+        .and_then(|rest| rest.split_once('-'))
+        .filter(|(_, variant)| !variant.is_empty())
+    {
+        Some((version, variant)) => format!("GPT-{version} {variant}"),
+        None => name.to_string(),
+    }
+}
+
+/// An effort level as the toolbar shows it: the wire value, capitalized.
+fn effort_caption(effort: &str) -> String {
+    let mut chars = effort.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// Columns the model name keeps before the harness name gives way.
 const MIN_MODEL_WIDTH: usize = 10;
 
@@ -80,9 +106,9 @@ impl ComposerToolbar {
             .or_else(|| preset.map(|preset| &preset.default_reasoning_effort))
             .map(|effort| match (harness, effort) {
                 (Harness::ClaudeCode, ReasoningEffort::Ultra) => {
-                    azel_claude_bridge::ULTRACODE_EFFORT.to_owned()
+                    effort_caption(azel_claude_bridge::ULTRACODE_EFFORT)
                 }
-                _ => effort.to_string(),
+                _ => effort_caption(effort.as_str()),
             })
             .unwrap_or_else(|| "Default".to_owned());
         let service_tier = shell.service_tier.as_deref();
@@ -122,13 +148,7 @@ impl ComposerToolbar {
             (false, Harness::Codex) => palette::cyan(),
             (false, Harness::ClaudeCode) => palette::warning(),
         };
-        // Claude Code model values are aliases such as `opus`; show their names.
-        let model = match (harness, preset) {
-            (Harness::ClaudeCode, Some(preset)) if !preset.display_name.is_empty() => {
-                preset.display_name.clone()
-            }
-            _ => shell.model.clone(),
-        };
+        let model = preset.map_or_else(|| shell.model.clone(), model_caption);
         let mut buttons = [
             (
                 ComposerControl::Permissions,

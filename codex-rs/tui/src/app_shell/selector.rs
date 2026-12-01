@@ -1,4 +1,5 @@
 use super::composer_toolbar::ComposerControl;
+use super::composer_toolbar::model_caption;
 use super::composer_toolbar::service_tier_caption;
 use super::design::palette;
 use super::permission_modes::PermissionMode;
@@ -309,14 +310,9 @@ impl SelectorState<SelectorValue> {
         let mut options = models
             .into_iter()
             .map(|model| {
-                let label = if model.display_name.trim().is_empty() {
-                    model.model.clone()
-                } else {
-                    model.display_name.clone()
-                };
                 SelectorOption::new(
                     SelectorValue::Model(model.model.clone()),
-                    label,
+                    model_caption(model),
                     &model.description,
                 )
                 .current(model.model == current)
