@@ -56,11 +56,12 @@ jobs:
             || { echo "Release is still a draft: ${release_tag}" >&2; exit 1; }
           version="${release_tag#v}"
           printf '%s\n' "$version" >scripts/latest-release
-          if git diff --quiet -- scripts/latest-release; then
+          # Compare the staged file so the first release, which creates it, is committed too.
+          git add -- scripts/latest-release
+          if git diff --cached --quiet -- scripts/latest-release; then
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- scripts/latest-release
           git commit -m "Update latest release to ${version}"
           git push origin HEAD:main
