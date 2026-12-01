@@ -48,11 +48,11 @@ fn centered_logo_yields_to_the_first_message() {
     shell.push_user("Hello!");
     let content = visible_logo(&shell);
     assert!(content.contains("Hello!"));
-    assert!(!content.contains('⣿'));
+    assert!(!content.contains(|c| ('\u{2801}'..='\u{28ff}').contains(&c)));
 }
 
 #[test]
-fn compact_logo_shimmers_only_when_effects_are_enabled() {
+fn compact_logo_orbits_with_animations_and_glints_with_shimmer() {
     let mut shell = ShellState::snapshot_fixture();
     shell.clear_visible_transcript();
     shell.dashboard_visible = false;
@@ -64,23 +64,32 @@ fn compact_logo_shimmers_only_when_effects_are_enabled() {
         let mut buf = Buffer::empty(screen);
         view.render(screen, &mut buf);
         view.transcript_area(screen)
-            .rows()
-            .flat_map(|row| row.columns().map(|cell| (cell.x, cell.y)))
+            .positions()
             .filter_map(|pos| {
                 let cell = &buf[pos];
-                (cell.symbol() != " ").then_some((cell.symbol().to_owned(), cell.fg))
+                (cell.symbol() != " ").then(|| (pos, cell.symbol().to_owned(), cell.fg))
             })
             .collect::<Vec<_>>()
     };
-    let static_colors = logo_cells(&shell);
-    assert!(static_colors.iter().any(|(symbol, _)| symbol == "⡴"));
+    let glyphs = |cells: &[(Position, String, Color)]| {
+        cells
+            .iter()
+            .map(|(pos, symbol, _)| (*pos, symbol.clone()))
+            .collect::<Vec<_>>()
+    };
+    let still = logo_cells(&shell);
+    let base = still.first().expect("the logo is drawn").2;
     shell.chrome_animation_frame = 8;
-    assert_ne!(logo_cells(&shell), static_colors);
+    let glinting = logo_cells(&shell);
     shell.shimmer_enabled = false;
-    assert_eq!(logo_cells(&shell), static_colors);
+    let orbiting = logo_cells(&shell);
+    assert_ne!(glyphs(&orbiting), glyphs(&still));
+    assert_eq!(glyphs(&glinting), glyphs(&orbiting));
+    assert_ne!(glinting, orbiting);
+    assert!(still.iter().chain(&orbiting).all(|(_, _, fg)| *fg == base));
     shell.shimmer_enabled = true;
     shell.animations = false;
-    assert_eq!(logo_cells(&shell), static_colors);
+    assert_eq!(logo_cells(&shell), still);
 }
 
 #[test]
@@ -98,20 +107,26 @@ fn cursor_glow_follows_the_pointer_across_the_logo_while_the_glint_passes() {
         buf
     };
     let sweep = frame(&shell);
-    let rim: Vec<_> = screen
+    let lit: Vec<_> = (ShellView { shell: &shell })
+        .transcript_area(screen)
         .positions()
-        .filter(|&pos| sweep[pos].symbol() == "⣿")
+        .filter(|&pos| sweep[pos].symbol() != " ")
         .collect();
-    let [left, right] = rim[..] else {
-        panic!("expected two sides of the ring")
+    let (Some(&left), Some(&right)) = (
+        lit.iter().min_by_key(|pos| pos.x),
+        lit.iter().max_by_key(|pos| pos.x),
+    ) else {
+        panic!("expected the logo to be drawn")
     };
+    let top = lit.iter().map(|pos| pos.y).min().unwrap_or(left.y);
+    let bottom = lit.iter().map(|pos| pos.y).max().unwrap_or(left.y);
+    let mark = Rect::new(left.x, top, right.x - left.x + 1, bottom - top + 1);
 
-    // Approach from just outside the ring, opposite the moving glint.
+    // Approach from just outside the orbit's right end, away from the moving glint.
     shell.set_pointer_position(Position::new(right.x + 1, right.y));
     let hovered = frame(&shell);
     assert_eq!(hovered[left].fg, sweep[left].fg);
     assert_ne!(hovered[right].fg, sweep[right].fg);
-    let mark = Rect::new(left.x, left.y - 4, right.x - left.x + 1, LOGO.len() as u16);
     for pos in screen.positions() {
         if !mark.contains(pos) || sweep[pos].symbol() == " " {
             assert_eq!(&hovered[pos], &sweep[pos]);
@@ -142,10 +157,12 @@ fn cursor_glow_follows_the_pointer_across_the_logo_while_the_glint_passes() {
     insta::assert_snapshot!("cursor_and_sweep_highlights", shades);
 
     shell.chrome_animation_frame = 0;
+    shell.clear_pointer_position();
+    let unlit = frame(&shell);
     shell.set_pointer_position(left);
     let moved = frame(&shell);
-    assert_eq!(moved[right].fg, sweep[right].fg);
-    assert_eq!(moved[left].fg, sweep[left].fg);
+    assert_eq!(moved[right].fg, unlit[right].fg);
+    assert_ne!(moved[left].fg, unlit[left].fg);
     shell.shimmer_enabled = false;
     let static_frame = frame(&shell);
     shell.clear_pointer_position();
@@ -156,7 +173,7 @@ fn cursor_glow_follows_the_pointer_across_the_logo_while_the_glint_passes() {
 fn logo_fits_short_or_narrow_conversation_panes() {
     let shell = ShellState::snapshot_fixture();
     let mut rows = Vec::new();
-    for (width, height) in [(10, 5), (6, 3), (4, 1)] {
+    for (width, height) in [(12, 5), (8, 3), (7, 2)] {
         let area = Rect::new(/*x*/ 0, /*y*/ 0, width, height);
         let layout = ShellLayout {
             status: None,

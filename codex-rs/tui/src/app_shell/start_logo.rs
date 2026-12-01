@@ -1,34 +1,16 @@
-//! The empty conversation mark, sized for terminal cells that are roughly twice as tall as wide.
+//! The empty conversation mark: Azel's orbit logo with its planet circling, under a passing glint
+//! and a glow that follows the pointer.
+
+mod orbit_mark;
 
 use super::ShellState;
 use super::shell_layout::DashboardPlacement;
 use super::shell_layout::ShellLayout;
 use crate::terminal_palette::rgb_color;
+use orbit_mark::OrbitMark;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
 use ratatui::layout::Rect;
-
-const LOGO: [&str; 9] = [
-    "   ⢀⣠⣴⠶⠿⠛⠛⠿⠶⣦⣄⡀",
-    " ⢀⣴⠟⠋        ⠙⠻⣦⡀",
-    "⢀⣾⠋ ⣠⡀         ⠙⣷⡀",
-    "⣼⡇  ⠈⠛⢶⣄        ⢸⣧",
-    "⣿     ⣠⡿⠃        ⣿",
-    "⢻⡇  ⢠⠾⠋  ⣤⣤⣤⣤⡄  ⢸⡟",
-    "⠈⢿⣄            ⣠⡿⠁",
-    " ⠈⠻⣦⣄        ⣠⣴⠟⠁",
-    "   ⠈⠙⠻⠶⣶⣤⣤⣶⠶⠟⠋⠁",
-];
-
-const COMPACT_LOGO: [&str; 5] = [
-    " ⣠⡴⠞⠛⠛⠳⢦⣄",
-    "⣰⠏⢠⡀    ⠹⣆",
-    "⣿  ⣹⠆    ⣿",
-    "⠹⣆⠘⠁ ⠒⠒⠂⣰⠏",
-    " ⠙⠳⢦⣤⣤⡴⠞⠋",
-];
-
-const SMALL_LOGO: [&str; 3] = ["⢠⢖⠋⠙⠲⡄", "⣏⢈⡷⢀⡀⣹", "⠘⠮⣄⣠⠴⠃"];
 
 impl ShellState {
     pub(super) fn shows_start_logo(&self) -> bool {
@@ -37,8 +19,9 @@ impl ShellState {
             && self.active_turn_id.is_none()
     }
 
+    /// The planet orbits whenever animations are on; the glint also needs shimmer effects.
     pub(super) fn start_logo_animates(&self) -> bool {
-        self.animations && self.shimmer_enabled && self.shows_start_logo()
+        self.animations && self.shows_start_logo()
     }
 }
 
@@ -61,18 +44,15 @@ pub(super) fn render(
         render_loading(area, shell.chrome_animation_frame, message, buf);
         return;
     }
-    let (rows, width): (&[&str], u16) = if area.width >= 18 && area.height >= 9 {
-        (&LOGO, 18)
-    } else if area.width >= 10 && area.height >= 5 {
-        (&COMPACT_LOGO, 10)
-    } else if area.width >= 6 && area.height >= 3 {
-        (&SMALL_LOGO, 6)
-    } else if area.width >= 4 && area.height > 0 {
-        (&["⟮⠕⠤⟯"], 4)
+    let frame = if shell.animations {
+        shell.chrome_animation_frame
     } else {
+        0
+    };
+    let Some(orbit) = OrbitMark::fitting(area.width, area.height, frame) else {
         return;
     };
-    let height = rows.len() as u16;
+    let (width, height) = (orbit.width(), orbit.height());
     let mark = Rect::new(
         area.x + (area.width - width) / 2,
         area.y + (area.height - height) / 2,
@@ -84,11 +64,11 @@ pub(super) fn render(
     let phase = shell.chrome_animation_frame % (usize::from(width + height) + 18);
     let shimmer = shell.animations && shell.shimmer_enabled;
     let hover_position = hover_position.filter(|position| area.contains(*position));
-    for (y, (row, glyphs)) in mark.rows().zip(rows).enumerate() {
-        for (x, (cell, glyph)) in row.columns().zip(glyphs.chars()).enumerate() {
-            if glyph == ' ' {
+    for (y, row) in mark.rows().enumerate() {
+        for (x, cell) in row.columns().enumerate() {
+            let Some(glyph) = orbit.glyph(x, y) else {
                 continue;
-            }
+            };
             let highlight = if shimmer {
                 let sweep_distance = phase.abs_diff(x + y + 5) as f32;
                 let distance = hover_position.map_or(sweep_distance, |pointer| {

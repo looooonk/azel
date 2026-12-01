@@ -6,15 +6,15 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 24))"
                                                             │  Sessions   │  Status  │  Agents  │  Settings
                                                             │━━━━━━━━━━━━━───────────────────────────────────
                                                             │
-                        ⢀⣠⣴⠶⠿⠛⠛⠿⠶⣦⣄⡀                        │ Projects
-                      ⢀⣴⠟⠋        ⠙⠻⣦⡀                      │ No projects
-                     ⢀⣾⠋ ⣠⡀         ⠙⣷⡀                     │
-                     ⣼⡇  ⠈⠛⢶⣄        ⢸⣧                     │ Recents
-                     ⣿     ⣠⡿⠃        ⣿                     │ + New session  Ctrl+N
-                     ⢻⡇  ⢠⠾⠋  ⣤⣤⣤⣤⡄  ⢸⡟                     │ loading sessions
-                     ⠈⢿⣄            ⣠⡿⠁                     │
-                      ⠈⠻⣦⣄        ⣠⣴⠟⠁                      │
-                        ⠈⠙⠻⠶⣶⣤⣤⣶⠶⠟⠋⠁                        │
+                                 ⣴⣿⣷⡄⣀⡀                     │ Projects
+                            ⢀⣤⡶⠞⠃⠙⠿⠟⠁⠉⢻⡆                    │ No projects
+                         ⢀⣤⠾⠋⠁        ⢰⡟                    │
+                       ⢀⣴⠟⠁          ⢠⡾⠁                    │ Recents
+                     ⢀⣴⠟⠁          ⢀⣴⠟⠁                     │ + New session  Ctrl+N
+                    ⢀⡾⠃          ⢀⣴⠟⠁                       │ loading sessions
+                    ⣼⠇        ⢀⣠⡶⠛⠁                         │
+                    ⠸⣧⣀  ⣀⣀⣤⡴⠾⠛⠁                            │
+                     ⠈⠉⠛⠛⠋⠉⠁                                │
                                                             │
                                                             │
                                                             │
