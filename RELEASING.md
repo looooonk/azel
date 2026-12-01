@@ -3,9 +3,6 @@
 GitHub releases are built for Apple Silicon and Intel macOS, plus ARM64 and
 x86_64 Linux. The workflow publishes archives only for tags.
 
-Azel has not published a release yet. The workspace version stays at
-`0.1.0-alpha.0` until the first release, which is `0.1.0-alpha.1`.
-
 1. Update `workspace.package.version` in `codex-rs/Cargo.toml`.
 2. Refresh `codex-rs/Cargo.lock` and run `just bazel-lock-update`.
 3. Merge the version change into `main`.
