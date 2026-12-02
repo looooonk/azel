@@ -64,24 +64,18 @@ pub(crate) struct Graphics {
 }
 
 impl Graphics {
-    pub fn configure(&mut self, frame: FrameRequester) {
+    pub fn configure(&mut self, frame: FrameRequester, protocol: Option<ImageProtocol>) {
+        self.protocol = protocol;
         self.frame = Some(frame);
     }
     pub fn enabled(&self) -> bool {
         self.worker.is_some()
     }
-    pub fn enable(&mut self) -> Result<(), String> {
-        let support = crate::pets::detect_pet_image_support();
-        let protocol = support.protocol().ok_or_else(|| {
-            "This terminal does not expose supported Kitty or Sixel graphics to Azel.".to_owned()
-        })?;
-        if !crate::terminal_probe::EQUATION_GRAPHICS_CONFIRMED
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            return Err("The terminal did not acknowledge the graphics probe. Equation images require Kitty graphics or Sixel.".into());
-        }
-        let cell = CellSize::detect()
-            .ok_or("The terminal must report pixel dimensions for equation layout.")?;
+    pub fn enable(&mut self, cell: Option<CellSize>) -> Result<(), String> {
+        let protocol = self
+            .protocol
+            .ok_or("This terminal does not expose supported Kitty or Sixel graphics to Azel.")?;
+        let cell = cell.ok_or("The terminal must report pixel dimensions for equation layout.")?;
         let frame = self
             .frame
             .clone()
@@ -90,7 +84,6 @@ impl Graphics {
             RasterCache::start(protocol == ImageProtocol::Sixel, frame)
                 .map_err(|e| e.to_string())?,
         );
-        self.protocol = Some(protocol);
         self.cell = Some(cell);
         Ok(())
     }

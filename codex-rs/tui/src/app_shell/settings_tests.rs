@@ -47,8 +47,39 @@ fn enabling_without_a_compatible_terminal_never_persists_the_experiment() {
     let mut shell = ShellState::snapshot_fixture();
     let home = tempfile::tempdir().unwrap();
     shell.codex_home = home.path().into();
-    shell.toggle_graphical_math();
+    shell.toggle_graphical_math(Some(crate::equations::CellSize {
+        width: 8,
+        height: 16,
+    }));
     assert!(!shell.graphics.borrow().enabled());
     assert!(!shell.equation_preference().exists());
     assert!(shell.settings.feedback.is_some());
+}
+
+#[test]
+fn enabling_with_a_confirmed_protocol_checks_and_persists_the_setting() {
+    let mut shell = ShellState::snapshot_fixture();
+    let home = tempfile::tempdir().unwrap();
+    shell.codex_home = home.path().into();
+    shell.graphics.get_mut().configure(
+        crate::tui::FrameRequester::test_dummy(),
+        Some(crate::pets::ImageProtocol::Kitty),
+    );
+    let cell = Some(crate::equations::CellSize {
+        width: 8,
+        height: 16,
+    });
+    shell.toggle_graphical_math(cell);
+    assert!(shell.equation_preference().is_file());
+    assert_eq!(shell.settings.feedback, None);
+    let row = setting_row(
+        SettingsAction::GraphicalMath,
+        /*selected*/ true,
+        &shell,
+    )
+    .to_string();
+    insta::assert_snapshot!(row, @"› ● Render LaTeX as images");
+    shell.toggle_graphical_math(cell);
+    assert!(!shell.equation_preference().exists());
+    assert!(!shell.graphics.get_mut().enabled());
 }

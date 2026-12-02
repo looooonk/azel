@@ -68,6 +68,7 @@ pub type Terminal = CustomTerminal<CrosstermBackend<Stdout>>;
 pub(crate) struct InitializedTerminal {
     pub(crate) terminal: Terminal,
     pub(crate) enhanced_keys_supported: bool,
+    pub(crate) equation_protocol: Option<crate::pets::ImageProtocol>,
     pub(crate) stderr_guard: terminal_stderr::TerminalStderrGuard,
 }
 
@@ -493,6 +494,7 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
                 tracing::info!(
                     duration_ms = %started_at.elapsed().as_millis(),
                     cursor_position = probe.cursor_position.is_some(),
+                    graphics_protocol = ?probe.graphics_protocol,
                     default_colors = probe.default_colors.is_some(),
                     keyboard_enhancement_supported = ?probe.keyboard_enhancement_supported,
                     "terminal startup probes completed"
@@ -505,6 +507,7 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
                     "terminal startup probes failed: {err}"
                 );
                 crate::terminal_probe::StartupProbe {
+                    graphics_protocol: None,
                     cursor_position: None,
                     default_colors: None,
                     keyboard_enhancement_supported: None,
@@ -549,6 +552,10 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
     Ok(InitializedTerminal {
         terminal: tui,
         enhanced_keys_supported,
+        #[cfg(unix)]
+        equation_protocol: startup_probe.graphics_protocol,
+        #[cfg(not(unix))]
+        equation_protocol: None,
         stderr_guard,
     })
 }
@@ -634,6 +641,7 @@ pub enum TuiEvent {
 }
 
 pub struct Tui {
+    pub(crate) equation_protocol: Option<crate::pets::ImageProtocol>,
     frame_requester: FrameRequester,
     draw_tx: broadcast::Sender<()>,
     event_broker: Arc<EventBroker>,
@@ -668,6 +676,7 @@ impl Tui {
     pub(crate) fn new(
         terminal: Terminal,
         _enhanced_keys_supported: bool,
+        equation_protocol: Option<crate::pets::ImageProtocol>,
         stderr_guard: terminal_stderr::TerminalStderrGuard,
     ) -> Self {
         let (draw_tx, _) = broadcast::channel(1);
@@ -677,6 +686,7 @@ impl Tui {
         supports_color::on_cached(supports_color::Stream::Stdout);
         let _ = crate::terminal_palette::default_colors();
         Self {
+            equation_protocol,
             frame_requester,
             draw_tx,
             event_broker: Arc::new(EventBroker::new()),

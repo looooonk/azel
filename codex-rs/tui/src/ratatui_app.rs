@@ -81,6 +81,7 @@ pub(super) async fn run_ratatui_app(
     let mut tui = Tui::new(
         initialized_terminal.terminal,
         initialized_terminal.enhanced_keys_supported,
+        initialized_terminal.equation_protocol,
         initialized_terminal.stderr_guard,
     );
     if let Some(warning) = daemon_startup_warning {

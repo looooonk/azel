@@ -137,6 +137,7 @@ pub fn run_handoff_helper_for_tests() -> ! {
         let mut tui = Tui::new(
             terminal,
             /*enhanced_keys_supported*/ false,
+            /*equation_protocol*/ None,
             stderr_guard,
         );
         if alternate_screen_mode {

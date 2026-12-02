@@ -181,7 +181,9 @@ impl ShellState {
             SettingsAction::ClaudePermission(mode) => {
                 self.apply_claude_permission(mode, app_server);
             }
-            SettingsAction::GraphicalMath => self.toggle_graphical_math(),
+            SettingsAction::GraphicalMath => {
+                self.toggle_graphical_math(crate::equations::CellSize::detect())
+            }
             SettingsAction::Animations => {
                 let animations = !self.animations;
                 self.schedule_settings_update(

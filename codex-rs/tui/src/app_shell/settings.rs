@@ -119,7 +119,7 @@ impl ShellState {
         self.codex_home.join("azel").join("graphical-math")
     }
 
-    fn toggle_graphical_math(&mut self) {
+    fn toggle_graphical_math(&mut self, cell: Option<crate::equations::CellSize>) {
         let path = self.equation_preference();
         let graphics = self.graphics.get_mut();
         let result = if graphics.enabled() {
@@ -133,7 +133,7 @@ impl ShellState {
                 })
                 .map(|()| graphics.disable())
         } else {
-            if let Err(reason) = graphics.enable() {
+            if let Err(reason) = graphics.enable(cell) {
                 self.settings.set_error(reason);
                 return;
             }

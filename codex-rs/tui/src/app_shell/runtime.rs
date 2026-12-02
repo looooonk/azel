@@ -192,9 +192,15 @@ pub(crate) async fn run(
     shell.keybindings = super::keybindings::ShellKeymap::from_config(&config.tui_keymap)
         .map_err(|error| color_eyre::eyre::eyre!(error))?;
     shell.pets.configure(&config, tui.frame_requester());
-    shell.graphics.get_mut().configure(tui.frame_requester());
+    shell
+        .graphics
+        .get_mut()
+        .configure(tui.frame_requester(), tui.equation_protocol);
     if shell.equation_preference().is_file()
-        && let Err(reason) = shell.graphics.get_mut().enable()
+        && let Err(reason) = shell
+            .graphics
+            .get_mut()
+            .enable(crate::equations::CellSize::detect())
     {
         shell.settings.set_error(reason);
     }
