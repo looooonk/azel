@@ -223,7 +223,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
             // Wait for the command composer, since the startup header appears sooner.
             steps.push_back(("Typeamessage", b"/daemon"));
             steps.push_back((">/daemon", b"\r"));
-            "Connectedtothelocalbackgroundserver."
+            "Updatingclosesthisinterfaceandrestartstheserver."
         } else if command == "agents-no-daemon" {
             args.extend(["agents".into(), "--no-daemon".into()]);
             steps.push_back(("Noloadedagents.Pressntostartasession.", b"n"));
@@ -339,7 +339,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
                     } else if command == "agents-no-daemon" {
                         ensure!(Some(fs::read(&pid_file)?) == existing_daemon);
                     } else if command == "start" {
-                        ensure!(text.contains("Connectedtothelocalbackgroundserver."));
+                        ensure!(text.contains("│Connected│"));
                         ensure!(home.path().join("azel-daemon/daemon.pid").exists());
                     } else if let Some(existing_daemon) = &existing_daemon {
                         ensure!(fs::read(&pid_file)? == *existing_daemon);

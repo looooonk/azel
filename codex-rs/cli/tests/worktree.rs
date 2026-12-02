@@ -553,10 +553,13 @@ trust_level = "trusted"
                     metadata["ownerThreadId"].as_str().context("owner id")?,
                 )?;
                 loop {
-                    if codex_rollout::find_thread_name_by_id(&home, &thread_id)
-                        .await?
-                        .as_deref()
-                        == Some("managed-source")
+                    // Wait for the TUI's confirmation too: it shares the hint line with the
+                    // next command's feedback and would replace it if it arrived later.
+                    if screen.screen().contents().contains("Session renamed")
+                        && codex_rollout::find_thread_name_by_id(&home, &thread_id)
+                            .await?
+                            .as_deref()
+                            == Some("managed-source")
                     {
                         return Ok::<_, anyhow::Error>(());
                     }
@@ -583,8 +586,9 @@ trust_level = "trusted"
                 .writer_sender()
                 .send(b"/daemon status\r".to_vec())
                 .await?;
-            let expected = if backend == "daemon" && !analytics {
-                "Connected to the local background server"
+            let status_panel = backend == "daemon" && !analytics;
+            let expected = if status_panel {
+                "Updating closes this interface and restarts the server."
             } else {
                 "daemon updates require a connection"
             };
@@ -607,6 +611,33 @@ trust_level = "trusted"
             .with_context(|| {
                 format!("daemon status timed out: {}", screen.screen().contents())
             })??;
+            if status_panel {
+                // Close the panel so later commands reach the composer. Waiting for it to
+                // close keeps the Esc from merging with the next key into an Alt chord.
+                session.writer_sender().send(b"\x1b".to_vec()).await?;
+                tokio::time::timeout(Duration::from_secs(/*secs*/ 10), async {
+                    while screen.screen().contents().contains(expected) {
+                        let bytes = stdout
+                            .recv()
+                            .await
+                            .context("TUI exited before closing daemon status")?;
+                        screen.process(&bytes);
+                        output.push_str(&String::from_utf8_lossy(&bytes));
+                        let replies = queries.feed(&bytes);
+                        if !replies.is_empty() {
+                            session.writer_sender().send(replies).await?;
+                        }
+                    }
+                    Ok::<_, anyhow::Error>(())
+                })
+                .await
+                .with_context(|| {
+                    format!(
+                        "daemon status panel stayed open: {}",
+                        screen.screen().contents()
+                    )
+                })??;
+            }
         }
         if analytics {
             for reason in ["turn_start", "resize"] {
