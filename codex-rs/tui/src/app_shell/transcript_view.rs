@@ -431,7 +431,7 @@ pub(super) fn render_transcript_line_with_visualizations(
         TranscriptKind::Assistant | TranscriptKind::User | TranscriptKind::Tool => palette::text(),
     };
     let prefix = match kind {
-        TranscriptKind::User => "> ".bold(),
+        TranscriptKind::User => "  ".into(),
         TranscriptKind::Assistant | TranscriptKind::System => Span::default(),
         TranscriptKind::Error => "⚠ ".fg(palette::error()).bold(),
         _ => {

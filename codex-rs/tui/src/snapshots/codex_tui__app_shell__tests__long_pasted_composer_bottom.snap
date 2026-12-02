@@ -5,7 +5,7 @@ expression: "buffer_contents(&bottom, area)"
 
 
 
-   > Create a divergent standalone TUI.
+     Create a divergent standalone TUI.
 
 
    Started a fullscreen app shell backed by app-server turns.

@@ -5,7 +5,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 36,))"
 
 
 
-   > retained prompt
+     retained prompt
 
 
    retained response
@@ -15,7 +15,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 36,))"
    ──────── Took 1.00s ────────────────────────────────────────────────────────────────────────────
 
 
-   > current queued follower
+     current queued follower
 
 
    ▌ tool mcp progress: live mcp progress survives

@@ -8,7 +8,7 @@ expression: rendered_rows
         ".",
     ),
     (
-        "> first line",
+        "  first line",
         "..^^^^^^^^^^",
     ),
     (

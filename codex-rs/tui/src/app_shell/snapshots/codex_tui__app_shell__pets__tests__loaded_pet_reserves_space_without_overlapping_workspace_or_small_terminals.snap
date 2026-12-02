@@ -5,7 +5,7 @@ expression: rendered
                                        │
                                        │  Sessions   │  Status  │  Agents  │  Settings
                                        │━━━━━━━━━━━━━───────────────────────────────────
-   > Create a divergent standalone TUI.│ Projects
+     Create a divergent standalone TUI.│ Projects
                                        │ No projects
                                        │ Recents
    Started a fullscreen app shell backe│ + New session  Ctrl+N

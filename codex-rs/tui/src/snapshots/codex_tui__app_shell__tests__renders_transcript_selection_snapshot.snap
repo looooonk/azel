@@ -6,7 +6,7 @@ expression: "render_shell(&shell, area)"
                                                   │  Sessions   │  Status  │  Agents  │  Settings
    SELECT 1/4  Tab TOOLS                          │━━━━━━━━━━━━━───────────────────────────────────
                                                   │
-   > Create a divergent standalone TUI.           │ Projects
+     Create a divergent standalone TUI.           │ Projects
                                                   │ No projects
                                                   │
    Started a fullscreen app shell backed by app-  │ Recents

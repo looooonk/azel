@@ -5,7 +5,7 @@ expression: "lines.join(\"\\n\")"
 
 
 
-   > Create a divergent standalone TUI.
+     Create a divergent standalone TUI.
 
             ╭ Local daemon ────────────────────────────────────────────────────────────╮
    Started a│                                                                          │

@@ -5,7 +5,7 @@ expression: "render_shell(&shell, area)"
                                                   │
                                                   │  Sessions   │  Status  │  Agents  │  Settings
                                                   │━━━━━━━━━━━━━───────────────────────────────────
-   > Rewrite this prompt.                         │
+     Rewrite this prompt.                         │
                                                   │ Projects
                                                   │ No projects
    ──────── Took 1.00s ────────────────────────── │

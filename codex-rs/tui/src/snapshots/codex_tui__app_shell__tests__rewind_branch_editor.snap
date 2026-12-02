@@ -5,13 +5,13 @@ expression: "render_shell(&shell, area)"
 
 
 
-   > Plan the first implementation.
+     Plan the first implementation.
 
 
    ──────── Took 1.00s ────────────────────────────────────────────────────────────────────────────
 
 
-   > Replace the inherited chat UI.
+     Replace the inherited chat UI.
 
 
    ──────── Took 1.00s ────────────────────────────────────────────────────────────────────────────

@@ -5,7 +5,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 28))"
                                                             │
                                                             │  Sessions   │  Status  │  Agents  │  Settings
                                                             │━━━━━━━━━━━━━───────────────────────────────────
-   > Create a divergent standalone TUI.                     │
+     Create a divergent standalone TUI.                     │
                                                             │ Projects
                                                             │ No projects
    Started a fullscreen app shell backed by app-server      │

@@ -5,7 +5,7 @@ expression: "lines.join(\"\\n\")"
 
 
 
-   > Voice: Please fix the bug.
+     Voice: Please fix the bug.
 
 
    The fix is ready.
