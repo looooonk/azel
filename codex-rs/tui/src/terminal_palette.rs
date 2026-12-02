@@ -12,6 +12,11 @@ pub enum StdoutColorLevel {
 }
 
 pub fn stdout_color_level() -> StdoutColorLevel {
+    // Render tests for a truecolor terminal however the runner attaches stdout; nextest pipes it,
+    // which detection would report as no color support. Tests of other levels pass one explicitly.
+    if cfg!(test) {
+        return StdoutColorLevel::TrueColor;
+    }
     match supports_color::on_cached(supports_color::Stream::Stdout) {
         Some(level) if level.has_16m => StdoutColorLevel::TrueColor,
         Some(level) if level.has_256 => StdoutColorLevel::Ansi256,
