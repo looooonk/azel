@@ -653,6 +653,11 @@ incremental = false
 [profile.dev.package.codex-tui]
 incremental = true
 
+# Daemon lifecycle commands hash the managed executable, which is hundreds of MB in
+# dev builds; unoptimized hashing made each start or restart take about 20 seconds.
+[profile.dev.package.blake3]
+opt-level = 3
+
 [profile.dev-small]
 inherits = "dev"
 opt-level = 0
