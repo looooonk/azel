@@ -94,6 +94,8 @@ async fn descendant_pages(
                 .request_typed(ClientRequest::ThreadList {
                     request_id: app_shell_request_id("app-shell-descendants"),
                     params: ThreadListParams {
+                        include_attached_threads: false,
+                        included_thread_ids: None,
                         // A known ancestor remains directly accessible across accounts.
                         current_account_only: false,
                         attached_to_thread_id: None,
@@ -169,7 +171,20 @@ pub(super) async fn start_turn(
                 additional_context: None,
                 environments: None,
                 cwd: Some(params.cwd),
-                runtime_workspace_roots: Some(params.workspace_roots),
+                runtime_workspace_roots: if matches!(
+                    request_handle,
+                    AppServerRequestHandle::InProcess(_)
+                ) {
+                    Some(
+                        params
+                            .workspace_roots
+                            .into_iter()
+                            .map(codex_utils_absolute_path::AbsolutePathBuf::try_from)
+                            .collect::<Result<_, _>>()?,
+                    )
+                } else {
+                    None
+                },
                 // Inherit the settings accepted by the thread, including remote updates.
                 approval_policy: None,
                 approvals_reviewer: None,
@@ -234,6 +249,7 @@ pub(super) async fn mutate_queue(
                 .request_typed(ClientRequest::ThreadQueueAdd {
                     request_id: app_shell_request_id("app-shell-thread-queue-add"),
                     params: ThreadQueueAddParams {
+                        responsesapi_client_metadata: None,
                         thread_id,
                         input,
                         client_user_message_id,
@@ -250,6 +266,7 @@ pub(super) async fn mutate_queue(
                 .request_typed(ClientRequest::ThreadQueueUpdate {
                     request_id: app_shell_request_id("app-shell-thread-queue-update"),
                     params: ThreadQueueUpdateParams {
+                        responsesapi_client_metadata: None,
                         thread_id,
                         queued_submission_id,
                         input,

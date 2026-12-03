@@ -345,7 +345,7 @@ pub(crate) async fn run_login_onboarding(
                     AppServerEvent::Disconnected { message } => {
                         return Err(color_eyre::eyre::eyre!(message));
                     }
-                    AppServerEvent::Lagged { .. }
+                    AppServerEvent::CloudInventoryChanged(_) | AppServerEvent::ThreadStreamDisconnected(_) | AppServerEvent::ThreadStreamReconnected(_) | AppServerEvent::Lagged { .. }
                     | AppServerEvent::ServerRequest(_) => {}
                 }
             }

@@ -319,6 +319,8 @@ async fn unindexed_rollout_recovers_local_turns_and_latest_item_snapshots() {
 
 fn themed_thread() -> Thread {
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         model: None,
         reasoning_effort: None,
 
@@ -345,7 +347,8 @@ fn themed_thread() -> Thread {
         status: ThreadStatus::NotLoaded,
         path: None,
         cwd: AbsolutePathBuf::from_absolute_path_checked("/workspace")
-            .expect("absolute workspace path"),
+            .expect("absolute workspace path")
+            .into(),
         cli_version: "test".to_string(),
         source: SessionSource::Exec,
         thread_source: Some(ThreadSource::Subagent),
@@ -363,6 +366,7 @@ fn themed_thread() -> Thread {
                     content: vec!["Reasoning follows the active palette.".to_string()],
                 }),
                 ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                    moderation: None,
                     delivery: None,
                     questions: None,
 

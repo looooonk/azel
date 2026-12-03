@@ -164,6 +164,7 @@ impl ShellState {
         }
         let response = app_server
             .mcp_server_oauth_login(McpServerOauthLoginParams {
+                environment_id: None,
                 client_registration: None,
                 name: server.name.clone(),
                 thread_id: Some(self.thread_id.to_string()),

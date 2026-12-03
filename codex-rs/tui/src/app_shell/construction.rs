@@ -94,7 +94,7 @@ impl ShellState {
             available_models,
             permission_modes: permission_modes::PermissionMode::ALL.to_vec(),
             service_tier_features: codex_features::Features::with_defaults(),
-            cwd: session.cwd.to_string_lossy().to_string(),
+            cwd: session.cwd.to_string(),
             approval_policy: session.approval_policy,
             approvals_reviewer: session.approvals_reviewer,
             permission_profile: session.permission_profile,

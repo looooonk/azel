@@ -77,7 +77,7 @@ pub(crate) fn thread_item_to_transcript_lines(
             text, questions, ..
         } => {
             let text = crate::assistant_message::with_questions(text, questions.as_deref());
-            let parsed = parse_assistant_markdown(&text, &thread.cwd);
+            let parsed = parse_assistant_markdown(&text, thread.cwd.as_path());
             if parsed.visible_markdown.trim().is_empty() {
                 Vec::new()
             } else {
@@ -86,7 +86,7 @@ pub(crate) fn thread_item_to_transcript_lines(
                     render_markdown_text_with_width_and_cwd(
                         &parsed.visible_markdown,
                         /*width*/ None,
-                        Some(&thread.cwd),
+                        Some(thread.cwd.as_path()),
                     )
                     .lines,
                 );

@@ -225,7 +225,7 @@ impl AppServerSession {
         approval_policy: AskForApproval,
         approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer,
         permissions_override: TurnPermissionsOverride,
-        workspace_roots: &[AbsolutePathBuf],
+        workspace_roots: &[codex_utils_path_uri::LegacyAppPathString],
         model: String,
         effort: Option<codex_protocol::openai_models::ReasoningEffort>,
         summary: Option<codex_protocol::config_types::ReasoningSummary>,
@@ -246,7 +246,15 @@ impl AppServerSession {
             let (sandbox_policy, permissions) =
                 turn_permissions_overrides(permissions_override, cwd.as_path());
             params.cwd = Some(cwd);
-            params.runtime_workspace_roots = Some(workspace_roots.to_vec());
+            if self.thread_params_mode == ThreadParamsMode::Embedded {
+                params.runtime_workspace_roots = Some(
+                    workspace_roots
+                        .iter()
+                        .cloned()
+                        .map(AbsolutePathBuf::try_from)
+                        .collect::<Result<_, _>>()?,
+                );
+            }
             params.approval_policy = Some(approval_policy);
             params.approvals_reviewer = Some(approvals_reviewer.into());
             params.sandbox_policy = sandbox_policy;

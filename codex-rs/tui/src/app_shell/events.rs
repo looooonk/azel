@@ -1,7 +1,6 @@
 use super::ShellState;
 use super::backend::AppShellBackend;
 use codex_app_server_client::AppServerEvent;
-use codex_app_server_protocol::CurrentTimeReadResponse;
 use codex_app_server_protocol::JSONRPCErrorError;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ServerRequest;
@@ -22,6 +21,21 @@ impl ShellState {
     ) -> Result<()> {
         self.drain_agent_history_updates();
         match event {
+            AppServerEvent::CloudInventoryChanged(_) => {}
+            AppServerEvent::ThreadStreamDisconnected(error) => {
+                if error.thread_id == self.thread_id.to_string() {
+                    self.show_hint(format!(
+                        "Cloud connection interrupted: {}",
+                        error.error.message
+                    ));
+                }
+            }
+            AppServerEvent::ThreadStreamReconnected(id) => {
+                if id == self.thread_id.to_string() {
+                    self.show_hint("Cloud connection restored");
+                    self.request_queue_hydration(app_server);
+                }
+            }
             AppServerEvent::Lagged { skipped } => {
                 self.output_rate.invalidate_timing();
                 let refreshed_reverted_session = self.handle_reverted_thread_lag(app_server).await;
@@ -140,24 +154,9 @@ impl ShellState {
                 .await?;
                 return Ok(());
             }
-            if thread_id == self.thread_id.to_string()
-                && !matches!(&request, ServerRequest::CurrentTimeRead { .. })
-            {
+            if thread_id == self.thread_id.to_string() {
                 self.mark_thread_revert_hydration_stale();
             }
-        }
-        if let ServerRequest::CurrentTimeRead { request_id, .. } = &request {
-            let result = serde_json::to_value(CurrentTimeReadResponse {
-                current_time_at: chrono::Utc::now().timestamp(),
-            })?;
-            let response =
-                app_server.resolve_server_request_in_background(request_id.clone(), result);
-            self.backend_actions.start(None, async move {
-                super::backend_actions::BackendActionResult::CurrentTime {
-                    result: response.await,
-                }
-            });
-            return Ok(());
         }
         match super::PendingInteractiveRequest::from_request(&request) {
             Ok(Some(pending)) => match self.receive_interactive_request(pending) {
@@ -236,7 +235,6 @@ pub(super) fn request_thread_id(request: &ServerRequest) -> Option<String> {
         ServerRequest::McpServerElicitationRequest { params, .. } => Some(params.thread_id.clone()),
         ServerRequest::PermissionsRequestApproval { params, .. } => Some(params.thread_id.clone()),
         ServerRequest::DynamicToolCall { params, .. } => Some(params.thread_id.clone()),
-        ServerRequest::CurrentTimeRead { params, .. } => Some(params.thread_id.clone()),
         ServerRequest::ApplyPatchApproval { params, .. } => {
             Some(params.conversation_id.to_string())
         }
@@ -259,7 +257,6 @@ fn request_name(request: &ServerRequest) -> &'static str {
         ServerRequest::DynamicToolCall { .. } => "dynamic tool call",
         ServerRequest::McpServerElicitationRequest { .. } => "mcp elicitation",
         ServerRequest::ChatgptAuthTokensRefresh { .. } => "chatgpt auth refresh",
-        ServerRequest::CurrentTimeRead { .. } => "current time read",
         ServerRequest::AttestationGenerate { .. } => "attestation generation",
     }
 }

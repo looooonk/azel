@@ -61,12 +61,13 @@ impl ShellState {
             return Ok(true);
         }
 
-        let refresh_catalog = matches!(&event, AppServerEvent::ServerNotification(n) if matches!(
-            n.as_ref(), Notice::ProjectChanged(_) | Notice::ThreadProjectUpdated(_)
-                | Notice::ThreadStarted(_) | Notice::ThreadNameUpdated(_) | Notice::ThreadReverted(_)
-                | Notice::ThreadArchived(_) | Notice::ThreadDeleted(_) | Notice::ThreadUnarchived(_)
-                | Notice::ThreadReadStateChanged(_) | Notice::ThreadSectionChanged(_)
-        ));
+        let refresh_catalog = matches!(event, AppServerEvent::CloudInventoryChanged(_))
+            || matches!(&event, AppServerEvent::ServerNotification(n) if matches!(
+                n.as_ref(), Notice::ProjectChanged(_) | Notice::ThreadProjectUpdated(_)
+                    | Notice::ThreadStarted(_) | Notice::ThreadNameUpdated(_) | Notice::ThreadReverted(_)
+                    | Notice::ThreadArchived(_) | Notice::ThreadDeleted(_) | Notice::ThreadUnarchived(_)
+                    | Notice::ThreadReadStateChanged(_) | Notice::ThreadSectionChanged(_)
+            ));
         if refresh_catalog {
             if let AppServerEvent::ServerNotification(n) = &event {
                 if let Notice::ThreadNameUpdated(n) = n.as_ref()

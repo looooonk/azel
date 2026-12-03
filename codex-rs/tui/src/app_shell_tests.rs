@@ -68,8 +68,6 @@ use codex_app_server_protocol::CommandExecutionSource;
 use codex_app_server_protocol::CommandExecutionStatus;
 use codex_app_server_protocol::ConfigEdit;
 use codex_app_server_protocol::ConfigWriteResponse;
-use codex_app_server_protocol::CurrentTimeReadParams;
-use codex_app_server_protocol::CurrentTimeReadResponse;
 use codex_app_server_protocol::ErrorNotification;
 use codex_app_server_protocol::ExternalAgentConfigDetectParams;
 use codex_app_server_protocol::ExternalAgentConfigDetectResponse;
@@ -448,6 +446,7 @@ async fn active_thread_revert_rehydrates_the_retained_projection_snapshot() {
     let mut retained_turn = prompt_turn("retained-turn", "retained prompt");
     retained_turn.items.extend([
         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 
@@ -931,9 +930,10 @@ fn permission_profile_update_refreshes_status_dashboard_snapshot() {
     };
     shell.workspace_git_status = Some(workspace_status.clone());
     let settings = codex_app_server_protocol::ThreadSettings {
+        environments: None,
         disabled_plugin_ids: Vec::new(),
 
-        cwd: test_absolute_path("workspace/locked"),
+        cwd: test_absolute_path("workspace/locked").into(),
         approval_policy: codex_app_server_protocol::AskForApproval::Never,
         approvals_reviewer: codex_app_server_protocol::ApprovalsReviewer::User,
         sandbox_policy: codex_app_server_protocol::SandboxPolicy::DangerFullAccess,
@@ -982,50 +982,6 @@ fn permission_profile_update_refreshes_status_dashboard_snapshot() {
         },
     ));
     assert_eq!(shell.workspace_git_status, Some(workspace_status));
-}
-
-#[tokio::test]
-async fn current_time_request_resolves_without_disturbing_pending_approval() {
-    let mut shell = ShellState::snapshot_fixture();
-    shell.pending_approval = PendingApproval::from_request(&command_approval_request())
-        .expect("approval request should be valid");
-    shell.status = "thinking".to_string();
-    let mut backend = RecordingBackend::default();
-    let before = chrono::Utc::now().timestamp();
-
-    shell
-        .handle_app_server_event(
-            &mut backend,
-            AppServerEvent::ServerRequest(Box::new(ServerRequest::CurrentTimeRead {
-                request_id: RequestId::Integer(47),
-                params: CurrentTimeReadParams {
-                    thread_id: shell.thread_id.to_string(),
-                },
-            })),
-        )
-        .await
-        .expect("current time should resolve");
-    let after = chrono::Utc::now().timestamp();
-    complete_backend_actions(&mut shell, &backend).await;
-
-    assert!(shell.pending_approval.is_some());
-    assert_eq!(shell.status, "thinking");
-    let resolved = backend
-        .resolved_requests
-        .lock()
-        .expect("resolved requests should lock")
-        .clone();
-    let [(request_id, result)] = resolved.as_slice() else {
-        panic!("expected one resolved current-time request: {resolved:?}");
-    };
-    assert_eq!(request_id, &RequestId::Integer(47));
-    let response: CurrentTimeReadResponse =
-        serde_json::from_value(result.clone()).expect("current-time response should deserialize");
-    assert!(
-        (before..=after).contains(&response.current_time_at),
-        "current time {} should be between {before} and {after}",
-        response.current_time_at,
-    );
 }
 
 #[test]
@@ -1441,6 +1397,7 @@ fn active_turn_progress_recovers_retrying_status() {
             turn_id: "turn-active".to_string(),
             started_at_ms: 0,
             item: ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                moderation: None,
                 delivery: None,
                 questions: None,
 
@@ -1451,6 +1408,7 @@ fn active_turn_progress_recovers_retrying_status() {
             }),
         }),
         ServerNotification::ItemCompleted(ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-active".to_string(),
             completed_at_ms: 1,
@@ -1703,13 +1661,17 @@ fn renders_workspace_roots_snapshot() {
     shell.dashboard_route = DashboardRoute::Status;
     shell.runtime_workspace_roots = vec![
         AbsolutePathBuf::from_absolute_path_checked("/workspace/azel")
-            .expect("absolute path should be valid"),
+            .expect("absolute path should be valid")
+            .into(),
         AbsolutePathBuf::from_absolute_path_checked("/workspace/azel/codex-rs")
-            .expect("absolute path should be valid"),
+            .expect("absolute path should be valid")
+            .into(),
         AbsolutePathBuf::from_absolute_path_checked("/tmp/codex-cache")
-            .expect("absolute path should be valid"),
+            .expect("absolute path should be valid")
+            .into(),
         AbsolutePathBuf::from_absolute_path_checked("/opt/extra-worktree")
-            .expect("absolute path should be valid"),
+            .expect("absolute path should be valid")
+            .into(),
     ];
     let area = Rect::new(
         /*x*/ 0, /*y*/ 0, /*width*/ 100, /*height*/ 42,
@@ -2335,6 +2297,7 @@ fn rewind_anchors_only_opening_text_only_prompts() {
     let mut automatic_turn = test_turn("turn-three", TurnStatus::Completed);
     automatic_turn.items.extend([
         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 
@@ -2741,6 +2704,7 @@ async fn agent_log_loads_complete_history_beyond_inspector_caps() {
             };
             turn.items
                 .push(ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                    moderation: None,
                     delivery: None,
                     questions: None,
 
@@ -2752,6 +2716,7 @@ async fn agent_log_loads_complete_history_beyond_inspector_caps() {
             if index == 12 {
                 turn.items.extend([
                     ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                        moderation: None,
                         delivery: None,
                         questions: None,
 
@@ -2770,6 +2735,7 @@ async fn agent_log_loads_complete_history_beyond_inspector_caps() {
                         status: codex_app_server_protocol::PatchApplyStatus::Completed,
                     }),
                     ThreadItem::untimed(ThreadItemPayload::McpToolCall {
+                        environment_id: None,
                         mcp_app_ui: None,
                         read_only_hint: None,
 
@@ -5961,6 +5927,7 @@ fn completed_agent_message_replaces_matching_stream() {
 
     shell.ingest_completed_item(
         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 
@@ -5998,10 +5965,12 @@ fn completed_agent_message_reconciles_a_mismatched_stream_by_item_id() {
     ));
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: thread_id.clone(),
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
             item: ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                moderation: None,
                 delivery: None,
                 questions: None,
 
@@ -8521,6 +8490,7 @@ fn subagent_lifecycle_records_do_not_create_permanent_running_tool_cards() {
     }));
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: shell.thread_id.to_string(),
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -8654,10 +8624,12 @@ fn child_thread_events_update_the_agent_inspector_without_touching_the_transcrip
     );
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: child_thread_id.clone(),
             turn_id: "child-turn".to_string(),
             completed_at_ms: 2,
             item: ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                moderation: None,
                 delivery: None,
                 questions: None,
 
@@ -8787,6 +8759,7 @@ fn child_notifications_discover_nested_agents() {
 
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: root_thread_id,
             turn_id: "root-turn".to_string(),
             completed_at_ms: 1,
@@ -8818,6 +8791,7 @@ fn child_notifications_discover_nested_agents() {
     }));
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: child_thread_id,
             turn_id: "child-turn".to_string(),
             completed_at_ms: 3,
@@ -8863,6 +8837,7 @@ fn non_tool_item_starts_do_not_render_as_tool_calls() {
             }],
         }),
         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 
@@ -8920,6 +8895,7 @@ fn completed_tool_item_updates_existing_transcript_status() {
 
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -8998,6 +8974,7 @@ fn long_command_tool_calls_are_truncated() {
     *duration_ms = Some(1_234);
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -9085,6 +9062,7 @@ fn command_output_deltas_update_one_output_block() {
 
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -9233,6 +9211,7 @@ fn late_command_start_is_inserted_before_early_output() {
     }));
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -9470,6 +9449,7 @@ async fn clicking_running_output_opens_a_live_full_output_popup() {
     let completed_output = format!("{initial_output}compile line 200: finished\n");
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -9682,6 +9662,7 @@ fn active_child_file_change_notifications_invalidate_workspace_status() {
     shell.workspace_status_refresh_due = false;
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: child_thread_id.clone(),
             turn_id: "child-turn".to_string(),
             completed_at_ms: 1,
@@ -9701,6 +9682,7 @@ fn active_child_file_change_notifications_invalidate_workspace_status() {
     shell.workspace_status_refresh_due = false;
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: child_thread_id.clone(),
             turn_id: "child-turn".to_string(),
             completed_at_ms: 2,
@@ -9957,6 +9939,7 @@ fn file_change_notifications_render_only_the_edited_log_snapshot() {
     }));
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id,
             turn_id: "turn-1".to_string(),
             completed_at_ms: 1,
@@ -10802,6 +10785,7 @@ async fn live_opening_user_message_is_rendered_once_with_rewind_anchor() {
     let thread_id = shell.thread_id.to_string();
     let opening_notification = |item| {
         ServerNotification::ItemCompleted(ItemCompletedNotification {
+            content_token_count: None,
             thread_id: thread_id.clone(),
             turn_id: "turn-submit".to_string(),
             completed_at_ms: 1,
@@ -10867,6 +10851,7 @@ async fn steered_message_is_rendered_once() {
 
     shell.handle_notification(ServerNotification::ItemCompleted(
         ItemCompletedNotification {
+            content_token_count: None,
             thread_id: shell.thread_id.to_string(),
             turn_id: "turn-active".to_string(),
             completed_at_ms: 1,
@@ -13603,6 +13588,7 @@ fn mcp_url_elicitation_request() -> ServerRequest {
     ServerRequest::McpServerElicitationRequest {
         request_id: RequestId::Integer(45),
         params: McpServerElicitationRequestParams {
+            environment_id: None,
             thread_id: SNAPSHOT_THREAD_ID.to_string(),
             turn_id: Some("turn-1".to_string()),
             server_name: "github".to_string(),
@@ -13633,6 +13619,7 @@ fn mcp_rich_elicitation_request() -> ServerRequest {
     ServerRequest::McpServerElicitationRequest {
         request_id: RequestId::Integer(46),
         params: McpServerElicitationRequestParams {
+            environment_id: None,
             thread_id: SNAPSHOT_THREAD_ID.to_string(),
             turn_id: Some("turn-1".to_string()),
             server_name: "payments".to_string(),
@@ -13657,6 +13644,7 @@ fn mcp_form_elicitation_request() -> ServerRequest {
     ServerRequest::McpServerElicitationRequest {
         request_id: RequestId::Integer(47),
         params: McpServerElicitationRequestParams {
+            environment_id: None,
             thread_id: SNAPSHOT_THREAD_ID.to_string(),
             turn_id: Some("turn-1".to_string()),
             server_name: "deployments".to_string(),
@@ -13748,6 +13736,7 @@ fn mcp_status_fixture<const N: usize>(
     tools: [&str; N],
 ) -> McpServerStatus {
     McpServerStatus {
+        environment_id: None,
         tool_list_meta: None,
         http_origin: None,
         plugin_id: None,
@@ -13979,7 +13968,7 @@ async fn ctrl_n_starts_a_clear_session_with_current_settings() {
     shell.service_tier = Some("priority".to_string());
     shell.approval_policy = codex_app_server_protocol::AskForApproval::Never;
     shell.cwd = "/workspace/current".to_string();
-    shell.runtime_workspace_roots = vec![test_absolute_path("workspace/current")];
+    shell.runtime_workspace_roots = vec![test_absolute_path("workspace/current").into()];
     let mut backend = RecordingBackend::default();
 
     let should_exit = shell
@@ -14178,7 +14167,7 @@ async fn committed_session_search_loads_beyond_initial_page_and_clears_remotely(
         .as_mut()
         .expect("thread should have git info")
         .branch = Some("needle-branch-only".to_string());
-    threads[2].cwd = test_absolute_path("workspace/needle-cwd-only");
+    threads[2].cwd = test_absolute_path("workspace/needle-cwd-only").into();
     threads.push(thread_fixture(
         target_id,
         Some("needle target"),
@@ -15197,6 +15186,7 @@ fn replacing_session_hydrates_agent_history_without_child_chat_in_transcript() {
     let mut turn = test_turn("child-turn", TurnStatus::Completed);
     turn.items
         .push(ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 
@@ -17119,6 +17109,8 @@ impl backend::AppShellBackend for RecordingBackend {
             for archived in [false, true] {
                 let response = backend
                     .thread_list(ThreadListParams {
+                        include_attached_threads: false,
+                        included_thread_ids: None,
                         current_account_only: false,
                         attached_to_thread_id: None,
                         excluded_thread_ids: None,
@@ -17686,6 +17678,7 @@ impl backend::AppShellBackend for RecordingBackend {
                             .cloned()
                             .unwrap_or_else(|| {
                                 let submission = codex_app_server_protocol::QueuedSubmission {
+                                    responsesapi_client_metadata: None,
                                     id: format!("queued-{client_user_message_id}"),
                                     input,
                                     client_user_message_id,
@@ -18140,8 +18133,8 @@ fn started_thread(
             approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer::User,
             permission_profile: codex_protocol::models::PermissionProfile::workspace_write(),
             active_permission_profile: None,
-            cwd: test_absolute_path("workspace/azel"),
-            runtime_workspace_roots: vec![test_absolute_path("workspace/azel")],
+            cwd: test_absolute_path("workspace/azel").into(),
+            runtime_workspace_roots: vec![test_absolute_path("workspace/azel").into()],
             instruction_source_paths: Vec::new(),
             reasoning_effort: None,
             collaboration_mode: None,
@@ -18165,6 +18158,8 @@ fn thread_fixture(
     preview: &str,
 ) -> Thread {
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         model: None,
         reasoning_effort: None,
 
@@ -18190,7 +18185,7 @@ fn thread_fixture(
         recency_at: Some(1_900_000_100),
         status: ThreadStatus::NotLoaded,
         path: None,
-        cwd: test_absolute_path("workspace/azel"),
+        cwd: test_absolute_path("workspace/azel").into(),
         cli_version: "0.0.0-test".to_string(),
         source: SessionSource::Cli,
         thread_source: None,
@@ -18260,6 +18255,7 @@ fn queued_submission(
     text: &str,
 ) -> codex_app_server_protocol::QueuedSubmission {
     codex_app_server_protocol::QueuedSubmission {
+        responsesapi_client_metadata: None,
         id: id.to_string(),
         input: vec![ApiUserInput::Text {
             text: text.to_string(),

@@ -72,9 +72,11 @@ impl AppsCommand {
                 format!("tools.{}.approval_mode", serde_json::to_string(tool)?),
                 Value::String((*mode).into()),
             )),
-            _ => bail!(
-                "usage: /apps [list [search]|access <id>|tools <id>|enable <id>|disable <id>|approval <id> auto|prompt|writes|approve|tool <id> <tool> enable|disable|approval <mode>]"
-            ),
+            _ => {
+                bail!(
+                    "usage: /apps [list [search]|access <id>|tools <id>|enable <id>|disable <id>|approval <id> auto|prompt|writes|approve|tool <id> <tool> enable|disable|approval <mode>]"
+                );
+            }
         }
     }
 }

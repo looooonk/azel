@@ -14,6 +14,7 @@ fn resumed_speech_keeps_canonical_order_without_duplicate_turn_items() {
     shell.transcript.clear();
     shell.dashboard_visible = false;
     let reply = ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+        moderation: None,
         id: "reply".to_string(),
         text: "The fix is ready.".to_string(),
         phase: None,
@@ -22,6 +23,7 @@ fn resumed_speech_keeps_canonical_order_without_duplicate_turn_items() {
         questions: None,
     });
     let speech = ThreadRealtimeItem {
+        observed_at_ms: None,
         id: "speech".to_string(),
         realtime_session_id: "voice".to_string(),
         content: ThreadRealtimeItemContent::TranscriptSegment {
@@ -62,6 +64,7 @@ fn resumed_speech_keeps_canonical_order_without_duplicate_turn_items() {
                 ThreadTimelineEntry::Realtime {
                     position: 4,
                     item: ThreadRealtimeItem {
+                        observed_at_ms: None,
                         id: "spoken-reply".to_string(),
                         realtime_session_id: "voice".to_string(),
                         content: ThreadRealtimeItemContent::TranscriptSegment {

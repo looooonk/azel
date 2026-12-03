@@ -247,6 +247,8 @@ pub(super) fn thread_list_params(
     include_non_interactive: bool,
 ) -> ThreadListParams {
     ThreadListParams {
+        include_attached_threads: false,
+        included_thread_ids: None,
         current_account_only: true,
         attached_to_thread_id: None,
         excluded_thread_ids: None,

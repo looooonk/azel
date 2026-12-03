@@ -12,6 +12,7 @@ fn markdown_export_preserves_message_formatting() {
     }))
     .unwrap();
     let item = ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+        moderation: None,
         id: "reply".to_string(),
         text: "**Done**\n\n```rust\nlet answer = 42;\n```".to_string(),
         phase: None,
@@ -79,6 +80,7 @@ fn page(text: &str, cursor: Option<&str>) -> Result<ThreadTimelineListResponse, 
             position: 1,
             turn_id: "turn".to_string(),
             item: Box::new(ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                moderation: None,
                 id: text.to_string(),
                 text: text.to_string(),
                 phase: None,
@@ -199,6 +201,7 @@ async fn export_preserves_tool_details_attachments_and_voice() {
         position: 1, turn_id: "turn".to_string(), item: Box::new(serde_json::from_value(value).unwrap()),
     }).chain([ThreadTimelineEntry::Realtime {
         position: 2, item: codex_app_server_protocol::ThreadRealtimeItem {
+            observed_at_ms: None,
             id: "voice".to_string(), realtime_session_id: "realtime".to_string(),
             content: ThreadRealtimeItemContent::TranscriptSegment { role: ThreadRealtimeTranscriptRole::Assistant, text: "Everything is ready.".to_string() },
         },

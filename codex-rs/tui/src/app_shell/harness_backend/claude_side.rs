@@ -339,7 +339,7 @@ async fn started_thread(
         .permission_mode
         .as_ref()
         .map_or(ClaudePermissionMode::Ask, ClaudePermissionMode::from_claude);
-    let instructions = instruction_files(&thread.cwd);
+    let instructions = instruction_files(&AbsolutePathBuf::try_from(thread.cwd.clone())?);
     let mut session = thread_session_state_from_thread_response(
         &thread.id,
         thread.forked_from_id.clone(),

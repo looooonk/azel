@@ -162,9 +162,14 @@ pub(crate) enum ThreadParamsMode {
 }
 
 impl ThreadParamsMode {
-    fn workspace_roots_from_config(self, config: &Config) -> Option<Vec<AbsolutePathBuf>> {
+    fn workspace_roots_from_config(
+        self,
+        config: &Config,
+    ) -> Option<Vec<codex_utils_path_uri::LegacyAppPathString>> {
         match self {
-            Self::Embedded => Some(config.workspace_roots.clone()),
+            Self::Embedded => Some(codex_utils_path_uri::LegacyAppPathString::from_abs_paths(
+                &config.workspace_roots,
+            )),
             Self::Remote | Self::Cloud => None,
         }
     }
@@ -390,8 +395,13 @@ impl AppServerSession {
             params.project_id = Some(project.id.clone());
             if let Some(first) = project.roots.first() {
                 params.cwd = Some(first.path.display().to_string());
-                params.runtime_workspace_roots =
-                    Some(project.roots.iter().map(|r| r.path.clone()).collect());
+                params.runtime_workspace_roots = Some(
+                    project
+                        .roots
+                        .iter()
+                        .map(|r| r.path.clone().into())
+                        .collect(),
+                );
             }
         }
         let handle = self.request_handle();
@@ -775,7 +785,9 @@ mod tests {
         assert_eq!(params.cwd, Some(config.cwd.to_string_lossy().to_string()));
         assert_eq!(
             params.runtime_workspace_roots,
-            Some(config.workspace_roots.clone())
+            Some(codex_utils_path_uri::LegacyAppPathString::from_abs_paths(
+                &config.workspace_roots
+            ))
         );
         assert_eq!(params.sandbox, None);
         assert_eq!(
@@ -1298,6 +1310,8 @@ mod tests {
             disabled_plugin_ids: Vec::new(),
 
             thread: codex_app_server_protocol::Thread {
+                attached_to_thread_id: None,
+                daybreak_program_propagation_enrolled: None,
                 model: None,
                 reasoning_effort: None,
                 environments: None,
@@ -1324,7 +1338,7 @@ mod tests {
                     active_flags: Vec::new(),
                 },
                 path: None,
-                cwd: test_path_buf("/tmp/project").abs(),
+                cwd: test_path_buf("/tmp/project").abs().into(),
                 cli_version: "0.0.0".to_string(),
                 source: codex_app_server_protocol::SessionSource::Cli,
                 thread_source: None,
@@ -1349,6 +1363,7 @@ mod tests {
                         ),
                         codex_app_server_protocol::ThreadItem::untimed(
                             codex_app_server_protocol::ThreadItemPayload::AgentMessage {
+                                moderation: None,
                                 questions: None,
                                 delivery: None,
 
@@ -1369,10 +1384,10 @@ mod tests {
             model: "gpt-5.4".to_string(),
             model_provider: "openai".to_string(),
             service_tier: None,
-            cwd: test_path_buf("/tmp/project").abs(),
+            cwd: test_path_buf("/tmp/project").abs().into(),
             runtime_workspace_roots: vec![
-                test_path_buf("/tmp/project").abs(),
-                test_path_buf("/tmp/project/extra").abs(),
+                test_path_buf("/tmp/project").abs().into(),
+                test_path_buf("/tmp/project/extra").abs().into(),
             ],
             instruction_sources: vec![LegacyAppPathString::from_abs_path(
                 &test_path_buf("/tmp/project/AGENTS.md").abs(),
@@ -1455,10 +1470,11 @@ mod tests {
         assert_eq!(
             display_permission_profile_from_thread_response(
                 &sandbox,
-                cwd.as_path(),
+                &LegacyAppPathString::from_path(cwd.as_path()),
                 &config,
                 ThreadParamsMode::Remote,
-            ),
+            )
+            .expect("valid permission profile"),
             PermissionProfile::read_only()
         );
     }
@@ -1480,10 +1496,11 @@ mod tests {
         assert_eq!(
             display_permission_profile_from_thread_response(
                 &codex_app_server_protocol::SandboxPolicy::DangerFullAccess,
-                cwd.as_path(),
+                &LegacyAppPathString::from_path(cwd.as_path()),
                 &config,
                 ThreadParamsMode::Embedded,
-            ),
+            )
+            .expect("valid permission profile"),
             PermissionProfile::read_only()
         );
     }
@@ -1516,7 +1533,7 @@ mod tests {
             codex_protocol::config_types::ApprovalsReviewer::User,
             PermissionProfile::read_only(),
             /*active_permission_profile*/ None,
-            test_path_buf("/tmp/project").abs(),
+            test_path_buf("/tmp/project").abs().into(),
             Vec::new(),
             Vec::new(),
             /*reasoning_effort*/ None,
@@ -1551,7 +1568,7 @@ mod tests {
             codex_protocol::config_types::ApprovalsReviewer::User,
             PermissionProfile::read_only(),
             /*active_permission_profile*/ None,
-            test_path_buf("/tmp/project").abs(),
+            test_path_buf("/tmp/project").abs().into(),
             Vec::new(),
             Vec::new(),
             /*reasoning_effort*/ None,

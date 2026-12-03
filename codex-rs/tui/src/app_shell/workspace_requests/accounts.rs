@@ -28,9 +28,11 @@ impl AccountCommand {
                 session_id: (*session_id).into(),
                 account_id: (*account_id).into(),
             }),
-            _ => bail!(
-                "usage: /account [list|switch <session-id> <workspace-id>|refresh]; /login adds an account"
-            ),
+            _ => {
+                bail!(
+                    "usage: /account [list|switch <session-id> <workspace-id>|refresh]; /login adds an account"
+                );
+            }
         }
     }
 }

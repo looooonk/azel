@@ -218,8 +218,11 @@ impl ShellState {
                                 )
                             })?;
                         self.cwd = first.path.display().to_string();
-                        self.runtime_workspace_roots =
-                            project.roots.iter().map(|r| r.path.clone()).collect();
+                        self.runtime_workspace_roots = project
+                            .roots
+                            .iter()
+                            .map(|r| r.path.clone().into())
+                            .collect();
                         self.diff_store.set_display_root(first.path.as_path());
                         self.reset_workspace_git_status();
                         self.mark_workspace_status_refresh_due();

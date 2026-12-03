@@ -553,6 +553,8 @@ fn parent_history_does_not_overwrite_a_live_nested_child() {
 
 fn thread(id: ThreadId, parent_id: ThreadId, session_id: &str, path: &str, turn: Turn) -> Thread {
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         model: None,
         reasoning_effort: None,
 
@@ -579,7 +581,8 @@ fn thread(id: ThreadId, parent_id: ThreadId, session_id: &str, path: &str, turn:
         status: ThreadStatus::NotLoaded,
         path: None,
         cwd: AbsolutePathBuf::from_absolute_path_checked("/workspace")
-            .expect("workspace path should be absolute"),
+            .expect("workspace path should be absolute")
+            .into(),
         cli_version: "test".to_string(),
         source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
             parent_thread_id: parent_id,
@@ -630,6 +633,7 @@ fn activity(id: &str, thread_id: ThreadId, path: &str) -> ThreadItem {
 
 fn message(id: &str, text: &str) -> ThreadItem {
     ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+        moderation: None,
         delivery: None,
         questions: None,
 

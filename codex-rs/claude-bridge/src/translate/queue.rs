@@ -18,6 +18,7 @@ pub(crate) struct PendingTurn {
 impl PendingTurn {
     pub(crate) fn submission(&self) -> QueuedSubmission {
         QueuedSubmission {
+            responsesapi_client_metadata: None,
             id: self.id.clone(),
             input: self.input.clone(),
             client_user_message_id: self.client_id.clone(),

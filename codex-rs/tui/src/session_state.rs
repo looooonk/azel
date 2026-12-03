@@ -11,7 +11,7 @@ use codex_protocol::config_types::CollaborationMode;
 use codex_protocol::config_types::Personality;
 use codex_protocol::models::ActivePermissionProfile;
 use codex_protocol::models::PermissionProfile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_path_uri::LegacyAppPathString;
 use codex_utils_path_uri::PathUri;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,8 +49,8 @@ pub(crate) struct ThreadSessionState {
     /// Named or implicit built-in profile that produced `permission_profile`,
     /// when the server knows it.
     pub(crate) active_permission_profile: Option<ActivePermissionProfile>,
-    pub(crate) cwd: AbsolutePathBuf,
-    pub(crate) runtime_workspace_roots: Vec<AbsolutePathBuf>,
+    pub(crate) cwd: LegacyAppPathString,
+    pub(crate) runtime_workspace_roots: Vec<LegacyAppPathString>,
     pub(crate) instruction_source_paths: Vec<PathUri>,
     pub(crate) reasoning_effort: Option<codex_protocol::openai_models::ReasoningEffort>,
     pub(crate) collaboration_mode: Option<Box<CollaborationMode>>,

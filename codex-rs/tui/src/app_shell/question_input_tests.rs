@@ -4,6 +4,7 @@ use pretty_assertions::assert_eq;
 
 fn question_item() -> ThreadItem {
     ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+        moderation: None,
         id: "audience-and-note".into(),
         text: "Who is it for?\n- Team\n- Club\n\nWhat note?".into(),
         questions: Some(vec![

@@ -35,7 +35,9 @@ impl MemoryCommand {
             ["off"] => Ok(Self::Session(ThreadMemoryMode::Disabled)),
             ["use", state @ ("on" | "off")] => Ok(Self::Use(*state == "on")),
             ["generate", state @ ("on" | "off")] => Ok(Self::Generate(*state == "on")),
-            _ => bail!("usage: /memory [status|read|on|off|use on|off|generate on|off]"),
+            _ => {
+                bail!("usage: /memory [status|read|on|off|use on|off|generate on|off]");
+            }
         }
     }
 }

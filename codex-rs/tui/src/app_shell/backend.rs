@@ -448,7 +448,7 @@ pub(super) struct AppShellTurnStart {
     pub(super) items: Vec<UserInput>,
     pub(super) cwd: PathBuf,
     pub(super) permissions_override: TurnPermissionsOverride,
-    pub(super) workspace_roots: Vec<AbsolutePathBuf>,
+    pub(super) workspace_roots: Vec<codex_utils_path_uri::LegacyAppPathString>,
     pub(super) model: String,
     pub(super) effort: Option<ReasoningEffort>,
     pub(super) summary: Option<ReasoningSummary>,

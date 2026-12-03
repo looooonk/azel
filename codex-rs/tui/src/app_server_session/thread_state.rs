@@ -14,7 +14,7 @@ use codex_app_server_protocol::ThreadStartResponse;
 use codex_protocol::ThreadId;
 use codex_protocol::models::ActivePermissionProfile;
 use codex_protocol::models::PermissionProfile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_path_uri::LegacyAppPathString;
 use codex_utils_path_uri::PathUri;
 use color_eyre::eyre::Result;
 use std::path::PathBuf;
@@ -83,10 +83,10 @@ pub(super) async fn thread_session_state_from_thread_start_response(
 ) -> Result<ThreadSessionState, String> {
     let permission_profile = display_permission_profile_from_thread_response(
         &response.sandbox,
-        response.cwd.as_path(),
+        &response.cwd,
         config,
         thread_params_mode,
-    );
+    )?;
     thread_session_state_from_thread_response(
         &response.thread.id,
         response.thread.forked_from_id.clone(),
@@ -125,17 +125,19 @@ pub(super) async fn thread_session_state_from_thread_resume_response(
     let permission_profile = if matches!(thread_params_mode, ThreadParamsMode::Embedded)
         && response.active_permission_profile.is_none()
     {
-        PermissionProfile::from_legacy_sandbox_policy_for_cwd(
-            &response.sandbox.to_core(),
-            response.cwd.as_path(),
-        )
+        response
+            .sandbox
+            .permission_profile_for_cwd(
+                &PathUri::try_from(response.cwd.clone()).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?
     } else {
         display_permission_profile_from_thread_response(
             &response.sandbox,
-            response.cwd.as_path(),
+            &response.cwd,
             config,
             thread_params_mode,
-        )
+        )?
     };
     thread_session_state_from_thread_response(
         &response.thread.id,
@@ -171,10 +173,10 @@ pub(super) async fn thread_session_state_from_thread_fork_response(
 ) -> Result<ThreadSessionState, String> {
     let permission_profile = display_permission_profile_from_thread_response(
         &response.sandbox,
-        response.cwd.as_path(),
+        &response.cwd,
         config,
         thread_params_mode,
-    );
+    )?;
     thread_session_state_from_thread_response(
         &response.thread.id,
         response.thread.forked_from_id.clone(),
@@ -204,15 +206,15 @@ pub(super) async fn thread_session_state_from_thread_fork_response(
 
 pub(super) fn display_permission_profile_from_thread_response(
     sandbox: &codex_app_server_protocol::SandboxPolicy,
-    cwd: &std::path::Path,
+    cwd: &LegacyAppPathString,
     config: &Config,
     thread_params_mode: ThreadParamsMode,
-) -> PermissionProfile {
+) -> Result<PermissionProfile, String> {
     match thread_params_mode {
-        ThreadParamsMode::Embedded => config.permissions.effective_permission_profile(),
-        ThreadParamsMode::Remote | ThreadParamsMode::Cloud => {
-            PermissionProfile::from_legacy_sandbox_policy_for_cwd(&sandbox.to_core(), cwd)
-        }
+        ThreadParamsMode::Embedded => Ok(config.permissions.effective_permission_profile()),
+        ThreadParamsMode::Remote | ThreadParamsMode::Cloud => sandbox
+            .permission_profile_for_cwd(&PathUri::try_from(cwd.clone()).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string()),
     }
 }
 
@@ -232,8 +234,8 @@ pub(crate) async fn thread_session_state_from_thread_response(
     approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer,
     permission_profile: PermissionProfile,
     active_permission_profile: Option<ActivePermissionProfile>,
-    cwd: AbsolutePathBuf,
-    runtime_workspace_roots: Vec<AbsolutePathBuf>,
+    cwd: LegacyAppPathString,
+    runtime_workspace_roots: Vec<LegacyAppPathString>,
     instruction_source_paths: Vec<PathUri>,
     reasoning_effort: Option<codex_protocol::openai_models::ReasoningEffort>,
     config: &Config,

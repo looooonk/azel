@@ -3016,6 +3016,8 @@ session_picker_view = "dense"
     fn app_server_row_keeps_pathless_threads() {
         let thread_id = ThreadId::new();
         let thread = Thread {
+            attached_to_thread_id: None,
+            daybreak_program_propagation_enrolled: None,
             model: None,
             reasoning_effort: None,
 
@@ -3041,7 +3043,7 @@ session_picker_view = "dense"
             recency_at: Some(2),
             status: codex_app_server_protocol::ThreadStatus::Idle,
             path: None,
-            cwd: test_path_buf("/tmp").abs(),
+            cwd: test_path_buf("/tmp").abs().into(),
             cli_version: String::from("0.0.0"),
             source: codex_app_server_protocol::SessionSource::Cli,
             thread_source: None,
@@ -3065,6 +3067,8 @@ session_picker_view = "dense"
 
         let thread_id = ThreadId::new();
         let thread = Thread {
+            attached_to_thread_id: None,
+            daybreak_program_propagation_enrolled: None,
             model: None,
             reasoning_effort: None,
 
@@ -3090,7 +3094,7 @@ session_picker_view = "dense"
             recency_at: Some(2),
             status: codex_app_server_protocol::ThreadStatus::Idle,
             path: None,
-            cwd: test_path_buf("/tmp").abs(),
+            cwd: test_path_buf("/tmp").abs().into(),
             cli_version: String::from("0.0.0"),
             source: codex_app_server_protocol::SessionSource::Cli,
             thread_source: None,
@@ -3112,6 +3116,7 @@ session_picker_view = "dense"
                         }],
                     }),
                     ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                        moderation: None,
                         delivery: None,
                         questions: None,
 
@@ -3151,6 +3156,8 @@ session_picker_view = "dense"
 
         let thread_id = ThreadId::new();
         let thread = Thread {
+            attached_to_thread_id: None,
+            daybreak_program_propagation_enrolled: None,
             model: None,
             reasoning_effort: None,
 
@@ -3176,7 +3183,7 @@ session_picker_view = "dense"
             recency_at: Some(2),
             status: codex_app_server_protocol::ThreadStatus::Idle,
             path: None,
-            cwd: test_path_buf("/tmp").abs(),
+            cwd: test_path_buf("/tmp").abs().into(),
             cli_version: String::from("0.0.0"),
             source: codex_app_server_protocol::SessionSource::Cli,
             thread_source: None,
@@ -3222,6 +3229,8 @@ session_picker_view = "dense"
 
         let thread_id = ThreadId::new();
         let thread = Thread {
+            attached_to_thread_id: None,
+            daybreak_program_propagation_enrolled: None,
             model: None,
             reasoning_effort: None,
 
@@ -3247,7 +3256,7 @@ session_picker_view = "dense"
             recency_at: Some(2),
             status: codex_app_server_protocol::ThreadStatus::Idle,
             path: None,
-            cwd: test_path_buf("/tmp").abs(),
+            cwd: test_path_buf("/tmp").abs().into(),
             cli_version: String::from("0.0.0"),
             source: codex_app_server_protocol::SessionSource::Cli,
             thread_source: None,

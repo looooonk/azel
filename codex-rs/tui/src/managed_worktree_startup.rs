@@ -78,7 +78,7 @@ pub(crate) async fn prepare_startup(
         shutdown?;
         cli.fork_session_id = Some(thread.id);
         if cli.cwd.is_none() {
-            let fallback = thread.cwd.into_path_buf();
+            let fallback = thread.cwd.to_path_buf();
             let latest = if let Some(path) = thread.path {
                 let cancelled = tokio_util::sync::CancellationToken::new();
                 let _cancel_on_drop = cancelled.clone().drop_guard();
@@ -94,7 +94,7 @@ pub(crate) async fn prepare_startup(
                             ..
                         }) = outcome
                         {
-                            return Some(item.cwd.into_path_buf());
+                            return Some(item.cwd.to_path_buf());
                         }
                     }
                     None

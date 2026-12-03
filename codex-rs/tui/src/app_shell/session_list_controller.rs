@@ -501,7 +501,7 @@ impl ShellState {
         if !session.model.is_empty() {
             self.model = session.model;
         }
-        self.cwd = session.cwd.to_string_lossy().to_string();
+        self.cwd = session.cwd.to_string();
         self.approval_policy = session.approval_policy;
         self.approvals_reviewer = session.approvals_reviewer;
         self.permission_profile = session.permission_profile;

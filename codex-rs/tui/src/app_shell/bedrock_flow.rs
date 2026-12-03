@@ -192,12 +192,17 @@ async fn configure(
     region: String,
 ) -> Result<(), String> {
     let params = match credential {
-        BedrockCredential::ApiKey(api_key) => LoginAccountParams::AmazonBedrock { api_key, region },
+        BedrockCredential::ApiKey(api_key) => LoginAccountParams::AmazonBedrock {
+            provider_id: None,
+            api_key,
+            region,
+        },
         BedrockCredential::AccessKeys {
             access_key_id,
             secret_access_key,
             session_token,
         } => LoginAccountParams::AmazonBedrockAccessKeys {
+            provider_id: None,
             access_key_id,
             secret_access_key,
             session_token,
@@ -207,7 +212,11 @@ async fn configure(
             return client
                 .request_typed::<BedrockSetupResponse>(ClientRequest::BedrockSetup {
                     request_id,
-                    params: BedrockSetupParams::Profile { profile, region },
+                    params: BedrockSetupParams::Profile {
+                        provider_id: None,
+                        profile,
+                        region,
+                    },
                 })
                 .await
                 .map(|_| ())
@@ -217,7 +226,10 @@ async fn configure(
             return client
                 .request_typed::<BedrockSetupResponse>(ClientRequest::BedrockSetup {
                     request_id,
-                    params: BedrockSetupParams::Environment { region },
+                    params: BedrockSetupParams::Environment {
+                        provider_id: None,
+                        region,
+                    },
                 })
                 .await
                 .map(|_| ())

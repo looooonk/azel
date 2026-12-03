@@ -442,6 +442,7 @@ impl HistoryBuilder<'_> {
 
 pub(crate) fn agent_message(id: String, text: String) -> ThreadItemPayload {
     ThreadItemPayload::AgentMessage {
+        moderation: None,
         id,
         text,
         phase: None,

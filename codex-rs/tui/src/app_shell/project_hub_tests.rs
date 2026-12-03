@@ -33,7 +33,6 @@ fn project_shell() -> (ShellState, ThreadId) {
                 },
             ],
             metadata: [("appearance.color".into(), "purple".into())].into(),
-            position: 0,
             created_at: 0,
             updated_at: 0,
             recency_at: None,
@@ -563,6 +562,7 @@ fn importing_desktop_reasoning_keeps_the_user_prompt_and_answer() {
             content: vec![],
         }),
         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             id: "answer".into(),
             text: "The rows now align.".into(),
             phase: None,

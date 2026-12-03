@@ -83,6 +83,8 @@ fn thread(
     turns: Vec<Turn>,
 ) -> Thread {
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         model: None,
         reasoning_effort: None,
 
@@ -108,7 +110,7 @@ fn thread(
         recency_at: Some(2),
         status: ThreadStatus::Idle,
         path: None,
-        cwd,
+        cwd: cwd.into(),
         cli_version: "0.0.0-test".to_string(),
         source: codex_app_server_protocol::SessionSource::Cli,
         thread_source: None,
@@ -166,8 +168,8 @@ async fn background_fork_dispatches_boundary_and_hydrates_parent_title() {
             model: "gpt-5.4".to_string(),
             model_provider: "openai".to_string(),
             service_tier: None,
-            cwd: config.cwd.clone(),
-            runtime_workspace_roots: vec![config.cwd.clone()],
+            cwd: config.cwd.clone().into(),
+            runtime_workspace_roots: vec![config.cwd.clone().into()],
             instruction_sources: Vec::new(),
             approval_policy: AskForApproval::Never,
             approvals_reviewer: ApprovalsReviewer::User,
@@ -231,6 +233,6 @@ async fn background_fork_dispatches_boundary_and_hydrates_parent_title() {
     );
     assert_eq!(started.session.model, "gpt-5.4");
     assert_eq!(started.session.model_provider_id, "openai");
-    assert_eq!(started.session.cwd, config.cwd);
+    assert_eq!(started.session.cwd, config.cwd.clone().into());
     assert_eq!(started.turns, turns);
 }

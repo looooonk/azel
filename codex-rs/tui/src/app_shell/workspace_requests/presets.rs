@@ -45,7 +45,9 @@ impl PresetCommand {
             "delete" => Ok(Self::Delete(parse_slot(rest)?)),
             "load" | "run" => Ok(Self::Load(parse_slot(rest)?)),
             slot if rest.is_empty() => Ok(Self::Load(parse_slot(slot)?)),
-            _ => bail!("usage: /presets [1-9|save <1-9> <prompt>|delete <1-9>]"),
+            _ => {
+                bail!("usage: /presets [1-9|save <1-9> <prompt>|delete <1-9>]");
+            }
         }
     }
 }

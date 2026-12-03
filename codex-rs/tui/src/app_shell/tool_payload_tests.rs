@@ -98,9 +98,9 @@ fn media_content_is_identifiable_without_dumping_embedded_bytes() {
         "Image: [inline image/png attachment]\nAudio: [inline audio/wav attachment]\nResource: resource://document\nDocument content\nResource: resource://archive\nAttachment: application/zip"
     );
     let output = FunctionCallOutputBody::ContentItems(vec![
-        FunctionCallOutputContentItem::InputAudio {
-            audio_url: "data:audio/wav;base64,secret-audio-bytes".into(),
-        },
+        FunctionCallOutputContentItem::inline_audio(
+            "data:audio/wav;base64,secret-audio-bytes".into(),
+        ),
         FunctionCallOutputContentItem::EncryptedContent {
             encrypted_content: "encrypted-payload".into(),
         },

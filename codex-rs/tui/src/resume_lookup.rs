@@ -164,6 +164,8 @@ pub(super) fn latest_session_lookup_params(
     lookup_mode: LatestSessionLookupMode,
 ) -> ThreadListParams {
     ThreadListParams {
+        include_attached_threads: false,
+        included_thread_ids: None,
         current_account_only: true,
         attached_to_thread_id: None,
         excluded_thread_ids: None,

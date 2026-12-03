@@ -162,6 +162,7 @@ requires_openai_auth = true
                 limit: Some(100),
                 include_hidden: Some(true),
                 cursor: None,
+                ..Default::default()
             },
         })
         .await?;
@@ -281,6 +282,7 @@ async fn list_models_returns_all_models_with_large_limit() -> Result<()> {
                 limit: Some(100),
                 cursor: None,
                 include_hidden: None,
+                ..Default::default()
             },
         })
         .await?;
@@ -312,6 +314,7 @@ async fn list_models_includes_hidden_models() -> Result<()> {
                 limit: Some(100),
                 cursor: None,
                 include_hidden: Some(true),
+                ..Default::default()
             },
         })
         .await?;
@@ -332,9 +335,30 @@ async fn list_models_uses_remote_catalog_as_source_of_truth(
     let remote_models = [
         (
             json!("2030-01-01T00:00:00Z"),
-            json!({ "cyber": ["standard", "daybreak_blue"] }),
+            json!({
+                "cyber": ["standard", "daybreak_blue"],
+                "daybreak_availability": "available",
+            }),
         ),
-        (json!(null), json!({ "cyber": ["daybreak_red"] })),
+        (
+            json!(null),
+            json!({
+                "cyber": ["daybreak_red"],
+                "daybreak_availability": "available",
+            }),
+        ),
+        (
+            json!(null),
+            json!({ "cyber": [], "daybreak_availability": "unavailable_for_model" }),
+        ),
+        (
+            json!(null),
+            json!({ "cyber": ["standard"], "daybreak_availability": "future_status" }),
+        ),
+        (
+            json!(null),
+            json!({ "cyber": ["standard"], "daybreak_availability": "enrollment_required" }),
+        ),
         (json!(null), json!({ "cyber": [] })),
         (json!(null), json!(null)),
     ]
@@ -436,6 +460,7 @@ model_catalog_url = "{server_uri}/v1/models"
             limit: Some(100),
             cursor: None,
             include_hidden: None,
+            ..Default::default()
         })
         .await?;
     let response = mcp
@@ -457,9 +482,18 @@ model_catalog_url = "{server_uri}/v1/models"
             .map(|model| model["availableAccessPrograms"].clone())
             .collect::<Vec<_>>(),
         vec![
-            json!({ "cyber": ["standard", "daybreakBlue"] }),
-            json!({ "cyber": ["daybreakRed"] }),
-            json!({ "cyber": [] }),
+            json!({
+                "cyber": ["standard", "daybreakBlue"],
+                "daybreakAvailability": "available",
+            }),
+            json!({
+                "cyber": ["daybreakRed"],
+                "daybreakAvailability": "available",
+            }),
+            json!({ "cyber": [], "daybreakAvailability": "unavailableForModel" }),
+            json!({ "cyber": ["standard"], "daybreakAvailability": "default" }),
+            json!({ "cyber": ["standard"], "daybreakAvailability": "enrollmentRequired" }),
+            json!({ "cyber": [], "daybreakAvailability": "default" }),
             json!(null),
         ]
     );
@@ -571,6 +605,7 @@ async fn list_models_pagination_works() -> Result<()> {
                     limit: Some(1),
                     cursor: cursor.clone(),
                     include_hidden: None,
+                    ..Default::default()
                 },
             })
             .await?;
@@ -608,6 +643,7 @@ async fn list_models_rejects_invalid_cursor() -> Result<()> {
             limit: None,
             cursor: Some("invalid".to_string()),
             include_hidden: None,
+            ..Default::default()
         })
         .await?;
 

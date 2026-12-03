@@ -194,16 +194,9 @@ impl CatalogRequestProcessor {
                     (active_config, active_models_manager)
                 } else {
                     // Temporary catalogs must not replace the active provider's disk cache.
-                    let provider = codex_model_provider::create_model_provider(
-                        config.model_provider.clone(),
-                        Some(self.thread_manager.auth_manager()),
-                    );
-                    let manager =
-                        provider.models_manager_without_cache(config.model_catalog.clone());
-                    manager.set_api_key_model_discovery_enabled(
-                        config
-                            .features
-                            .enabled(codex_features::Feature::ApiKeyModelDiscovery),
+                    let manager = self.thread_manager.temporary_models_manager_for_config(
+                        &config,
+                        &codex_models_manager::manager::ModelCatalogSettings::default(),
                     );
                     (config, manager)
                 }
@@ -223,7 +216,7 @@ impl CatalogRequestProcessor {
                 .check_thread_model_provider(&config)
                 .await
                 .map_err(|err| config_load_error(&err))?;
-            if gateway.resolve_access_token().await.is_err() {
+            if let Err(error) = gateway.resolve_access_token().await {
                 let current = self
                     .config_manager
                     .load_latest_config(/*fallback_cwd*/ None)
@@ -239,9 +232,7 @@ impl CatalogRequestProcessor {
                         "Model provider settings changed. Restart Codex to apply them, then retry fetching the model list",
                     ));
                 }
-                return Err(invalid_request(
-                    "Gateway sign-in required or unavailable. Complete gateway sign-in and retry fetching the model list",
-                ));
+                return Err(invalid_request(error.to_string()));
             }
         }
         self.list_models(params, config, models_manager)
@@ -608,6 +599,14 @@ impl CatalogRequestProcessor {
                         config.config_layer_stack,
                     )
                     .with_plugin_skill_snapshots(plugin_skill_snapshots);
+                    let skills_input = match self
+                        .thread_manager
+                        .environment_manager()
+                        .default_environment_id()
+                    {
+                        Some(environment_id) => skills_input.with_environment_id(environment_id),
+                        None => skills_input,
+                    };
                     let snapshot = skills_request
                         .snapshot_for_cwd(&skills_input, force_reload, fs)
                         .await;

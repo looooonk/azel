@@ -155,6 +155,7 @@ fn astra_async_question_is_visible_while_the_turn_runs() {
     let mut shell = ShellState::snapshot_fixture();
     shell.ingest_completed_item(
         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: Some(vec![codex_app_server_protocol::AsyncUserInputQuestion {
                 title: "Which approach?".to_string(),

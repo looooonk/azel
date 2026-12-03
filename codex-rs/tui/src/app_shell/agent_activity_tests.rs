@@ -324,6 +324,7 @@ fn known_child_message_and_reasoning_updates_upsert_typed_activity() {
     assert!(state.record_child_item(
         "agent-1",
         &ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 

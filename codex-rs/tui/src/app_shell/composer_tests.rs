@@ -335,6 +335,7 @@ fn queued_hydration_deduplicates_a_committed_local_add_by_client_id() {
     assert!(composer.queue_current_message_with_client_id("client-1".to_string()));
 
     composer.replace_queued_submissions(vec![codex_app_server_protocol::QueuedSubmission {
+        responsesapi_client_metadata: None,
         id: "queue-1".to_string(),
         input: vec![codex_app_server_protocol::UserInput::Text {
             text: "committed after response loss".to_string(),
@@ -413,6 +414,7 @@ fn hydrated_queued_messages_with_structured_input_are_read_only() {
     let mut composer = ComposerState::default();
     composer.set_text("ordinary draft");
     composer.replace_queued_submissions(vec![QueuedSubmission {
+        responsesapi_client_metadata: None,
         id: "queue-1".to_string(),
         input: vec![
             UserInput::Text {
@@ -438,6 +440,7 @@ fn hydrated_queued_messages_with_structured_input_are_read_only() {
 #[test]
 fn removing_an_edit_never_selects_a_structured_neighbor() {
     let structured = QueuedSubmission {
+        responsesapi_client_metadata: None,
         id: "queue-structured".to_string(),
         input: vec![UserInput::Image {
             detail: None,
@@ -448,6 +451,7 @@ fn removing_an_edit_never_selects_a_structured_neighbor() {
         client_user_message_id: "client-structured".to_string(),
     };
     let plain = QueuedSubmission {
+        responsesapi_client_metadata: None,
         id: "queue-plain".to_string(),
         input: vec![UserInput::Text {
             text: "plain".to_string(),
@@ -460,6 +464,7 @@ fn removing_an_edit_never_selects_a_structured_neighbor() {
     reordered.replace_queued_submissions(vec![
         plain.clone(),
         QueuedSubmission {
+            responsesapi_client_metadata: None,
             id: "queue-removed".to_string(),
             input: vec![UserInput::Text {
                 text: "removed".to_string(),

@@ -83,9 +83,11 @@ pub(super) async fn authorized_program(
         | (None, CyberAccessProgram::Standard)
         | (Some(Account::AmazonBedrock { .. }), CyberAccessProgram::Standard) => Ok(None),
         (Some(Account::ApiKey { .. }), program) => Ok(Some(program)),
-        _ => bail!(
-            "Daybreak requires the OpenAI provider with ChatGPT sign-in or a supported API key. Use /daybreak off to continue."
-        ),
+        _ => {
+            bail!(
+                "Daybreak requires the OpenAI provider with ChatGPT sign-in or a supported API key. Use /daybreak off to continue."
+            );
+        }
     }
 }
 

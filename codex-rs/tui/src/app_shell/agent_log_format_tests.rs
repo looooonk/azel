@@ -48,6 +48,8 @@ fn forked_agent_thread() -> Thread {
         ThreadId::from_string("01900000-0000-7000-8000-000000000001").expect("valid parent id");
     let thread_id = "01900000-0000-7000-8000-000000000002";
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         model: None,
         reasoning_effort: None,
         environments: None,
@@ -73,7 +75,8 @@ fn forked_agent_thread() -> Thread {
         status: ThreadStatus::NotLoaded,
         path: None,
         cwd: AbsolutePathBuf::from_absolute_path_checked("/workspace/azel")
-            .expect("absolute workspace path"),
+            .expect("absolute workspace path")
+            .into(),
         cli_version: "test".to_string(),
         source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
             parent_thread_id,
@@ -155,6 +158,7 @@ fn forked_agent_thread() -> Thread {
                         status: PatchApplyStatus::Completed,
                     }),
                     ThreadItem::untimed(ThreadItemPayload::McpToolCall {
+                        environment_id: None,
                         mcp_app_ui: None,
                         read_only_hint: None,
 
@@ -217,6 +221,7 @@ fn user_message(id: &str, text: &str) -> ThreadItem {
 
 fn agent_message(id: &str, text: &str) -> ThreadItem {
     ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+        moderation: None,
         delivery: None,
         questions: None,
 

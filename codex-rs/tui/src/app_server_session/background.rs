@@ -216,7 +216,8 @@ pub(super) async fn resume_thread(
         && !project.roots.is_empty()
     {
         params.cwd = Some(config.cwd.display().to_string());
-        params.runtime_workspace_roots = Some(project.roots.into_iter().map(|r| r.path).collect());
+        params.runtime_workspace_roots =
+            Some(project.roots.into_iter().map(|r| r.path.into()).collect());
     }
     params.exclude_turns = thread_params_mode != ThreadParamsMode::Cloud;
     let mut first_request_id = Some(request_id);

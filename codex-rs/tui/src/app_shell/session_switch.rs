@@ -84,10 +84,18 @@ impl ShellState {
         session_config.service_tier = self.service_tier.clone();
         session_config.personality = self.personality;
         session_config.approvals_reviewer = self.approvals_reviewer;
-        session_config.cwd = AbsolutePathBuf::from_absolute_path(PathBuf::from(&self.cwd))
-            .wrap_err("current session cwd is not absolute")?;
-        session_config.workspace_roots = self.runtime_workspace_roots.clone();
-        session_config.workspace_roots_explicit = true;
+        // The client config contains host-native paths. Remote paths travel in the RPC.
+        if !self.resume_cwd_runtime.uses_remote_workspace_or_environment {
+            session_config.cwd = AbsolutePathBuf::from_absolute_path_checked(&self.cwd)
+                .wrap_err("current session cwd is not absolute")?;
+            session_config.workspace_roots = self
+                .runtime_workspace_roots
+                .iter()
+                .cloned()
+                .map(AbsolutePathBuf::try_from)
+                .collect::<Result<_, _>>()?;
+            session_config.workspace_roots_explicit = true;
+        }
         session_config
             .permissions
             .approval_policy

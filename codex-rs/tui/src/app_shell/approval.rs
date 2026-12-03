@@ -262,7 +262,6 @@ impl PendingApproval {
             | ServerRequest::ToolRequestUserInput { .. }
             | ServerRequest::DynamicToolCall { .. }
             | ServerRequest::ChatgptAuthTokensRefresh { .. }
-            | ServerRequest::CurrentTimeRead { .. }
             | ServerRequest::AttestationGenerate { .. }
             | ServerRequest::McpServerElicitationRequest { .. } => Ok(None),
         }

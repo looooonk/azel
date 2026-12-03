@@ -35,7 +35,9 @@ pub(super) fn skill_command(args: &str) -> Result<ExtensionCommand> {
     let enabled = match enabled {
         "on" => true,
         "off" => false,
-        _ => bail!("usage: /skills [name on|off]"),
+        _ => {
+            bail!("usage: /skills [name on|off]");
+        }
     };
     if name.is_empty() {
         bail!("provide a skill name");
@@ -51,7 +53,9 @@ pub(super) fn hook_command(cwd: PathBuf, args: &str) -> Result<ExtensionCommand>
         ["on", key] => ((*key).to_string(), HookChange::Enabled(true)),
         ["off", key] => ((*key).to_string(), HookChange::Enabled(false)),
         ["trust", key, hash] => ((*key).to_string(), HookChange::Trust((*hash).to_string())),
-        _ => bail!("usage: /hooks [on|off <key>|trust <key> <reviewed hash>]"),
+        _ => {
+            bail!("usage: /hooks [on|off <key>|trust <key> <reviewed hash>]");
+        }
     };
     Ok(ExtensionCommand::Hook { cwd, key, change })
 }

@@ -182,6 +182,8 @@ pub(crate) fn stored_thread(
 /// The record of a session that has no transcript yet.
 pub(crate) fn new_thread(id: &str, cwd: AbsolutePathBuf, created_at: i64) -> Thread {
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         id: id.to_string(),
         environments: None,
         extra: None,
@@ -202,7 +204,7 @@ pub(crate) fn new_thread(id: &str, cwd: AbsolutePathBuf, created_at: i64) -> Thr
         recency_at: Some(created_at),
         status: ThreadStatus::NotLoaded,
         path: None,
-        cwd,
+        cwd: cwd.into(),
         cli_version: String::new(),
         originator: Some("azel".to_string()),
         source: SessionSource::Cli,

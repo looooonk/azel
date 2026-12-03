@@ -29,7 +29,11 @@ impl VisualizationState {
             codex_home: shell.codex_home.clone(),
             cwd: shell.cwd.clone(),
             permissions: shell.permission_profile.clone(),
-            additional_roots: shell.runtime_workspace_roots.clone(),
+            additional_roots: shell
+                .runtime_workspace_roots
+                .iter()
+                .filter_map(|root| root.to_inferred_abs_path())
+                .collect(),
             remote: shell
                 .resume_cwd_runtime
                 .uses_remote_workspace_or_environment,

@@ -224,18 +224,23 @@ impl ShellState {
                 if updated.thread_id == self.thread_id.to_string() {
                     self.mark_thread_revert_hydration_stale();
                     let settings = updated.thread_settings;
-                    self.permission_profile =
-                        codex_protocol::models::PermissionProfile::from_legacy_sandbox_policy_for_cwd(
-                            &settings.sandbox_policy.to_core(),
-                            settings.cwd.as_path(),
-                        );
+                    let profile = codex_utils_path_uri::PathUri::try_from(settings.cwd.clone())
+                        .map_err(std::io::Error::other)
+                        .and_then(|cwd| settings.sandbox_policy.permission_profile_for_cwd(&cwd));
+                    match profile {
+                        Ok(profile) => self.permission_profile = profile,
+                        Err(error) => {
+                            self.show_hint(format!("Could not read session permissions: {error}"));
+                            return;
+                        }
+                    }
                     self.active_permission_profile =
                         settings.active_permission_profile.map(Into::into);
                     self.model = settings.model;
                     if std::path::Path::new(&self.cwd) != settings.cwd.as_path() {
                         self.reset_workspace_git_status();
                     }
-                    self.cwd = settings.cwd.to_string_lossy().to_string();
+                    self.cwd = settings.cwd.to_string();
                     self.diff_store.set_display_root(settings.cwd.as_path());
                     self.refresh_open_diff_view();
                     self.mark_workspace_status_refresh_due();
@@ -642,6 +647,7 @@ impl ShellState {
             | ServerNotification::ContextCompacted(_)
             | ServerNotification::TurnModerationMetadata(_)
             | ServerNotification::DeprecationNotice(_)
+            | ServerNotification::ThreadSearchPartial(_)
             | ServerNotification::FuzzyFileSearchSessionUpdated(_)
             | ServerNotification::FuzzyFileSearchSessionCompleted(_)
             | ServerNotification::ThreadRealtimeStarted(_)

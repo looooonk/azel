@@ -444,7 +444,7 @@ async fn execute_inner(
             lines.push("Working directory updated".to_string());
         }
         WorkspaceRequest::ClaudeMcp | WorkspaceRequest::ClaudePlugins => {
-            bail!("this report is for Claude Code sessions")
+            bail!("this report is for Claude Code sessions");
         }
         WorkspaceRequest::Rename(name) => {
             let _: ThreadSetNameResponse = client

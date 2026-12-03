@@ -77,9 +77,11 @@ impl ProviderCommand {
                     fields,
                 })
             }
-            _ => bail!(
-                "usage: /provider [list|use <id> [model]|add <name> <url> [key-environment-variable]|configure <id> field=value ...]"
-            ),
+            _ => {
+                bail!(
+                    "usage: /provider [list|use <id> [model]|add <name> <url> [key-environment-variable]|configure <id> field=value ...]"
+                );
+            }
         }
     }
 }
@@ -196,7 +198,9 @@ pub(super) async fn execute(
                 bail!("provider {id} is not editable in the active user configuration");
             }
             let kind = match provider.settings {
-                ProviderSettings::OpenAi => bail!("use /login to configure OpenAI access"),
+                ProviderSettings::OpenAi => {
+                    bail!("use /login to configure OpenAI access");
+                }
                 ProviderSettings::CustomGateway { .. } => "customGateway",
                 ProviderSettings::Bedrock { .. } => "bedrock",
                 ProviderSettings::Gcp { .. } => "gcp",
@@ -212,7 +216,9 @@ pub(super) async fn execute(
                     "profile" => "profile",
                     "region" => "region",
                     "location" => "location",
-                    _ => bail!("unknown provider field {key}"),
+                    _ => {
+                        bail!("unknown provider field {key}");
+                    }
                 };
                 value[key] = field.map_or(Value::Null, Value::String);
             }

@@ -28,8 +28,9 @@ fn restored_child_settings_follow_native_metadata_and_live_updates() {
     );
 
     let mut settings = codex_app_server_protocol::ThreadSettings {
+        environments: None,
         disabled_plugin_ids: Vec::new(),
-        cwd: test_absolute_path("workspace/review"),
+        cwd: test_absolute_path("workspace/review").into(),
         approval_policy: codex_app_server_protocol::AskForApproval::Never,
         approvals_reviewer: codex_app_server_protocol::ApprovalsReviewer::User,
         sandbox_policy: codex_app_server_protocol::SandboxPolicy::DangerFullAccess,

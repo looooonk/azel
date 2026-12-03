@@ -158,7 +158,7 @@ impl ShellState {
         let plan_explanation = self.plan_explanation.take();
         let plan_steps = std::mem::take(&mut self.plan_steps);
         self.thread_name = thread.name;
-        self.cwd = thread.cwd.to_string_lossy().to_string();
+        self.cwd = thread.cwd.to_string();
         self.reset_reverted_conversation_projection();
         self.turn_outputs = live_turn_outputs;
         self.agent_activity = live_agent_activity;

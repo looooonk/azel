@@ -74,6 +74,7 @@ fn page(position: u64, cursor: Option<&str>) -> ThreadTimelineListResponse {
         data: vec![ThreadTimelineEntry::Realtime {
             position,
             item: ThreadRealtimeItem {
+                observed_at_ms: None,
                 id: position.to_string(),
                 realtime_session_id: "voice".to_string(),
                 content: ThreadRealtimeItemContent::TranscriptSegment {

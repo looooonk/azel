@@ -87,17 +87,17 @@ async fn native_bedrock_requests_retry_credentials_and_require_govcloud_acknowle
         (
             BedrockCredential::Profile("work".to_string()),
             "account/bedrock/setup",
-            json!({"type": "profile", "profile": "work", "region": "us-gov-west-1"}),
+            json!({"type": "profile", "profile": "work", "region": "us-gov-west-1", "providerId": null}),
         ),
         (
             BedrockCredential::Environment,
             "account/bedrock/setup",
-            json!({"type": "environment", "region": "us-gov-west-1"}),
+            json!({"type": "environment", "region": "us-gov-west-1", "providerId": null}),
         ),
         (
             BedrockCredential::ApiKey("test-api-key".to_string()),
             "account/login/start",
-            json!({"type": "amazonBedrock", "apiKey": "test-api-key", "region": "us-gov-west-1"}),
+            json!({"type": "amazonBedrock", "apiKey": "test-api-key", "region": "us-gov-west-1", "providerId": null}),
         ),
         (
             BedrockCredential::AccessKeys {
@@ -106,7 +106,7 @@ async fn native_bedrock_requests_retry_credentials_and_require_govcloud_acknowle
                 session_token: Some("test-token".to_string()),
             },
             "account/login/start",
-            json!({"type": "amazonBedrockAccessKeys", "accessKeyId": "test-access-key", "secretAccessKey": "test-secret", "sessionToken": "test-token", "region": "us-gov-west-1"}),
+            json!({"type": "amazonBedrockAccessKeys", "accessKeyId": "test-access-key", "secretAccessKey": "test-secret", "sessionToken": "test-token", "region": "us-gov-west-1", "providerId": null}),
         ),
     ] {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

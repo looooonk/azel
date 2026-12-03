@@ -89,7 +89,10 @@ pub(super) fn thread_to_agent_log_lines(
             }
             let at = item.completed_at_ms.or(item.started_at_ms);
             while let Some((_, msg)) = mail.next_if(|(time, _)| at.is_some_and(|at| *time <= at)) {
-                append_entry(&mut activity, message_lines(trace, msg, &thread.cwd));
+                append_entry(
+                    &mut activity,
+                    message_lines(trace, msg, thread.cwd.as_path()),
+                );
             }
             append_entry(
                 &mut activity,
@@ -103,7 +106,10 @@ pub(super) fn thread_to_agent_log_lines(
         while let Some((_, msg)) = mail
             .next_if(|(time, _)| next_turn.is_some_and(|t| *time < t) || index + 1 == turns.len())
         {
-            append_entry(&mut activity, message_lines(trace, msg, &thread.cwd));
+            append_entry(
+                &mut activity,
+                message_lines(trace, msg, thread.cwd.as_path()),
+            );
         }
         if let Some(error) = &turn.error {
             append_entry(
@@ -123,7 +129,7 @@ pub(super) fn thread_to_agent_log_lines(
         }
     }
     for (_, msg) in mail {
-        append_entry(&mut lines, message_lines(trace, msg, &thread.cwd));
+        append_entry(&mut lines, message_lines(trace, msg, thread.cwd.as_path()));
     }
     if lines.is_empty() {
         lines.push(Line::from("No activity".fg(palette::muted())).into());
@@ -201,7 +207,7 @@ fn agent_item_lines(
             content,
         } => {
             let text = crate::session_transcript::user_text(id, client_id, content);
-            return themed_prefixed_text("You", &text, palette::cyan(), &thread.cwd);
+            return themed_prefixed_text("You", &text, palette::cyan(), thread.cwd.as_path());
         }
         ThreadItemPayload::CommandExecution {
             command,
@@ -278,7 +284,7 @@ fn agent_item_lines(
             ..
         } => {
             let text = crate::assistant_message::with_questions(text, questions.as_deref());
-            let parsed = parse_assistant_markdown(&text, &thread.cwd);
+            let parsed = parse_assistant_markdown(&text, thread.cwd.as_path());
             let label = match phase {
                 Some(codex_protocol::models::MessagePhase::Commentary) => "Update",
                 Some(codex_protocol::models::MessagePhase::FinalAnswer) => "Final answer",
@@ -288,11 +294,11 @@ fn agent_item_lines(
                 label,
                 &parsed.visible_markdown,
                 palette::purple(),
-                &thread.cwd,
+                thread.cwd.as_path(),
             );
         }
         ThreadItemPayload::Plan { text, .. } => {
-            return themed_prefixed_text("Plan", text, palette::success(), &thread.cwd);
+            return themed_prefixed_text("Plan", text, palette::success(), thread.cwd.as_path());
         }
         ThreadItemPayload::Reasoning {
             summary, content, ..
@@ -313,7 +319,7 @@ fn agent_item_lines(
                 if label.is_empty() { "Reasoning" } else { label },
                 &text,
                 palette::muted(),
-                &thread.cwd,
+                thread.cwd.as_path(),
             );
         }
         ThreadItemPayload::FunctionCallOutput { name, output, .. } => {

@@ -97,9 +97,6 @@ pub(super) enum BackendActionResult {
         request_id: RequestId,
         result: std::io::Result<()>,
     },
-    CurrentTime {
-        result: std::io::Result<()>,
-    },
     Compaction {
         result: Result<()>,
     },
@@ -485,11 +482,6 @@ impl ShellState {
                     err.into(),
                 ),
             },
-            BackendActionResult::CurrentTime { result } => {
-                if let Err(err) = result {
-                    self.report_action_error("failed to report current time", err.into());
-                }
-            }
             BackendActionResult::Compaction { result } => match result {
                 Ok(()) => self.show_hint("context compaction started"),
                 Err(err) => self.report_command_error("failed to start context compaction", err),

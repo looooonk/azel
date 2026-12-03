@@ -92,7 +92,7 @@ pub(super) fn workspace_lines(shell: &ShellState, width: usize) -> Vec<Line<'sta
         {
             workspace_lines.push(Line::from(vec![
                 "  ".dim(),
-                dashboard_value(&root.display().to_string(), width, /*prefix_width*/ 2).dim(),
+                dashboard_value(root.as_str(), width, /*prefix_width*/ 2).dim(),
             ]));
         }
         let hidden = root_count.saturating_sub(WORKSPACE_ROOT_PREVIEW_LIMIT);

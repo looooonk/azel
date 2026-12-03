@@ -200,8 +200,8 @@ pub(crate) async fn run_agents_overview(
             }
             event = app_server.next_event() => {
                 match event {
-                    None => color_eyre::eyre::bail!("app-server disconnected"),
-                    Some(AppServerEvent::Disconnected { message }) => color_eyre::eyre::bail!(message),
+                    None => { color_eyre::eyre::bail!("app-server disconnected"); },
+                    Some(AppServerEvent::Disconnected { message }) => { color_eyre::eyre::bail!(message); },
                     Some(event @ AppServerEvent::ServerRequest(_)) => {
                         deferred.push(event);
                         if deferred.len() >= 256 {
@@ -221,7 +221,7 @@ pub(crate) async fn run_agents_overview(
                             refresh.reset_immediately();
                         }
                     }
-                    Some(AppServerEvent::Lagged { .. }) => refresh.reset_immediately(),
+                    Some(AppServerEvent::Lagged { .. } | AppServerEvent::CloudInventoryChanged(_) | AppServerEvent::ThreadStreamDisconnected(_) | AppServerEvent::ThreadStreamReconnected(_)) => refresh.reset_immediately(),
                 }
             }
             event = events.next() => {
@@ -351,7 +351,7 @@ async fn load_agents(client: impl AgentsReader) -> Result<(Vec<AgentRow>, Option
                 model: thread.model,
                 reasoning_effort: thread.reasoning_effort,
                 preview: thread.preview,
-                cwd: thread.cwd.display().to_string(),
+                cwd: thread.cwd.to_string(),
                 status,
                 updated_at: thread.updated_at,
                 can_accept_input: thread.can_accept_direct_input != Some(false),

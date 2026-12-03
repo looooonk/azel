@@ -52,6 +52,7 @@ fn referenced_threads_are_deduplicated_across_agent_items() {
 fn agent_free_history_has_no_hydration_candidates() {
     let turns = vec![turn(vec![ThreadItem::untimed(
         ThreadItemPayload::AgentMessage {
+            moderation: None,
             delivery: None,
             questions: None,
 
@@ -230,6 +231,7 @@ fn activity_snapshots_bound_turn_items_and_text() {
                 (0..130)
                     .map(|item_index| {
                         ThreadItem::untimed(ThreadItemPayload::AgentMessage {
+                            moderation: None,
                             delivery: None,
                             questions: None,
 
@@ -427,6 +429,8 @@ fn metadata_thread(
     source_parent_id: Option<ThreadId>,
 ) -> Thread {
     Thread {
+        attached_to_thread_id: None,
+        daybreak_program_propagation_enrolled: None,
         model: None,
         reasoning_effort: None,
 
@@ -453,7 +457,8 @@ fn metadata_thread(
         status: ThreadStatus::NotLoaded,
         path: None,
         cwd: AbsolutePathBuf::from_absolute_path_checked("/workspace")
-            .expect("workspace path should be absolute"),
+            .expect("workspace path should be absolute")
+            .into(),
         cli_version: "test".to_string(),
         source: source_parent_id.map_or(SessionSource::Cli, |parent_thread_id| {
             SessionSource::SubAgent(SubAgentSource::ThreadSpawn {

@@ -305,7 +305,9 @@ impl ShellState {
                     reset: match args {
                         "" | "reset" => false,
                         "reset confirm" => true,
-                        _ => bail!("usage: /usage [reset confirm]"),
+                        _ => {
+                            bail!("usage: /usage [reset confirm]");
+                        }
                     },
                 })
             }
@@ -358,7 +360,9 @@ impl ShellState {
                     [] => None,
                     [name, "on"] => Some(((*name).to_string(), true)),
                     [name, "off"] => Some(((*name).to_string(), false)),
-                    _ => bail!("usage: /experimental [feature on|off]"),
+                    _ => {
+                        bail!("usage: /experimental [feature on|off]");
+                    }
                 })
             }
             WorkspaceCommand::Plan => {
@@ -367,7 +371,9 @@ impl ShellState {
                     "" if current == Some(ModeKind::Plan) => ModeKind::Default,
                     "" | "on" => ModeKind::Plan,
                     "off" => ModeKind::Default,
-                    _ => bail!("usage: /plan [on|off]"),
+                    _ => {
+                        bail!("usage: /plan [on|off]");
+                    }
                 };
                 WorkspaceRequest::Plan(CollaborationMode {
                     mode,
@@ -407,7 +413,9 @@ impl ShellState {
             | WorkspaceCommand::Attach
             | WorkspaceCommand::Detach
             | WorkspaceCommand::Recap
-            | WorkspaceCommand::Daybreak => bail!("this command uses local workspace controls"),
+            | WorkspaceCommand::Daybreak => {
+                bail!("this command uses local workspace controls");
+            }
         })
     }
 

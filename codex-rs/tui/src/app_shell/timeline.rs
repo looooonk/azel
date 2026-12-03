@@ -131,7 +131,10 @@ impl ShellState {
                     "Voice conversation failed".to_string(),
                 ),
             },
-            ThreadRealtimeItemContent::BemItemPromoted { .. } => return,
+            ThreadRealtimeItemContent::Frame { .. }
+            | ThreadRealtimeItemContent::TurnInputAccepted { .. }
+            | ThreadRealtimeItemContent::SessionInputSaved { .. }
+            | ThreadRealtimeItemContent::BemItemPromoted { .. } => return,
         };
         self.upsert_line(TranscriptLine::new(kind, text).item_id(format!("realtime:{}", item.id)));
     }

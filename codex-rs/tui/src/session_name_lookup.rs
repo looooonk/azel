@@ -88,6 +88,8 @@ async fn lookup_with_reader(
         let response = tokio::time::timeout_at(
             deadline,
             client.list(ThreadListParams {
+                include_attached_threads: false,
+                included_thread_ids: None,
                 current_account_only: false,
                 attached_to_thread_id: None,
                 excluded_thread_ids: None,

@@ -396,6 +396,7 @@ impl Translator {
         let now = now_ms();
         vec![ServerNotification::ItemCompleted(
             ItemCompletedNotification {
+                content_token_count: None,
                 item: ThreadItem {
                     payload,
                     started_at_ms: None,

@@ -352,6 +352,7 @@ fn mcp_item(call: &ToolCall, progress: Progress<'_>) -> ThreadItemPayload {
         }
     };
     ThreadItemPayload::McpToolCall {
+        environment_id: None,
         id: call.id.clone(),
         server,
         tool,

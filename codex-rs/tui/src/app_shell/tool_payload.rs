@@ -30,9 +30,14 @@ pub(super) fn function_output(output: &FunctionCallOutputBody) -> Option<ToolOut
                         ImageReference::Inline { image_url } => body.media("Image", image_url),
                         ImageReference::File { file_id } => body.reference("Image file", file_id),
                     },
-                    FunctionCallOutputContentItem::InputAudio { audio_url } => {
-                        body.media("Audio", audio_url)
-                    }
+                    FunctionCallOutputContentItem::InputAudio { audio } => match audio {
+                        codex_protocol::models::AudioReference::Inline { audio_url } => {
+                            body.media("Audio", audio_url)
+                        }
+                        codex_protocol::models::AudioReference::File { file_id } => {
+                            body.reference("Audio file", file_id)
+                        }
+                    },
                     FunctionCallOutputContentItem::EncryptedContent { .. } => {
                         body.text("[Encrypted tool content]")
                     }

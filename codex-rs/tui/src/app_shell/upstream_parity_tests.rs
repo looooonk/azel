@@ -533,6 +533,7 @@ fn daybreak_state_survives_session_replacement_and_blocks_unsupported_model_acce
         .into();
     model.model = shell.model.clone();
     model.available_access_programs = Some(codex_protocol::openai_models::ModelAccessPrograms {
+        daybreak_availability: Default::default(),
         cyber: vec![codex_protocol::turn_input::CyberAccessProgram::Standard],
     });
     shell.available_models = vec![model];

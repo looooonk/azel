@@ -477,7 +477,7 @@ struct ShellState {
     approvals_reviewer: codex_protocol::config_types::ApprovalsReviewer,
     permission_profile: codex_protocol::models::PermissionProfile,
     active_permission_profile: Option<codex_protocol::models::ActivePermissionProfile>,
-    runtime_workspace_roots: Vec<codex_utils_absolute_path::AbsolutePathBuf>,
+    runtime_workspace_roots: Vec<codex_utils_path_uri::LegacyAppPathString>,
     reasoning_effort: Option<codex_protocol::openai_models::ReasoningEffort>,
     service_tier: Option<String>,
     collaboration_mode: Option<Box<codex_protocol::config_types::CollaborationMode>>,

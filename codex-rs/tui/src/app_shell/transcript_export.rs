@@ -130,6 +130,9 @@ pub(super) async fn export(
                     }
                     ThreadRealtimeItemContent::RealtimeSessionStarted
                     | ThreadRealtimeItemContent::RealtimeSessionClosed { .. }
+                    | ThreadRealtimeItemContent::Frame { .. }
+                    | ThreadRealtimeItemContent::TurnInputAccepted { .. }
+                    | ThreadRealtimeItemContent::SessionInputSaved { .. }
                     | ThreadRealtimeItemContent::BemItemPromoted { .. } => {}
                 },
                 ThreadTimelineEntry::TurnStarted { .. }

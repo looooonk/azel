@@ -165,6 +165,8 @@ impl SessionListState {
 
     pub(super) fn list_params_with_cursor(&self, cursor: Option<String>) -> ThreadListParams {
         ThreadListParams {
+            include_attached_threads: false,
+            included_thread_ids: None,
             current_account_only: true,
             attached_to_thread_id: None,
             excluded_thread_ids: None,

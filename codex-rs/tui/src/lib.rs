@@ -19,6 +19,7 @@ use app_server_session::AppServerSession;
 use app_server_session::ThreadParamsMode;
 use codex_app_server_client::InProcessAppServerClient;
 pub use codex_app_server_client::RemoteAppServerEndpoint;
+pub use codex_app_server_client::resolve_remote_endpoint;
 use codex_app_server_protocol::ThreadListCwdFilter;
 use codex_app_server_protocol::ThreadSourceKind;
 use codex_config::CloudConfigBundleLoader;

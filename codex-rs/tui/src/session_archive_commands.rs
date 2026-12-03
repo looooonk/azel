@@ -117,6 +117,7 @@ pub async fn run_session_queue_command(
         .request_typed(codex_app_server_protocol::ClientRequest::ThreadQueueAdd {
             request_id: codex_app_server_protocol::RequestId::String(uuid::Uuid::new_v4().to_string()),
             params: codex_app_server_protocol::ThreadQueueAddParams {
+                responsesapi_client_metadata: None,
                 thread_id: resolved.session_id.to_string(),
                 input: vec![codex_app_server_protocol::UserInput::Text {
                     text: message,
