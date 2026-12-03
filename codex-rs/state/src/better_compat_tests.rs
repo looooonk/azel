@@ -123,7 +123,7 @@ async fn imports_pending_input_in_order_once_and_preserves_pauses() -> anyhow::R
             (
                 "z".to_string(),
                 serde_json::to_string(&TurnInput::UserInput {
-                    content: serde_json::from_str(
+                    content: serde_json::from_str::<Vec<UserInput>>(
                         r#"[{"type":"text","text":"first","text_elements":[]}]"#
                     )?,
                     client_id: Some("client-z".to_string()),
@@ -132,7 +132,7 @@ async fn imports_pending_input_in_order_once_and_preserves_pauses() -> anyhow::R
             (
                 "a".to_string(),
                 serde_json::to_string(&TurnInput::UserInput {
-                    content: serde_json::from_str(
+                    content: serde_json::from_str::<Vec<UserInput>>(
                         r#"[{"type":"text","text":"second","text_elements":[]}]"#
                     )?,
                     client_id: Some("client-a".to_string()),

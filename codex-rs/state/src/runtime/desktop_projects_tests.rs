@@ -69,6 +69,7 @@ async fn legacy_chats_page_move_clear_and_respect_migration_checkpoints() -> any
             .await?;
     }
     let filter = |project_id| ThreadFilterOptions {
+        included_thread_ids: None,
         archived_only: false,
         allowed_sources: &[],
         model_providers: None,

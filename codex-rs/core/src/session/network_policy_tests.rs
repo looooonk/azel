@@ -112,7 +112,7 @@ async fn failed_network_rule_write_keeps_native_denial_in_mcp_policy(
         config.permissions.network = controller.cloned();
     })
     .await?;
-    let policy_file = crate::exec_policy::default_policy_path(home.path());
+    let policy_file = home.path().join("azel.exec-policy");
     std::fs::create_dir_all(&policy_file)?;
     for (host, action) in [
         (GRANTED, NetworkPolicyRuleAction::Allow),

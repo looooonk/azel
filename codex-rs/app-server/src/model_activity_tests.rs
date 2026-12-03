@@ -42,6 +42,7 @@ async fn tool_writing_is_counted_once_and_the_wait_starts_after_generation() {
             response_id: "response".into(),
             token_usage: None,
             usage_metadata: None,
+            reasoning_removals: None,
             end_turn: Some(false),
         },
     ];

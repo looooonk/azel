@@ -15,6 +15,8 @@ use codex_config::RequirementsExecPolicy;
 use codex_config::Sourced;
 use codex_config::config_toml::ConfigToml;
 use codex_config::config_toml::ProjectConfig;
+use codex_execpolicy::NetworkRuleProtocol;
+use codex_protocol::approvals::NetworkApprovalProtocol;
 use codex_protocol::config_types::TrustLevel;
 use codex_protocol::config_types::WindowsSandboxLevel;
 use codex_protocol::error::CodexErrKind;
@@ -1812,6 +1814,30 @@ async fn append_execpolicy_amendment_updates_policy_and_file() {
     );
 }
 
+async fn persist_https_rule(
+    manager: &ExecPolicyManager,
+    home: &Path,
+    host: &str,
+    action: NetworkPolicyRuleAction,
+) -> anyhow::Result<()> {
+    manager
+        .apply_network_rule_and_persist(
+            home,
+            host,
+            &NetworkPolicyAmendment {
+                host: host.to_owned(),
+                action,
+            },
+            &NetworkApprovalContext {
+                host: host.to_owned(),
+                protocol: NetworkApprovalProtocol::Https,
+            },
+            /*proxy*/ None,
+            || {},
+        )
+        .await
+}
+
 #[tokio::test]
 async fn saved_approvals_reload_alongside_current_standard_rules() -> anyhow::Result<()> {
     let (home, config) = test_config().await;
@@ -1827,15 +1853,13 @@ async fn saved_approvals_reload_alongside_current_standard_rules() -> anyhow::Re
             &ExecPolicyAmendment::from(vec!["foo".to_string()]),
         )
         .await?;
-    manager
-        .append_network_rule_and_update(
-            home.path(),
-            "example.com",
-            NetworkRuleProtocol::Https,
-            Decision::Allow,
-            /*justification*/ None,
-        )
-        .await?;
+    persist_https_rule(
+        &manager,
+        home.path(),
+        "example.com",
+        NetworkPolicyRuleAction::Allow,
+    )
+    .await?;
 
     let reload = load_exec_policy(stack).await?;
     assert_eq!(reload.get_allowed_prefixes(), vec![vec!["foo"]]);
@@ -1891,22 +1915,14 @@ async fn private_network_denials_survive_stock_grants_at_user_precedence() -> an
     let denied = (vec![], vec![HOST.to_string()]);
     // The compiler applies decisions to the host across protocols. A repeated
     // decision must also take effect after an intervening contradictory one.
-    for decision in [
-        Decision::Allow,
-        Decision::Forbidden,
-        Decision::Allow,
-        Decision::Forbidden,
+    for action in [
+        NetworkPolicyRuleAction::Allow,
+        NetworkPolicyRuleAction::Deny,
+        NetworkPolicyRuleAction::Allow,
+        NetworkPolicyRuleAction::Deny,
     ] {
-        manager
-            .append_network_rule_and_update(
-                home.path(),
-                HOST,
-                NetworkRuleProtocol::Https,
-                decision,
-                /*justification*/ None,
-            )
-            .await?;
-        let expected = if decision == Decision::Allow {
+        persist_https_rule(&manager, home.path(), HOST, action).await?;
+        let expected = if action == NetworkPolicyRuleAction::Allow {
             &allowed
         } else {
             &denied

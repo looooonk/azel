@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use codex_exec_server::EnvironmentManager;
 use codex_skills_extension::ExecutorSkillProvider;
 use codex_skills_extension::SkillProvider;
 use codex_skills_extension::catalog::SkillCatalog;
@@ -16,10 +15,7 @@ use codex_skills_extension::provider::SkillSearchRequest;
 
 pub(super) fn empty_catalog() -> Arc<dyn SkillProvider> {
     Arc::new(EmptyExecutorCatalog(
-        ExecutorSkillProvider::new_with_restriction_product(
-            Arc::new(EnvironmentManager::default_for_tests()),
-            /*restriction_product*/ None,
-        ),
+        ExecutorSkillProvider::new_with_restriction_product(/*restriction_product*/ None),
     ))
 }
 

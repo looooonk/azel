@@ -306,6 +306,8 @@ async fn projects_persist_and_assign_threads() -> Result<()> {
             .request(|request_id| ClientRequest::ThreadList {
                 request_id,
                 params: ThreadListParams {
+                    include_attached_threads: false,
+                    included_thread_ids: None,
                     current_account_only: false,
                     excluded_thread_ids: None,
                     attached_to_thread_id: None,

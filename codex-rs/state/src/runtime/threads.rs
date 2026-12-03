@@ -2734,6 +2734,7 @@ mod tests {
                 },
                 relation,
                 /*limit*/ 2,
+                /*legacy_ids*/ None,
             );
             let plan: Vec<String> = builder
                 .build()

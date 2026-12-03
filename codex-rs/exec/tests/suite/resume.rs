@@ -1086,8 +1086,6 @@ async fn exec_resume_preserves_cli_configuration_overrides() -> anyhow::Result<(
         .arg("--model")
         .arg("gpt-5.1-high")
         .args(["--color", "never"])
-        .arg("-C")
-        .arg(&repo_root)
         .arg(&prompt2)
         .arg("resume")
         .arg("--last")
