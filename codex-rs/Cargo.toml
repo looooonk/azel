@@ -11,6 +11,7 @@ members = [
     "cloud-client",
     "bwrap",
     "build-info",
+    "azel-projects",
     "claude-bridge",
     "claude-code",
     "ansi-escape",
@@ -191,6 +192,7 @@ license = "Apache-2.0"
 # Azel-owned crates
 azel-claude-bridge = { path = "claude-bridge" }
 azel-claude-code = { path = "claude-code" }
+azel-projects = { path = "azel-projects" }
 
 # Internal
 codex-realtime-webrtc = { path = "realtime-webrtc" }

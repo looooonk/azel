@@ -1237,6 +1237,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "azel-projects"
+version = "0.1.0-alpha.2"
+dependencies = [
+ "anyhow",
+ "codex-state",
+ "codex-utils-absolute-path",
+ "dirs",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "backtrace"
 version = "0.3.76"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5366,6 +5381,7 @@ dependencies = [
  "arboard",
  "assert_matches",
  "azel-claude-bridge",
+ "azel-projects",
  "base64 0.22.1",
  "chrono",
  "clap",
