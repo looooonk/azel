@@ -81,7 +81,6 @@ impl ClaudeSide {
     pub(in crate::app_shell) fn start(
         &self,
         config: &Config,
-        project_id: Option<String>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
         let side = self.clone();
         let config = config.clone();
@@ -92,9 +91,6 @@ impl ClaudeSide {
                 .start_thread(config.cwd.clone(), settings.clone())
                 .await?;
             side.remember(&opened.thread.id);
-            if let Some(project_id) = project_id {
-                side.host.set_project(&opened.thread.id, Some(project_id))?;
-            }
             started_thread(config, opened, settings, &side.host).await
         }
     }

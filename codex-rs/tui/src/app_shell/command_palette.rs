@@ -26,6 +26,7 @@ pub(super) enum CommandPaletteAction {
     ResumeThread,
     ForkThread,
     ImportExternalAgentConfig,
+    ImportProjects,
     CompactContext,
 }
 
@@ -336,6 +337,12 @@ impl ShellState {
                 self.session_list.focused = true;
                 self.start_session_list_refresh(app_server);
                 self.show_hint("press f to fork selected session");
+            }
+            CommandPaletteAction::ImportProjects => {
+                self.dashboard_visible = true;
+                self.set_dashboard_route(DashboardRoute::Sessions);
+                self.manage_project(super::project_hub::Action::Import, config, app_server)
+                    .await?;
             }
             CommandPaletteAction::ImportExternalAgentConfig => {
                 self.start_external_agent_import_review(app_server).await?;

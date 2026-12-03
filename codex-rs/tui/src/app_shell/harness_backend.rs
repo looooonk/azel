@@ -204,20 +204,17 @@ impl AppShellBackend for HarnessBackend {
         config: &Config,
         session_start_source: Option<ThreadStartSource>,
         model_provider_override: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> Result<AppServerStartedThread> {
         if model_provider_override == Some(CLAUDE_PROVIDER_ID) {
-            return self
-                .claude
-                .start(config, project.map(|project| project.id.clone()))
-                .await;
+            return self.claude.start(config).await;
         }
         AppShellBackend::start_thread_with_session_start_source(
             &mut self.codex,
             config,
             session_start_source,
             model_provider_override,
-            project,
+            workspace_roots,
         )
         .await
     }
@@ -226,18 +223,15 @@ impl AppShellBackend for HarnessBackend {
         &mut self,
         config: &Config,
         provider: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        let claude = (provider == Some(CLAUDE_PROVIDER_ID)).then(|| {
-            self.claude
-                .start(config, project.map(|project| project.id.clone()))
-        });
+        let claude = (provider == Some(CLAUDE_PROVIDER_ID)).then(|| self.claude.start(config));
         let codex = claude.is_none().then(|| {
             AppShellBackend::start_new_thread_in_background(
                 &mut self.codex,
                 config,
                 provider,
-                project,
+                workspace_roots,
             )
         });
         async move {
@@ -264,15 +258,12 @@ impl AppShellBackend for HarnessBackend {
         &self,
         config: Config,
         thread_id: ThreadId,
-        project: Option<codex_app_server_protocol::Project>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
         let claude_config = config.clone();
         self.route(
             thread_id,
             move |claude| claude.resume(claude_config, thread_id),
-            move |codex| {
-                AppShellBackend::resume_thread_in_background(codex, config, thread_id, project)
-            },
+            move |codex| AppShellBackend::resume_thread_in_background(codex, config, thread_id),
         )
     }
 

@@ -7,6 +7,16 @@ impl ShellState {
         if self.preview.is_some() {
             return;
         }
+        if self.dashboard_visible
+            && self.session_list.focused
+            && self.dashboard_route == super::DashboardRoute::Sessions
+            && let Some(editor) = self.projects.editor.as_mut()
+        {
+            editor
+                .text
+                .push_str(&text.replace("\r\n", "\n").replace('\r', "\n"));
+            return;
+        }
         if self.paste_transcript_find(text) {
             return;
         }

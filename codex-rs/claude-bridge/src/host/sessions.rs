@@ -39,7 +39,7 @@ impl ClaudeHost {
             .filter(|session| session.first_prompt.is_some() || session.custom_title.is_some())
             .filter(|session| store.is_archived(&session.id) == archived)
             .map(|session| {
-                let mut thread = threads::stored_thread(session, &store, &fallback_cwd);
+                let mut thread = threads::stored_thread(session, &fallback_cwd);
                 if let Some(live) = sessions.get(&session.id) {
                     thread.status = live_status(live);
                 }
@@ -271,8 +271,7 @@ impl ClaudeHost {
         })
         .await
         .map_err(|error| std::io::Error::other(error.to_string()))??;
-        let store = lock(&self.inner.store).clone();
-        let mut thread = threads::stored_thread(&session, &store, &fallback_cwd);
+        let mut thread = threads::stored_thread(&session, &fallback_cwd);
         if let Some(live) = &live {
             thread.status = live_status(live);
         }
@@ -318,20 +317,6 @@ impl ClaudeHost {
     /// Fails when Azel's store cannot be written.
     pub fn set_archived(&self, thread_id: &str, archived: bool) -> Result<(), BridgeError> {
         lock(&self.inner.store).set_archived(thread_id, archived)?;
-        Ok(())
-    }
-
-    /// Moves a session into a project, or out of every project.
-    ///
-    /// # Errors
-    ///
-    /// Fails when Azel's store cannot be written.
-    pub fn set_project(
-        &self,
-        thread_id: &str,
-        project_id: Option<String>,
-    ) -> Result<(), BridgeError> {
-        lock(&self.inner.store).set_project(thread_id, project_id)?;
         Ok(())
     }
 

@@ -3,8 +3,8 @@ use super::super::project_hub::Group;
 use super::super::project_hub::HubView;
 use super::super::sessions::SessionListHit;
 use super::*;
-use codex_app_server_protocol::Project;
-use codex_app_server_protocol::ProjectRoot;
+use azel_projects::Project;
+use azel_projects::ProjectId;
 use pretty_assertions::assert_eq;
 
 fn project_shell() -> (ShellState, ThreadId) {
@@ -23,19 +23,19 @@ fn project_shell() -> (ShellState, ThreadId) {
         ),
     ]);
     shell.projects.groups.push(Group {
+        unavailable: Vec::new(),
         project: Project {
-            id: "research".into(),
+            id: ProjectId("research".into()),
             name: "Research".into(),
-            roots: vec![
-                ProjectRoot { path: root },
-                ProjectRoot {
-                    path: test_absolute_path("datasets"),
-                },
-            ],
+            roots: [(
+                "local".into(),
+                vec![
+                    root.to_path_buf(),
+                    test_absolute_path("datasets").to_path_buf(),
+                ],
+            )]
+            .into(),
             metadata: [("appearance.color".into(), "purple".into())].into(),
-            created_at: 0,
-            updated_at: 0,
-            recency_at: None,
         },
         chats: vec![Chat::from_thread(old).unwrap()],
         next: Some("next".into()),
@@ -173,7 +173,7 @@ async fn project_details_and_move_menu_share_pointer_and_keyboard_rows() {
         .handle_mouse_click(area, Position::new(x, y), &config, &mut backend)
         .await
         .unwrap();
-    assert!(matches!(shell.projects.view,HubView::Move(id) if id == thread));
+    assert!(matches!(shell.projects.view,HubView::Move(chat) if chat.id == thread));
     insta::assert_snapshot!("sessions_move_chat", render_shell(&shell, area));
     assert!(backend.calls().is_empty());
 }
@@ -236,10 +236,11 @@ async fn keyboard_navigation_keeps_recent_chats_visible_below_expanded_projects(
     let template = shell.projects.groups[0].project.clone();
     for index in 1..12 {
         let mut project = template.clone();
-        project.id = format!("project-{index}");
+        project.id = ProjectId(format!("project-{index}"));
         project.name = format!("Project {index}");
-        shell.projects.expanded.insert(project.id.clone());
+        shell.projects.expanded.insert(project.id.0.clone());
         shell.projects.groups.push(Group {
+            unavailable: Vec::new(),
             project,
             chats: Vec::new(),
             next: None,
@@ -275,7 +276,7 @@ fn wheel_over_project_chats_scrolls_the_dashboard_without_requesting_a_page() {
                 external_writer: false,
                 id: ThreadId::default(),
                 title: format!("Experiment {index}"),
-                cwd: group.project.roots[0].path.to_path_buf(),
+                cwd: group.project.roots["local"][0].clone(),
                 harness: crate::harness::Harness::Codex,
             });
         }
@@ -580,5 +581,55 @@ fn importing_desktop_reasoning_keeps_the_user_prompt_and_answer() {
             TranscriptKind::Assistant,
             TranscriptKind::Separator
         ]
+    );
+}
+
+#[tokio::test]
+async fn creating_a_project_from_a_chat_uses_the_selected_harness() {
+    use super::super::project_hub::Action;
+    use super::super::project_hub::ProjectChat;
+    use super::super::project_library::Library;
+    use crate::harness::Harness;
+    let home = tempfile::tempdir().unwrap();
+    let db = azel_projects::Catalog::open(home.path()).await.unwrap();
+    let (mut shell, _) = project_shell();
+    let config = test_config().await;
+    let mut backend = RecordingBackend::default();
+    shell.projects.library = Some(Library {
+        db: db.clone(),
+        codex: Some("codex".into()),
+        codex_host: Some("local".into()),
+        claude: "claude".into(),
+        legacy_file: home.path().join("legacy.json"),
+    });
+    let chat = ProjectChat {
+        id: shell.thread_id,
+        harness: Harness::ClaudeCode,
+    };
+    let codex_project = db
+        .create("Codex", Some(("codex", &chat.id.to_string())))
+        .await
+        .unwrap();
+    shell
+        .activate_project(Action::Create(Some(chat)), &config, &mut backend)
+        .await;
+    for code in [KeyCode::Char('q'), KeyCode::Enter] {
+        shell
+            .handle_project_key(
+                KeyEvent::new(code, KeyModifiers::NONE),
+                &config,
+                &mut backend,
+            )
+            .await;
+    }
+    let projects = db.projects().await.unwrap();
+    assert_eq!(projects[1].name, "q");
+    assert_eq!(
+        db.membership("codex", &chat.id.to_string()).await.unwrap(),
+        Some(codex_project)
+    );
+    assert_eq!(
+        db.membership("claude", &chat.id.to_string()).await.unwrap(),
+        Some(projects[1].id.clone())
     );
 }

@@ -428,6 +428,8 @@ impl ShellState {
                 return;
             }
         };
+        self.inherit_started_project(self.thread_id, &started.session)
+            .await;
         let source_thread_id = self.thread_id;
         let source_queued_count = self.composer.queued_count();
         let composer = self.composer.clone_without_queue();

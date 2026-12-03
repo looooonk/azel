@@ -87,14 +87,14 @@ pub(super) trait AppShellBackend {
         config: &Config,
         session_start_source: Option<ThreadStartSource>,
         model_provider_override: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send;
 
     fn start_new_thread_in_background(
         &mut self,
         config: &Config,
         provider: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send + 'static;
 
     fn resume_thread(
@@ -107,7 +107,6 @@ pub(super) trait AppShellBackend {
         &self,
         config: Config,
         thread_id: ThreadId,
-        project: Option<codex_app_server_protocol::Project>,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send + 'static;
 
     fn fork_side_thread_in_background(

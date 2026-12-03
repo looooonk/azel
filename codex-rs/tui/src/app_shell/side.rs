@@ -88,6 +88,7 @@ impl ShellState {
         }
         let mut child = self.new_conversation(started.session);
         std::mem::swap(&mut child.graphics, &mut self.graphics);
+        std::mem::swap(&mut child.projects, &mut self.projects);
         std::mem::swap(
             &mut child.background_sessions,
             &mut self.background_sessions,
@@ -148,6 +149,7 @@ impl ShellState {
         )]
         let mut parent = self.side_parent.take().expect("side parent exists");
         std::mem::swap(&mut parent.graphics, &mut self.graphics);
+        std::mem::swap(&mut parent.projects, &mut self.projects);
         std::mem::swap(
             &mut parent.background_sessions,
             &mut self.background_sessions,

@@ -16681,7 +16681,7 @@ impl backend::AppShellBackend for RecordingBackend {
         config: &Config,
         session_start_source: Option<ThreadStartSource>,
         model_provider_override: Option<&str>,
-        _project: Option<&codex_app_server_protocol::Project>,
+        _workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> color_eyre::Result<crate::app_server_session::AppServerStartedThread> {
         self.push(RecordedBackendCall::Start(session_start_source));
         self.start_provider_overrides
@@ -16707,21 +16707,21 @@ impl backend::AppShellBackend for RecordingBackend {
         &mut self,
         config: &Config,
         provider: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl std::future::Future<Output = Result<crate::app_server_session::AppServerStartedThread>>
     + Send
     + 'static {
         let mut backend = self.clone();
         let config = config.clone();
         let provider = provider.map(str::to_owned);
-        let project = project.cloned();
+        let workspace_roots = workspace_roots.map(<[_]>::to_vec);
         async move {
             backend
                 .start_thread_with_session_start_source(
                     &config,
                     Some(ThreadStartSource::Clear),
                     provider.as_deref(),
-                    project.as_ref(),
+                    workspace_roots.as_deref(),
                 )
                 .await
         }
@@ -16745,7 +16745,6 @@ impl backend::AppShellBackend for RecordingBackend {
         &self,
         config: Config,
         thread_id: codex_protocol::ThreadId,
-        _project: Option<codex_app_server_protocol::Project>,
     ) -> impl std::future::Future<
         Output = color_eyre::Result<crate::app_server_session::AppServerStartedThread>,
     > + Send

@@ -102,6 +102,11 @@ pub(crate) async fn run(
     );
     let mut writer_wait = app_server.writer_handoff.subscribe();
     // From here on, sessions may run on Codex or Claude Code.
+    let project_library = super::project_library::Library::open(&app_server, &config).await;
+    let fork_parent = match &session_selection {
+        SessionSelection::Fork(target) => Some(target.thread_id),
+        _ => None,
+    };
     let mut app_server = super::harness_backend::HarnessBackend::new(app_server, &config);
     let mut tui_events = tui.event_stream();
     let start_result = {
@@ -171,6 +176,19 @@ pub(crate) async fn run(
         },
         resume_cwd_runtime,
     );
+    match project_library {
+        Ok(library) => shell.projects.library = Some(library),
+        Err(err) => {
+            shell.projects.load_error = Some(format!("Project catalog unavailable · {err}"))
+        }
+    }
+    if let Some(parent) = fork_parent
+        && !shell.ephemeral
+    {
+        shell
+            .inherit_project(parent, shell.thread_id, shell.harness())
+            .await;
+    }
     if !restoring_session {
         shell.show_new_session(None);
     }
@@ -265,6 +283,8 @@ pub(crate) async fn run(
             WORKSPACE_STATUS_POLL_INTERVAL,
         );
         workspace_status_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut project_poll = tokio::time::interval(Duration::from_secs(8));
+        project_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut status_spinner = tokio::time::interval(STATUS_SPINNER_FRAME_INTERVAL);
         status_spinner.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut animation_refresh = tokio::time::interval(Duration::from_millis(/*millis*/ 40));
@@ -559,6 +579,9 @@ pub(crate) async fn run(
                     if changed {
                         tui.frame_requester().schedule_frame();
                     }
+                }
+                _ = project_poll.tick(), if shell.dashboard_visible && shell.dashboard_route == super::DashboardRoute::Sessions && shell.projects.task.is_none() => {
+                    shell.refresh_projects(&app_server);
                 }
                 _ = rate_limits_refresh.tick() => {
                     for session in shell.hidden_sessions_mut() {

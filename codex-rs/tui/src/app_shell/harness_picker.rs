@@ -28,7 +28,7 @@ pub(super) struct HarnessSwitch {
     /// Picked from the menu; applied where the config is at hand.
     pub(super) picked: Option<Harness>,
     /// The empty session being replaced, and the draft typed into it.
-    replacing: Option<(ThreadId, String)>,
+    pub(super) replacing: Option<(ThreadId, String)>,
 }
 
 impl ShellState {
@@ -89,16 +89,49 @@ impl ShellState {
             Harness::Codex => (config.model_provider_id.clone(), config.model.clone()),
             Harness::ClaudeCode => (CLAUDE_PROVIDER_ID.to_string(), None),
         };
+        let mut project = None;
+        if let Some(lib) = &self.projects.library
+            && let Ok(source) = lib.source(self.harness())
+            && let Some(id) = lib
+                .db
+                .membership(source, &self.thread_id.to_string())
+                .await
+                .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?
+        {
+            project = lib
+                .db
+                .projects()
+                .await
+                .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?
+                .into_iter()
+                .find(|p| p.id == id);
+            // Switching a draft preserves its workspace unless the target runs on another host.
+            if lib.host(harness).ok() == lib.host(self.harness()).ok()
+                && let Some(p) = &mut project
+            {
+                p.roots.clear();
+            }
+        }
+        if self.block_concurrent_switch() {
+            return Ok(());
+        }
         self.next_model_provider = Some(provider);
         self.next_provider_model = model;
-        let project = self
-            .session_list
-            .project_for_thread(self.thread_id)
-            .and_then(|id| self.projects.group(id))
-            .map(|group| group.project.clone());
         self.harness_switch.replacing = Some((self.thread_id, self.composer.submission_text()));
-        self.new_session_in(config, app_server, project.as_ref())
-            .await
+        let started = self
+            .new_session_in(config, app_server, project.as_ref())
+            .await;
+        if started.is_err() {
+            self.cancel_harness_replacement();
+        }
+        started
+    }
+
+    pub(super) fn cancel_harness_replacement(&mut self) {
+        if self.harness_switch.replacing.take().is_some() {
+            self.next_model_provider = None;
+            self.next_provider_model = None;
+        }
     }
 
     /// Takes the session a harness switch is replacing, before the new

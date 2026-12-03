@@ -1,5 +1,5 @@
 //! Presents stored Claude Code sessions as Codex threads, and keeps the
-//! display data Azel adds to them (archive state and project) in Azel's own
+//! display data Azel adds to them (archive state and defaults) in Azel's own
 //! store, never in `~/.claude`.
 
 use azel_claude_code::StoredSession;
@@ -28,6 +28,7 @@ pub(crate) struct LocalStore {
     #[serde(default)]
     archived: BTreeSet<String>,
     #[serde(default)]
+    // Kept in its original format for a deferred one-time project import.
     projects: BTreeMap<String, String>,
     /// Settings new sessions start with: the last ones the user chose.
     #[serde(default)]
@@ -59,10 +60,6 @@ impl LocalStore {
         self.archived.contains(id)
     }
 
-    pub(crate) fn project(&self, id: &str) -> Option<&str> {
-        self.projects.get(id).map(String::as_str)
-    }
-
     pub(crate) fn defaults(&self) -> &crate::ThreadSettings {
         &self.defaults
     }
@@ -73,76 +70,65 @@ impl LocalStore {
     ///
     /// Fails when the store cannot be written.
     pub(crate) fn set_defaults(&mut self, defaults: crate::ThreadSettings) -> io::Result<()> {
-        if self.defaults == defaults {
-            return Ok(());
-        }
-        self.defaults = defaults;
-        self.save()
+        self.edit(|store| store.defaults = defaults)
     }
 
-    /// Records whether a session is archived.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store cannot be written.
     pub(crate) fn set_archived(&mut self, id: &str, archived: bool) -> io::Result<()> {
-        if archived {
-            self.archived.insert(id.to_string());
-        } else {
-            self.archived.remove(id);
-        }
-        self.save()
+        self.edit(|store| {
+            if archived {
+                store.archived.insert(id.to_owned());
+            } else {
+                store.archived.remove(id);
+            }
+        })
     }
 
-    /// Records the project a session belongs to.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store cannot be written.
-    pub(crate) fn set_project(&mut self, id: &str, project: Option<String>) -> io::Result<()> {
-        match project {
-            Some(project) => self.projects.insert(id.to_string(), project),
-            None => self.projects.remove(id),
-        };
-        self.save()
-    }
-
-    /// Forgets a deleted session.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store cannot be written.
     pub(crate) fn forget(&mut self, id: &str) -> io::Result<()> {
-        let archived = self.archived.remove(id);
-        let project = self.projects.remove(id).is_some();
-        if archived || project {
-            self.save()
-        } else {
-            Ok(())
-        }
+        self.edit(|store| {
+            store.archived.remove(id);
+            store.projects.remove(id);
+        })
     }
 
-    fn save(&self) -> io::Result<()> {
-        let Some(path) = &self.path else {
+    // Read under the writer lock so an archive/default edit cannot replace a newer
+    // legacy project mapping with an old in-memory copy. Fail closed on malformed data.
+    fn edit(&mut self, update: impl FnOnce(&mut Self)) -> io::Result<()> {
+        let Some(path) = self.path.clone() else {
+            update(self);
             return Ok(());
         };
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        // Write then rename, so a crash never leaves a truncated store.
-        let staging = path.with_extension("json.tmp");
-        std::fs::write(&staging, bytes)?;
-        std::fs::rename(staging, path)
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("json.lock"))?;
+        lock.lock()?;
+        let mut latest: Self = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Self::default(),
+            Err(err) => return Err(err),
+        };
+        latest.path = Some(path.clone());
+        let previous = latest.clone();
+        update(&mut latest);
+        if latest != previous {
+            let staging = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+            std::fs::write(&staging, serde_json::to_vec_pretty(&latest)?)?;
+            if let Err(err) = std::fs::rename(&staging, &path) {
+                let _ = std::fs::remove_file(staging);
+                return Err(err);
+            }
+        }
+        *self = latest;
+        Ok(())
     }
 }
 
 /// Builds the thread record for a stored session.
-pub(crate) fn stored_thread(
-    session: &StoredSession,
-    store: &LocalStore,
-    fallback_cwd: &AbsolutePathBuf,
-) -> Thread {
+pub(crate) fn stored_thread(session: &StoredSession, fallback_cwd: &AbsolutePathBuf) -> Thread {
     let cwd = session
         .cwd
         .as_deref()
@@ -175,7 +161,6 @@ pub(crate) fn stored_thread(
         branch: Some(branch),
         origin_url: None,
     });
-    thread.project_id = store.project(&session.id).map(str::to_string);
     thread
 }
 

@@ -159,7 +159,6 @@ impl SessionRow {
         thread_id: ThreadId,
         title: String,
         cwd: PathBuf,
-        project_id: Option<String>,
         harness: Harness,
     ) -> Self {
         Self {
@@ -167,7 +166,6 @@ impl SessionRow {
             title,
             preview: String::new(),
             cwd,
-            project_id,
             external_writer: false,
             harness,
         }
@@ -192,7 +190,6 @@ impl SessionRow {
             title,
             preview,
             cwd: thread.cwd.to_path_buf(),
-            project_id: thread.project_id,
             external_writer: thread.extra.is_some_and(|extra| extra.external_writer),
             harness: Harness::of_provider(&thread.model_provider),
         })

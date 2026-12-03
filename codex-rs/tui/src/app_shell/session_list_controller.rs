@@ -348,6 +348,8 @@ impl ShellState {
         )?;
         self.finish_subscription_cleanup().await;
         let started = app_server.fork_thread(session_config, thread_id).await?;
+        self.inherit_started_project(thread_id, &started.session)
+            .await;
         self.complete_session_switch(started, app_server).await;
         Ok(())
     }
@@ -446,7 +448,6 @@ impl ShellState {
                 self.thread_id,
                 title.clone(),
                 cwd.clone(),
-                project_id.clone(),
                 self.harness(),
             )));
         self.projects.new_chat = project_id.map(|id| {

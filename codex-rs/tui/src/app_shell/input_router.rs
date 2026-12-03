@@ -123,6 +123,14 @@ impl ShellState {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return Ok(false);
         }
+        if self.dashboard_visible
+            && self.session_list.focused
+            && self.dashboard_route == DashboardRoute::Sessions
+            && self.projects.editor.is_some()
+        {
+            self.handle_project_editor(key, config, app_server).await;
+            return Ok(false);
+        }
         self.input_hint = None;
         let contexts = self.keybinding_contexts();
         let fixed_exit = key_hint::ctrl(KeyCode::Char('c')).is_press(key)

@@ -1,99 +1,137 @@
-use std::collections::HashMap;
-
 use super::backend::app_shell_request_id;
 use super::project_hub::Chat;
 use super::project_hub::Group;
 use super::project_hub::PAGE_SIZE;
+use super::project_library::Library;
 use codex_app_server_client::AppServerRequestHandle;
 use codex_app_server_protocol::ClientRequest;
-use codex_app_server_protocol::ProjectListParams;
-use codex_app_server_protocol::ProjectListResponse;
+use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
 use color_eyre::Result;
+use color_eyre::eyre::ensure;
+use std::collections::HashMap;
+use std::collections::HashSet;
 
-/// Claude Code sessions to list beside Codex chats in their projects.
 pub(super) struct ClaudeChats {
     pub(super) host: azel_claude_bridge::ClaudeHost,
     pub(super) fallback_cwd: codex_utils_absolute_path::AbsolutePathBuf,
 }
 
-pub(super) async fn load(
-    handle: AppServerRequestHandle,
-    params: ThreadListParams,
-    mut pages: HashMap<String, Vec<Option<String>>>,
-    claude: Option<ClaudeChats>,
-) -> Result<Vec<Group>> {
-    let claude_threads = match &claude {
-        Some(claude) => claude
-            .host
-            .list_threads(
-                /*archived*/ false,
-                /*search*/ None,
-                claude.fallback_cwd.clone(),
-            )
-            .await
-            .unwrap_or_default(),
-        None => Vec::new(),
-    };
-    let mut projects = Vec::new();
-    let mut cursor = None;
+/// Follow server cursors with the same account/visibility filters on every page.
+pub(super) async fn codex_threads(
+    handle: &AppServerRequestHandle,
+    mut params: ThreadListParams,
+) -> Result<Vec<Thread>> {
+    let mut result = Vec::new();
+    let mut cursors = HashSet::new();
     loop {
-        let page: ProjectListResponse = handle
-            .request_typed(ClientRequest::ProjectList {
-                request_id: app_shell_request_id("projects"),
-                params: ProjectListParams {
-                    cursor: cursor.clone(),
-                    limit: Some(100),
-                    sort_key: None,
-                    sort_direction: None,
-                },
-            })
-            .await?;
-        projects.extend(page.data);
-        if page.next_cursor.is_none() {
-            break;
-        }
-        color_eyre::eyre::ensure!(
-            page.next_cursor != cursor,
-            "project listing cursor repeated"
-        );
-        cursor = page.next_cursor;
-    }
-    let mut groups = Vec::with_capacity(projects.len());
-    for project in projects {
-        let stack = pages.remove(&project.id).unwrap_or_else(|| vec![None]);
-        let mut params = params.clone();
-        params.cursor = stack.last().cloned().flatten();
-        params.limit = Some(PAGE_SIZE);
-        params.project_id = Some(Some(project.id.clone()));
-        params.archived = Some(false);
-        params.search_term = None;
-        params.use_state_db_only = true;
         let page: ThreadListResponse = handle
             .request_typed(ClientRequest::ThreadList {
                 request_id: app_shell_request_id("project-chats"),
-                params,
+                params: params.clone(),
             })
             .await?;
-        let mut threads = page.data;
-        // Claude Code sessions all list on a project's first page.
-        if stack.len() <= 1 {
-            threads.extend(
-                claude_threads
-                    .iter()
-                    .filter(|thread| thread.project_id.as_deref() == Some(project.id.as_str()))
-                    .cloned(),
-            );
-            threads.sort_by_key(|thread| {
-                std::cmp::Reverse(thread.recency_at.unwrap_or(thread.updated_at))
-            });
+        result.extend(page.data);
+        let Some(next) = page.next_cursor else { break };
+        ensure!(cursors.insert(next.clone()), "repeated session cursor");
+        params.cursor = Some(next);
+    }
+    Ok(result)
+}
+
+pub(super) async fn load(
+    lib: Library,
+    handle: Option<AppServerRequestHandle>,
+    mut params: ThreadListParams,
+    mut pages: HashMap<String, Vec<Option<String>>>,
+    claude: Option<ClaudeChats>,
+    expanded: HashSet<String>,
+) -> Result<Vec<Group>> {
+    let projects = lib
+        .db
+        .projects()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
+    params.search_term = None;
+    params.archived = Some(false);
+    params.project_id = None;
+    params.use_state_db_only = true;
+    params.limit = Some(100);
+    let mut claude_sessions = HashMap::new();
+    let mut claude_error = None;
+    let mut claude = claude;
+    let mut groups = Vec::new();
+    for project in projects {
+        let mut stack = pages.remove(&project.id.0).unwrap_or_else(|| vec![None]);
+        let mut threads = Vec::new();
+        let mut unavailable = Vec::new();
+        if expanded.contains(&project.id.0) {
+            let ids = lib
+                .db
+                .members(&project.id, &lib.claude)
+                .await
+                .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
+            if !ids.is_empty()
+                && let Some(claude) = claude.take()
+            {
+                match claude
+                    .host
+                    .list_threads(false, None, claude.fallback_cwd)
+                    .await
+                {
+                    Ok(rows) => claude_sessions.extend(rows.into_iter().map(|t| (t.id.clone(), t))),
+                    Err(err) => claude_error = Some(format!("Claude sessions unavailable · {err}")),
+                }
+            }
+            if !ids.is_empty()
+                && let Some(error) = &claude_error
+            {
+                unavailable.push(error.clone());
+            }
+            threads.extend(ids.iter().filter_map(|id| claude_sessions.get(id).cloned()));
+            if let (Some(handle), Some(source)) = (&handle, &lib.codex) {
+                let members = lib
+                    .db
+                    .members(&project.id, source)
+                    .await
+                    .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
+                for ids in members.chunks(100) {
+                    params.included_thread_ids = Some(ids.to_vec());
+                    match codex_threads(handle, params.clone()).await {
+                        // Older daemons can ignore an unknown include filter. Only local members are eligible.
+                        Ok(batch) => {
+                            threads.extend(batch.into_iter().filter(|t| ids.contains(&t.id)))
+                        }
+                        Err(err) => {
+                            unavailable.push(format!("Codex sessions unavailable · {err}"));
+                            break;
+                        }
+                    }
+                }
+            }
         }
+        threads.sort_by(|a, b| {
+            b.recency_at
+                .unwrap_or(b.updated_at)
+                .cmp(&a.recency_at.unwrap_or(a.updated_at))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let limit = PAGE_SIZE as usize;
+        stack.truncate(threads.len().div_ceil(limit).max(1));
+        let start = stack.len().saturating_sub(1) * limit;
+        let next = (threads.len() > start + limit).then(|| (start + limit).to_string());
         groups.push(Group {
             project,
-            chats: threads.into_iter().filter_map(Chat::from_thread).collect(),
-            next: page.next_cursor,
+            chats: threads
+                .into_iter()
+                .skip(start)
+                .take(limit)
+                .filter_map(Chat::from_thread)
+                .collect(),
+            next,
             pages: stack,
+            unavailable,
         });
     }
     Ok(groups)

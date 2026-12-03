@@ -377,7 +377,8 @@ impl ShellState {
     }
 
     pub(super) fn has_pending_session_hydration(&self) -> bool {
-        self.projects.task.is_some()
+        self.projects.preview_task.is_some()
+            || self.projects.task.is_some()
             || self.session_hydration.goal_task.is_some()
             || self.session_hydration.workspace_task.is_some()
             || self.session_hydration.catalog.session_list_task.is_some()

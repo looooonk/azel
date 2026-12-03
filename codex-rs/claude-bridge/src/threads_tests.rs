@@ -9,13 +9,10 @@ fn cwd() -> AbsolutePathBuf {
 fn the_store_keeps_archive_state_projects_and_defaults() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("azel").join("claude-sessions.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, r#"{"projects":{"s1":"p1"}}"#).unwrap();
     let mut store = LocalStore::load(path.clone());
-    store
-        .set_archived("s1", /*archived*/ true)
-        .expect("archive");
-    store
-        .set_project("s1", Some("p1".to_string()))
-        .expect("project");
+    store.set_archived("s1", true).unwrap();
     let defaults = crate::ThreadSettings {
         model: Some("haiku".to_string()),
         effort: Some("low".to_string()),
@@ -28,7 +25,7 @@ fn the_store_keeps_archive_state_projects_and_defaults() {
     assert_eq!(
         (
             reloaded.is_archived("s1"),
-            reloaded.project("s1"),
+            reloaded.projects.get("s1").map(String::as_str),
             reloaded.defaults().clone()
         ),
         (true, Some("p1"), defaults)
@@ -36,7 +33,10 @@ fn the_store_keeps_archive_state_projects_and_defaults() {
     let mut reloaded = reloaded;
     reloaded.forget("s1").expect("forget");
     assert_eq!(
-        (reloaded.is_archived("s1"), reloaded.project("s1")),
+        (
+            reloaded.is_archived("s1"),
+            reloaded.projects.get("s1").map(String::as_str)
+        ),
         (false, None)
     );
 }

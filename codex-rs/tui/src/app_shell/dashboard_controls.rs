@@ -160,12 +160,21 @@ impl ShellState {
     }
 
     pub(super) fn command_palette_entries(&self) -> Vec<CommandPaletteEntry> {
-        command_palette_entries(CommandPaletteContext {
+        let mut entries = command_palette_entries(CommandPaletteContext {
             active_turn: self.active_turn_id.is_some(),
             can_copy_transcript: self.transcript_copy_text().is_some(),
             has_transcript: !self.transcript.is_empty(),
             harness_locked: self.harness_locked(),
-        })
+        });
+        if self.projects.library.is_some() {
+            entries.push(CommandPaletteEntry {
+                action: super::command_palette::CommandPaletteAction::ImportProjects,
+                title: "Import existing projects",
+                detail: "Preview the projects and chat assignments to copy into Azel",
+                enabled: true,
+            });
+        }
+        entries
     }
 
     pub(super) fn confirm_exit(&mut self) -> bool {

@@ -87,14 +87,14 @@ impl AppShellBackend for AppServerSession {
         config: &Config,
         session_start_source: Option<ThreadStartSource>,
         model_provider_override: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> Result<AppServerStartedThread> {
         AppServerSession::start_thread_with_session_start_source(
             self,
             config,
             session_start_source,
             model_provider_override,
-            project,
+            workspace_roots,
         )
         .await
     }
@@ -103,14 +103,14 @@ impl AppShellBackend for AppServerSession {
         &mut self,
         config: &Config,
         provider: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send + 'static {
         self.start_prepared_thread(
             config,
             config.clone(),
             Some(ThreadStartSource::Clear),
             provider,
-            project,
+            workspace_roots,
         )
     }
 
@@ -126,9 +126,8 @@ impl AppShellBackend for AppServerSession {
         &self,
         config: Config,
         thread_id: ThreadId,
-        project: Option<codex_app_server_protocol::Project>,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        AppServerSession::resume_thread_in_background(self, config, thread_id, project)
+        AppServerSession::resume_thread_in_background(self, config, thread_id)
     }
 
     fn fork_side_thread_in_background(

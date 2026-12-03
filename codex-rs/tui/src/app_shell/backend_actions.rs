@@ -128,12 +128,6 @@ pub(super) enum BackendActionResult {
         project_id: Option<String>,
         result: Result<AppServerStartedThread>,
     },
-    SessionProject {
-        thread_id: ThreadId,
-        cwd: Option<std::path::PathBuf>,
-        config: Box<crate::legacy_core::config::Config>,
-        result: Result<codex_app_server_protocol::Project>,
-    },
     SessionResume {
         thread_id: ThreadId,
         result: Result<AppServerStartedThread>,
@@ -371,7 +365,13 @@ impl ShellState {
                 parent_id,
                 question,
                 result,
-            } => self.complete_side_fork(app_server, parent_id, question, result),
+            } => {
+                if let Ok(child) = &result {
+                    self.inherit_started_project(parent_id, &child.session)
+                        .await;
+                }
+                self.complete_side_fork(app_server, parent_id, question, result);
+            }
             BackendActionResult::UserVerification {
                 request_id,
                 attempt_id,
@@ -400,38 +400,41 @@ impl ShellState {
                 submission,
                 result,
             } => self.complete_turn_start(app_server, params, prompt, submission, result),
-            BackendActionResult::SessionStart { project_id, result } => match result {
-                Ok(started) => {
-                    self.next_model_provider = None;
-                    self.next_provider_model = None;
-                    if let Some(id) = &project_id {
-                        self.projects.requested_page = Some((id.clone(), vec![None]));
+            BackendActionResult::SessionStart { project_id, result } => {
+                match result {
+                    Ok(started) => {
+                        self.next_model_provider = None;
+                        self.next_provider_model = None;
+                        if let Some(id) = &project_id {
+                            self.projects.requested_page = Some((id.clone(), vec![None]));
+                        }
+                        let mut error = None;
+                        if let Some(id) = &project_id
+                            && !started.session.ephemeral
+                        {
+                            let harness = crate::harness::Harness::of_provider(
+                                &started.session.model_provider_id,
+                            );
+                            error = self
+                                .place_started_chat(harness, started.session.thread_id, id)
+                                .await
+                                .err();
+                        }
+                        self.complete_session_switch(started, app_server).await;
+                        self.show_new_session(project_id.filter(|_| error.is_none()));
+                        if let Some(err) = error {
+                            self.push_error(format!("Chat created. Could not assign project. Use Move chat to retry · {err}"));
+                        }
+                        self.session_list.focused = false;
+                        self.settings.focused = false;
+                        self.agents_focused = false;
                     }
-                    self.complete_session_switch(started, app_server).await;
-                    self.show_new_session(project_id);
-                    self.session_list.focused = false;
-                    self.settings.focused = false;
-                    self.agents_focused = false;
+                    Err(err) => {
+                        self.cancel_harness_replacement();
+                        self.report_command_error("could not start session", err);
+                    }
                 }
-                Err(err) => self.report_command_error("could not start session", err),
-            },
-            BackendActionResult::SessionProject {
-                thread_id,
-                cwd,
-                config,
-                result,
-            } => match result {
-                Ok(project) => self.resume_workspace_session(
-                    &config,
-                    app_server,
-                    thread_id,
-                    cwd,
-                    Some(project),
-                ),
-                Err(err) => {
-                    self.report_resume_error(thread_id, &err);
-                }
-            },
+            }
             BackendActionResult::SessionResume { thread_id, result } => match result {
                 Ok(started) => {
                     self.complete_session_switch(started, app_server).await;
@@ -452,6 +455,16 @@ impl ShellState {
                 result,
             } => self.complete_session_delete_inspection(thread_id, title, result),
             BackendActionResult::SessionDelete { thread_id, result } => {
+                if result.is_ok()
+                    && self.projects.library.is_some()
+                    && let Err(err) = self
+                        .assign_project(self.project_chat(thread_id).harness, thread_id, None)
+                        .await
+                {
+                    self.push_error(format!(
+                        "Chat deleted. Could not clear its project membership · {err}"
+                    ));
+                }
                 self.complete_session_delete(thread_id, result)
             }
             BackendActionResult::SessionRename {

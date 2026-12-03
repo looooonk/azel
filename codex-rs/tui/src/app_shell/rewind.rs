@@ -265,6 +265,8 @@ impl ShellState {
     {
         match result {
             Ok(started) => {
+                self.inherit_started_project(point.source_thread_id, &started.session)
+                    .await;
                 self.complete_session_switch(started, app_server).await;
                 self.show_hint(format!(
                     "branched from {}; source session unchanged; working tree not reverted",

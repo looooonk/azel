@@ -1,16 +1,10 @@
 use super::DashboardRoute;
 use super::ShellState;
 use super::backend::AppShellBackend;
-use super::backend::app_shell_request_id;
 use super::project_hub::Action;
 use super::project_hub::Direction;
 use super::project_hub::HubView;
 use crate::legacy_core::config::Config;
-use codex_app_server_protocol::ClientRequest;
-use codex_app_server_protocol::ThreadMetadataUpdateParams;
-use codex_app_server_protocol::ThreadMetadataUpdateResponse;
-use codex_app_server_protocol::ThreadSettingsUpdateParams;
-use codex_app_server_protocol::ThreadSettingsUpdateResponse;
 use color_eyre::Result;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
@@ -20,14 +14,15 @@ impl ShellState {
         if !self.dashboard_visible || self.dashboard_route != DashboardRoute::Sessions {
             return;
         }
-        let Some(handle) = backend.app_server_request_handle() else {
+        let handle = backend.app_server_request_handle();
+        let Some(lib) = self.projects.library.clone() else {
             return;
         };
         let mut pages: std::collections::HashMap<_, _> = self
             .projects
             .groups
             .iter()
-            .map(|g| (g.project.id.clone(), g.pages.clone()))
+            .map(|g| (g.project.id.0.clone(), g.pages.clone()))
             .collect();
         if let Some((id, stack)) = &self.projects.requested_page {
             pages.insert(id.clone(), stack.clone());
@@ -44,18 +39,44 @@ impl ShellState {
             Some(super::project_catalog::ClaudeChats { host, fallback_cwd })
         });
         self.projects.task = Some(tokio::spawn(super::project_catalog::load(
-            handle, params, pages, claude,
+            lib,
+            handle,
+            params,
+            pages,
+            claude,
+            self.projects.expanded.clone(),
         )));
     }
 
     pub(super) async fn poll_projects(&mut self) -> bool {
+        let mut changed = false;
+        if self
+            .projects
+            .preview_task
+            .as_ref()
+            .is_some_and(tokio::task::JoinHandle::is_finished)
+            && let Some(task) = self.projects.preview_task.take()
+        {
+            match task.await {
+                Ok(Ok(preview)) => {
+                    self.projects.preview = Some(preview);
+                    self.projects.selected = None;
+                    self.projects.step(Direction::Next);
+                }
+                Ok(Err(err)) => {
+                    self.projects.error = Some(format!("Could not preview import · {err}"))
+                }
+                Err(err) => self.projects.error = Some(err.to_string()),
+            }
+            changed = true;
+        }
         if !self
             .projects
             .task
             .as_ref()
             .is_some_and(tokio::task::JoinHandle::is_finished)
         {
-            return false;
+            return changed;
         }
         let Some(task) = self.projects.task.take() else {
             return false;
@@ -101,6 +122,7 @@ impl ShellState {
     }
 
     pub(super) fn project_menu(&mut self, view: HubView) {
+        self.projects.editor = None;
         self.projects.view = view;
         self.projects.selected = None;
         self.projects.error = None;
@@ -118,13 +140,23 @@ impl ShellState {
         self.projects.error = None;
         let result: Result<()> = async {
             match action {
-                Action::Back => self.project_menu(HubView::Browse),
+                Action::Back => {
+                    if matches!(self.projects.view, HubView::Launch(_)) {
+                        self.cancel_harness_replacement();
+                    }
+                    if let Some(task) = self.projects.preview_task.take() {
+                        task.abort();
+                    }
+                    self.projects.preview = None;
+                    self.project_menu(HubView::Browse);
+                }
                 Action::Details(id) => self.project_menu(HubView::Details(id)),
                 Action::Move(thread) => self.project_menu(HubView::Move(thread)),
                 Action::Toggle(id) => {
                     if !self.projects.expanded.remove(&id) {
                         self.projects.expanded.insert(id);
                     }
+                    self.refresh_projects(backend);
                 }
                 Action::Page(id, forward) => {
                     if self.projects.page(&id, forward) {
@@ -140,13 +172,7 @@ impl ShellState {
                         .iter()
                         .find(|c| c.id == thread)
                         .map(|c| c.cwd.clone());
-                    self.resume_workspace_session(
-                        config,
-                        backend,
-                        thread,
-                        cwd,
-                        Some(group.project.clone()),
-                    );
+                    self.resume_workspace_session(config, backend, thread, cwd);
                 }
                 Action::New(id) => {
                     let project = self.projects.group(&id).map(|g| g.project.clone());
@@ -155,83 +181,23 @@ impl ShellState {
                     }
                 }
                 Action::Assign(thread, id) => {
-                    if thread == self.thread_id && self.block_session_switch_if_busy() {
-                        return Ok(());
-                    }
-                    let project = id
-                        .as_ref()
-                        .and_then(|id| self.projects.group(id))
-                        .map(|g| g.project.clone());
-                    // Claude Code sessions keep their project in Azel's own store.
-                    if let Some(host) = backend
-                        .claude_host()
-                        .filter(|host| host.owns(&thread.to_string()))
-                    {
-                        host.set_project(&thread.to_string(), id.clone())?;
-                        self.project_menu(HubView::Browse);
-                        self.start_session_list_refresh(backend);
-                        self.show_hint(project.map_or_else(
-                            || "Removed chat from project".into(),
-                            |p| format!("Moved chat to {}", p.name),
-                        ));
-                        return Ok(());
-                    }
-                    let handle = backend.app_server_request_handle().ok_or_else(|| {
-                        color_eyre::eyre::eyre!("project actions are unavailable")
-                    })?;
-                    let _: ThreadMetadataUpdateResponse = handle
-                        .request_typed(ClientRequest::ThreadMetadataUpdate {
-                            request_id: app_shell_request_id("move-chat"),
-                            params: ThreadMetadataUpdateParams {
-                                thread_id: thread.to_string(),
-                                project_id: Some(id.unwrap_or_default()),
-                                git_info: None,
-                                daybreak_enabled: None,
-                            },
-                        })
+                    self.assign_project(thread.harness, thread.id, id.as_deref())
                         .await?;
-                    if thread == self.thread_id
-                        && (self.projects.new_chat.is_some()
-                            || self.session_list.waiting_for_new_chat())
+                    if thread.id == self.thread_id
+                        && thread.harness == self.harness()
+                        && self.session_list.waiting_for_new_chat()
                     {
-                        self.show_new_session(project.as_ref().map(|p| p.id.clone()));
+                        self.show_new_session(id.clone());
                     }
                     self.project_menu(HubView::Browse);
                     self.start_session_list_refresh(backend);
-                    if thread == self.thread_id
-                        && let Some(project) = &project
-                        && let Some(first) = project.roots.first()
-                    {
-                        let _: ThreadSettingsUpdateResponse = handle
-                            .request_typed(ClientRequest::ThreadSettingsUpdate {
-                                request_id: app_shell_request_id("project-cwd"),
-                                params: ThreadSettingsUpdateParams {
-                                    thread_id: thread.to_string(),
-                                    cwd: Some(first.path.to_path_buf()),
-                                    ..Default::default()
-                                },
-                            })
-                            .await
-                            .map_err(|e| {
-                                color_eyre::eyre::eyre!(
-                                    "Project saved. Could not switch working directory · {e}"
-                                )
-                            })?;
-                        self.cwd = first.path.display().to_string();
-                        self.runtime_workspace_roots = project
-                            .roots
-                            .iter()
-                            .map(|r| r.path.clone().into())
-                            .collect();
-                        self.diff_store.set_display_root(first.path.as_path());
-                        self.reset_workspace_git_status();
-                        self.mark_workspace_status_refresh_due();
-                    }
-                    self.show_hint(project.map_or_else(
-                        || "Removed chat from project".into(),
-                        |p| format!("Moved chat to {}", p.name),
-                    ));
+                    self.show_hint(if id.is_some() {
+                        "Moved chat to project"
+                    } else {
+                        "Removed chat from project"
+                    });
                 }
+                action => self.manage_project(action, config, backend).await?,
             }
             Ok(())
         }
@@ -286,6 +252,9 @@ impl ShellState {
         config: &Config,
         backend: &mut S,
     ) -> bool {
+        if self.projects.editor.is_some() {
+            return self.handle_project_editor(key, config, backend).await;
+        }
         if !super::is_unmodified_action_key(key) {
             return false;
         }
@@ -303,7 +272,7 @@ impl ShellState {
                 }
                 KeyCode::Char('m') if !self.session_list.show_archived() => {
                     if let Some(id) = self.session_list.selected_thread_id() {
-                        self.project_menu(HubView::Move(id));
+                        self.project_menu(HubView::Move(self.project_chat(id)));
                     }
                     return true;
                 }

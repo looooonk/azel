@@ -71,7 +71,9 @@ impl ShellState {
                 }
                 Some(SessionListHit::Thread(thread_id)) => {
                     if target.on_more_button() && !self.session_list.show_archived() {
-                        self.project_menu(super::project_hub::HubView::Move(thread_id));
+                        self.project_menu(super::project_hub::HubView::Move(
+                            self.project_chat(thread_id),
+                        ));
                     } else {
                         self.resume_session(config, app_server, thread_id).await;
                     }

@@ -1,15 +1,12 @@
 use super::ShellState;
 use super::backend::AppShellBackend;
-use super::backend::app_shell_request_id;
 use super::backend_actions::ActionGroup;
 use super::backend_actions::BackendActionResult;
 use crate::app_server_session::AppServerStartedThread;
+use crate::harness::Harness;
 use crate::legacy_core::config::Config;
 use crate::session_resume::effective_resume_cwd_mode;
-use codex_app_server_protocol::ClientRequest;
-use codex_app_server_protocol::Project;
-use codex_app_server_protocol::ProjectReadParams;
-use codex_app_server_protocol::ProjectReadResponse;
+use azel_projects::Project;
 use codex_config::types::ResumeCwdMode;
 use codex_protocol::ThreadId;
 use codex_protocol::models::PermissionProfileSnapshot;
@@ -43,11 +40,38 @@ impl ShellState {
         }
 
         let mut session_config = self.current_session_config(config)?;
-        if let Some(project) = project
-            && let Some(root) = project.roots.first()
+        let harness = Harness::of_provider(
+            self.next_model_provider
+                .as_deref()
+                .unwrap_or(&self.model_provider_id),
+        );
+        let host = project
+            .and(self.projects.library.as_ref())
+            .map(|lib| lib.host(harness))
+            .transpose()?
+            .unwrap_or("local");
+        if let Some(p) = project
+            && !p.roots.is_empty()
+            && !p.roots.contains_key(host)
         {
-            session_config.cwd = root.path.clone();
-            session_config.workspace_roots = project.roots.iter().map(|r| r.path.clone()).collect();
+            self.dashboard_visible = true;
+            self.set_dashboard_route(super::DashboardRoute::Sessions);
+            self.project_menu(super::project_hub::HubView::Launch(p.id.0.clone()));
+            return Ok(());
+        }
+        let roots = project.and_then(|p| p.roots.get(host));
+        // Keep remote paths in their server's spelling. Config contains client-native paths.
+        if host == "local"
+            && let Some(paths) = roots
+            && !paths.is_empty()
+        {
+            let local = paths
+                .iter()
+                .map(AbsolutePathBuf::from_absolute_path)
+                .collect::<std::io::Result<Vec<_>>>()?;
+            session_config.cwd = local[0].clone();
+            session_config.workspace_roots = local;
+            session_config.workspace_roots_explicit = true;
         }
         let refresh_catalog = self.next_model_provider.is_some();
         if refresh_catalog {
@@ -62,9 +86,9 @@ impl ShellState {
             self.next_model_provider
                 .as_deref()
                 .or(Some(self.model_provider_id.as_str())),
-            project,
+            roots.map(Vec::as_slice),
         );
-        let project_id = project.map(|project| project.id.clone());
+        let project_id = project.map(|project| project.id.0.clone());
         self.start_backend_action(ActionGroup::SessionSwitch, "starting session", async move {
             BackendActionResult::SessionStart {
                 project_id,
@@ -186,50 +210,7 @@ impl ShellState {
             return;
         }
         let cwd = self.session_list.cwd_for_thread(thread_id).cloned();
-        let project = if let Some(id) = self.session_list.project_for_thread(thread_id) {
-            if let Some(group) = self.projects.group(id) {
-                Some(group.project.clone())
-            } else {
-                // Recents may finish loading before the project catalog.
-                let Some(handle) = app_server.app_server_request_handle() else {
-                    self.report_resume_error(
-                        thread_id,
-                        &eyre!("Could not load the selected chat’s project"),
-                    );
-                    return;
-                };
-                let request = ClientRequest::ProjectRead {
-                    request_id: app_shell_request_id("resume-project"),
-                    params: ProjectReadParams {
-                        project_id: id.to_owned(),
-                    },
-                };
-                if self.block_concurrent_switch() {
-                    return;
-                }
-                let config = Box::new(config.clone());
-                self.start_backend_action(
-                    ActionGroup::SessionSwitch,
-                    "loading session project",
-                    async move {
-                        BackendActionResult::SessionProject {
-                            thread_id,
-                            cwd,
-                            config,
-                            result: handle
-                                .request_typed::<ProjectReadResponse>(request)
-                                .await
-                                .map(|r| r.project)
-                                .map_err(Into::into),
-                        }
-                    },
-                );
-                return;
-            }
-        } else {
-            None
-        };
-        self.resume_workspace_session(config, app_server, thread_id, cwd, project);
+        self.resume_workspace_session(config, app_server, thread_id, cwd);
     }
 
     pub(super) fn resume_workspace_session<S: AppShellBackend>(
@@ -238,35 +219,22 @@ impl ShellState {
         app_server: &S,
         thread_id: ThreadId,
         cwd: Option<PathBuf>,
-        project: Option<Project>,
     ) {
         if self.focus_open_session(app_server, thread_id) {
             return;
         }
-        let session_config = if let Some(project) = &project
-            && let Some(root) = project.roots.first()
-        {
-            let mut session_config = config.clone();
-            session_config.cwd = cwd
-                .filter(|dir| project.roots.iter().any(|r| dir.starts_with(&r.path)))
-                .and_then(|dir| AbsolutePathBuf::from_absolute_path(dir).ok())
-                .unwrap_or_else(|| root.path.clone());
-            session_config.workspace_roots = project.roots.iter().map(|r| r.path.clone()).collect();
-            session_config
-        } else {
-            match self.session_switch_config(
-                config,
-                cwd.as_deref(),
-                app_server.uses_remote_workspace(),
-            ) {
-                Ok(config) => config,
-                Err(err) => {
-                    self.report_resume_error(thread_id, &err);
-                    return;
-                }
+        let session_config = match self.session_switch_config(
+            config,
+            cwd.as_deref(),
+            app_server.uses_remote_workspace(),
+        ) {
+            Ok(config) => config,
+            Err(err) => {
+                self.report_resume_error(thread_id, &err);
+                return;
             }
         };
-        let request = app_server.resume_thread_in_background(session_config, thread_id, project);
+        let request = app_server.resume_thread_in_background(session_config, thread_id);
         self.start_backend_action(ActionGroup::SessionSwitch, "resuming session", async move {
             BackendActionResult::SessionResume {
                 thread_id,

@@ -91,7 +91,6 @@ pub(super) struct SessionRow {
     title: String,
     preview: String,
     cwd: PathBuf,
-    project_id: Option<String>,
     external_writer: bool,
     harness: crate::harness::Harness,
 }
@@ -123,7 +122,6 @@ impl SessionListState {
                         })
                         .unwrap_or_else(|| "Untitled chat".into()),
                     shell.cwd.clone().into(),
-                    None,
                     shell.harness(),
                 )
             });
@@ -273,12 +271,12 @@ impl SessionListState {
         self.rows.get(self.selected).map(|row| row.thread_id)
     }
 
-    pub(super) fn project_for_thread(&self, thread: ThreadId) -> Option<&str> {
+    pub(super) fn harness_for_thread(&self, thread: ThreadId) -> Option<crate::harness::Harness> {
         self.rows
             .iter()
-            .find(|row| row.thread_id == thread)?
-            .project_id
-            .as_deref()
+            .chain(self.new_chat.iter())
+            .find(|r| r.thread_id == thread)
+            .map(|r| r.harness)
     }
 
     pub(super) fn mark_external_writer(&mut self, id: ThreadId) {

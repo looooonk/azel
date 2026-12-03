@@ -328,7 +328,7 @@ impl AppServerSession {
     pub(crate) async fn start_thread(&mut self, config: &Config) -> Result<AppServerStartedThread> {
         self.start_thread_with_session_start_source(
             config, /*session_start_source*/ None, /*model_provider_override*/ None,
-            /*project*/ None,
+            /*workspace_roots*/ None,
         )
         .await
     }
@@ -338,7 +338,7 @@ impl AppServerSession {
         config: &Config,
         session_start_source: Option<ThreadStartSource>,
         model_provider_override: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> Result<AppServerStartedThread> {
         let mut session_config = config.clone();
         if session_start_source == Some(ThreadStartSource::Startup)
@@ -351,7 +351,7 @@ impl AppServerSession {
             session_config,
             session_start_source,
             model_provider_override,
-            project,
+            workspace_roots,
         )
         .await
     }
@@ -362,7 +362,7 @@ impl AppServerSession {
         mut session_config: Config,
         session_start_source: Option<ThreadStartSource>,
         model_provider_override: Option<&str>,
-        project: Option<&codex_app_server_protocol::Project>,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send + 'static {
         let request_id = self.next_request_id();
         let provider_override = model_provider_override
@@ -391,18 +391,16 @@ impl AppServerSession {
         {
             params.model_provider = Some(provider.to_owned());
         }
-        if let Some(project) = project {
-            params.project_id = Some(project.id.clone());
-            if let Some(first) = project.roots.first() {
-                params.cwd = Some(first.path.display().to_string());
-                params.runtime_workspace_roots = Some(
-                    project
-                        .roots
-                        .iter()
-                        .map(|r| r.path.clone().into())
-                        .collect(),
-                );
-            }
+        if let Some(roots) = workspace_roots
+            && let Some(first) = roots.first()
+        {
+            params.cwd = Some(first.display().to_string());
+            params.runtime_workspace_roots = Some(
+                roots
+                    .iter()
+                    .map(|p| codex_utils_path_uri::LegacyAppPathString::from_path(p))
+                    .collect(),
+            );
         }
         let handle = self.request_handle();
         let mode = self.thread_params_mode();
@@ -431,7 +429,6 @@ impl AppServerSession {
         };
         background::resume_thread(background::BackgroundThreadResume {
             writer_handoff: self.writer_handoff.clone(),
-            project: None,
             request_handle: self.request_handle(),
             config,
             session_config,

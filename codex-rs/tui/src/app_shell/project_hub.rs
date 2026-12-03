@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 
-use codex_app_server_protocol::Project;
+use azel_projects::Project;
 use codex_app_server_protocol::Thread;
 use codex_protocol::ThreadId;
 use ratatui::style::Color;
@@ -25,15 +25,31 @@ pub(super) enum Direction {
     Next,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProjectChat {
+    pub id: ThreadId,
+    pub harness: crate::harness::Harness,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Action {
     Toggle(String),
     Details(String),
     New(String),
     Open(String, ThreadId),
-    Move(ThreadId),
-    Assign(ThreadId, Option<String>),
+    Move(ProjectChat),
+    Assign(ProjectChat, Option<String>),
     Page(String, Direction),
+    Create(Option<ProjectChat>),
+    Rename(String),
+    Roots(String),
+    Shift(String, azel_projects::OrderChange),
+    Delete(String),
+    ConfirmDelete(String),
+    Import,
+    ConfirmImport,
+    UseCurrent(String),
+    ChooseDirectory(String),
     Back,
 }
 
@@ -42,11 +58,15 @@ pub(super) enum HubView {
     #[default]
     Browse,
     Details(String),
-    Move(ThreadId),
+    Move(ProjectChat),
+    Delete(String),
+    Launch(String),
+    Import,
 }
 
 pub(super) struct Group {
     pub project: Project,
+    pub unavailable: Vec<String>,
     pub chats: Vec<Chat>,
     pub next: Option<String>,
     pub pages: Vec<Option<String>>,
@@ -78,6 +98,11 @@ impl Chat {
 
 #[derive(Default)]
 pub(super) struct ProjectHub {
+    pub library: Option<super::project_library::Library>,
+    pub editor: Option<super::project_editor::Editor>,
+    pub preview_task:
+        Option<tokio::task::JoinHandle<color_eyre::Result<super::project_import::Preview>>>,
+    pub preview: Option<super::project_import::Preview>,
     pub groups: Vec<Group>,
     pub new_chat: Option<(String, Chat)>,
     pub expanded: HashSet<String>,
@@ -132,7 +157,7 @@ fn color(project: &Project) -> Color {
 
 impl ProjectHub {
     pub fn group(&self, id: &str) -> Option<&Group> {
-        self.groups.iter().find(|group| group.project.id == id)
+        self.groups.iter().find(|group| group.project.id.0 == id)
     }
 
     pub fn page(&mut self, id: &str, direction: Direction) -> bool {
@@ -206,27 +231,38 @@ impl ProjectHub {
                 );
             }
         }
+        if let Some(editor) = &self.editor {
+            add(editor.label().into(), muted.bold(), None, None);
+            for line in format!("{}▏", editor.text).lines() {
+                add(line.into(), normal, None, None);
+            }
+            add("Enter to save · Esc to cancel".into(), muted, None, None);
+            return rows;
+        }
         match &self.view {
             HubView::Browse => {
                 add("Projects".into(), muted.bold(), None, None);
                 for group in &self.groups {
                     let p = &group.project;
-                    let expanded = self.expanded.contains(&p.id);
+                    let expanded = self.expanded.contains(&p.id.0);
                     let arrow = if expanded { "⌄" } else { "›" };
                     add(
                         format!("{arrow} {}", p.name),
                         Style::new().fg(color(p)).bold(),
-                        Some(Action::Toggle(p.id.clone())),
-                        Some(Action::Details(p.id.clone())),
+                        Some(Action::Toggle(p.id.0.clone())),
+                        Some(Action::Details(p.id.0.clone())),
                     );
                     if !expanded {
                         continue;
+                    }
+                    for message in &group.unavailable {
+                        add(message.clone(), muted, None, None);
                     }
                     let new_chat = self
                         .new_chat
                         .as_ref()
                         .filter(|(project, chat)| {
-                            project == &p.id
+                            project == &p.id.0
                                 && group.pages.len() <= 1
                                 && !group.chats.iter().any(|listed| listed.id == chat.id)
                         })
@@ -243,15 +279,18 @@ impl ProjectHub {
                             } else {
                                 normal
                             },
-                            Some(Action::Open(p.id.clone(), chat.id)),
-                            Some(Action::Move(chat.id)),
+                            Some(Action::Open(p.id.0.clone(), chat.id)),
+                            Some(Action::Move(ProjectChat {
+                                id: chat.id,
+                                harness: chat.harness,
+                            })),
                         );
                     }
                     if group.pages.len() > 1 {
                         add(
                             "    ↑ Newer chats".into(),
                             muted,
-                            Some(Action::Page(p.id.clone(), Direction::Previous)),
+                            Some(Action::Page(p.id.0.clone(), Direction::Previous)),
                             None,
                         );
                     }
@@ -259,14 +298,14 @@ impl ProjectHub {
                         add(
                             "    ↓ Older chats".into(),
                             muted,
-                            Some(Action::Page(p.id.clone(), Direction::Next)),
+                            Some(Action::Page(p.id.0.clone(), Direction::Next)),
                             None,
                         );
                     }
                     add(
                         "    + New chat".into(),
                         muted,
-                        Some(Action::New(p.id.clone())),
+                        Some(Action::New(p.id.0.clone())),
                         None,
                     );
                 }
@@ -294,15 +333,21 @@ impl ProjectHub {
                         None,
                         None,
                     );
-                    for (index, root) in project.roots.iter().enumerate() {
-                        if index == 0 {
-                            add("Working directory".into(), muted, None, None);
-                        }
-                        if index == 1 {
-                            add("Additional directories".into(), muted, None, None);
-                        }
-                        for line in textwrap::wrap(&root.path.display().to_string(), width.max(1)) {
-                            add(line.into_owned(), normal, None, None);
+                    for (host, paths) in &project.roots {
+                        for (index, path) in paths.iter().enumerate() {
+                            if index == 0 {
+                                let label = if host == "local" {
+                                    "Working directory".into()
+                                } else {
+                                    format!("Working directory · {host}")
+                                };
+                                add(label, muted, None, None);
+                            } else if index == 1 {
+                                add("Additional directories".into(), muted, None, None);
+                            }
+                            for line in textwrap::wrap(&path.display().to_string(), width.max(1)) {
+                                add(line.into_owned(), normal, None, None);
+                            }
                         }
                     }
                     if project.roots.is_empty() {
@@ -321,6 +366,24 @@ impl ProjectHub {
                     );
                 }
             }
+            HubView::Import => add(
+                if self.preview_task.is_some() {
+                    "Reading existing projects…"
+                } else {
+                    "Import existing projects"
+                }
+                .into(),
+                muted.bold(),
+                None,
+                None,
+            ),
+            HubView::Delete(_) => add("Delete project?".into(), muted.bold(), None, None),
+            HubView::Launch(_) => add(
+                "This project's directories belong to another host".into(),
+                muted.bold(),
+                None,
+                None,
+            ),
             HubView::Move(thread) => {
                 add("‹  Cancel".into(), muted, Some(Action::Back), None);
                 add("Move chat to".into(), muted.bold(), None, None);
@@ -334,10 +397,16 @@ impl ProjectHub {
                     add(
                         group.project.name.clone(),
                         Style::new().fg(color(&group.project)),
-                        Some(Action::Assign(*thread, Some(group.project.id.clone()))),
+                        Some(Action::Assign(*thread, Some(group.project.id.0.clone()))),
                         None,
                     );
                 }
+            }
+        }
+        if self.library.is_some() {
+            use super::project_editor::management_rows;
+            for (label, action) in management_rows(self) {
+                add(label, normal, Some(action), None);
             }
         }
         rows
