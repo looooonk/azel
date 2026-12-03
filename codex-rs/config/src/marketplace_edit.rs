@@ -195,6 +195,7 @@ fn new_implicit_table() -> TomlTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::user_config_file::PRIVATE_CONFIG_TOML_FILE;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
 
@@ -235,14 +236,14 @@ mod tests {
 
     #[test]
     fn readding_a_marketplace_keeps_auto_update_only_for_the_same_source() {
-        let codex_home = TempDir::new().unwrap();
-        let path = codex_home.path().join(CONFIG_TOML_FILE);
         let original = "https://example.com/team.git";
         let replacement = "https://example.com/other.git";
         let existing = format!(
             r#"marketplaces = {{ team = {{ source_type = "git", source = "{original}", auto_update = true }} }}"#
         );
         for (source, expected) in [(original, Some(true)), (replacement, None)] {
+            let codex_home = TempDir::new().unwrap();
+            let path = codex_home.path().join(CONFIG_TOML_FILE);
             fs::write(&path, &existing).unwrap();
             record_user_marketplace(
                 codex_home.path(),
@@ -256,7 +257,10 @@ mod tests {
             )
             .unwrap();
 
-            let config: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), existing);
+            let private = codex_home.path().join(PRIVATE_CONFIG_TOML_FILE);
+            let config: toml::Value =
+                toml::from_str(&fs::read_to_string(private).unwrap()).unwrap();
             assert_eq!(
                 config["marketplaces"]["team"]
                     .get("auto_update")
@@ -292,8 +296,10 @@ mod tests {
         )
         .unwrap();
 
-        let config: toml::Value =
-            toml::from_str(&fs::read_to_string(config_path).unwrap()).unwrap();
+        let config: toml::Value = toml::from_str(
+            &fs::read_to_string(codex_home.path().join(PRIVATE_CONFIG_TOML_FILE)).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             config["marketplaces"]["team"]["auto_update"].as_bool(),
             Some(true)

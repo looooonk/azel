@@ -32,7 +32,7 @@ impl VisualizationState {
             additional_roots: shell
                 .runtime_workspace_roots
                 .iter()
-                .filter_map(|root| root.to_inferred_abs_path())
+                .filter_map(codex_utils_path_uri::LegacyAppPathString::to_inferred_abs_path)
                 .collect(),
             remote: shell
                 .resume_cwd_runtime

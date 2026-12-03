@@ -125,7 +125,7 @@ fn bootstrap_reports_updater_bind_failure() -> Result<()> {
 #[test]
 fn start_applies_feature_overrides_only_when_launching() -> Result<()> {
     let daemon = TestDaemon::new()?;
-    let settings_path = daemon.home.path().join("app-server-daemon/settings.json");
+    let settings_path = daemon.home.path().join("azel-daemon/settings.json");
     std::fs::write(
         &settings_path,
         br#"{"updater":{"autoUpdateEnabled":false}}"#,
