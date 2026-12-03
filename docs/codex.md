@@ -58,7 +58,7 @@ directory you want to work in.
   `~/.codex/sessions`, and archived ones in `~/.codex/archived_sessions`. Azel
   lists, resumes, forks, renames, and archives them through the app-server, as
   the other Codex clients do, so the same sessions keep working everywhere.
-  Projects are kept by the Codex backend in `~/.codex` too.
+  The Sessions dashboard groups these chats using [Azel projects](projects.md).
 - **Separate Azel data.** Azel's own settings, approval rules, and display
   caches live in `azel.toml`, `azel.exec-policy`, and `~/.codex/azel/`, apart
   from the files the Codex CLI and app use.

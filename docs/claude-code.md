@@ -73,9 +73,10 @@ directory you want to work in.
   session's transcript, subagent transcripts, file backups, and saved
   environment, because Claude Code has no delete command.
 - **Separate display data.** What Azel adds for its own display, such as
-  archive state, project membership, and the defaults for new sessions, is
+  archive state and the defaults for new sessions, is
   stored in `~/.codex/azel/claude-sessions.json`, apart from both `~/.claude`
-  and Codex's own data.
+  and Codex's own data. The Sessions dashboard tracks project membership in
+  the [Azel project catalog](projects.md).
 - **Full access is opt-in.** Azel launches `claude` with
   `--allow-dangerously-skip-permissions`, which makes bypass mode selectable
   without turning it on, the way Codex lets you pick full access. Sessions use
