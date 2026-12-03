@@ -17,6 +17,9 @@ on:
       version:
         required: true
         type: string
+      build_run_id:
+        description: Run supplying compiled intermediates for this target
+        type: string
       benchmark_only:
         default: false
         type: boolean
@@ -26,6 +29,7 @@ permissions:
 
 jobs:
   binaries:
+    if: inputs.build_run_id == ''
     name: application
     runs-on: ${{ inputs.build_runner || inputs.runner }}
     timeout-minutes: 240
@@ -209,7 +213,7 @@ jobs:
           PYTHON
 
   voice:
-    if: ${{ !inputs.benchmark_only }}
+    if: ${{ !inputs.benchmark_only && inputs.build_run_id == '' }}
     name: voice
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
@@ -300,6 +304,13 @@ jobs:
   package:
     name: package
     needs: [binaries, voice]
+    if: >-
+      !cancelled() && !inputs.benchmark_only &&
+      ((needs.binaries.result == 'success' && needs.voice.result == 'success') ||
+       (inputs.build_run_id != '' && needs.binaries.result == 'skipped' && needs.voice.result == 'skipped'))
+    permissions:
+      contents: read
+      actions: read
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     defaults:
@@ -316,10 +327,14 @@ jobs:
         with:
           name: binaries-${{ inputs.target }}
           path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run_id || github.run_id }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: voice-${{ inputs.target }}
           path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run_id || github.run_id }}
       - name: Extract build outputs
         shell: bash
         run: |
@@ -353,6 +368,20 @@ jobs:
           python3 "${GITHUB_WORKSPACE}/scripts/build_release_package.py" "${args[@]}" \
             >"dist/${asset}.sha256"
 
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Prepare code-mode smoke test
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m pip install --only-binary=:all: grpcio==1.76.0 grpcio-tools==1.76.0
+          # Test the tagged host with the smoke client from this workflow revision.
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/.github/scripts/smoke-code-mode-host.py?ref=$GITHUB_SHA" \
+            >"$RUNNER_TEMP/smoke-code-mode-host.py"
+
       - name: Smoke test release archive
         shell: bash
         env:
@@ -365,8 +394,8 @@ jobs:
           tar -xzf "dist/azel-package-${TARGET}.tar.gz" \
             -C "$smoke_dir" --strip-components 1
           "$smoke_dir/bin/codex" --version | grep -F "$VERSION"
-          python3 "${GITHUB_WORKSPACE}/.github/scripts/smoke-code-mode-host.py" \
-            "$smoke_dir/bin/codex-code-mode-host"
+          python3 "$RUNNER_TEMP/smoke-code-mode-host.py" \
+            "$smoke_dir/bin/codex-code-mode-host" code-mode-protocol/src/grpc/codex.code_mode.v1.proto
           "$smoke_dir/bin/codex-exec-server" --help >/dev/null
           test -x "$smoke_dir/codex-path/rg"
           test -x "$smoke_dir/codex-resources/voice/bin/codex-voice-host"

@@ -19,6 +19,16 @@ publishes the GitHub release. The final job updates `scripts/latest-release` on
 `main` so the installer and `azel update` pick up the new version.
 Tags containing a prerelease suffix are marked as prereleases.
 
+If the application and voice builds succeeded and packaging failed, resume from
+their retained artifacts before they expire (one day). Use the failed release
+run whose workflow commit matches the tagged source:
+
+```sh
+gh workflow run release.yml --ref main -f release_tag="$tag" -f build_run_id="$run_id"
+```
+
+This rebuilds and smoke tests all four archives using the original binaries.
+
 If all four packages passed their smoke tests and publishing failed, rerun the
 current release workflow with the tag and the failed run's numeric ID:
 
