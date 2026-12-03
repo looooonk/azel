@@ -55,7 +55,8 @@ async fn exits_non_zero_when_required_mcp_server_fails_to_initialize() -> anyhow
     expect_mcp_failure(&[]);
 
     set_project_trust_level(test.home_path(), &project, TrustLevel::Untrusted)?;
-    let refusal = fs::read_to_string(&user_config)?;
+    let private_config = test.home_path().join("azel.toml");
+    let refusal = fs::read_to_string(&private_config)?;
     run(&["--trust"])
         .failure()
         .stderr(contains("is marked as untrusted"));
@@ -64,6 +65,7 @@ async fn exits_non_zero_when_required_mcp_server_fails_to_initialize() -> anyhow
         .stderr(contains(
             "--trust cannot be combined with --ignore-user-config",
         ));
-    assert_eq!(fs::read_to_string(user_config)?, refusal);
+    assert_eq!(fs::read_to_string(private_config)?, refusal);
+    assert!(!user_config.exists());
     Ok(())
 }

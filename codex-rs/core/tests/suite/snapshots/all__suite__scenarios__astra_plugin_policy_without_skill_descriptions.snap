@@ -57,9 +57,9 @@ Settings:
         - `r0` = `<SKILLS_ROOT>`
         - `r1` = `<PLUGINS_CACHE>/openai-curated-remote`
         ### Available skills
-        - calendar:agenda: (file: r1/calendar/local/skills/agenda/SKILL.md)
         - final-check: (file: r0/final-check/SKILL.md)
         - outline: (file: r0/outline/SKILL.md)
+        - calendar:agenda: (file: r1/calendar/local/skills/agenda/SKILL.md)
         </skills_instructions>
     [02] <permissions instructions>
         Filesystem sandboxing defines which files can be read or written. `sandbox_mode` is `danger-full-access`...ll commands are permitted. Network access is enabled. [hash=c134061cebb94a1b]
