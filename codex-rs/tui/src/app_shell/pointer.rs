@@ -48,12 +48,14 @@ impl ShellState {
         {
             let rows = self.projects.rows(target.width);
             if let Some(row) = rows.get(target.line) {
-                let action = if target.on_more_button() {
-                    row.more.as_ref().or(row.action.as_ref())
+                let action = if let Some(super::project_hub::Action::Toggle(id)) = &row.action {
+                    super::project_buttons::hit(&self.projects, id, target.width, target.column).1
+                } else if target.on_more_button() {
+                    row.more.clone().or_else(|| row.action.clone())
                 } else {
-                    row.action.as_ref()
+                    row.action.clone()
                 };
-                if let Some(action) = action.cloned() {
+                if let Some(action) = action {
                     self.session_list.focused = true;
                     self.projects.selected = Some(target.line);
                     self.activate_project(action, config, app_server).await;
@@ -98,6 +100,11 @@ impl ShellState {
         self.input_hint = None;
         self.exit_confirmation_pending = false;
         self.set_pointer_position(position);
+        if self.projects.settings.is_some() {
+            self.click_project_settings(area, position, config, app_server)
+                .await;
+            return Ok(());
+        }
         if self.diff_view.is_some() {
             let selected = self
                 .diff_view
@@ -490,6 +497,10 @@ impl ShellState {
             MouseScrollDirection::Up => KeyCode::Up,
             MouseScrollDirection::Down => KeyCode::Down,
         };
+        if self.projects.settings.is_some() {
+            self.scroll_project_settings(key);
+            return false;
+        }
         if self.diff_view.is_some() {
             if super::diff_view_view::diff_view_file_selector_area(area).contains(position) {
                 if let Some(view) = &mut self.diff_view {

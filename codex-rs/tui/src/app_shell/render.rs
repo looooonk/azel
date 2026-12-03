@@ -124,6 +124,15 @@ impl ShellView<'_> {
         }
         super::queued_message_popup_view::render(self.shell, layout.transcript, layout.input, buf);
         super::slash_command_popup_view::render(self.shell, layout.transcript, layout.input, buf);
+        if self.shell.projects.settings.is_some() {
+            super::project_settings::render(
+                &self.shell.projects,
+                area,
+                self.shell.pointer_position,
+                buf,
+            );
+            return;
+        }
         if self.shell.browsing_sessions_with_request() {
             return;
         }
@@ -202,6 +211,7 @@ impl ShellView<'_> {
             || self.shell.preview.is_some()
             || self.shell.diff_view.is_some()
             || self.shell.pending_approval.is_some()
+            || self.shell.projects.settings.is_some()
             || self.shell.pending_session_delete.is_some()
             || self.shell.pending_elicitation.is_some()
             || self.shell.pending_external_agent_import.is_some()
@@ -537,6 +547,7 @@ impl ShellView<'_> {
             || self.shell.preview.is_some()
             || self.shell.diff_view.is_some()
             || self.shell.pending_approval.is_some()
+            || self.shell.projects.settings.is_some()
             || self.shell.pending_session_delete.is_some()
             || self.shell.pending_elicitation.is_some()
             || self.shell.pending_external_agent_import.is_some()

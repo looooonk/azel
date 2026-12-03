@@ -388,6 +388,23 @@ fn render_hover(
             let Some(row) = rows.get(panel_row) else {
                 return;
             };
+            if let Some(super::project_hub::Action::Toggle(id)) = &row.action {
+                let column = usize::from(pointer.x - text_area.x);
+                let (range, action) =
+                    super::project_buttons::hit(&shell.projects, id, width, column);
+                if action.is_some() {
+                    buf.set_style(
+                        Rect::new(
+                            text_area.x + range.start as u16,
+                            pointer.y,
+                            range.len() as u16,
+                            1,
+                        ),
+                        super::sessions::row_highlight(),
+                    );
+                }
+                return;
+            }
             (row.action.is_some(), row.more.is_some())
         } else {
             let thread = shell.session_list.thread_index_at_line(panel_row).is_some();

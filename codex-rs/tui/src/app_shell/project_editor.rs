@@ -48,29 +48,6 @@ pub(super) fn management_rows(hub: &ProjectHub) -> Vec<(String, Action)> {
             ("Import existing projects…".into(), Action::Import),
         ],
         HubView::Move(thread) => vec![("+ New project".into(), Action::Create(Some(*thread)))],
-        HubView::Details(id) => vec![
-            ("Rename project".into(), Action::Rename(id.clone())),
-            (
-                "Edit workspace directories".into(),
-                Action::Roots(id.clone()),
-            ),
-            (
-                "Move project up".into(),
-                Action::Shift(id.clone(), azel_projects::OrderChange::Earlier),
-            ),
-            (
-                "Move project down".into(),
-                Action::Shift(id.clone(), azel_projects::OrderChange::Later),
-            ),
-            ("Delete project…".into(), Action::Delete(id.clone())),
-        ],
-        HubView::Delete(id) => vec![
-            (
-                "Delete project and ungroup its chats".into(),
-                Action::ConfirmDelete(id.clone()),
-            ),
-            ("Cancel".into(), Action::Back),
-        ],
         HubView::Import => {
             if let Some(p) = &hub.preview {
                 let sessions: usize = p.projects.iter().map(|p| p.members.len()).sum();
@@ -168,7 +145,25 @@ impl ShellState {
                     .map_err(|e| eyre!("{e:#}"))?;
                 self.refresh_projects(backend);
             }
-            Action::Delete(id) => self.project_menu(HubView::Delete(id)),
+            Action::SetColor(id, index) => {
+                let name = crate::app_theme::project_colors::COLORS[index].0;
+                lib.db
+                    .set_color(&ProjectId(id.clone()), name)
+                    .await
+                    .map_err(|e| eyre!("{e:#}"))?;
+                if let Some(group) = self
+                    .projects
+                    .groups
+                    .iter_mut()
+                    .find(|g| g.project.id.0 == id)
+                {
+                    group
+                        .project
+                        .metadata
+                        .insert("appearance.color".into(), name.into());
+                }
+                self.refresh_projects(backend);
+            }
             Action::ConfirmDelete(id) => {
                 lib.db
                     .delete(&ProjectId(id))
@@ -271,6 +266,7 @@ impl ShellState {
         };
         match key.code {
             KeyCode::Esc => {
+                self.projects.error = None;
                 self.projects.editor = None;
                 return true;
             }
@@ -357,7 +353,10 @@ impl ShellState {
         .await;
         match result {
             Ok(()) => {
-                self.project_menu(HubView::Browse);
+                if self.projects.settings.is_none() {
+                    self.project_menu(HubView::Browse);
+                }
+                self.projects.error = None;
                 self.start_session_list_refresh(backend);
             }
             Err(err) => {

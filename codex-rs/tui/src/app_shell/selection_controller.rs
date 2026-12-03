@@ -135,6 +135,11 @@ impl ShellState {
         self.exit_confirmation_pending = false;
         self.set_pointer_position(position);
         self.text_selection.drag = None;
+        if self.projects.settings.is_some() {
+            return self
+                .handle_mouse_click(area, position, config, app_server)
+                .await;
+        }
         if self.begin_dashboard_resize(area, position) {
             self.clear_text_selections();
             return Ok(());

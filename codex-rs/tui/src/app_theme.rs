@@ -3,6 +3,8 @@
     reason = "The full-screen themes define matching foreground and background RGB palettes."
 )]
 
+pub(crate) mod project_colors;
+
 use ratatui::style::Color;
 use std::cell::Cell;
 use std::marker::PhantomData;

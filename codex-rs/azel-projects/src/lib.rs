@@ -143,6 +143,17 @@ impl Catalog {
         Ok(())
     }
 
+    /// Updates the display color without overwriting imported project metadata.
+    pub async fn set_color(&self, id: &ProjectId, color: &str) -> Result<()> {
+        let changed = sqlx::query(r#"UPDATE projects SET metadata=json_set(metadata, '$."appearance.color"', ?) WHERE id=?"#)
+            .bind(color)
+            .bind(&id.0)
+            .execute(&self.pool)
+            .await?;
+        ensure!(changed.rows_affected() == 1, "project was deleted");
+        Ok(())
+    }
+
     pub async fn set_roots(&self, id: &ProjectId, host: &str, paths: &[PathBuf]) -> Result<()> {
         if paths.is_empty() {
             sqlx::query("DELETE FROM roots WHERE project=? AND host=?")

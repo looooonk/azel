@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use azel_projects::Project;
 use codex_app_server_protocol::Thread;
 use codex_protocol::ThreadId;
-use ratatui::style::Color;
 use ratatui::style::Style;
 use ratatui::style::Styled;
 use ratatui::style::Stylize;
@@ -15,7 +14,7 @@ use super::dashboard::MORE_BUTTON;
 use super::dashboard::dashboard_action_row;
 use super::dashboard::dashboard_value;
 use super::design::palette;
-use crate::terminal_palette::best_color;
+use crate::app_theme::project_colors::color;
 
 pub(super) const PAGE_SIZE: u32 = 5;
 
@@ -41,6 +40,7 @@ pub(super) enum Action {
     Assign(ProjectChat, Option<String>),
     Page(String, Direction),
     Create(Option<ProjectChat>),
+    SetColor(String, usize),
     Rename(String),
     Roots(String),
     Shift(String, azel_projects::OrderChange),
@@ -57,9 +57,7 @@ pub(super) enum Action {
 pub(super) enum HubView {
     #[default]
     Browse,
-    Details(String),
     Move(ProjectChat),
-    Delete(String),
     Launch(String),
     Import,
 }
@@ -109,6 +107,7 @@ pub(super) struct ProjectHub {
     pub expanded: HashSet<String>,
     pub failed_resumes: HashSet<ThreadId>,
     pub view: HubView,
+    pub settings: Option<super::project_settings::Settings>,
     pub selected: Option<usize>,
     pub reveal: Cell<bool>,
     pub error: Option<String>,
@@ -122,38 +121,6 @@ pub(super) struct HubRow {
     pub line: Line<'static>,
     pub action: Option<Action>,
     pub more: Option<Action>,
-}
-
-fn project_rgb(rgb: (u8, u8, u8), ansi: Color) -> Color {
-    match best_color(rgb) {
-        Color::Reset => ansi,
-        color => color,
-    }
-}
-
-fn color(project: &Project) -> Color {
-    match project
-        .metadata
-        .get("appearance.color")
-        .or_else(|| project.metadata.get("color"))
-        .map(String::as_str)
-    {
-        Some("red") => Color::LightRed,
-        Some("orange") => project_rgb((245, 153, 78), Color::LightRed),
-        Some("yellow") => Color::Yellow,
-        Some("green") => Color::Green,
-        Some("teal" | "cyan") => Color::Cyan,
-        Some("blue") => Color::LightBlue,
-        Some("purple" | "violet") => project_rgb((180, 142, 240), Color::Magenta),
-        Some("pink") => project_rgb((234, 144, 192), Color::LightMagenta),
-        Some("gray" | "grey") => Color::Gray,
-        Some(value) => match value.parse() {
-            Ok(color @ Color::Rgb(r, g, b)) => project_rgb((r, g, b), color),
-            Ok(color) => color,
-            Err(_) => palette::text(),
-        },
-        None => palette::text(),
-    }
 }
 
 impl ProjectHub {
@@ -226,7 +193,7 @@ impl ProjectHub {
         let mut add =
             |title: String, style: Style, action: Option<Action>, more: Option<Action>| {
                 let mut line = if let Some(Action::Toggle(id)) = &action {
-                    let button_width = Span::raw(MORE_BUTTON).width();
+                    let button_width = super::project_buttons::WIDTH;
                     let marker = project_marker(id);
                     let available = width.saturating_sub(button_width);
                     let title_width =
@@ -237,7 +204,7 @@ impl ProjectHub {
                     );
                     line.spans.extend(marker);
                     line.push_span(" ".repeat(available.saturating_sub(line.width())));
-                    line.push_span(MORE_BUTTON.fg(palette::muted()));
+                    line.spans.extend(super::project_buttons::spans(self, id));
                     line
                 } else if more.is_some() {
                     let activity = match &action {
@@ -260,7 +227,11 @@ impl ProjectHub {
             };
         let muted = Style::new().fg(palette::muted());
         let normal = Style::new().fg(palette::text());
-        if let Some(error) = self.error.as_ref().or(self.load_error.as_ref()) {
+        if let Some(error) = self
+            .load_error
+            .as_ref()
+            .or(self.error.as_ref().filter(|_| self.settings.is_none()))
+        {
             for line in textwrap::wrap(error, width.max(1)) {
                 add(
                     line.into_owned(),
@@ -270,7 +241,7 @@ impl ProjectHub {
                 );
             }
         }
-        if let Some(editor) = &self.editor {
+        if let Some(editor) = self.editor.as_ref().filter(|_| self.settings.is_none()) {
             add(editor.label().into(), muted.bold(), None, None);
             for line in format!("{}▏", editor.text).lines() {
                 add(line.into(), normal, None, None);
@@ -280,7 +251,12 @@ impl ProjectHub {
         }
         match &self.view {
             HubView::Browse => {
-                add("Projects".into(), muted.bold(), None, None);
+                let header = if self.selected.is_some() {
+                    "Projects   [ ] reorder · . settings"
+                } else {
+                    "Projects"
+                };
+                add(header.into(), muted.bold(), None, None);
                 for group in &self.groups {
                     let p = &group.project;
                     let expanded = self.expanded.contains(&p.id.0);
@@ -358,49 +334,6 @@ impl ProjectHub {
                     );
                 }
             }
-            HubView::Details(id) => {
-                add("‹  Projects".into(), muted, Some(Action::Back), None);
-                if let Some(group) = self.group(id) {
-                    let project = &group.project;
-                    add(
-                        project.name.clone(),
-                        Style::new().fg(color(project)).bold(),
-                        None,
-                        None,
-                    );
-                    for (host, paths) in &project.roots {
-                        for (index, path) in paths.iter().enumerate() {
-                            if index == 0 {
-                                let label = if host == "local" {
-                                    "Working directory".into()
-                                } else {
-                                    format!("Working directory · {host}")
-                                };
-                                add(label, muted, None, None);
-                            } else if index == 1 {
-                                add("Additional directories".into(), muted, None, None);
-                            }
-                            for line in textwrap::wrap(&path.display().to_string(), width.max(1)) {
-                                add(line.into_owned(), normal, None, None);
-                            }
-                        }
-                    }
-                    if project.roots.is_empty() {
-                        add(
-                            "Uses the chat’s working directory".into(),
-                            muted,
-                            None,
-                            None,
-                        );
-                    }
-                    add(
-                        "+ New chat".into(),
-                        normal,
-                        Some(Action::New(id.clone())),
-                        None,
-                    );
-                }
-            }
             HubView::Import => add(
                 if self.preview_task.is_some() {
                     "Reading existing projects…"
@@ -412,7 +345,6 @@ impl ProjectHub {
                 None,
                 None,
             ),
-            HubView::Delete(_) => add("Delete project?".into(), muted.bold(), None, None),
             HubView::Launch(_) => add(
                 "This project's directories belong to another host".into(),
                 muted.bold(),

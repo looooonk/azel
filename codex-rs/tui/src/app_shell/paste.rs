@@ -17,7 +17,7 @@ impl ShellState {
                 .push_str(&text.replace("\r\n", "\n").replace('\r', "\n"));
             return;
         }
-        if self.paste_transcript_find(text) {
+        if self.projects.settings.is_some() || self.paste_transcript_find(text) {
             return;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");

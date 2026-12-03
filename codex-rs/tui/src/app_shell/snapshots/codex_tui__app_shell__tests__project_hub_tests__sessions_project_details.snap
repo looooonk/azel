@@ -6,31 +6,31 @@ expression: "render_shell(&shell, area)"
                                                                   │  Sessions   │  Status  │  Agents  │  Settings
                                                                   │━━━━━━━━━━━━━───────────────────────────────────
      Create a divergent standalone TUI.                           │
-                                                                  │ ‹  Projects
-                                                                  │ Research
-   Started a fullscreen app shell backed by app-server turns.     │ Working directory
-                                                                  │ /research
-      ▸ Edited files                                              │ Additional directories
-                                                                  │ /datasets
-   The new shell owns the fullscreen surface.                     │ + New chat
-                                                                  │
-                                                                  │ Recents
-                                                                  │ + New session  Ctrl+N
-                                                                  │   Earlier experiment                         …
-                                                                  │   Loose notes                                …
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
+                                                                  │ Projects   [ ] reorder · . settings
+                                                                  │ ⌄ Research                             ↑  ↓  …
+   Started a fullscree╭──────────────────────────────────────────────────────────────────────╮ment               …
+                      │◆ PROJECT SETTINGS                                                    │
+      ▸ Edited files  │Research                                                              │
+                      │                                                                      │
+   The new shell owns │> Rename project                                                      │
+                      │                                                                      │
+                      │Workspace directories                                                 │                   …
+                      │  /research                                                           │                   …
+                      │  /datasets                                                           │
+                      │  Edit directories                                                    │
+                      │                                                                      │
+                      │Project color   purple                                                │
+                      │  ● red       ● orange    ● amber     ● yellow    ● lime              │
+                      │  ● green     ● mint      ● teal      ● cyan      ● blue              │
+                      │  ● indigo    ◉ purple    ● magenta   ● pink      ● gray              │
+                      │                                                                      │
+                      │  New chat                                                            │
+                      │  Delete project…                                                     │
+                      │  Close                                                               │
+                      │                                                                      │
+                      │Arrows or Tab to navigate · Enter to select · Esc to close            │
+                      │                                                                      │
+                      ╰──────────────────────────────────────────────────────────────────────╯
                                                                   │
 ╭────────────────────────────────────────────────────────────────╮│
 │> Type a message                                                ││

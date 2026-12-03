@@ -123,6 +123,11 @@ impl ShellState {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return Ok(false);
         }
+        if self.projects.settings.is_some() {
+            self.handle_project_settings_key(key, config, app_server)
+                .await;
+            return Ok(false);
+        }
         if self.dashboard_visible
             && self.session_list.focused
             && self.dashboard_route == DashboardRoute::Sessions

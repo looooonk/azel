@@ -7,7 +7,7 @@ expression: initial
                                                                   │━━━━━━━━━━━━━───────────────────────────────────
      Create a divergent standalone TUI.                           │
                                                                   │ Projects
-                                                                  │ › Research                                   …
+                                                                  │ › Research                             ↑  ↓  …
    Started a fullscreen app shell backed by app-server turns.     │
                                                                   │ Recents
       ▸ Edited files                                              │ + New session  Ctrl+N

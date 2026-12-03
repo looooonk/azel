@@ -1,12 +1,16 @@
 # Projects in Azel
 
 Open **Sessions** with F1. Choose **New project** to create a collection. Use
-the menu beside a chat to move it into a project or remove it. The menu beside
-a project lets you rename it, change its position, edit its workspace
-directories, or delete it. Deleting a project leaves its chats in Sessions.
+the menu beside a chat to move it into a project or remove it. Use the ↑ and ↓ buttons beside a project to reorder it, or select
+the project and press `[` or `]`. Open **…** or press `.` for project settings.
+Here you can rename the project, pick a color, edit its directories, or delete it. Deleting a project leaves its chats in Sessions.
 Moving a chat while a turn is running takes effect immediately.
 
-A project can contain both Codex and Claude Code chats. Each harness keeps its
+Expanded projects label each chat **Codex** or **Claude Code**. A spinner beside
+the project name shows when a member chat is running, even while collapsed.
+Recents orders chats by the last user message, with unsent drafts below them.
+
+Each harness keeps its
 own transcript, permissions, and session history. Archiving a Codex chat also
 archives it in Codex Desktop. Claude Code archive status is local to Azel.
 Restoring a chat brings it back into its project.
@@ -14,7 +18,7 @@ Restoring a chat brings it back into its project.
 ## Working directories
 
 A project can be a collection with no directories. To set launch defaults,
-choose **Edit workspace directories**, enter absolute paths, and press Tab
+choose **Edit directories**, enter absolute paths, and press Tab
 between directories. The first directory is the working directory for a new
 chat. Additional directories are available to harnesses that support them.
 Moving or resuming a chat preserves its own workspace. Forks inherit the
@@ -22,7 +26,7 @@ parent's project, and switching harnesses on an unsent draft keeps its project.
 
 ## Storage and connections
 
-Azel stores project names, order, imported appearance metadata, directories,
+Azel stores project names, order, colors, directories,
 chat references, and import history in `~/.azel/projects.db`. Set `AZEL_HOME`
 to an absolute directory to use another catalog. All Azel instances using
 the same home share its project list. To back it up while Azel is running,

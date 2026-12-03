@@ -164,7 +164,13 @@ async fn project_details_and_move_menu_share_pointer_and_keyboard_rows() {
         .handle_mouse_click(area, Position::new(x, y), &config, &mut backend)
         .await
         .unwrap();
-    assert!(matches!(shell.projects.view,HubView::Details(ref id) if id=="research"));
+    assert!(
+        shell
+            .projects
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.id == "research")
+    );
     insta::assert_snapshot!("sessions_project_details", render_shell(&shell, area));
     shell
         .handle_session_list_key(
@@ -367,7 +373,7 @@ async fn project_and_chat_buttons_have_hover_targets_separate_from_the_row() {
                 .await
                 .unwrap();
             if title == "› Research" {
-                assert!(matches!(shell.projects.view, HubView::Details(_)));
+                assert!(shell.projects.settings.is_some());
                 assert!(shell.projects.expanded.is_empty());
             } else {
                 assert!(matches!(shell.projects.view, HubView::Move(_)));
@@ -640,6 +646,91 @@ async fn creating_a_project_from_a_chat_uses_the_selected_harness() {
     assert_eq!(
         db.membership("claude", &chat.id.to_string()).await.unwrap(),
         Some(projects[1].id.clone())
+    );
+}
+
+#[tokio::test]
+async fn project_controls_reorder_and_save_colors_from_mouse_and_keyboard() {
+    use super::super::project_hub::Action;
+    use super::super::project_library::Library;
+
+    let home = tempfile::tempdir().unwrap();
+    let db = azel_projects::Catalog::open(home.path()).await.unwrap();
+    let first = db.create("First", None).await.unwrap();
+    let second = db.create("Second", None).await.unwrap();
+    let (mut shell, _) = project_shell();
+    let mut backend = RecordingBackend::default();
+    let config = test_config().await;
+    shell.projects.library = Some(Library {
+        db: db.clone(),
+        codex: Some("codex".into()),
+        claude: "claude".into(),
+        codex_host: Some("local".into()),
+        legacy_file: home.path().join("legacy.json"),
+    });
+    shell.refresh_projects(&backend);
+    while !shell.poll_projects().await {
+        tokio::task::yield_now().await;
+    }
+    let area = Rect::new(0, 0, 116, 36);
+    let buf = render_shell_buffer(&shell, area);
+    let y = row_containing(&buf, area, "› Second").unwrap();
+    let up = row_needle_x(&buf, area, y, "↑").unwrap();
+    shell
+        .handle_mouse_click(area, Position::new(up, y), &config, &mut backend)
+        .await
+        .unwrap();
+    while !shell.poll_projects().await {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(shell.projects.groups[0].project.id, second);
+    shell
+        .handle_key(key_char(']'), &config, &mut backend)
+        .await
+        .unwrap();
+    while !shell.poll_projects().await {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(shell.projects.groups[0].project.id, first);
+    shell
+        .handle_key(key_char('.'), &config, &mut backend)
+        .await
+        .unwrap();
+    for code in [
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Right,
+        KeyCode::Down,
+        KeyCode::Enter,
+    ] {
+        shell
+            .handle_key(KeyEvent::from(code), &config, &mut backend)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        db.projects().await.unwrap()[1].metadata["appearance.color"],
+        "mint"
+    );
+    let buf = render_shell_buffer(&shell, area);
+    let y = row_containing(&buf, area, "● pink").unwrap();
+    let x = row_needle_x(&buf, area, y, "● pink").unwrap();
+    shell
+        .handle_mouse_selection_down(area, Position::new(x, y), &config, &mut backend)
+        .await
+        .unwrap();
+    assert_eq!(
+        db.projects().await.unwrap()[1].metadata["appearance.color"],
+        "pink"
+    );
+    shell
+        .handle_key(KeyEvent::from(KeyCode::Esc), &config, &mut backend)
+        .await
+        .unwrap();
+    assert!(shell.projects.settings.is_none());
+    assert_eq!(
+        shell.projects.rows(50)[shell.projects.selected.unwrap()].action,
+        Some(Action::Toggle(second.0))
     );
 }
 

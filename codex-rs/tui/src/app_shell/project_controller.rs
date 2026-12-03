@@ -107,10 +107,11 @@ impl ShellState {
                         .iter()
                         .position(|row| row.action.as_ref() == Some(&action));
                 }
-                if let HubView::Details(id) = &self.projects.view
-                    && self.projects.group(id).is_none()
+                if let Some(settings) = &self.projects.settings
+                    && self.projects.group(&settings.id).is_none()
                 {
-                    self.projects.view = HubView::Browse;
+                    self.projects.settings = None;
+                    self.projects.editor = None;
                 }
             }
             Ok(Err(err)) => {
@@ -123,6 +124,7 @@ impl ShellState {
 
     pub(super) fn project_menu(&mut self, view: HubView) {
         self.projects.editor = None;
+        self.projects.settings = None;
         self.projects.view = view;
         self.projects.selected = None;
         self.projects.error = None;
@@ -150,7 +152,15 @@ impl ShellState {
                     self.projects.preview = None;
                     self.project_menu(HubView::Browse);
                 }
-                Action::Details(id) => self.project_menu(HubView::Details(id)),
+                Action::Details(id) => {
+                    self.projects.settings = Some(super::project_settings::Settings::new(id));
+                    self.session_list.focused = true;
+                }
+                Action::Delete(_) => {
+                    if let Some(settings) = &mut self.projects.settings {
+                        settings.confirm_delete();
+                    }
+                }
                 Action::Move(thread) => self.project_menu(HubView::Move(thread)),
                 Action::Toggle(id) => {
                     if !self.projects.expanded.remove(&id) {
@@ -175,6 +185,7 @@ impl ShellState {
                     self.resume_workspace_session(config, backend, thread, cwd);
                 }
                 Action::New(id) => {
+                    self.projects.settings = None;
                     let project = self.projects.group(&id).map(|g| g.project.clone());
                     if let Some(project) = project {
                         self.new_session_in(config, backend, Some(&project)).await?;
@@ -255,6 +266,10 @@ impl ShellState {
         if self.projects.editor.is_some() {
             return self.handle_project_editor(key, config, backend).await;
         }
+        if self.projects.settings.is_some() {
+            self.handle_project_settings_key(key, config, backend).await;
+            return true;
+        }
         if !super::is_unmodified_action_key(key) {
             return false;
         }
@@ -283,6 +298,20 @@ impl ShellState {
         let row = self.projects.selected.and_then(|i| rows.get(i));
         let action = match key.code {
             KeyCode::Enter | KeyCode::Char('r') => row.and_then(|r| r.action.clone()),
+            KeyCode::Char('[' | ']') => row.and_then(|row| {
+                let Action::Toggle(id) = row.action.as_ref()? else {
+                    return None;
+                };
+                super::project_buttons::reorder(
+                    &self.projects,
+                    id,
+                    if key.code == KeyCode::Char('[') {
+                        azel_projects::OrderChange::Earlier
+                    } else {
+                        azel_projects::OrderChange::Later
+                    },
+                )
+            }),
             KeyCode::Char('m' | '.') => row.and_then(|r| r.more.clone()),
             KeyCode::Down | KeyCode::Char('j') => {
                 self.projects.step(Direction::Next);
