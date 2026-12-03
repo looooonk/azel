@@ -12,7 +12,7 @@ expression: "render_shell(&rename, Rect::new(0, 0, 100, 28,))"
    server turns.                                  │ Recents
                                                   │ + New session  Ctrl+N
       ▸ Edited files                              │ rename* …tsegmentsegmentsegmentsegmentsegment ▏
-                                                  │ › alpha segmentsegmentsegmentsegmentsegment… …
+                                                  │ › ◆ alpha segmentsegmentsegmentsegmentsegme… …
    The new shell owns the fullscreen surface.     │
                                                   │
                                                   │

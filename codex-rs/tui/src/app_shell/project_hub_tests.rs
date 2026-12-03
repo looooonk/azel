@@ -276,7 +276,7 @@ async fn keyboard_navigation_keeps_recent_chats_visible_below_expanded_projects(
     }
     assert_eq!(shell.session_list.selected_title(), Some("Loose notes"));
     let rendered = render_shell(&shell, area);
-    assert!(rendered.contains("› Loose notes"));
+    assert!(rendered.contains("› ◆ Loose notes"));
     insta::assert_snapshot!("sessions_recents_below_projects", rendered);
 }
 

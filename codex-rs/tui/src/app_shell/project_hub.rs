@@ -14,6 +14,7 @@ use super::dashboard::MORE_BUTTON;
 use super::dashboard::dashboard_action_row;
 use super::dashboard::dashboard_value;
 use super::design::palette;
+use super::sessions::harness_mark;
 use crate::app_theme::project_colors::color;
 
 pub(super) const PAGE_SIZE: u32 = 5;
@@ -206,15 +207,16 @@ impl ProjectHub {
                     line.push_span(" ".repeat(available.saturating_sub(line.width())));
                     line.spans.extend(super::project_buttons::spans(self, id));
                     line
-                } else if more.is_some() {
-                    let activity = match &action {
-                        Some(Action::Open(_, id)) => session_marker(*id),
-                        _ => None,
-                    };
+                } else if let Some(Action::Move(chat)) = &more {
                     dashboard_action_row(
-                        Line::from(title.set_style(style)),
+                        Line::from(vec![
+                            "    ".into(),
+                            harness_mark(chat.harness),
+                            " ".into(),
+                            title.set_style(style),
+                        ]),
                         width,
-                        activity,
+                        session_marker(chat.id),
                         MORE_BUTTON,
                     )
                 } else {
@@ -251,12 +253,7 @@ impl ProjectHub {
         }
         match &self.view {
             HubView::Browse => {
-                let header = if self.selected.is_some() {
-                    "Projects   [ ] reorder · . settings"
-                } else {
-                    "Projects"
-                };
-                add(header.into(), muted.bold(), None, None);
+                add("Projects".into(), muted.bold(), None, None);
                 for group in &self.groups {
                     let p = &group.project;
                     let expanded = self.expanded.contains(&p.id.0);
@@ -284,7 +281,7 @@ impl ProjectHub {
                         .map(|(_, chat)| chat);
                     for chat in new_chat.into_iter().chain(&group.chats) {
                         add(
-                            format!("    {} · {}", chat.harness.label(), chat.title),
+                            chat.title.clone(),
                             if chat.external_writer || self.failed_resumes.contains(&chat.id) {
                                 normal.fg(palette::warning())
                             } else {

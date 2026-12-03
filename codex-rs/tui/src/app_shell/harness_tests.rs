@@ -124,7 +124,6 @@ async fn the_session_list_marks_each_sessions_harness() {
     shell.set_dashboard_route(DashboardRoute::Sessions);
     let backend = RecordingBackend::with_threads(vec![claude, codex]);
     refresh_session_list(&mut shell, &backend).await;
-    assert!(shell.session_list.shows_harnesses());
     insta::assert_snapshot!(
         "mixed_harness_session_list",
         render_shell(

@@ -37,17 +37,7 @@ impl SessionListState {
                 count.fg(palette::muted()),
             ]));
         } else {
-            let mut recents = vec!["Recents".fg(palette::text()).bold()];
-            if self.shows_harnesses() {
-                recents.extend([
-                    "   ".into(),
-                    harness_mark(Harness::Codex),
-                    " Codex  ".fg(palette::muted()),
-                    harness_mark(Harness::ClaudeCode),
-                    " Claude Code".fg(palette::muted()),
-                ]);
-            }
-            lines.push(Line::from(recents));
+            lines.push(Line::from("Recents".fg(palette::text()).bold()));
             lines.push(Line::from(vec![
                 "+ New session".fg(palette::text()),
                 "  Ctrl+N".fg(palette::muted()),
@@ -118,7 +108,6 @@ impl SessionListState {
         if visible > 0 {
             self.scroll_top.set(top);
         }
-        let harnesses = self.shows_harnesses();
         self.rows
             .iter()
             .enumerate()
@@ -127,7 +116,6 @@ impl SessionListState {
             .map(|(index, row)| {
                 let line = row_line(
                     row,
-                    harnesses,
                     focused && index == self.selected,
                     !self.show_archived,
                     width,
@@ -141,16 +129,6 @@ impl SessionListState {
                 }
             })
             .collect()
-    }
-}
-
-impl SessionListState {
-    /// Whether the list mixes harnesses, so rows need a harness mark.
-    pub(in crate::app_shell) fn shows_harnesses(&self) -> bool {
-        self.rows
-            .iter()
-            .chain(&self.open_rows)
-            .any(|row| row.harness == Harness::ClaudeCode)
     }
 }
 
@@ -233,9 +211,8 @@ pub(in crate::app_shell) fn highlight_active_chat(mut line: Line<'static>) -> Li
     line
 }
 
-pub(super) fn row_line(
+fn row_line(
     row: &SessionRow,
-    harnesses: bool,
     selected: bool,
     movable: bool,
     width: usize,
@@ -249,12 +226,12 @@ pub(super) fn row_line(
     } else {
         row.title.clone().into()
     };
-    let mut spans = vec![marker.fg(palette::focus())];
-    // Harness marks appear once Claude Code sessions join the list.
-    if harnesses {
-        spans.extend([harness_mark(row.harness), " ".into()]);
-    }
-    spans.push(title);
+    let spans = vec![
+        marker.fg(palette::focus()),
+        harness_mark(row.harness),
+        " ".into(),
+        title,
+    ];
     let line = dashboard_action_row(Line::from(spans), width, activity, suffix);
     if selected {
         line.set_style(selection_style())

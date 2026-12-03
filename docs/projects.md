@@ -6,7 +6,7 @@ the project and press `[` or `]`. Open **…** or press `.` for project settings
 Here you can rename the project, pick a color, edit its directories, or delete it. Deleting a project leaves its chats in Sessions.
 Moving a chat while a turn is running takes effect immediately.
 
-Expanded projects label each chat **Codex** or **Claude Code**. A spinner beside
+Projects and Recents mark each chat with ◆ for Codex or ✳ for Claude Code. A spinner beside
 the project name shows when a member chat is running, even while collapsed.
 Recents orders chats by the last user message, with unsent drafts below them.
 

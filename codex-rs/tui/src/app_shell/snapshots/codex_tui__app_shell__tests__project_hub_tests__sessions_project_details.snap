@@ -6,9 +6,9 @@ expression: "render_shell(&shell, area)"
                                                                   │  Sessions   │  Status  │  Agents  │  Settings
                                                                   │━━━━━━━━━━━━━───────────────────────────────────
      Create a divergent standalone TUI.                           │
-                                                                  │ Projects   [ ] reorder · . settings
+                                                                  │ Projects
                                                                   │ ⌄ Research                             ↑  ↓  …
-   Started a fullscree╭──────────────────────────────────────────────────────────────────────╮ment               …
+   Started a fullscree╭──────────────────────────────────────────────────────────────────────╮                   …
                       │◆ PROJECT SETTINGS                                                    │
       ▸ Edited files  │Research                                                              │
                       │                                                                      │

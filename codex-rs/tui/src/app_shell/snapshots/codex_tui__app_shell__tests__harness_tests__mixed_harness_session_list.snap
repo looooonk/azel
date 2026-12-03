@@ -9,7 +9,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 120, 24))"
                                                                       │ Projects
                                                                       │ No projects
    Started a fullscreen app shell backed by app-server turns.         │
-                                                                      │ Recents   ◆ Codex  ✳ Claude Code
+                                                                      │ Recents
       ▸ Edited files                                                  │ + New session  Ctrl+N
                                                                       │   ✳ Claude Code review                       …
    The new shell owns the fullscreen surface.                         │   ◆ Codex refactor                           …

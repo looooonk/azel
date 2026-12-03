@@ -28,9 +28,8 @@ pickers, dashboards, and agent views.
   mode or leaving it after you approve a plan, both controls follow. Azel
   remembers the last choices for new Claude Code sessions in its own store,
   never in Codex's `config.toml`.
-- **Sessions.** The Sessions dashboard lists Codex and Claude Code sessions
-  together, newest first. Once Claude Code sessions appear, each row shows its
-  harness: `◆` for Codex and `✳` for Claude Code. Resume, fork, rename,
+- **Sessions.** Recents lists chats by their last sent message. Each row uses
+  `◆` for Codex or `✳` for Claude Code. Resume, fork, rename,
   archive, delete, move into projects, and rewind (edit an earlier prompt and
   fork from it) work for both.
 - **Commands.** Azel's own commands work in both harnesses. In Claude Code
