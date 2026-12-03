@@ -707,12 +707,6 @@ mod worker {
                     continue;
                 }
                 let path = rollout_file.into_path();
-                let Ok(Some(rollout_id)) = crate::rollout_id_for_path(path.as_path()).await else {
-                    stats.scan_errors = true;
-                    stats.skipped = stats.skipped.saturating_add(1);
-                    metrics::file(trigger, "skipped_unreadable_meta");
-                    continue;
-                };
                 // Recent files cannot be compressed. Only open the header for a
                 // possible candidate; the job rechecks its age before encoding.
                 let checked_at = Instant::now();
@@ -732,6 +726,12 @@ mod worker {
                     );
                     continue;
                 }
+                let Ok(Some(rollout_id)) = crate::rollout_id_for_path(path.as_path()).await else {
+                    stats.scan_errors = true;
+                    stats.skipped = stats.skipped.saturating_add(1);
+                    metrics::file(trigger, "skipped_unreadable_meta");
+                    continue;
+                };
                 let thread_id = match crate::read_session_meta_line(path.as_path()).await {
                     Ok(metadata) => metadata.meta.id,
                     Err(err) => {
