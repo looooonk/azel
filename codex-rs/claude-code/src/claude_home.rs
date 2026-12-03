@@ -166,6 +166,8 @@ pub struct StoredSession {
     /// RFC 3339 timestamps of the first and last timed records.
     pub started_at: Option<String>,
     pub updated_at: Option<String>,
+    /// Timestamp of the latest user prompt, excluding tool results and metadata.
+    pub last_prompt_at: Option<String>,
     pub modified: SystemTime,
 }
 
@@ -201,6 +203,7 @@ impl StoredSession {
             claude_code_version: None,
             started_at: None,
             updated_at: None,
+            last_prompt_at: None,
             modified,
         };
         let reader = io::BufReader::new(fs::File::open(&session.transcript)?);
@@ -214,9 +217,9 @@ impl StoredSession {
     }
 
     fn apply(&mut self, record: Record) {
-        if let Some(timestamp) = record.timestamp {
+        if let Some(timestamp) = &record.timestamp {
             self.started_at.get_or_insert_with(|| timestamp.clone());
-            self.updated_at = Some(timestamp);
+            self.updated_at = Some(timestamp.clone());
         }
         if let Some(cwd) = record.cwd {
             self.cwd.get_or_insert_with(|| PathBuf::from(cwd));
@@ -238,11 +241,14 @@ impl StoredSession {
             self.ai_title = Some(title);
         }
         if record.kind == "user"
-            && self.first_prompt.is_none()
             && !record.is_meta
             && !record.is_sidechain
+            && let Some(prompt) = record.message.as_ref().and_then(typed_prompt)
         {
-            self.first_prompt = record.message.as_ref().and_then(typed_prompt);
+            if let Some(timestamp) = record.timestamp {
+                self.last_prompt_at = Some(timestamp);
+            }
+            self.first_prompt.get_or_insert(prompt);
         }
     }
 }

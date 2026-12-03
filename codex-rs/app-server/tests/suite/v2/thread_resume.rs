@@ -5245,7 +5245,7 @@ async fn thread_resume_checkpoints_settings_without_advancing_recency() -> Resul
     .await??;
     timeout(
         DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_notification_message("turn/started"),
+        mcp.read_stream_until_notification_message("turn/completed"),
     )
     .await??;
 
@@ -5256,16 +5256,10 @@ async fn thread_resume_checkpoints_settings_without_advancing_recency() -> Resul
         })
         .await?;
     let ThreadReadResponse {
-        thread: after_turn_start,
+        thread: after_message,
         ..
     } = timeout(DEFAULT_READ_TIMEOUT, mcp.read_response(read_id)).await??;
-    assert!(after_turn_start.recency_at > before_resume.recency_at);
-
-    timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_notification_message("turn/completed"),
-    )
-    .await??;
+    assert!(after_message.recency_at > before_resume.recency_at);
 
     Ok(())
 }

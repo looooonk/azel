@@ -152,7 +152,13 @@ pub(crate) fn stored_thread(session: &StoredSession, fallback_cwd: &AbsolutePath
     thread.preview = session.first_prompt.clone().unwrap_or_default();
     thread.name = name;
     thread.updated_at = updated_at;
-    thread.recency_at = Some(updated_at);
+    thread.recency_at = Some(
+        session
+            .last_prompt_at
+            .as_deref()
+            .and_then(parse_timestamp)
+            .unwrap_or(created_at),
+    );
     thread.path = Some(session.transcript.clone());
     thread.cli_version = session.claude_code_version.clone().unwrap_or_default();
     thread.originator = session.entrypoint.clone();

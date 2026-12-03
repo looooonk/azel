@@ -90,6 +90,7 @@ pub(super) struct SessionRow {
     pub(super) thread_id: ThreadId,
     title: String,
     preview: String,
+    last_message_at_ms: Option<i64>,
     cwd: PathBuf,
     external_writer: bool,
     harness: crate::harness::Harness,
@@ -126,7 +127,7 @@ impl SessionListState {
                 )
             });
         let selected = self.selected_thread_id();
-        self.open_rows.insert(0, row);
+        self.open_rows.push(row);
         self.apply_search_filter();
         if let Some(index) = self
             .rows
@@ -357,6 +358,41 @@ impl SessionListState {
         self.normalize_selection_and_scroll();
     }
 
+    pub(super) fn awaiting_catalog_entry(&self, id: ThreadId) -> bool {
+        !self.show_archived
+            && self.search_query.is_empty()
+            && self
+                .new_chat
+                .iter()
+                .chain(&self.open_rows)
+                .any(|r| r.thread_id == id && r.last_message_at_ms.is_some())
+            && !self.all_rows.iter().any(|r| r.thread_id == id)
+    }
+
+    pub(super) fn record_user_message(&mut self, id: ThreadId, at_ms: i64, text: &str) -> bool {
+        let mut changed = false;
+        for row in self
+            .all_rows
+            .iter_mut()
+            .chain(&mut self.open_rows)
+            .chain(&mut self.new_chat)
+            .filter(|r| r.thread_id == id)
+        {
+            if row.last_message_at_ms.is_none()
+                && row.title == "Untitled chat"
+                && let Some(first_line) = text.lines().map(str::trim).find(|line| !line.is_empty())
+            {
+                row.title = first_line.chars().take(200).collect();
+            }
+            row.last_message_at_ms = row.last_message_at_ms.max(Some(at_ms));
+            changed = true;
+        }
+        if changed {
+            self.apply_search_filter();
+        }
+        changed
+    }
+
     pub(super) fn update_open_title(&mut self, thread_id: ThreadId, title: &str) {
         for row in self
             .open_rows
@@ -543,34 +579,35 @@ impl SessionListState {
         {
             self.new_chat = None;
         }
+        // Keep the open copy current even when a later refresh or search omits its page.
+        for open in &mut self.open_rows {
+            if let Some(row) = self
+                .all_rows
+                .iter_mut()
+                .find(|r| r.thread_id == open.thread_id)
+            {
+                row.last_message_at_ms = row.last_message_at_ms.max(open.last_message_at_ms);
+                open.last_message_at_ms = row.last_message_at_ms;
+            }
+        }
         let query = self.search_query.text().trim();
         self.rows.clear();
-        let mut pinned = HashSet::new();
-        if !self.show_archived && (!self.open_rows.is_empty() || self.new_chat.is_some()) {
-            let catalog: std::collections::HashMap<_, _> = self
-                .all_rows
-                .iter()
-                .map(|row| (row.thread_id, row))
-                .collect();
-            for local in self.new_chat.iter().chain(&self.open_rows) {
-                if !pinned.insert(local.thread_id) {
-                    continue;
-                }
-                let row = catalog.get(&local.thread_id).copied().unwrap_or(local);
-                if query.is_empty() || row.matches_search(query) {
+        let mut listed = HashSet::new();
+        for row in &self.all_rows {
+            if listed.insert(row.thread_id) && (query.is_empty() || row.matches_search(query)) {
+                self.rows.push(row.clone());
+            }
+        }
+        if !self.show_archived {
+            for row in self.open_rows.iter().chain(&self.new_chat) {
+                if listed.insert(row.thread_id) && (query.is_empty() || row.matches_search(query)) {
                     self.rows.push(row.clone());
                 }
             }
+            // Keep the server's order for ties. Unsent drafts follow dated conversations.
+            self.rows
+                .sort_by_key(|row| std::cmp::Reverse(row.last_message_at_ms));
         }
-        self.rows.extend(
-            self.all_rows
-                .iter()
-                .filter(|row| {
-                    !pinned.contains(&row.thread_id)
-                        && (query.is_empty() || row.matches_search(query))
-                })
-                .cloned(),
-        );
     }
 
     fn keep_selection_visible(&self) {

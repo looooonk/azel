@@ -36,6 +36,8 @@ fn lists_sessions_with_titles_and_metadata() {
             json!({"type": "user", "cwd": "/work/azel", "timestamp": "2026-11-29T10:00:01.000Z",
                    "entrypoint": "cli", "version": "2.1.330", "gitBranch": "main",
                    "message": {"role": "user", "content": "\nFix the build\nthen run the tests"}}),
+            json!({"type":"user", "timestamp":"2026-11-29T10:00:03.000Z", "message":{"content":"One more thing"}}),
+            json!({"type":"user", "timestamp":"2026-11-29T10:00:04.000Z", "message":{"content":[{"type":"tool_result","content":"ok"}]}}),
             json!({"type": "assistant", "timestamp": "2026-11-29T10:00:05.000Z", "version": "2.1.332",
                    "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}}),
             json!({"type": "ai-title", "aiTitle": "Fix the build", "sessionId": FIRST}),
@@ -82,6 +84,7 @@ fn lists_sessions_with_titles_and_metadata() {
                 claude_code_version: None,
                 started_at: Some("2026-11-30T08:00:00.000Z".to_string()),
                 updated_at: Some("2026-11-30T08:00:00.000Z".to_string()),
+                last_prompt_at: Some("2026-11-30T08:00:00.000Z".to_string()),
                 modified: newer,
             },
             StoredSession {
@@ -96,6 +99,7 @@ fn lists_sessions_with_titles_and_metadata() {
                 claude_code_version: Some("2.1.332".to_string()),
                 started_at: Some("2026-11-29T10:00:00.000Z".to_string()),
                 updated_at: Some("2026-11-29T10:00:05.000Z".to_string()),
+                last_prompt_at: Some("2026-11-29T10:00:03.000Z".to_string()),
                 modified: older,
             },
         ]

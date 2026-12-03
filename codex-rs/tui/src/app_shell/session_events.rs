@@ -61,7 +61,29 @@ impl ShellState {
             return Ok(true);
         }
 
-        let refresh_catalog = matches!(event, AppServerEvent::CloudInventoryChanged(_))
+        let recents_changed = if let AppServerEvent::ServerNotification(n) = &event
+            && let Notice::ItemCompleted(n) = n.as_ref()
+            && let codex_app_server_protocol::ThreadItemPayload::UserMessage { content, .. } =
+                &n.item.payload
+            && let Ok(id) = codex_protocol::ThreadId::from_string(&n.thread_id)
+        {
+            let at = n
+                .item
+                .started_at_ms
+                .or(n.item.completed_at_ms)
+                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+            self.session_list
+                .record_user_message(id, at, &super::format_user_inputs(content))
+        } else {
+            false
+        };
+        // Claude may publish a new transcript only after sending its first response.
+        let newly_listed = matches!(&event, AppServerEvent::ServerNotification(n)
+            if matches!(n.as_ref(), Notice::TurnCompleted(turn)
+                if codex_protocol::ThreadId::from_string(&turn.thread_id)
+                    .is_ok_and(|id| self.session_list.awaiting_catalog_entry(id))));
+        let refresh_catalog = newly_listed
+            || matches!(event, AppServerEvent::CloudInventoryChanged(_))
             || matches!(&event, AppServerEvent::ServerNotification(n) if matches!(
                 n.as_ref(), Notice::ThreadStarted(_) | Notice::ThreadNameUpdated(_) | Notice::ThreadReverted(_)
                     | Notice::ThreadArchived(_) | Notice::ThreadDeleted(_) | Notice::ThreadUnarchived(_)
@@ -111,7 +133,7 @@ impl ShellState {
         }
 
         let foreground = receives(self, &event, Visibility::Foreground);
-        let mut redraw = foreground || refresh_catalog;
+        let mut redraw = foreground || refresh_catalog || recents_changed;
         // Move the payload to the last recipient. Most events have just one, including
         // large tool outputs. A child opened separately can legitimately have two.
         let mut previous: Option<&mut ShellState> = None;

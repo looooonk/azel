@@ -175,7 +175,7 @@ fn sort_value(thread: &Thread, key: ThreadSortKey) -> i64 {
         ThreadSortKey::CreatedAt => thread.created_at,
         ThreadSortKey::UpdatedAt => thread.updated_at,
         ThreadSortKey::RecencyAt | ThreadSortKey::SectionPosition => {
-            thread.recency_at.unwrap_or(thread.updated_at)
+            thread.recency_at.unwrap_or(thread.created_at)
         }
     }
 }

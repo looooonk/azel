@@ -189,9 +189,13 @@ impl ThreadMetadataSync {
         let affects_metadata = items
             .iter()
             .any(codex_state::rollout_item_affects_thread_metadata);
-        let advances_recency = items
-            .iter()
-            .any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::TurnStarted(_))));
+        let advances_recency = items.iter().any(|item| match item {
+            RolloutItem::EventMsg(EventMsg::UserMessage(_)) => true,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+                matches!(event.item, TurnItem::UserMessage(_))
+            }
+            _ => false,
+        });
         let mut update = if affects_metadata {
             self.observe_items(items)?
         } else {
@@ -714,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn turn_start_advances_recency_at_without_changing_updated_at_behavior() {
+    fn only_a_sent_message_advances_recency() {
         let thread_id = ThreadId::new();
         let mut sync = resume_sync(thread_id, Vec::new());
 
@@ -733,7 +737,14 @@ mod tests {
             .expect("turn start metadata update");
 
         assert!(update.patch.updated_at.is_some());
-        assert!(update.patch.advance_recency_at.is_some());
+        assert!(update.patch.advance_recency_at.is_none());
+
+        let sent = sync
+            .observe_appended_items(&[RolloutItem::EventMsg(EventMsg::UserMessage(user_message(
+                "hello",
+            )))])
+            .unwrap();
+        assert!(sent.patch.advance_recency_at.is_some());
     }
 
     #[test]

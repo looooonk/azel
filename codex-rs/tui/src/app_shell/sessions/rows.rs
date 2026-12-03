@@ -165,6 +165,7 @@ impl SessionRow {
             thread_id,
             title,
             preview: String::new(),
+            last_message_at_ms: None,
             cwd,
             external_writer: false,
             harness,
@@ -188,6 +189,12 @@ impl SessionRow {
         Some(Self {
             thread_id,
             title,
+            last_message_at_ms: (!thread.preview.trim().is_empty()).then_some(
+                thread
+                    .recency_at
+                    .unwrap_or(thread.created_at)
+                    .saturating_mul(1000),
+            ),
             preview,
             cwd: thread.cwd.to_path_buf(),
             external_writer: thread.extra.is_some_and(|extra| extra.external_writer),

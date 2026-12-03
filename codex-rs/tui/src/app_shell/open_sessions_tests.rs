@@ -257,3 +257,34 @@ async fn revisiting_three_scrolled_sessions_rebuilds_identical_cold_layouts() {
         }
     }
 }
+
+#[test]
+fn recents_keep_message_order_across_open_close_send_and_refresh() {
+    use super::super::sessions::SessionListState;
+
+    let mut list = SessionListState::default();
+    let mut older = ShellState::snapshot_fixture();
+    let mut newer = thread_fixture(ThreadId::new(), Some("Newest message"), "hello");
+    newer.recency_at = Some(200);
+    let mut old = thread_fixture(older.thread_id, Some("Older message"), "hi");
+    old.recency_at = Some(100);
+    old.updated_at = 300;
+    list.replace_threads(vec![newer.clone(), old.clone()]);
+    list.remember_open(&older);
+    list.forget_open(older.thread_id);
+    list.remember_open(&older);
+    assert_eq!(list.selected_title(), Some("Newest message"));
+    let original = older.thread_id;
+    older.thread_id = ThreadId::new();
+    older.thread_name = None;
+    older.clear_visible_transcript();
+    list.remember_open(&older);
+    assert_eq!(list.selected_title(), Some("Newest message"));
+    list.record_user_message(original, 400_000, "Follow-up");
+    list.replace_threads(vec![newer, old]);
+    assert_eq!(list.selected_title(), Some("Older message"));
+    list.forget_open(original);
+    assert_eq!(list.selected_title(), Some("Older message"));
+    list.record_user_message(older.thread_id, 401_000, "First prompt in a draft");
+    assert_eq!(list.selected_title(), Some("First prompt in a draft"));
+}
