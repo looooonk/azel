@@ -66,12 +66,33 @@ pub(super) async fn load(
         let mut stack = pages.remove(&project.id.0).unwrap_or_else(|| vec![None]);
         let mut threads = Vec::new();
         let mut unavailable = Vec::new();
-        if expanded.contains(&project.id.0) {
-            let ids = lib
+        // Membership is cheap local data. Only expanded projects need harness listings.
+        let ids = lib
+            .db
+            .members(&project.id, &lib.claude)
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
+        let codex_ids = match &lib.codex {
+            Some(source) => lib
                 .db
-                .members(&project.id, &lib.claude)
+                .members(&project.id, source)
                 .await
-                .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
+                .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?,
+            None => Vec::new(),
+        };
+        let members = [
+            (crate::harness::Harness::ClaudeCode, &ids),
+            (crate::harness::Harness::Codex, &codex_ids),
+        ]
+        .into_iter()
+        .flat_map(|(harness, ids)| {
+            ids.iter().filter_map(move |s| {
+                let id = codex_protocol::ThreadId::from_string(s).ok()?;
+                Some(super::project_hub::ProjectChat { id, harness })
+            })
+        })
+        .collect();
+        if expanded.contains(&project.id.0) {
             if !ids.is_empty()
                 && let Some(claude) = claude.take()
             {
@@ -90,13 +111,8 @@ pub(super) async fn load(
                 unavailable.push(error.clone());
             }
             threads.extend(ids.iter().filter_map(|id| claude_sessions.get(id).cloned()));
-            if let (Some(handle), Some(source)) = (&handle, &lib.codex) {
-                let members = lib
-                    .db
-                    .members(&project.id, source)
-                    .await
-                    .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
-                for ids in members.chunks(100) {
+            if let Some(handle) = &handle {
+                for ids in codex_ids.chunks(100) {
                     params.included_thread_ids = Some(ids.to_vec());
                     match codex_threads(handle, params.clone()).await {
                         // Older daemons can ignore an unknown include filter. Only local members are eligible.
@@ -113,8 +129,8 @@ pub(super) async fn load(
         }
         threads.sort_by(|a, b| {
             b.recency_at
-                .unwrap_or(b.updated_at)
-                .cmp(&a.recency_at.unwrap_or(a.updated_at))
+                .unwrap_or(b.created_at)
+                .cmp(&a.recency_at.unwrap_or(a.created_at))
                 .then_with(|| a.id.cmp(&b.id))
         });
         let limit = PAGE_SIZE as usize;
@@ -122,6 +138,7 @@ pub(super) async fn load(
         let start = stack.len().saturating_sub(1) * limit;
         let next = (threads.len() > start + limit).then(|| (start + limit).to_string());
         groups.push(Group {
+            members,
             project,
             chats: threads
                 .into_iter()

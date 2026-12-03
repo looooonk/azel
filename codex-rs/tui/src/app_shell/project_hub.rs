@@ -25,7 +25,7 @@ pub(super) enum Direction {
     Next,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ProjectChat {
     pub id: ThreadId,
     pub harness: crate::harness::Harness,
@@ -66,6 +66,7 @@ pub(super) enum HubView {
 
 pub(super) struct Group {
     pub project: Project,
+    pub members: HashSet<ProjectChat>,
     pub unavailable: Vec<String>,
     pub chats: Vec<Chat>,
     pub next: Option<String>,
@@ -182,18 +183,63 @@ impl ProjectHub {
     }
 
     pub fn rows(&self, width: usize) -> Vec<HubRow> {
-        self.rows_with_session_markers(width, |_| None)
+        self.rows_with_session_markers(width, |_| None, |_| None)
     }
 
-    pub fn rows_with_session_markers(
+    pub fn dashboard_rows(&self, width: usize, shell: &super::ShellState) -> Vec<HubRow> {
+        let running: HashSet<_> = std::iter::once(shell)
+            .chain(shell.hidden_sessions())
+            .filter(|s| s.session_working())
+            .map(|s| ProjectChat {
+                id: s.thread_id,
+                harness: s.harness(),
+            })
+            .collect();
+        let mut busy: HashSet<_> = self
+            .groups
+            .iter()
+            .filter(|g| !g.members.is_disjoint(&running))
+            .map(|g| g.project.id.0.as_str())
+            .collect();
+        if let Some((project, chat)) = &self.new_chat
+            && running.contains(&ProjectChat {
+                id: chat.id,
+                harness: chat.harness,
+            })
+        {
+            busy.insert(project);
+        }
+        self.rows_with_session_markers(
+            width,
+            |id| shell.session_marker(id),
+            |id| busy.contains(id).then(|| shell.working_spinner()),
+        )
+    }
+
+    fn rows_with_session_markers(
         &self,
         width: usize,
         session_marker: impl Fn(ThreadId) -> Option<Span<'static>>,
+        project_marker: impl Fn(&str) -> Option<Span<'static>>,
     ) -> Vec<HubRow> {
         let mut rows = Vec::new();
         let mut add =
             |title: String, style: Style, action: Option<Action>, more: Option<Action>| {
-                let mut line = if more.is_some() {
+                let mut line = if let Some(Action::Toggle(id)) = &action {
+                    let button_width = Span::raw(MORE_BUTTON).width();
+                    let marker = project_marker(id);
+                    let available = width.saturating_sub(button_width);
+                    let title_width =
+                        available.saturating_sub(marker.as_ref().map_or(0, Span::width));
+                    let mut line = crate::line_truncation::truncate_line_with_ellipsis_if_overflow(
+                        Line::from(title.set_style(style)),
+                        title_width,
+                    );
+                    line.spans.extend(marker);
+                    line.push_span(" ".repeat(available.saturating_sub(line.width())));
+                    line.push_span(MORE_BUTTON.fg(palette::muted()));
+                    line
+                } else if more.is_some() {
                     let activity = match &action {
                         Some(Action::Open(_, id)) => session_marker(*id),
                         _ => None,
@@ -214,13 +260,6 @@ impl ProjectHub {
             };
         let muted = Style::new().fg(palette::muted());
         let normal = Style::new().fg(palette::text());
-        // Harness marks appear once Claude Code sessions join a project.
-        let harnesses = self
-            .groups
-            .iter()
-            .flat_map(|group| &group.chats)
-            .chain(self.new_chat.as_ref().map(|(_, chat)| chat))
-            .any(|chat| chat.harness == crate::harness::Harness::ClaudeCode);
         if let Some(error) = self.error.as_ref().or(self.load_error.as_ref()) {
             for line in textwrap::wrap(error, width.max(1)) {
                 add(
@@ -269,11 +308,7 @@ impl ProjectHub {
                         .map(|(_, chat)| chat);
                     for chat in new_chat.into_iter().chain(&group.chats) {
                         add(
-                            if harnesses {
-                                format!("    {} {}", chat.harness.icon(), chat.title)
-                            } else {
-                                format!("    {}", chat.title)
-                            },
+                            format!("    {} · {}", chat.harness.label(), chat.title),
                             if chat.external_writer || self.failed_resumes.contains(&chat.id) {
                                 normal.fg(palette::warning())
                             } else {

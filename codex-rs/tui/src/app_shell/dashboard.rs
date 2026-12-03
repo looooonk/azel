@@ -182,7 +182,7 @@ fn dashboard_panel(
                 "Projects",
                 shell
                     .projects
-                    .rows_with_session_markers(content_width, |id| shell.session_marker(id))
+                    .dashboard_rows(content_width, shell)
                     .into_iter()
                     .map(|row| {
                         if matches!(row.action, Some(super::project_hub::Action::Open(_, id)) if id == shell.thread_id) {

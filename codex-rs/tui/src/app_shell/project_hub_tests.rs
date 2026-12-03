@@ -23,6 +23,11 @@ fn project_shell() -> (ShellState, ThreadId) {
         ),
     ]);
     shell.projects.groups.push(Group {
+        members: [super::super::project_hub::ProjectChat {
+            id: thread,
+            harness: crate::harness::Harness::Codex,
+        }]
+        .into(),
         unavailable: Vec::new(),
         project: Project {
             id: ProjectId("research".into()),
@@ -83,6 +88,9 @@ fn truncated_chat_names_leave_the_activity_marker_outside_the_menu_in_both_lists
             let Some(x) = row_needle_x(&buf, area, y, glyph) else {
                 continue;
             };
+            if row_needle_x(&buf, area, y, "Research").is_some() {
+                continue;
+            }
             assert_eq!(buf[(x + 2, y)].symbol(), "…");
             let view = ShellView { shell: &shell };
             for panel in ["Projects", "Sessions"] {
@@ -240,6 +248,7 @@ async fn keyboard_navigation_keeps_recent_chats_visible_below_expanded_projects(
         project.name = format!("Project {index}");
         shell.projects.expanded.insert(project.id.0.clone());
         shell.projects.groups.push(Group {
+            members: Default::default(),
             unavailable: Vec::new(),
             project,
             chats: Vec::new(),
@@ -632,4 +641,21 @@ async fn creating_a_project_from_a_chat_uses_the_selected_harness() {
         db.membership("claude", &chat.id.to_string()).await.unwrap(),
         Some(projects[1].id.clone())
     );
+}
+
+#[test]
+fn collapsed_project_shows_only_running_members_even_outside_the_displayed_page() {
+    let (mut shell, id) = project_shell();
+    shell.animations = false;
+    shell.thread_id = id;
+    shell.projects.groups[0].chats.clear();
+    let area = Rect::new(0, 0, 116, 30);
+    shell.record_active_turn_started("busy".into());
+    assert!(render_shell(&shell, area).contains("› Research ⠋"));
+    shell.projects.expanded.insert("research".into());
+    assert!(render_shell(&shell, area).contains("⌄ Research ⠋"));
+    shell.clear_active_turn();
+    shell.unread_completion = true;
+    let frame = render_shell(&shell, area);
+    assert!(!frame.contains("Research ⠋") && !frame.contains("Research ●"));
 }

@@ -283,18 +283,21 @@ impl ShellState {
             self.background_sessions.get(&id)?
         };
         if session.session_working() {
-            let frame = if self.animations {
-                self.chrome_animation_frame
-            } else {
-                0
-            };
-            let glyph = super::start_logo::spinner_frame(frame);
-            Some(format!(" {glyph}").fg(super::design::palette::cyan()))
+            Some(self.working_spinner())
         } else if session.unread_completion {
             Some(" ●".red())
         } else {
             None
         }
+    }
+
+    pub(super) fn working_spinner(&self) -> Span<'static> {
+        let frame = if self.animations {
+            self.chrome_animation_frame
+        } else {
+            0
+        };
+        format!(" {}", super::start_logo::spinner_frame(frame)).fg(super::design::palette::cyan())
     }
 
     pub(super) fn session_working(&self) -> bool {
