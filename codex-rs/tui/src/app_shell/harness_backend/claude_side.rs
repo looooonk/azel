@@ -53,16 +53,17 @@ impl ClaudeSide {
 
     /// Whether a thread is a Claude Code session.
     ///
-    /// Codex thread IDs are UUIDv7 and never need the lookup. Claude Code
-    /// session IDs are UUIDv4, as were Codex's before it moved to v7, so those
-    /// are checked against Claude Code's store once and remembered.
+    /// A caller can choose a Claude session's UUID, including a UUIDv7.
+    /// A positive store lookup or explicit listing takes precedence over its shape.
     pub(in crate::app_shell) fn owns(&self, thread_id: ThreadId) -> bool {
         let id = thread_id.to_string();
-        if id.as_bytes().get(14) == Some(&b'7') {
-            return false;
-        }
         if let Some(owned) = lock(&self.owners).get(&id) {
             return *owned;
+        }
+        // Known Claude sessions are registered on listing/start. Keep the common
+        // unlisted Codex notification path off the filesystem.
+        if id.as_bytes().get(14) == Some(&b'7') {
+            return false;
         }
         let owned = self.host.owns(&id);
         lock(&self.owners).insert(id, owned);
@@ -369,7 +370,7 @@ async fn started_thread(
 
 /// The `CLAUDE.md` files Claude Code loads for a working directory.
 fn instruction_files(cwd: &AbsolutePathBuf) -> Vec<PathUri> {
-    let user = dirs::home_dir().map(|home| home.join(".claude").join("CLAUDE.md"));
+    let user = azel_claude_bridge::ClaudeHome::locate().map(|home| home.root().join("CLAUDE.md"));
     let project = [cwd.join("CLAUDE.md"), cwd.join(".claude").join("CLAUDE.md")];
     user.into_iter()
         .chain(project.into_iter().map(AbsolutePathBuf::into_path_buf))

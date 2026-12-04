@@ -342,27 +342,53 @@ impl AppShellBackend for HarnessBackend {
         params: ThreadListParams,
     ) -> impl Future<Output = Result<ThreadListResponse>> + Send + 'static {
         let cursor = thread_list::MergedCursor::parse(params.cursor.as_deref());
-        let codex = (!cursor.codex_done).then(|| {
+        let codex = cursor.as_ref().ok().filter(|cursor| !cursor.codex_done).map(|cursor| {
             let mut codex_params = params.clone();
             codex_params.cursor = cursor.codex.clone();
             AppShellBackend::thread_list_in_background(&self.codex, codex_params)
         });
         let claude = thread_list::includes_claude(&params).then(|| self.claude.clone());
         async move {
-            let codex_page = match codex {
-                Some(codex) => Some(codex.await?),
-                None => None,
+            let cursor = cursor?;
+            let codex_lookup = async {
+                match codex {
+                    Some(future) => tokio::time::timeout(std::time::Duration::from_secs(4), future)
+                        .await?.map(Some),
+                    None => Ok(None),
+                }
             };
-            let claude_threads = match claude {
-                Some(claude) => thread_list::claude_threads(&claude, &params).await,
-                None => Vec::new(),
+            let claude_lookup = async {
+                match claude {
+                    Some(side) => tokio::time::timeout(std::time::Duration::from_secs(4), thread_list::claude_threads(&side, &params)).await?.map(Some),
+                    None => Ok(None),
+                }
             };
-            Ok(thread_list::merge_page(
+            let (codex, claude) = tokio::join!(codex_lookup, claude_lookup);
+            let mut partial_error = None;
+            let (codex_page, claude_threads) = match (codex, claude) {
+                (Ok(page), Ok(rows)) => (page, Some(rows.unwrap_or_default())),
+                (Err(error), Ok(Some(rows))) if !rows.is_empty() => {
+                    tracing::warn!("could not list Codex sessions: {error}");
+                    partial_error = Some(error);
+                    (None, Some(rows))
+                }
+                (Ok(Some(page)), Err(error)) => {
+                    tracing::warn!("could not list Claude sessions: {error}");
+                    partial_error = Some(error);
+                    (Some(page), None)
+                }
+                (Err(error), _) | (_, Err(error)) => return Err(error),
+            };
+            let page = thread_list::merge_page(
                 &params,
                 &cursor,
                 codex_page,
-                &claude_threads,
-            ))
+                claude_threads.as_deref(),
+            );
+            if page.data.is_empty() && let Some(error) = partial_error {
+                return Err(error);
+            }
+            Ok(page)
         }
     }
 
@@ -762,10 +788,15 @@ impl AppShellBackend for HarnessBackend {
         turn_id: String,
     ) -> std::result::Result<(), TypedRequestError> {
         if self.is_claude(thread_id) {
-            if let Err(error) = self.claude.host.interrupt(&thread_id.to_string()).await {
-                tracing::warn!("could not interrupt Claude Code: {error}");
-            }
-            return Ok(());
+            return self
+                .claude
+                .host
+                .interrupt(&thread_id.to_string())
+                .await
+                .map_err(|error| TypedRequestError::Transport {
+                    method: "Claude turn interrupt".into(),
+                    source: std::io::Error::other(error.to_string()),
+                });
         }
         AppShellBackend::turn_interrupt(&mut self.codex, thread_id, turn_id).await
     }
@@ -788,14 +819,12 @@ impl AppShellBackend for HarnessBackend {
         params: AppShellTurnSteer,
     ) -> std::result::Result<TurnSteerResponse, TypedRequestError> {
         if self.is_claude(params.thread_id) {
-            let turn_id = params.turn_id.clone();
-            return match self.claude.turn_steer(params).await {
-                Ok(response) => Ok(response),
-                Err(error) => {
-                    tracing::warn!("could not steer Claude Code: {error}");
-                    Ok(TurnSteerResponse { turn_id })
+            return self.claude.turn_steer(params).await.map_err(|error| {
+                TypedRequestError::Transport {
+                    method: "Claude turn steer".into(),
+                    source: std::io::Error::other(error.to_string()),
                 }
-            };
+            });
         }
         AppShellBackend::turn_steer(&mut self.codex, params).await
     }

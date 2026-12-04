@@ -303,6 +303,10 @@ pub(crate) async fn run(
             let animate_ultra = show_shell && shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
             let animate_activity = show_shell && shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
             let animate_logo = show_shell && tui.is_focused() && shell.start_logo_animates();
+            let animate_session_rows = tui.is_focused() && shell.animations && shell.dashboard_visible
+                && shell.dashboard_route == super::DashboardRoute::Sessions
+                && (shell.session_working() || shell.hidden_sessions().any(ShellState::session_working));
+            let animate_status = show_shell && (animate_session_rows || shell.status_spinner_active() || animate_logo);
             shell.refresh_status_metadata(&app_server);
             if shell.poll_claude_state(&app_server) {
                 tui.frame_requester().schedule_frame();
@@ -624,7 +628,7 @@ pub(crate) async fn run(
                     }
                     tui.frame_requester().schedule_frame();
                 }
-                _ = status_spinner.tick() => {
+                _ = status_spinner.tick(), if animate_status || pending_resize.is_some() => {
                     if let Some((expected, deadline)) = pending_resize
                         && tokio::time::Instant::now() >= deadline
                     {
@@ -640,15 +644,12 @@ pub(crate) async fn run(
                             pending_resize = None;
                         }
                     }
-                    let animate_session_rows = tui.is_focused() && shell.animations && shell.dashboard_visible
-                        && shell.dashboard_route == super::DashboardRoute::Sessions
-                        && (shell.session_working() || shell.hidden_sessions().any(ShellState::session_working));
-                    if animate_session_rows || shell.status_spinner_active() || (tui.is_focused() && shell.start_logo_animates()) {
+                    if animate_status {
                         shell.chrome_animation_frame = shell.chrome_animation_frame.wrapping_add(1);
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = turn_timer_refresh.tick(), if shell.turn_started_at.is_some() => {
+                _ = turn_timer_refresh.tick(), if show_shell && shell.turn_started_at.is_some() => {
                     tui.frame_requester().schedule_frame();
                 }
             }

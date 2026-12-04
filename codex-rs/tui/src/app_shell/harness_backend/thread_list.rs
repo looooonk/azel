@@ -1,9 +1,7 @@
 //! Merges Codex and Claude Code sessions into one recency-ordered list.
 //!
 //! The Sessions dashboard pages through `thread/list`. Azel wraps Codex's
-//! cursor in a composite cursor that also records how many Claude Code
-//! sessions earlier pages showed, so each page interleaves both harnesses
-//! in the same order a single store would.
+//! cursor with independent positions for the two providers.
 
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use codex_app_server_protocol::Thread;
@@ -12,49 +10,31 @@ use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
 use codex_app_server_protocol::ThreadSortKey;
 
-const CURSOR_PREFIX: &str = "azel1|";
+const CURSOR_PREFIX: &str = "azel2|";
 
-/// Where a merged listing continues.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The upstream page and the last displayed sort key. A newly inserted chat
+/// before this boundary cannot shift the next Claude page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct MergedCursor {
-    /// Claude Code sessions already shown.
-    pub(super) claude_offset: usize,
-    /// Codex's own cursor, when Codex has more sessions.
+    claude_after: Option<(i64, String)>,
+    codex_after: Option<(i64, String)>,
     pub(super) codex: Option<String>,
-    /// Whether Codex has no more sessions.
     pub(super) codex_done: bool,
 }
 
 impl MergedCursor {
-    pub(super) fn parse(cursor: Option<&str>) -> Self {
-        let Some(rest) = cursor.and_then(|cursor| cursor.strip_prefix(CURSOR_PREFIX)) else {
-            return Self {
-                claude_offset: 0,
-                codex: cursor.map(str::to_string),
-                codex_done: false,
-            };
-        };
-        let mut parts = rest.splitn(3, '|');
-        let claude_offset = parts
-            .next()
-            .and_then(|offset| offset.parse().ok())
-            .unwrap_or(0);
-        let codex_done = parts.next() == Some("1");
-        let codex = parts
-            .next()
-            .filter(|cursor| !cursor.is_empty())
-            .map(str::to_string);
-        Self {
-            claude_offset,
-            codex,
-            codex_done,
+    pub(super) fn parse(cursor: Option<&str>) -> serde_json::Result<Self> {
+        if let Some(encoded) = cursor.and_then(|s| s.strip_prefix(CURSOR_PREFIX)) {
+            return serde_json::from_str(encoded);
         }
+        Ok(Self {
+            codex: cursor.map(str::to_owned),
+            ..Self::default()
+        })
     }
 
     fn encode(&self) -> String {
-        let done = if self.codex_done { "1" } else { "0" };
-        let codex = self.codex.as_deref().unwrap_or_default();
-        format!("{CURSOR_PREFIX}{}|{done}|{codex}", self.claude_offset)
+        format!("{CURSOR_PREFIX}{}", serde_json::json!(self))
     }
 }
 
@@ -79,6 +59,12 @@ pub(super) fn filter_claude(params: &ThreadListParams, threads: Vec<Thread>) -> 
     threads
         .into_iter()
         .filter(|thread| !excluded.contains(&thread.id))
+        .filter(|thread| {
+            params
+                .included_thread_ids
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&thread.id))
+        })
         .filter(|thread| match &params.project_id {
             None => true,
             Some(project) => thread.project_id == *project,
@@ -99,24 +85,16 @@ pub(super) fn filter_claude(params: &ThreadListParams, threads: Vec<Thread>) -> 
 pub(super) async fn claude_threads(
     claude: &super::ClaudeSide,
     params: &ThreadListParams,
-) -> Vec<Thread> {
+) -> color_eyre::Result<Vec<Thread>> {
     let archived = params.archived.unwrap_or(false);
-    match claude
+    let threads = claude
         .host
         .list_threads(archived, params.search_term.clone(), claude.fallback_cwd())
-        .await
-    {
-        Ok(threads) => {
-            for thread in &threads {
-                claude.remember(&thread.id);
-            }
-            filter_claude(params, threads)
-        }
-        Err(error) => {
-            tracing::warn!("could not list Claude Code sessions: {error}");
-            Vec::new()
-        }
+        .await?;
+    for thread in &threads {
+        claude.remember(&thread.id);
     }
+    Ok(filter_claude(params, threads))
 }
 
 /// Combines one Codex page with the Claude Code sessions that belong on it.
@@ -126,46 +104,105 @@ pub(super) fn merge_page(
     params: &ThreadListParams,
     cursor: &MergedCursor,
     codex: Option<ThreadListResponse>,
-    claude: &[Thread],
+    claude: Option<&[Thread]>,
 ) -> ThreadListResponse {
     let limit = params
         .limit
-        .unwrap_or(super::super::sessions::SESSION_LIST_LIMIT) as usize;
-    let key = params.sort_key.unwrap_or(ThreadSortKey::RecencyAt);
-    let remaining = claude.get(cursor.claude_offset..).unwrap_or_default();
-    let (mut data, read_states, codex_next) = match codex {
-        Some(page) => (page.data, page.read_states, page.next_cursor),
-        None => (Vec::new(), None, None),
+        .unwrap_or(super::super::sessions::SESSION_LIST_LIMIT)
+        .max(1) as usize;
+    let key = params.sort_key.unwrap_or(ThreadSortKey::CreatedAt);
+    let ascending = params.sort_direction == Some(codex_app_server_protocol::SortDirection::Asc);
+    let order = |t: &Thread, time: i64, id: &str| {
+        let cmp = sort_value(t, key)
+            .cmp(&time)
+            .then_with(|| t.id.as_str().cmp(id));
+        if ascending { cmp } else { cmp.reverse() }
     };
-    let taken = match (&codex_next, data.last()) {
-        // More Codex sessions follow, so only Claude Code sessions at least as
-        // recent as this page's oldest belong here.
-        (Some(_), Some(oldest)) => {
-            let boundary = sort_value(oldest, key);
-            remaining
-                .iter()
-                .take_while(|thread| sort_value(thread, key) >= boundary)
-                .count()
+    let past = |t: &Thread, boundary: &Option<(i64, String)>| {
+        boundary
+            .as_ref()
+            .is_none_or(|(time, id)| order(t, *time, id).is_gt())
+    };
+    let position = |t: &Thread| (sort_value(t, key), t.id.clone());
+
+    let codex_failed = codex.is_none() && !cursor.codex_done;
+    let (page, mut read_states, codex_next) = codex
+        .map(|p| (p.data, p.read_states, p.next_cursor))
+        .unwrap_or_default();
+    let end = codex_next
+        .as_ref()
+        .and_then(|_| page.last())
+        .map(|t| sort_value(t, key));
+    let mut candidates: Vec<_> = page
+        .iter()
+        .filter(|t| past(t, &cursor.codex_after))
+        .map(|t| (t, false))
+        .collect();
+    let codex_count = candidates.len();
+    let mut more_claude = false;
+    for t in claude
+        .unwrap_or_default()
+        .iter()
+        .filter(|t| past(t, &cursor.claude_after))
+    {
+        let time = sort_value(t, key);
+        if end.is_some_and(|end| if ascending { time > end } else { time < end }) {
+            more_claude = true;
+        } else {
+            candidates.push((t, true));
         }
-        (Some(_), None) => 0,
-        (None, _) => remaining.len().min(limit.saturating_sub(data.len()).max(1)),
+    }
+    // Partition references before sorting. Large histories need only one page
+    // of sorted, cloned Thread values.
+    let compare =
+        |a: &(&Thread, bool), b: &(&Thread, bool)| order(a.0, sort_value(b.0, key), &b.0.id);
+    let overflow = candidates.len() > limit;
+    if overflow {
+        candidates.select_nth_unstable_by(limit, compare);
+        candidates.truncate(limit);
+    }
+    candidates.sort_by(compare);
+    let shown_codex = candidates
+        .iter()
+        .filter(|(_, is_claude)| !is_claude)
+        .count();
+    let repeat_codex = shown_codex < codex_count;
+    let codex_after = if codex_failed || repeat_codex {
+        candidates
+            .iter()
+            .rev()
+            .find(|(_, is_claude)| !is_claude)
+            .map(|(t, _)| position(t))
+            .or_else(|| cursor.codex_after.clone())
+    } else {
+        None
     };
-    data.extend(remaining[..taken].iter().cloned());
-    data.sort_by(|a, b| {
-        sort_value(b, key)
-            .cmp(&sort_value(a, key))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    let mut claude_after = cursor.claude_after.clone();
+    if claude.is_some()
+        && let Some((last, _)) = candidates.last()
+        && past(last, &claude_after)
+    {
+        claude_after = Some(position(last));
+    }
     let next = MergedCursor {
-        claude_offset: cursor.claude_offset + taken,
-        codex_done: codex_next.is_none(),
-        codex: codex_next,
+        claude_after,
+        codex_after,
+        codex_done: !codex_failed && !repeat_codex && codex_next.is_none(),
+        codex: if codex_failed || repeat_codex {
+            cursor.codex.clone()
+        } else {
+            codex_next
+        },
     };
-    let more = !next.codex_done || next.claude_offset < claude.len();
+    if let Some(states) = &mut read_states {
+        states.retain(|id, _| candidates.iter().any(|(t, _)| &t.id == id));
+    }
+    let retry_claude = claude.is_none() && !candidates.is_empty();
     ThreadListResponse {
-        data,
+        data: candidates.into_iter().map(|(t, _)| t.clone()).collect(),
         read_states,
-        next_cursor: more.then(|| next.encode()),
+        next_cursor: (overflow || more_claude || retry_claude || !next.codex_done)
+            .then(|| next.encode()),
         backwards_cursor: None,
     }
 }
