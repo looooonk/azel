@@ -623,6 +623,31 @@ exec {shutil.which("rm")} "$@"
         self.assertFalse(self.install_root.exists())
 
 
+class ActivationTest(InstallerTestCase):
+    @unittest.skipUnless(platform.system() == "Darwin", "only macOS uses mv -h")
+    def test_gnu_mv_ahead_of_the_system_mv_still_activates(self) -> None:
+        # GNU mv, as Homebrew's coreutils installs it, rejects the BSD -h flag.
+        self.write_executable(
+            self.root / "mock/mv",
+            """#!/bin/sh
+case "${1:-}" in
+    -*h*)
+        echo "mv: invalid option -- 'h'" >&2
+        exit 1
+        ;;
+esac
+exec /bin/mv "$@"
+""",
+        )
+        path = f"{self.root / 'mock'}{os.pathsep}{os.environ['PATH']}"
+
+        for version in (PREVIOUS, LATEST):
+            self.install_ok(version, env={"PATH": path})
+
+        self.assertEqual(self.selected(), self.release_name(LATEST))
+        self.assertEqual(list(self.release(PREVIOUS).glob(".current.*")), [])
+
+
 class LockTest(InstallerTestCase):
     """Covers installers that overlap, are interrupted, or find a stale lock."""
 
