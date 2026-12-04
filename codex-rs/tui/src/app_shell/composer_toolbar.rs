@@ -181,25 +181,25 @@ impl ComposerToolbar {
         let decoration = suffix.chars().count() + usize::from(!compact);
         let first = usize::from(stacked);
         let count = buttons.len() - first;
+        let padding = count * decoration + count - 1;
+        let nominal_budget = usize::from(row.width).saturating_sub(padding);
+        let mut widths = buttons.each_ref().map(|button| button.label.width());
+        let other_width = widths[first..].iter().sum::<usize>() - widths[2];
+        let mut model_width = nominal_budget.saturating_sub(other_width);
+        if !compact && model_width < widths[2].min(MIN_MODEL_WIDTH) {
+            // Prefer a recognizable model caption over the harness name.
+            buttons[1].label = Line::from(harness.icon());
+            let icon_width = buttons[1].label.width();
+            model_width += widths[1].saturating_sub(icon_width);
+            widths[1] = icon_width;
+        }
+        widths[2] = widths[2].min(model_width);
         let lock_savings = if harness_locked {
             suffix.chars().count() - usize::from(!compact)
         } else {
             0
         };
-        let budget =
-            usize::from(row.width).saturating_sub(count * decoration + count - 1 - lock_savings);
-        let mut widths = buttons.each_ref().map(|button| button.label.width());
-        let wanted = widths[2].min(MIN_MODEL_WIDTH);
-        let other_width = widths[first..].iter().sum::<usize>() - widths[2];
-        if !compact && other_width + wanted > budget {
-            buttons[1].label = Line::from(harness.icon());
-            widths[1] = buttons[1].label.width();
-        }
-        let other_width = widths[first..].iter().sum::<usize>() - widths[2];
-        // In a crowded single row, keep the model recognizable and shorten
-        // longer captions (typically the permission mode) to make room.
-        let minimum = if compact { 1 } else { wanted.min(6) };
-        widths[2] = widths[2].min(budget.saturating_sub(other_width).max(minimum));
+        let budget = usize::from(row.width).saturating_sub(padding - lock_savings);
         // Shorten the widest captions until every painted and clickable rectangle fits.
         while widths[first..].iter().sum::<usize>() > budget {
             let Some(width) = widths[first..].iter_mut().max() else {
