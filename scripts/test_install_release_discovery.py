@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -18,14 +19,14 @@ INSTALLER = REPOSITORY_ROOT / "scripts/install.sh"
 VERSION = "0.1.0-alpha.7"
 
 
-def host_target() -> str:
+def host_target(machine: Optional[str] = None) -> str:
     targets = {
         ("Darwin", "arm64"): "aarch64-apple-darwin",
         ("Darwin", "x86_64"): "x86_64-apple-darwin",
         ("Linux", "aarch64"): "aarch64-unknown-linux-musl",
         ("Linux", "x86_64"): "x86_64-unknown-linux-musl",
     }
-    return targets[(platform.system(), platform.machine())]
+    return targets[(platform.system(), machine or platform.machine())]
 
 
 class InstallReleaseDiscoveryTest(unittest.TestCase):
@@ -33,11 +34,7 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary_directory.name)
         self.target = host_target()
-        self.archive = self.create_archive()
-        self.checksum = self.root / f"{self.archive.name}.sha256"
-        self.checksum.write_text(
-            f"{hashlib.sha256(self.archive.read_bytes()).hexdigest()}  {self.archive.name}\n"
-        )
+        self.archive, self.checksum = self.create_archive()
         self.index = self.root / "latest-release"
         self.index.write_text(f"{VERSION}\n")
         self.metadata = self.root / "releases.json"
@@ -145,6 +142,43 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             (root / "auto-update-version").read_text(), f"{VERSION}-{self.target}"
         )
 
+    def test_guards_accept_x86_64_release_names(self) -> None:
+        # x86-64 targets are the only release names with an underscore, so
+        # report that machine to the installer whatever the host is.
+        self.write_executable(
+            self.mock_bin / "uname",
+            textwrap.dedent(
+                f"""\
+                #!/bin/sh
+                [ "${{1:-}}" != -m ] || exec echo x86_64
+                exec {shutil.which("uname")} "$@"
+                """
+            ),
+        )
+        self.target = host_target("x86_64")
+        self.archive, self.checksum = self.create_archive()
+        options = {"CODEX_INSTALL_DAEMON_ONLY": "1", "CODEX_RELEASE": VERSION}
+        result = self.run_installer(
+            index_mode="available", api_mode="unexpected", extra_env=options
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root = self.root / "home/.codex/packages/azel-daemon"
+        release = f"{VERSION}-{self.target}"
+        self.assertEqual((root / "current").resolve().name, release)
+        guard = options | {
+            "CODEX_RELEASE": "latest",
+            "CODEX_UPDATE_FROM_RELEASE": release,
+        }
+        for variable in ("CODEX_INSTALL_IF_CURRENT", "CODEX_INSTALL_IF_LATEST"):
+            result = self.run_installer(
+                index_mode="available",
+                api_mode="unexpected",
+                extra_env=guard | {variable: "1"},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("prepared for the daemon", result.stdout)
+        self.assertEqual((root / "auto-update-version").read_text(), release)
+
     def test_legacy_standalone_update_requires_daemon_migration(self) -> None:
         result = self.run_installer(
             index_mode="unexpected",
@@ -217,8 +251,10 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             text=True,
         )
 
-    def create_archive(self) -> Path:
+    def create_archive(self) -> tuple[Path, Path]:
+        """Builds the release archive and checksum for `self.target`."""
         package = self.root / "azel-package"
+        shutil.rmtree(package, ignore_errors=True)
         binary_dir = package / "bin"
         binary_dir.mkdir(parents=True)
         self.write_executable(
@@ -239,7 +275,11 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
         archive = self.root / f"azel-package-{self.target}.tar.gz"
         with tarfile.open(archive, "w:gz") as output:
             output.add(package, arcname=package.name)
-        return archive
+        checksum = self.root / f"{archive.name}.sha256"
+        checksum.write_text(
+            f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+        )
+        return archive, checksum
 
     def write_mock_curl(self) -> None:
         self.write_executable(

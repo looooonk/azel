@@ -285,7 +285,7 @@ if [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]; then
     [ "$latest_channel" = 1 ] || fail "guarded installation requires the latest channel"
     previous=${CODEX_UPDATE_FROM_RELEASE:-}
     case "$previous" in
-        ''|*[!0-9A-Za-z.+-]*) fail "invalid guarded release" ;;
+        ''|*[!0-9A-Za-z._+-]*) fail "invalid guarded release" ;;
     esac
     selected=$(cd "$install_root/current" 2>/dev/null && pwd -P || true)
     releases=$(cd "$install_root/releases" && pwd -P)
