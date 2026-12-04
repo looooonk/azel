@@ -36,6 +36,32 @@ fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
 }
 
 #[test]
+fn failed_installer_download_never_executes_partial_script() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let receipt = dir.path().join("executed");
+    codex_utils_cargo_bin::write_executable(
+        &dir.path().join("curl"),
+        "#!/bin/sh\nprintf '%s\\n' 'touch \"$RECEIPT\"'\nexit 6\n",
+    )?;
+    let (command, args) = UpdateAction::StandaloneUnix.command_args();
+    let result = std::process::Command::new(command)
+        .args(args)
+        .env(
+            "PATH",
+            std::env::join_paths([
+                dir.path(),
+                std::path::Path::new("/bin"),
+                std::path::Path::new("/usr/bin"),
+            ])?,
+        )
+        .env("RECEIPT", &receipt)
+        .status()?;
+    assert_eq!(result.code(), Some(6));
+    assert!(!receipt.exists());
+    Ok(())
+}
+
+#[test]
 fn daemon_handoff_uses_selected_executable_and_propagates_failure() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let executable = dir.path().join("launching CLI");

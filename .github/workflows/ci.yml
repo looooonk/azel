@@ -39,6 +39,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: codex-rs
@@ -47,6 +48,7 @@ jobs:
       # git CLI fetches them more reliably than libgit2, especially on macOS.
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
       CARGO_INCREMENTAL: "0"
+      RUST_MIN_STACK: "8388608"
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -67,9 +69,16 @@ jobs:
           cache-bin: false
       - name: Lint
         run: cargo clippy --locked --profile dev-small -p azel-claude-code -p azel-claude-bridge --all-targets -- -D warnings
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+        with:
+          tool: cargo-nextest@0.9.150
       - name: Test
         # Live tests need a signed-in Claude Code and stay ignored here.
-        run: cargo test --locked --profile dev-small -p azel-claude-code -p azel-claude-bridge -p azel-projects -p codex-tui -- --test-threads=1
+        run: |
+          cargo nextest run --locked --cargo-profile dev-small --no-fail-fast \
+            -p azel-claude-code -p azel-claude-bridge -p azel-projects -p codex-tui
+          cargo nextest run --locked --cargo-profile dev-small --no-fail-fast \
+            -p codex-cli -p codex-app-server-daemon --lib --bins
       - name: Test release packaging
         working-directory: .
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
