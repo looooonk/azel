@@ -350,7 +350,10 @@ async fn started_thread(
         .permission_mode
         .as_ref()
         .map_or(ClaudePermissionMode::Ask, ClaudePermissionMode::from_claude);
-    let instructions = instruction_files(&AbsolutePathBuf::try_from(thread.cwd.clone())?);
+    let instructions = instruction_files(
+        azel_claude_bridge::ClaudeHome::locate(),
+        &AbsolutePathBuf::try_from(thread.cwd.clone())?,
+    );
     let mut session = thread_session_state_from_thread_response(
         &thread.id,
         thread.forked_from_id.clone(),
@@ -385,8 +388,11 @@ async fn started_thread(
 }
 
 /// The `CLAUDE.md` files Claude Code loads for a working directory.
-fn instruction_files(cwd: &AbsolutePathBuf) -> Vec<PathUri> {
-    let user = azel_claude_bridge::ClaudeHome::locate().map(|home| home.root().join("CLAUDE.md"));
+fn instruction_files(
+    home: Option<azel_claude_bridge::ClaudeHome>,
+    cwd: &AbsolutePathBuf,
+) -> Vec<PathUri> {
+    let user = home.map(|home| home.root().join("CLAUDE.md"));
     let project = [cwd.join("CLAUDE.md"), cwd.join(".claude").join("CLAUDE.md")];
     user.into_iter()
         .chain(project.into_iter().map(AbsolutePathBuf::into_path_buf))
@@ -400,4 +406,29 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn lists_instructions_from_the_selected_claude_home_and_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let custom = dir.path().join("custom-config");
+        let project = dir.path().join("project");
+        std::fs::create_dir(&custom).unwrap();
+        std::fs::create_dir(&project).unwrap();
+        let files = [custom.join("CLAUDE.md"), project.join("CLAUDE.md")];
+        for path in &files {
+            std::fs::write(path, "Use the project settings").unwrap();
+        }
+        let cwd = AbsolutePathBuf::try_from(project).unwrap();
+        let result = instruction_files(Some(azel_claude_bridge::ClaudeHome::at(custom)), &cwd);
+        assert_eq!(
+            result,
+            files.map(|path| PathUri::from(AbsolutePathBuf::try_from(path).unwrap()))
+        );
+    }
 }

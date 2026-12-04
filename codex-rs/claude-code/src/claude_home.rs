@@ -31,11 +31,15 @@ impl ClaudeHome {
     /// Returns `CLAUDE_CONFIG_DIR` when it is set, as Claude Code does, and
     /// `~/.claude` otherwise.
     pub fn locate() -> Option<Self> {
-        std::env::var_os("CLAUDE_CONFIG_DIR")
-            .filter(|dir| !dir.is_empty())
-            .map(PathBuf::from)
+        Self::configured_root()
             .or_else(|| dirs::home_dir().map(|home| home.join(".claude")))
             .map(Self::at)
+    }
+
+    /// Resolve an override before a child changes into its session directory.
+    pub(crate) fn configured_root() -> Option<PathBuf> {
+        let dir = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty())?;
+        std::path::absolute(dir).ok()
     }
 
     /// Uses `root` as the Claude home.

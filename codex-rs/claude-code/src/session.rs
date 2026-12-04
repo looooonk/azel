@@ -67,8 +67,8 @@ pub struct ClaudeCodeSession {
 impl ClaudeCodeSession {
     /// Starts `claude` and completes the `initialize` handshake.
     ///
-    /// The child inherits Azel's environment unchanged, so Claude Code selects
-    /// its own authentication. Azel never reads Claude credentials.
+    /// The child inherits Azel's environment, resolving a relative Claude home
+    /// before changing directories. Claude Code selects its own authentication.
     ///
     /// # Errors
     ///
@@ -103,7 +103,11 @@ impl ClaudeCodeSession {
                 });
             }
         }
-        let mut child = tokio::process::Command::new(binary.path())
+        let mut command = tokio::process::Command::new(binary.path());
+        if let Some(root) = crate::ClaudeHome::configured_root() {
+            command.env("CLAUDE_CONFIG_DIR", root);
+        }
+        let mut child = command
             .args(launch.arguments())
             .current_dir(cwd)
             .stdin(Stdio::piped())
