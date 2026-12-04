@@ -62,6 +62,7 @@ pub(super) enum HubView {
     Import,
 }
 
+#[derive(Clone)]
 pub(super) struct Group {
     pub project: Project,
     pub members: HashSet<ProjectChat>,
@@ -71,6 +72,7 @@ pub(super) struct Group {
     pub pages: Vec<Option<String>>,
 }
 
+#[derive(Clone)]
 pub(super) struct Chat {
     pub id: ThreadId,
     pub title: String,
@@ -114,6 +116,7 @@ pub(super) struct ProjectHub {
     pub width: Cell<usize>,
     pub requested_page: Option<(String, Vec<Option<String>>)>,
     pub load_error: Option<String>,
+    pub last_full_refresh: Option<std::time::Instant>,
     pub task: Option<tokio::task::JoinHandle<color_eyre::Result<Vec<Group>>>>,
 }
 

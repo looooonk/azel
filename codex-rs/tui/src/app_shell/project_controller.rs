@@ -11,8 +11,34 @@ use crossterm::event::KeyEvent;
 
 impl ShellState {
     pub(super) fn refresh_projects<S: AppShellBackend>(&mut self, backend: &S) {
+        self.load_project_groups(backend, Vec::new());
+    }
+
+    pub(super) fn poll_project_catalog<S: AppShellBackend>(&mut self, backend: &S) {
+        // Membership can change in another window. Reuse unchanged groups on
+        // idle polls, with periodic reconciliation for remote transcript changes.
+        let recent = self
+            .projects
+            .last_full_refresh
+            .is_some_and(|last| last.elapsed() < std::time::Duration::from_secs(60));
+        let cached = if recent {
+            self.projects.groups.clone()
+        } else {
+            Vec::new()
+        };
+        self.load_project_groups(backend, cached);
+    }
+
+    fn load_project_groups<S: AppShellBackend>(
+        &mut self,
+        backend: &S,
+        cached: Vec<super::project_hub::Group>,
+    ) {
         if !self.dashboard_visible || self.dashboard_route != DashboardRoute::Sessions {
             return;
+        }
+        if cached.is_empty() {
+            self.projects.last_full_refresh = Some(std::time::Instant::now());
         }
         let handle = backend.app_server_request_handle();
         let Some(lib) = self.projects.library.clone() else {
@@ -45,6 +71,7 @@ impl ShellState {
             pages,
             claude,
             self.projects.expanded.clone(),
+            cached,
         )));
     }
 

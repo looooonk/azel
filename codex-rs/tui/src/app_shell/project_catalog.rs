@@ -21,7 +21,15 @@ pub(super) struct ClaudeChats {
 /// Follow server cursors with the same account/visibility filters on every page.
 pub(super) async fn codex_threads(
     handle: &AppServerRequestHandle,
+    params: ThreadListParams,
+) -> Result<Vec<Thread>> {
+    fetch_codex_threads(handle, params, usize::MAX).await
+}
+
+async fn fetch_codex_threads(
+    handle: &AppServerRequestHandle,
     mut params: ThreadListParams,
+    needed: usize,
 ) -> Result<Vec<Thread>> {
     let mut result = Vec::new();
     let mut cursors = HashSet::new();
@@ -32,7 +40,18 @@ pub(super) async fn codex_threads(
                 params: params.clone(),
             })
             .await?;
-        result.extend(page.data);
+        // Older daemons may ignore includedThreadIds. Filter before counting
+        // retrieved rows so their unrelated threads cannot displace members.
+        result.extend(page.data.into_iter().filter(|thread| {
+            params
+                .included_thread_ids
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&thread.id))
+        }));
+        if result.len() >= needed {
+            result.truncate(needed);
+            break;
+        }
         let Some(next) = page.next_cursor else { break };
         ensure!(cursors.insert(next.clone()), "repeated session cursor");
         params.cursor = Some(next);
@@ -47,7 +66,12 @@ pub(super) async fn load(
     mut pages: HashMap<String, Vec<Option<String>>>,
     claude: Option<ClaudeChats>,
     expanded: HashSet<String>,
+    cached: Vec<Group>,
 ) -> Result<Vec<Group>> {
+    let mut cached: HashMap<_, _> = cached
+        .into_iter()
+        .map(|g| (g.project.id.0.clone(), g))
+        .collect();
     let projects = lib
         .db
         .projects()
@@ -92,6 +116,17 @@ pub(super) async fn load(
             })
         })
         .collect();
+        if let Some(mut group) = cached.remove(&project.id.0)
+            && group.members == members
+            && group.pages == stack
+            && group.unavailable.is_empty()
+        {
+            group.project = project;
+            groups.push(group);
+            continue;
+        }
+        let limit = PAGE_SIZE as usize;
+        let needed = stack.len().max(1) * limit + 1;
         if expanded.contains(&project.id.0) {
             if !ids.is_empty()
                 && let Some(claude) = claude.take()
@@ -114,7 +149,10 @@ pub(super) async fn load(
             if let Some(handle) = &handle {
                 for ids in codex_ids.chunks(100) {
                     params.included_thread_ids = Some(ids.to_vec());
-                    match codex_threads(handle, params.clone()).await {
+                    params.sort_key = Some(codex_app_server_protocol::ThreadSortKey::RecencyAt);
+                    params.sort_direction = Some(codex_app_server_protocol::SortDirection::Desc);
+                    params.limit = Some(needed.min(100) as u32);
+                    match fetch_codex_threads(handle, params.clone(), needed).await {
                         // Older daemons can ignore an unknown include filter. Only local members are eligible.
                         Ok(batch) => {
                             threads.extend(batch.into_iter().filter(|t| ids.contains(&t.id)))
@@ -133,7 +171,6 @@ pub(super) async fn load(
                 .cmp(&a.recency_at.unwrap_or(a.created_at))
                 .then_with(|| a.id.cmp(&b.id))
         });
-        let limit = PAGE_SIZE as usize;
         stack.truncate(threads.len().div_ceil(limit).max(1));
         let start = stack.len().saturating_sub(1) * limit;
         let next = (threads.len() > start + limit).then(|| (start + limit).to_string());
