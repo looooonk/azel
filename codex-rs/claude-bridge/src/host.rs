@@ -427,7 +427,7 @@ impl ClaudeHost {
         let transcripts = home.transcripts()?;
         let mut cache = lock(&self.inner.summaries);
         let mut sessions = Vec::with_capacity(transcripts.len());
-        for (path, modified) in transcripts {
+        for azel_claude_code::TranscriptFile { path, modified, .. } in transcripts {
             match cache.get(&path) {
                 Some((cached, session)) if *cached == modified => sessions.push(session.clone()),
                 _ => match StoredSession::read(path.clone()) {

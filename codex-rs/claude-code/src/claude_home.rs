@@ -7,20 +7,19 @@
 //! the same sessions keep working in Claude Code itself.
 //!
 //! Transcript records are an internal Claude Code format. Only the few fields
-//! needed for a session list are read, and records or lines that do not match
-//! are skipped rather than treated as errors.
+//! needed for a session list are read, and records, lines, or folders that
+//! cannot be read are skipped rather than treated as errors, so one damaged
+//! session never hides the others.
 
+use crate::transcript::Record;
+use crate::transcript::read_lines;
 use serde::Deserialize;
-use serde_json::Value;
 use std::fs;
 use std::io;
-use std::io::BufRead;
+use std::io::Seek;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::SystemTime;
-
-/// Longest first prompt kept as a fallback session title, in characters.
-const PROMPT_TITLE_CHARS: usize = 200;
 
 /// The directory where Claude Code keeps its settings and sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,40 +53,61 @@ impl ClaudeHome {
     ///
     /// # Errors
     ///
-    /// Fails when a directory or transcript exists but cannot be read. A
-    /// missing `projects` directory means there are no sessions.
+    /// Fails when the `projects` directory exists but cannot be read. A
+    /// missing one means there are no sessions, and a transcript that cannot
+    /// be read is left out.
     pub fn list_sessions(&self) -> io::Result<Vec<StoredSession>> {
-        let mut sessions = self
+        let mut sessions: Vec<StoredSession> = self
             .transcripts()?
             .into_iter()
-            .map(|(transcript, _)| StoredSession::read(transcript))
-            .collect::<io::Result<Vec<_>>>()?;
+            .filter_map(|transcript| match StoredSession::read(transcript.path) {
+                Ok(session) => Some(session),
+                Err(error) => {
+                    tracing::debug!("skipping an unreadable Claude Code transcript: {error}");
+                    None
+                }
+            })
+            .collect();
         sessions.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
         Ok(sessions)
     }
 
-    /// Lists every session transcript with its modification time, without
-    /// reading it, so callers can cache summaries of unchanged transcripts.
+    /// Lists every session transcript with its size and modification time,
+    /// without reading it, so callers can cache summaries of unchanged
+    /// transcripts.
     ///
     /// # Errors
     ///
-    /// Fails when a directory exists but cannot be read.
-    pub fn transcripts(&self) -> io::Result<Vec<(PathBuf, SystemTime)>> {
+    /// Fails when the `projects` directory exists but cannot be read. A
+    /// project folder or entry that cannot be read is left out.
+    pub fn transcripts(&self) -> io::Result<Vec<TranscriptFile>> {
         let mut transcripts = Vec::new();
-        for project in read_dir_if_present(&self.root.join("projects"))? {
-            let project = project?;
-            if !project.file_type()?.is_dir() {
-                continue;
-            }
-            for entry in fs::read_dir(project.path())? {
-                let entry = entry?;
+        for project in self.project_folders()? {
+            let entries = match fs::read_dir(&project) {
+                Ok(entries) => entries,
+                Err(error) => {
+                    tracing::debug!("skipping {}: {error}", project.display());
+                    continue;
+                }
+            };
+            for entry in entries.filter_map(Result::ok) {
                 let path = entry.path();
-                if entry.file_type()?.is_file()
-                    && path
-                        .extension()
-                        .is_some_and(|extension| extension == "jsonl")
+                if path
+                    .extension()
+                    .is_none_or(|extension| extension != "jsonl")
                 {
-                    transcripts.push((path, entry.metadata()?.modified()?));
+                    continue;
+                }
+                // Following links matches what opening the transcript reads.
+                let Ok(metadata) = fs::metadata(&path) else {
+                    continue;
+                };
+                if let (true, Ok(modified)) = (metadata.is_file(), metadata.modified()) {
+                    transcripts.push(TranscriptFile {
+                        path,
+                        modified,
+                        len: metadata.len(),
+                    });
                 }
             }
         }
@@ -101,13 +121,21 @@ impl ClaudeHome {
     /// Fails when the `projects` directory exists but cannot be read.
     pub fn transcript_path(&self, session_id: &str) -> io::Result<Option<PathBuf>> {
         let file_name = format!("{session_id}.jsonl");
-        for project in read_dir_if_present(&self.root.join("projects"))? {
-            let candidate = project?.path().join(&file_name);
-            if candidate.is_file() {
-                return Ok(Some(candidate));
-            }
-        }
-        Ok(None)
+        Ok(self
+            .project_folders()?
+            .into_iter()
+            .map(|project| project.join(&file_name))
+            .find(|candidate| candidate.is_file()))
+    }
+
+    /// The folders under `projects`, one per working directory.
+    fn project_folders(&self) -> io::Result<Vec<PathBuf>> {
+        Ok(read_dir_if_present(&self.root.join("projects"))?
+            .into_iter()
+            .filter_map(Result::ok)
+            .map(|project| project.path())
+            .filter(|project| project.is_dir())
+            .collect())
     }
 
     /// Lists the Claude Code processes registered as running.
@@ -143,6 +171,15 @@ fn read_dir_if_present(path: &Path) -> io::Result<Vec<io::Result<fs::DirEntry>>>
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(error),
     }
+}
+
+/// A session transcript on disk, as listed without reading it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptFile {
+    pub path: PathBuf,
+    pub modified: SystemTime,
+    /// The transcript's size in bytes.
+    pub len: u64,
 }
 
 /// A conversation Claude Code stored on disk.
@@ -186,52 +223,43 @@ impl StoredSession {
     ///
     /// Fails when the transcript cannot be read.
     pub fn read(transcript: PathBuf) -> io::Result<Self> {
-        let modified = fs::metadata(&transcript)?.modified()?;
-        let id = transcript
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut session = Self {
-            id,
-            transcript,
-            cwd: None,
-            custom_title: None,
-            ai_title: None,
-            first_prompt: None,
-            git_branch: None,
-            entrypoint: None,
-            claude_code_version: None,
-            started_at: None,
-            updated_at: None,
-            last_prompt_at: None,
-            modified,
-        };
-        let reader = io::BufReader::new(fs::File::open(&session.transcript)?);
-        for line in reader.lines() {
-            // A running session may be partway through writing its last line.
-            if let Ok(record) = serde_json::from_str::<Record>(&line?) {
-                session.apply(record);
-            }
-        }
-        Ok(session)
+        let mut scan = SessionScan::new(transcript);
+        scan.refresh()?;
+        Ok(scan.session)
     }
 
-    fn apply(&mut self, record: Record) {
+    fn apply(&mut self, record: Record<'_>) {
         if let Some(timestamp) = &record.timestamp {
-            self.started_at.get_or_insert_with(|| timestamp.clone());
-            self.updated_at = Some(timestamp.clone());
+            self.started_at.get_or_insert_with(|| timestamp.to_string());
+            self.updated_at = Some(timestamp.to_string());
         }
-        if let Some(cwd) = record.cwd {
-            self.cwd.get_or_insert_with(|| PathBuf::from(cwd));
+        if let Some(cwd) = &record.cwd {
+            self.cwd.get_or_insert_with(|| PathBuf::from(&**cwd));
         }
-        if let Some(branch) = record.git_branch.filter(|branch| !branch.is_empty()) {
-            self.git_branch = Some(branch);
+        if let Some(branch) = record.git_branch.as_deref()
+            && !branch.is_empty()
+            && self.git_branch.as_deref() != Some(branch)
+        {
+            self.git_branch = Some(branch.to_string());
         }
-        if let Some(entrypoint) = record.entrypoint {
-            self.entrypoint.get_or_insert(entrypoint);
+        if let Some(entrypoint) = &record.entrypoint {
+            self.entrypoint
+                .get_or_insert_with(|| entrypoint.to_string());
         }
-        if let Some(version) = record.version {
-            self.claude_code_version = Some(version);
+        if let Some(version) = record.version.as_deref()
+            && self.claude_code_version.as_deref() != Some(version)
+        {
+            self.claude_code_version = Some(version.to_string());
+        }
+        if record.kind == "user"
+            && !record.is_meta
+            && !record.is_sidechain
+            && let Some(prompt) = record.typed_prompt()
+        {
+            if let Some(timestamp) = &record.timestamp {
+                self.last_prompt_at = Some(timestamp.to_string());
+            }
+            self.first_prompt.get_or_insert(prompt);
         }
         // Titles appear only on `custom-title` and `ai-title` records; the latest wins.
         if let Some(title) = record.custom_title {
@@ -240,82 +268,74 @@ impl StoredSession {
         if let Some(title) = record.ai_title {
             self.ai_title = Some(title);
         }
-        if record.kind == "user"
-            && !record.is_meta
-            && !record.is_sidechain
-            && let Some(prompt) = record.message.as_ref().and_then(typed_prompt)
-        {
-            if let Some(timestamp) = record.timestamp {
-                self.last_prompt_at = Some(timestamp);
-            }
-            self.first_prompt.get_or_insert(prompt);
+    }
+}
+
+/// A session summary that is brought up to date by reading only what Claude
+/// Code appended to the transcript since the last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionScan {
+    session: StoredSession,
+    /// Where the next read starts: the end of the last complete record.
+    offset: u64,
+}
+
+impl SessionScan {
+    /// Prepares to summarize `transcript`, without reading it yet.
+    pub fn new(transcript: PathBuf) -> Self {
+        let id = transcript
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Self {
+            session: StoredSession {
+                id,
+                transcript,
+                cwd: None,
+                custom_title: None,
+                ai_title: None,
+                first_prompt: None,
+                git_branch: None,
+                entrypoint: None,
+                claude_code_version: None,
+                started_at: None,
+                updated_at: None,
+                last_prompt_at: None,
+                modified: SystemTime::UNIX_EPOCH,
+            },
+            offset: 0,
         }
     }
-}
 
-/// The fields of a transcript record that the session list needs.
-#[derive(Deserialize)]
-struct Record {
-    #[serde(rename = "type", default)]
-    kind: String,
-    #[serde(default)]
-    timestamp: Option<String>,
-    #[serde(default)]
-    cwd: Option<String>,
-    #[serde(rename = "gitBranch", default)]
-    git_branch: Option<String>,
-    #[serde(default)]
-    entrypoint: Option<String>,
-    #[serde(default)]
-    version: Option<String>,
-    #[serde(rename = "isMeta", default)]
-    is_meta: bool,
-    #[serde(rename = "isSidechain", default)]
-    is_sidechain: bool,
-    #[serde(rename = "customTitle", default)]
-    custom_title: Option<String>,
-    #[serde(rename = "aiTitle", default)]
-    ai_title: Option<String>,
-    #[serde(default)]
-    message: Option<Value>,
-}
+    /// The summary as of the last [`SessionScan::refresh`].
+    pub fn session(&self) -> &StoredSession {
+        &self.session
+    }
 
-/// Reads every well-formed record of a transcript, in order.
-///
-/// A running session may be partway through writing its last line, and
-/// records Azel cannot parse are skipped rather than treated as errors.
-///
-/// # Errors
-///
-/// Fails when the transcript cannot be opened or read.
-pub fn read_transcript(path: &Path) -> io::Result<Vec<Value>> {
-    let reader = io::BufReader::new(fs::File::open(path)?);
-    let mut records = Vec::new();
-    for line in reader.lines() {
-        if let Ok(record @ Value::Object(_)) = serde_json::from_str::<Value>(&line?) {
-            records.push(record);
+    /// Reads the records appended since the last refresh, or the whole
+    /// transcript when it was replaced by a shorter one.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the transcript cannot be opened or read. The summary then
+    /// stays as it was.
+    pub fn refresh(&mut self) -> io::Result<&StoredSession> {
+        let mut file = fs::File::open(&self.session.transcript)?;
+        let metadata = file.metadata()?;
+        let modified = metadata.modified()?;
+        if metadata.len() < self.offset {
+            *self = Self::new(self.session.transcript.clone());
         }
+        file.seek(io::SeekFrom::Start(self.offset))?;
+        let session = &mut self.session;
+        self.offset += read_lines(io::BufReader::new(file), |line| {
+            serde_json::from_str::<Record<'_>>(line)
+                .map(|record| session.apply(record))
+                .is_ok()
+        })?;
+        self.session.modified = modified;
+        Ok(&self.session)
     }
-    Ok(records)
-}
-
-/// Returns the first line of a prompt the user typed, skipping tool results
-/// and the `<...>` wrappers Claude Code uses for commands and reminders.
-fn typed_prompt(message: &Value) -> Option<String> {
-    let text = match message.get("content")? {
-        Value::String(text) => text.as_str(),
-        Value::Array(blocks) => blocks.iter().find_map(|block| {
-            (block.get("type").and_then(Value::as_str) == Some("text"))
-                .then(|| block.get("text").and_then(Value::as_str))
-                .flatten()
-        })?,
-        _ => return None,
-    };
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    if line.starts_with('<') {
-        return None;
-    }
-    Some(line.chars().take(PROMPT_TITLE_CHARS).collect())
 }
 
 /// A Claude Code process registered as running.

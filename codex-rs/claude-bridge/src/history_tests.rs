@@ -197,3 +197,25 @@ fn a_call_without_a_result_was_interrupted() {
         &codex_app_server_protocol::CommandExecutionStatus::Failed
     );
 }
+
+#[test]
+fn a_prompt_that_starts_with_markup_is_still_a_prompt() {
+    let records = [
+        json!({"type": "user", "uuid": "u1", "message": {"content": "<html> Please explain"}}),
+        json!({"type": "user", "uuid": "u2",
+               "message": {"content": "<local-command-stdout>done</local-command-stdout>"}}),
+    ];
+    let history = session_history(&records);
+
+    assert_eq!(
+        history.turns.iter().map(payloads).collect::<Vec<_>>(),
+        vec![vec![ThreadItemPayload::UserMessage {
+            id: "u1".to_string(),
+            client_id: None,
+            content: vec![UserInput::Text {
+                text: "<html> Please explain".to_string(),
+                text_elements: Vec::new(),
+            }],
+        }]]
+    );
+}

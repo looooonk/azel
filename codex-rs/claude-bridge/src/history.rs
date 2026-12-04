@@ -480,8 +480,9 @@ pub(crate) fn prompt_text(content: &Value) -> Option<String> {
         let args = tag_value(trimmed, "command-args").unwrap_or_default();
         return Some(format!("{name} {args}").trim().to_string());
     }
-    if trimmed.starts_with('<') {
-        // Local command output, caveats, and reminders are not prompts.
+    // Local command output, caveats, and reminders are not prompts, but
+    // markup the user typed or pasted is.
+    if azel_claude_code::is_generated_prompt(trimmed) {
         return None;
     }
     Some(text)

@@ -1,5 +1,6 @@
 use super::*;
 use pretty_assertions::assert_eq;
+use serde_json::Value;
 use serde_json::json;
 use std::time::Duration;
 
@@ -110,6 +111,166 @@ fn lists_sessions_with_titles_and_metadata() {
             .map(StoredSession::title)
             .collect::<Vec<_>>(),
         vec![Some("Renamed by me"), Some("Fix the build")]
+    );
+}
+
+fn session_file(home: &Path, id: &str) -> PathBuf {
+    home.join("projects")
+        .join("-work")
+        .join(format!("{id}.jsonl"))
+}
+
+#[test]
+fn markup_prompts_and_ai_titles_name_a_session() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let markup = session_file(home.path(), FIRST);
+    write_transcript(
+        &markup,
+        &[
+            json!({"type": "user", "timestamp": "2026-11-29T10:00:00.000Z",
+                   "message": {"content": "<system-reminder>\nBe brief.\n</system-reminder>"}}),
+            json!({"type": "user", "timestamp": "2026-11-29T10:00:01.000Z",
+                   "message": {"content": "<html> Please explain"}}),
+            json!({"type": "user", "timestamp": "2026-11-29T10:00:02.000Z",
+                   "message": {"content": "[Request interrupted by user]"}}),
+        ],
+        modified,
+    );
+    let titled = session_file(home.path(), SECOND);
+    write_transcript(
+        &titled,
+        &[
+            json!({"type": "user", "timestamp": "2026-11-29T11:00:00.000Z",
+                   "message": {"content": [{"type": "image", "source": {"type": "base64", "data": "AAAA"}}]}}),
+            json!({"type": "ai-title", "aiTitle": "A picture"}),
+        ],
+        modified,
+    );
+
+    let sessions = ClaudeHome::at(home.path())
+        .list_sessions()
+        .expect("list sessions");
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|session| (
+                session.title(),
+                session.first_prompt.as_deref(),
+                session.last_prompt_at.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Some("<html> Please explain"),
+                Some("<html> Please explain"),
+                Some("2026-11-29T10:00:01.000Z")
+            ),
+            (Some("A picture"), None, None),
+        ]
+    );
+}
+
+#[test]
+fn an_invalid_byte_does_not_hide_a_session() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let path = session_file(home.path(), FIRST);
+    fs::create_dir_all(path.parent().expect("project")).expect("create project dir");
+    let mut bytes = b"{\"type\":\"user\",\"message\":{\"content\":\"Fix the build\"}}\n".to_vec();
+    bytes.extend(b"{\"type\":\"assistant\",\"version\":\"2.1.332\",\"note\":\"");
+    bytes.extend([0xff, b'"', b'}', b'\n']);
+    fs::write(&path, bytes).expect("write transcript");
+
+    let session = StoredSession::read(path).expect("read");
+    assert_eq!(
+        (
+            session.first_prompt.as_deref(),
+            session.claude_code_version.as_deref()
+        ),
+        (Some("Fix the build"), Some("2.1.332"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_project_folder_does_not_hide_other_sessions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().expect("tempdir");
+    let healthy = session_file(home.path(), FIRST);
+    write_transcript(
+        &healthy,
+        &[json!({"type": "user", "message": {"content": "Hello"}})],
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+    );
+    let locked = home.path().join("projects").join("-locked");
+    fs::create_dir_all(&locked).expect("create locked project");
+    fs::write(home.path().join("projects").join("notes.txt"), "stray").expect("stray file");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("lock project");
+
+    let claude = ClaudeHome::at(home.path());
+    let listed = claude.list_sessions().map(|sessions| {
+        sessions
+            .into_iter()
+            .map(|session| session.id)
+            .collect::<Vec<_>>()
+    });
+    let found = claude.transcript_path(FIRST);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("unlock project");
+
+    assert_eq!(
+        (listed.expect("list"), found.expect("find")),
+        (vec![FIRST.to_string()], Some(healthy))
+    );
+}
+
+#[test]
+fn a_scan_reads_only_what_was_appended() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let path = session_file(home.path(), FIRST);
+    fs::create_dir_all(path.parent().expect("project")).expect("create project dir");
+    let first = "{\"type\":\"user\",\"timestamp\":\"2026-11-29T10:00:00.000Z\",\"message\":{\"content\":\"One\"}}\n";
+    let unfinished = "{\"type\":\"custom-title\",\"customTitle\":\"Na";
+    fs::write(&path, format!("{first}{unfinished}")).expect("write transcript");
+
+    let mut scan = SessionScan::new(path.clone());
+    let before = scan.refresh().expect("scan").clone();
+    fs::write(
+        &path,
+        format!(
+            "{first}{unfinished}med\"}}\n{{\"type\":\"user\",\"timestamp\":\"2026-11-29T10:05:00.000Z\",\"message\":{{\"content\":\"Two\"}}}}\n"
+        ),
+    )
+    .expect("append");
+    let after = scan.refresh().expect("rescan").clone();
+
+    assert_eq!(
+        (
+            before.custom_title,
+            before.last_prompt_at.as_deref(),
+            after.custom_title.as_deref(),
+            after.first_prompt.as_deref(),
+            after.last_prompt_at.as_deref(),
+        ),
+        (
+            None,
+            Some("2026-11-29T10:00:00.000Z"),
+            Some("Named"),
+            Some("One"),
+            Some("2026-11-29T10:05:00.000Z"),
+        )
+    );
+    assert_eq!(&after, &StoredSession::read(path.clone()).expect("read"));
+
+    // A transcript replaced by a shorter one is summarized from the start.
+    fs::write(
+        &path,
+        "{\"type\":\"user\",\"message\":{\"content\":\"New\"}}\n",
+    )
+    .expect("replace");
+    assert_eq!(
+        scan.refresh().expect("rescan").first_prompt.as_deref(),
+        Some("New")
     );
 }
 

@@ -36,7 +36,8 @@ impl ClaudeHost {
         let sessions = lock(&self.inner.sessions).clone();
         let mut threads: Vec<Thread> = stored
             .iter()
-            .filter(|session| session.first_prompt.is_some() || session.custom_title.is_some())
+            // A session with nothing to show for it, such as one that never ran a turn.
+            .filter(|session| session.title().is_some())
             .filter(|session| store.is_archived(&session.id) == archived)
             .map(|session| {
                 let mut thread = threads::stored_thread(session, &fallback_cwd);
