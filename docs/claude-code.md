@@ -98,9 +98,10 @@ directory you want to work in.
 | Harness router | `codex-rs/tui/src/app_shell/harness_backend.rs` | Implements the shell's backend trait over Codex's app-server and the bridge, routing each call by thread. |
 | Harness UI | `codex-rs/tui/src/harness.rs`, `app_shell/harness_picker.rs` | The harness picker, Claude Code permission menu, model presets, and background-task hint. |
 
-Codex thread IDs are UUIDv7, so the router only checks Claude Code's store
-for other IDs. Azel gives each prompt it sends a transcript record ID equal to
-its turn ID, which is how rewinding finds where a turn began.
+Azel remembers the harness of each Claude Code session it lists or opens,
+including sessions with a UUIDv7. An unrecognized UUIDv7 follows the Codex
+path. Azel gives each prompt it sends a transcript record ID equal to its
+turn ID, which is how rewinding finds where a turn began.
 
 ## Supported Claude Code versions
 
