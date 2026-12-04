@@ -16,6 +16,14 @@ pub enum ClaudeCodeError {
         source: std::io::Error,
     },
 
+    /// The directory a session should run in is missing or cannot be entered.
+    #[error("the working directory {path} is not available: {source}")]
+    WorkingDirectory {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
     /// A probe command did not finish in time.
     #[error("`{path} {argument}` did not finish within {seconds} seconds")]
     ProbeTimedOut {

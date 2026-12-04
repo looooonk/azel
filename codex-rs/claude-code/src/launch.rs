@@ -66,6 +66,8 @@ pub struct SessionLaunch {
     permission_mode: Option<PermissionMode>,
     setting_sources: Option<Vec<SettingSource>>,
     resume_at: Option<String>,
+    additional_dirs: Vec<PathBuf>,
+    persisted: bool,
 }
 
 impl SessionLaunch {
@@ -79,6 +81,8 @@ impl SessionLaunch {
             permission_mode: None,
             setting_sources: None,
             resume_at: None,
+            additional_dirs: Vec::new(),
+            persisted: true,
         }
     }
 
@@ -146,6 +150,20 @@ impl SessionLaunch {
         self
     }
 
+    /// Lets the session read and edit directories outside `cwd`, such as the
+    /// other roots of a multi-root workspace.
+    pub fn additional_dirs(mut self, dirs: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.additional_dirs = dirs.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Keeps the session out of Claude Code's session store: no transcript is
+    /// written, so it cannot be resumed and never appears in a session list.
+    pub fn ephemeral(mut self) -> Self {
+        self.persisted = false;
+        self
+    }
+
     /// The directory the session runs in.
     pub fn cwd(&self) -> &Path {
         &self.cwd
@@ -185,11 +203,19 @@ impl SessionLaunch {
         if matches!(self.origin, Origin::Fork { .. }) {
             arguments.push("--fork-session".into());
         }
+        if !self.persisted {
+            arguments.push("--no-session-persistence".into());
+        }
         if let Some(message_uuid) = &self.resume_at
             && matches!(self.origin, Origin::Resume(_) | Origin::Fork { .. })
         {
             arguments.push("--resume-session-at".into());
             arguments.push(message_uuid.into());
+        }
+        // One flag per directory, so a path is never read as another option's value.
+        for dir in &self.additional_dirs {
+            arguments.push("--add-dir".into());
+            arguments.push(dir.into());
         }
         arguments
     }

@@ -73,7 +73,8 @@ impl ClaudeCodeSession {
     /// # Errors
     ///
     /// Fails when the release is older than the supported minimum, when the
-    /// process cannot start, or when the handshake fails.
+    /// working directory is gone, when the process cannot start, or when the
+    /// handshake fails.
     pub async fn start(
         binary: &ClaudeCodeBinary,
         launch: SessionLaunch,
@@ -84,9 +85,27 @@ impl ClaudeCodeSession {
                 minimum,
             });
         }
+        // Spawning in a missing directory fails with an error that names only
+        // the executable, so check the directory first.
+        let cwd = launch.cwd();
+        match std::fs::metadata(cwd) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => {
+                return Err(ClaudeCodeError::WorkingDirectory {
+                    path: cwd.to_path_buf(),
+                    source: std::io::Error::from(std::io::ErrorKind::NotADirectory),
+                });
+            }
+            Err(source) => {
+                return Err(ClaudeCodeError::WorkingDirectory {
+                    path: cwd.to_path_buf(),
+                    source,
+                });
+            }
+        }
         let mut child = tokio::process::Command::new(binary.path())
             .args(launch.arguments())
-            .current_dir(launch.cwd())
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

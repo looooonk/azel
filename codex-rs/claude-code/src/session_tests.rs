@@ -200,6 +200,39 @@ async fn refuses_releases_older_than_the_minimum() {
 }
 
 #[tokio::test]
+async fn names_a_working_directory_that_is_gone() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = FakeClaude::new(
+        dir.path(),
+        &supported_versions().tested.to_string(),
+        "exit 0",
+    )
+    .await;
+    let missing = dir.path().join("moved-away");
+    let file = dir.path().join("claude");
+
+    let mut failures = Vec::new();
+    for cwd in [&missing, &file] {
+        let Err(error) = ClaudeCodeSession::start(&fake.binary, SessionLaunch::new(cwd)).await
+        else {
+            panic!("a session cannot start outside a directory");
+        };
+        failures.push(match error {
+            ClaudeCodeError::WorkingDirectory { path, source } => (path, source.kind()),
+            other => panic!("unexpected error: {other:?}"),
+        });
+    }
+
+    assert_eq!(
+        failures,
+        vec![
+            (missing, std::io::ErrorKind::NotFound),
+            (file, std::io::ErrorKind::NotADirectory),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn explains_an_exit_during_the_handshake_with_stderr() {
     let dir = tempfile::tempdir().expect("tempdir");
     let fake = FakeClaude::new(
