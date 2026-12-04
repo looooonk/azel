@@ -862,6 +862,18 @@ exec /usr/bin/lockf "$@"
 
         self.assertEqual(self.leftovers(), [])
 
+    def test_reclaiming_a_daemon_lock_cleans_up_its_private_directory(self) -> None:
+        self.abandon_lock(pid=os.getpid(), process_start="a former owner")
+        owner = self.lock.resolve().rename(self.install_root / "install-lock-abcdef")
+        self.lock.unlink()
+        self.lock.symlink_to(owner)
+        self.expire_lock()
+
+        self.install_ok(LATEST, env=self.directory_lock)
+
+        self.assertFalse(owner.exists())
+        self.assertEqual(self.leftovers(), [])
+
     def test_expired_lock_of_a_live_installer_is_kept(self) -> None:
         holder, hold = self.start_held_install(PREVIOUS, env=self.directory_lock)
         self.expire_lock()

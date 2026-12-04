@@ -328,7 +328,7 @@ reclaim_directory_lock() {
         mv "$reclaimed" "$lock_dir" 2>/dev/null || rm -rf "$reclaimed"
         return 1
     fi
-    for abandoned in "$install_root"/.install-lock.??????; do
+    for abandoned in "$install_root"/.install-lock.?????? "$install_root"/install-lock-??????; do
         [ ! "$abandoned/pid" -ef "$reclaimed/pid" ] || rm -rf "$abandoned"
     done
     rm -rf "$reclaimed"

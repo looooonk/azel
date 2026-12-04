@@ -31,13 +31,12 @@ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
     #[cfg(unix)]
     let use_lockf = {
         // Match the installer so both processes coordinate on the same lock.
-        let choice = tokio::process::Command::new("/bin/sh")
-            .args(["-c", if cfg!(target_os = "macos") {
-                "if command -v lockf >/dev/null 2>&1; then exit 0; elif command -v flock >/dev/null 2>&1; then exit 1; else exit 2; fi"
-            } else {
-                "if command -v flock >/dev/null 2>&1; then exit 1; else exit 2; fi"
-            }])
-            .status().await?;
+        let preferred = if cfg!(target_os = "macos") {
+            "lockf"
+        } else {
+            "flock"
+        };
+        let choice = installer_lock_probe(preferred)?.status().await?;
         match choice.code() {
             Some(0) => true,
             Some(1) => false,
@@ -135,5 +134,47 @@ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
             ));
         }
         sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Check the same descriptor-lock operation used by the installer. Older macOS
+/// lockf versions need Perl for this, and both programs must fall back together.
+#[cfg(unix)]
+fn installer_lock_probe(preferred: &str) -> std::io::Result<tokio::process::Command> {
+    const PROBE: &str = r#"
+        tool=$1
+        command -v "$tool" >/dev/null 2>&1 || tool=flock
+        command -v "$tool" >/dev/null 2>&1 || exit 2
+        exec 9<&0
+        "$tool" 9 2>/dev/null ||
+            perl -e 'open(my $fd, ">&=", 9) or exit 1; flock($fd, 2) or exit 1' 2>/dev/null ||
+            exit 2
+        [ "$tool" = lockf ]
+    "#;
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command.args(["-c", PROBE, "azel-lock-probe", preferred]);
+    // Every probe gets a private inode so it never waits on a real install.
+    command.stdin(tempfile::tempfile()?);
+    Ok(command)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::installer_lock_probe;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn command_only_lockf_without_perl_uses_the_directory_lock() {
+        let tools = tempfile::tempdir().unwrap();
+        let lockf = tools.path().join("lockf");
+        std::fs::write(&lockf, "#!/bin/sh\nexit 64\n").unwrap();
+        std::fs::set_permissions(lockf, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = installer_lock_probe("lockf")
+            .unwrap()
+            .env("PATH", tools.path())
+            .status()
+            .await
+            .unwrap();
+        assert_eq!(status.code(), Some(2));
     }
 }
