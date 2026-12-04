@@ -149,8 +149,9 @@ pub(super) fn merge_page(
         .map(|p| (p.data, p.read_states, p.next_cursor))
         .unwrap_or_default();
     // Claude sessions beyond the page's furthest row wait for a later page. That
-    // row is not always the last one: Codex lists rollout files by file time,
-    // while each row carries the time recorded in its session.
+    // row is not always the last one. When Codex falls back to listing rollout
+    // files it orders them by file time, and a row can still carry the recency
+    // its database recorded.
     let times = page.iter().map(|t| sort_value(t, key));
     let furthest = if ascending { times.max() } else { times.min() };
     let end = furthest.filter(|_| codex_next.is_some());

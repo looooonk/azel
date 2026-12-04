@@ -264,7 +264,7 @@ fn a_partly_shown_codex_page_keeps_its_size_when_the_caller_changes_theirs() {
 
 #[test]
 fn a_codex_page_out_of_time_order_hides_no_claude_session() {
-    // The rollout-file listing orders by file time, not by the time in the row.
+    // A rollout-file listing is in file-time order, whatever recency its rows carry.
     let codex = || {
         page(
             vec![
