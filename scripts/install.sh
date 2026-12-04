@@ -3,8 +3,12 @@
 set -eu
 
 repository="looooonk/azel"
-version=${CODEX_RELEASE:-${AZEL_RELEASE:-}}
 daemon_only=${CODEX_INSTALL_DAEMON_ONLY:-0}
+if [ "$daemon_only" = 1 ]; then
+    version=${CODEX_RELEASE:-${AZEL_RELEASE:-}}
+else
+    version=${AZEL_RELEASE:-${CODEX_RELEASE:-}}
+fi
 defer_selection=${CODEX_INSTALL_DEFER_SELECTION:-0}
 guard_latest=${CODEX_INSTALL_IF_LATEST:-0}
 guard_current=${CODEX_INSTALL_IF_CURRENT:-0}
@@ -191,6 +195,9 @@ if [ "$daemon_only" = 1 ] || [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]
         install_root="$codex_home/packages/azel"
     fi
 fi
+# Symlink targets and the generated launcher must work from any directory.
+mkdir -p "$install_root"
+install_root=$(cd "$install_root" && pwd -P)
 selection=current
 if [ "$defer_selection" = 1 ]; then
     [ "$daemon_only" = 1 ] || fail "deferred selection requires daemon-only installation"
@@ -201,11 +208,13 @@ temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/azel.XXXXXX")
 stage=
 lock_kind=
 current_link=
+ticket_file=
+choosing_file=
 cleanup() {
     rm -rf "$temporary_dir"
-    if [ "$lock_kind" = directory ]; then
-        rm -rf "$install_root/install.lock.d"
-    elif [ -n "$lock_kind" ]; then
+    [ -z "$choosing_file" ] || rm -f "$choosing_file"
+    [ -z "$ticket_file" ] || rm -f "$ticket_file"
+    if [ "$lock_kind" = file ]; then
         exec 9>&-
     fi
     if [ -n "$current_link" ]; then
@@ -256,26 +265,52 @@ if command -v "$lock_command" >/dev/null 2>&1; then
     "$lock_command" 9
     lock_kind="file"
 else
+    # Publish the PID in the filename, so even an interruption during lock
+    # acquisition leaves a recognizable owner. Numbered tickets break ties
+    # between installers choosing concurrently.
+    locks="$install_root/install-locks"
+    mkdir -p "$locks"
+    choosing_file="$locks/choosing-$$"
+    : >"$choosing_file"
+    ticket=1
+    for entry in "$locks"/[0-9]*-*; do
+        [ -f "$entry" ] || continue
+        owner=${entry##*-}
+        if ! kill -0 "$owner" 2>/dev/null; then
+            rm -f "$entry"
+            continue
+        fi
+        number=${entry##*/}
+        number=${number%-*}
+        [ "$ticket" -gt "$number" ] || ticket=$((number + 1))
+    done
+    ticket_file="$locks/$ticket-$$"
+    : >"$ticket_file"
+    rm -f "$choosing_file"
+    choosing_file=
     deadline=$(($(date +%s) + 30))
-    while ! mkdir "$install_root/install.lock.d" 2>/dev/null; do
-        owner_pid=$(cat "$install_root/install.lock.d/pid" 2>/dev/null || true)
-        started_at=$(cat "$install_root/install.lock.d/started_at" 2>/dev/null || true)
-        now=$(date +%s)
-        case "$owner_pid:$started_at" in
-            *[!0-9:]*|:*|*:) ;;
-            *)
-                if ! kill -0 "$owner_pid" 2>/dev/null && [ $((now - started_at)) -ge 600 ]; then
-                    rm -rf "$install_root/install.lock.d"
-                    continue
-                fi
-                ;;
-        esac
-        [ "$now" -lt "$deadline" ] || fail "timed out waiting for installer lock"
+    while :; do
+        waiting=0
+        for entry in "$locks"/choosing-* "$locks"/[0-9]*-*; do
+            [ -f "$entry" ] || continue
+            owner=${entry##*-}
+            [ "$owner" != "$$" ] || continue
+            if ! kill -0 "$owner" 2>/dev/null; then
+                rm -f "$entry"
+                continue
+            fi
+            number=${entry##*/}
+            number=${number%-*}
+            if [ "$number" = choosing ] || [ "$number" -lt "$ticket" ] ||
+                { [ "$number" -eq "$ticket" ] && [ "$owner" -lt "$$" ]; }; then
+                waiting=1
+                break
+            fi
+        done
+        [ "$waiting" = 1 ] || break
+        [ "$(date +%s)" -lt "$deadline" ] || fail "timed out waiting for installer lock"
         sleep 1
     done
-    lock_kind=directory
-    printf '%s\n' "$$" >"$install_root/install.lock.d/pid"
-    date +%s >"$install_root/install.lock.d/started_at"
 fi
 if [ "$defer_selection" = 1 ]; then
     [ ! -e "$install_root/current" ] && [ ! -L "$install_root/current" ] || \
@@ -302,6 +337,7 @@ validate_package() {
     package=$1
     [ -r "$package/codex-package.json" ] || fail "package manifest is missing"
     [ -x "$package/bin/codex" ] || fail "package does not contain bin/codex"
+    [ -x "$package/bin/codex-exec-server" ] || fail "package does not contain exec-server"
     [ -x "$package/bin/codex-code-mode-host" ] || fail "package does not contain code-mode host"
     [ -x "$package/codex-path/rg" ] || fail "package does not contain ripgrep"
     case "$target" in
@@ -319,6 +355,9 @@ esac
 
 release_dir="$install_root/releases/$version-$target"
 if [ -e "$release_dir" ]; then
+    if [ ! -x "$release_dir/bin/codex-exec-server" ]; then
+        mv -f "$stage/bin/codex-exec-server" "$release_dir/bin/codex-exec-server"
+    fi
     validate_package "$release_dir"
     [ "$("$release_dir/bin/codex" --version)" = "$installed_version" ] || \
         fail "existing release version does not match: $release_dir"
@@ -332,11 +371,12 @@ if [ "$daemon_only" = 1 ] && [ "$defer_selection" != 1 ]; then
     "$release_dir/bin/codex" app-server daemon pid-update-loop --check-package-ownership || \
         fail "release does not support daemon package ownership"
 fi
+previous=$(cd "$install_root/current" 2>/dev/null && pwd -P || true)
 current_link="$install_root/.current.$$"
 ln -s "$release_dir" "$current_link"
 case "$target" in
     aarch64-apple-darwin|x86_64-apple-darwin)
-        mv -fh "$current_link" "$install_root/$selection"
+        /bin/mv -fh "$current_link" "$install_root/$selection"
         ;;
     aarch64-unknown-linux-musl|x86_64-unknown-linux-musl)
         mv -fT "$current_link" "$install_root/$selection"
@@ -375,6 +415,31 @@ launcher="$bin_dir/.azel.$$"
 } >"$launcher"
 chmod 755 "$launcher"
 mv -f "$launcher" "$bin_dir/azel"
+
+# Keep the current and previous standalone packages. Only remove directories
+# marked by this installer. Daemon packages have their own selection policy.
+: >"$release_dir/.azel-cli-release"
+if [ -n "$previous" ] && [ "$previous" != "$release_dir" ]; then
+    printf '%s\n' "$previous" >"$install_root/.previous.$$"
+    mv -f "$install_root/.previous.$$" "$install_root/previous-release"
+fi
+previous=$(cat "$install_root/previous-release" 2>/dev/null || true)
+for old in "$install_root"/releases/*-"$target"; do
+    [ -f "$old/.azel-cli-release" ] && [ ! -L "$old" ] || continue
+    [ "$old" != "$release_dir" ] && [ "$old" != "$previous" ] || continue
+    if command -v lsof >/dev/null 2>&1; then
+        if lsof -t "$old/bin/codex" >/dev/null 2>&1; then continue; fi
+    elif [ -d /proc/self ]; then
+        busy=0
+        for exe in /proc/[0-9]*/exe; do
+            if [ "$exe" -ef "$old/bin/codex" ]; then busy=1; break; fi
+        done
+        [ "$busy" = 0 ] || continue
+    else
+        continue
+    fi
+    rm -rf "$old"
+done
 
 printf 'Azel %s installed to %s\n' "$version" "$bin_dir/azel"
 case ":$PATH:" in

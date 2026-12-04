@@ -265,6 +265,7 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
             binary_dir / "codex-code-mode-host",
             "#!/bin/sh\nexit 0\n",
         )
+        self.write_executable(binary_dir / "codex-exec-server", "#!/bin/sh\nexit 0\n")
         (package / "codex-package.json").write_text(
             json.dumps({"target": self.target, "version": VERSION})
         )
