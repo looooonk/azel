@@ -39,7 +39,7 @@ impl UpdateAction {
                 "sh",
                 &[
                     "-c",
-                    "curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh",
+                    r#"installer=$(curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh) && printf '%s\n' "$installer" | sh"#,
                 ],
             ),
         }
@@ -137,7 +137,7 @@ mod tests {
                 "sh",
                 &[
                     "-c",
-                    "curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh"
+                    r#"installer=$(curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh) && printf '%s\n' "$installer" | sh"#
                 ][..],
             )
         );
