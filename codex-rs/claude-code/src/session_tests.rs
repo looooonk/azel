@@ -86,6 +86,54 @@ done"#,
 }
 
 #[tokio::test]
+async fn a_relative_claude_home_is_shared_across_project_directories() {
+    const CHILD: &str = "AZEL_TEST_CHECK_RELATIVE_CLAUDE_HOME";
+    if std::env::var_os(CHILD).is_none() {
+        // The separate process lets this test change its environment and working
+        // directory without affecting other tests running in the same binary.
+        let dir = tempfile::tempdir().expect("temporary launch directory");
+        let status = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "session::tests::a_relative_claude_home_is_shared_across_project_directories",
+            ])
+            .env(CHILD, "1")
+            .env("CLAUDE_CONFIG_DIR", "settings")
+            .current_dir(dir.path())
+            .status()
+            .expect("run test subprocess");
+        assert!(status.success());
+        let observed = std::fs::read_to_string(dir.path().join("project/observed-home"))
+            .expect("child environment");
+        let launch_dir = dir.path().canonicalize().expect("launch directory");
+        assert_eq!(Path::new(&observed), launch_dir.join("settings"));
+        return;
+    }
+
+    let launch_dir = std::env::current_dir().expect("launch directory");
+    let home = launch_dir.join("settings");
+    let project = launch_dir.join("project");
+    std::fs::create_dir(&home).expect("settings directory");
+    std::fs::create_dir(&project).expect("project directory");
+    assert_eq!(
+        crate::ClaudeHome::locate().expect("Claude home").root(),
+        home
+    );
+    let fake = FakeClaude::new(
+        &launch_dir,
+        &supported_versions().tested.to_string(),
+        r#"printf '%s' "$CLAUDE_CONFIG_DIR" > observed-home"#,
+    )
+    .await;
+    // The stand-in records its environment and exits during initialization.
+    assert!(
+        ClaudeCodeSession::start(&fake.binary, SessionLaunch::new(&project))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn runs_a_turn_through_the_control_protocol() {
     let dir = tempfile::tempdir().expect("tempdir");
     let fake = FakeClaude::conversational(dir.path()).await;
