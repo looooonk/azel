@@ -196,11 +196,11 @@ impl ShellState {
                     if !self.projects.expanded.remove(&id) {
                         self.projects.expanded.insert(id);
                     }
-                    self.refresh_projects(backend);
+                    self.poll_project_catalog(backend);
                 }
                 Action::Page(id, forward) => {
                     if self.projects.page(&id, forward) {
-                        self.refresh_projects(backend);
+                        self.poll_project_catalog(backend);
                     }
                 }
                 Action::Open(id, thread) => {

@@ -34,6 +34,10 @@ async fn fetch_codex_threads(
 ) -> Result<Vec<Thread>> {
     let mut result = Vec::new();
     let mut cursors = HashSet::new();
+    let needed = params
+        .included_thread_ids
+        .as_ref()
+        .map_or(needed, |ids| needed.min(ids.len()));
     loop {
         let page: ThreadListResponse = handle
             .request_typed(ClientRequest::ThreadList {
@@ -117,7 +121,9 @@ pub(super) async fn load(
             })
         })
         .collect();
+        let is_expanded = expanded.contains(&project.id.0);
         if let Some(mut group) = cached.remove(&project.id.0)
+            && group.expanded == is_expanded
             && group.members == members
             && group.pages == stack
             && group.unavailable.is_empty()
@@ -128,7 +134,7 @@ pub(super) async fn load(
         }
         let limit = PAGE_SIZE as usize;
         let needed = stack.len().max(1) * limit + 1;
-        if expanded.contains(&project.id.0) {
+        if is_expanded {
             if !ids.is_empty()
                 && let Some(claude) = claude.take()
             {
@@ -168,6 +174,7 @@ pub(super) async fn load(
         }
         let (chats, next) = page_of(threads, &mut stack);
         groups.push(Group {
+            expanded: is_expanded,
             members,
             project,
             chats: chats.into_iter().filter_map(Chat::from_thread).collect(),

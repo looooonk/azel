@@ -23,6 +23,7 @@ fn project_shell() -> (ShellState, ThreadId) {
         ),
     ]);
     shell.projects.groups.push(Group {
+        expanded: true,
         members: [super::super::project_hub::ProjectChat {
             id: thread,
             harness: crate::harness::Harness::Codex,
@@ -276,6 +277,7 @@ async fn keyboard_navigation_keeps_recent_chats_visible_below_expanded_projects(
         project.name = format!("Project {index}");
         shell.projects.expanded.insert(project.id.0.clone());
         shell.projects.groups.push(Group {
+            expanded: true,
             members: Default::default(),
             unavailable: Vec::new(),
             project,

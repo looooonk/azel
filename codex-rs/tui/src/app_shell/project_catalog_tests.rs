@@ -89,3 +89,42 @@ fn chats_from_both_harnesses_are_newest_first_and_a_vanished_page_falls_back() {
         )
     );
 }
+
+#[tokio::test]
+async fn expanding_a_cached_collapsed_group_loads_its_page() {
+    let home = tempfile::tempdir().unwrap();
+    let db = azel_projects::Catalog::open(home.path()).await.unwrap();
+    let project = db.create("Research", None).await.unwrap();
+    let lib = Library {
+        db,
+        codex: None,
+        claude: "claude".into(),
+        codex_host: None,
+        legacy_file: home.path().join("legacy.json"),
+    };
+    let params = serde_json::from_value::<ThreadListParams>(serde_json::json!({})).unwrap();
+    let collapsed = load(
+        lib.clone(),
+        None,
+        params.clone(),
+        HashMap::new(),
+        None,
+        HashSet::new(),
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    assert!(!collapsed[0].expanded);
+    let expanded = load(
+        lib,
+        None,
+        params,
+        HashMap::new(),
+        None,
+        [project.0].into(),
+        collapsed,
+    )
+    .await
+    .unwrap();
+    assert!(expanded[0].expanded);
+}

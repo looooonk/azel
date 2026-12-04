@@ -65,6 +65,8 @@ pub(super) enum HubView {
 #[derive(Clone)]
 pub(super) struct Group {
     pub project: Project,
+    /// A collapsed group has membership data but hasn't fetched its chat page.
+    pub expanded: bool,
     pub members: HashSet<ProjectChat>,
     pub unavailable: Vec<String>,
     pub chats: Vec<Chat>,

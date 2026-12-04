@@ -117,7 +117,7 @@ pub(super) async fn preview(
                     visible.extend(
                         claude
                             .host
-                            .list_threads(archived, None, claude.fallback_cwd.clone())
+                            .list_threads_complete(archived, None, claude.fallback_cwd.clone())
                             .await?
                             .into_iter()
                             .map(|t| t.id),
