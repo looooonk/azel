@@ -1,3 +1,5 @@
+use super::account_limits::AccountLimitsRefresh;
+use super::account_limits::HARNESS_ANSWER_BUDGET;
 use super::queued_messages::QueueRpc;
 use super::queued_messages::QueueRpcResponse;
 use crate::app_server_session::AgentHistoryTask;
@@ -166,10 +168,23 @@ pub(super) trait AppShellBackend {
         thread_id: ThreadId,
     ) -> impl std::future::Future<Output = Result<ThreadRehydration>> + Send + 'static;
 
-    /// Starts an account rate-limit lookup without borrowing the event-loop-owned backend.
+    /// Starts a lookup of Codex's account rate limits without borrowing the
+    /// event-loop-owned backend.
     fn account_rate_limits_in_background(
         &self,
     ) -> impl std::future::Future<Output = Result<GetAccountRateLimitsResponse>> + Send + 'static;
+
+    /// Starts a refresh of every harness's account limits. Each harness
+    /// answers on its own; a backend that only speaks to Codex reports Codex.
+    fn account_limits_refresh_in_background(
+        &self,
+    ) -> impl std::future::Future<Output = AccountLimitsRefresh> + Send + 'static {
+        AccountLimitsRefresh::gather(
+            self.account_rate_limits_in_background(),
+            std::future::ready(None),
+            HARNESS_ANSWER_BUDGET,
+        )
+    }
 
     /// Starts a current-thread usage lookup without borrowing the event-loop-owned backend.
     fn thread_usage_in_background(

@@ -36,6 +36,8 @@ impl ShellState {
         }
     }
 
+    /// Decides from Codex's own limits whether a usage-limited goal may
+    /// continue. Goals run on Codex, so another harness's quota never counts.
     pub(super) fn rate_limits_refreshed_for_goal_recovery(
         &mut self,
         response: &GetAccountRateLimitsResponse,

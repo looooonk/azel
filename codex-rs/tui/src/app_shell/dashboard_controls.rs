@@ -10,6 +10,7 @@ use super::integrations::McpInventorySummary;
 use super::integrations::PluginInventorySummary;
 use super::navigation::DashboardRoute;
 use super::workspace;
+use azel_claude_bridge::CLAUDE_LIMIT_ID;
 use codex_app_server_protocol::ListMcpServerStatusParams;
 use codex_app_server_protocol::McpServerStatusDetail;
 use codex_app_server_protocol::PluginListParams;
@@ -102,11 +103,15 @@ impl ShellState {
     pub(super) fn apply_rate_limit_update(&mut self, snapshot: RateLimitSnapshot) {
         self.request_rate_limits_refresh();
         let Some(limit_id) = snapshot.limit_id.as_deref() else {
-            if self.rate_limits.is_empty() {
-                self.rate_limits.push(snapshot);
-            } else {
-                self.rate_limits[0] =
-                    merge_rate_limit_snapshot(self.rate_limits[0].clone(), snapshot);
+            // Only Codex reports a limit without an ID, and its limits come
+            // first. The Claude subscription's limits must not absorb it.
+            match self
+                .rate_limits
+                .first_mut()
+                .filter(|first| first.limit_id.as_deref() != Some(CLAUDE_LIMIT_ID))
+            {
+                Some(first) => *first = merge_rate_limit_snapshot(first.clone(), snapshot),
+                None => self.rate_limits.insert(0, snapshot),
             }
             return;
         };

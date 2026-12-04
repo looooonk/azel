@@ -1,11 +1,10 @@
 use super::DashboardRoute;
 use super::ShellState;
+use super::account_limits::AccountLimitsRefresh;
 use super::backend::AppShellBackend;
 use super::backend::ThreadRehydration;
 use super::workspace;
 use super::workspace::WorkspaceGitStatusProbe;
-use crate::app_server_session::app_server_rate_limit_snapshots;
-use codex_app_server_protocol::GetAccountRateLimitsResponse;
 use codex_app_server_protocol::ThreadGoal;
 use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
@@ -15,7 +14,7 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-const SESSION_HYDRATION_LOOKUP_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 5);
+pub(super) const SESSION_HYDRATION_LOOKUP_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 5);
 const THREAD_REVERT_RETRY_DELAY: Duration = Duration::from_secs(/*secs*/ 1);
 type LookupResult<T> = std::result::Result<T, String>;
 type LookupTask<T> = Option<JoinHandle<SessionLookup<LookupResult<T>>>>;
@@ -56,7 +55,7 @@ pub(super) struct SessionHydrationState {
     pub(super) thread_revert_cleanup_thread_ids: Vec<ThreadId>,
     goal_task: LookupTask<Option<ThreadGoal>>,
     workspace_task: LookupTask<WorkspaceGitStatusProbe>,
-    rate_limits_task: LookupTask<GetAccountRateLimitsResponse>,
+    rate_limits_task: LookupTask<AccountLimitsRefresh>,
     thread_usage_task: LookupTask<Option<ThreadUsage>>,
     thread_revert_task: LookupTask<ThreadRehydration>,
 }
@@ -263,13 +262,11 @@ impl ShellState {
         let generation = self.session_hydration.generation;
         let thread_id = self.thread_id;
         let revision = self.session_hydration.rate_limits_revision;
-        let lookup = app_server.account_rate_limits_in_background();
+        let lookup = app_server.account_limits_refresh_in_background();
         self.session_hydration.rate_limits_task = Some(tokio::spawn(async move {
-            let value = match timeout(SESSION_HYDRATION_LOOKUP_TIMEOUT, lookup).await {
-                Ok(Ok(response)) => Ok(response),
-                Ok(Err(err)) => Err(err.to_string()),
-                Err(_) => Err("rate-limit refresh timed out".to_string()),
-            };
+            let value = timeout(SESSION_HYDRATION_LOOKUP_TIMEOUT, lookup)
+                .await
+                .map_err(|_| "rate-limit refresh timed out".to_string());
             SessionLookup {
                 generation,
                 thread_id,
@@ -544,8 +541,11 @@ impl ShellState {
                 && lookup.revision == self.session_hydration.rate_limits_revision
             {
                 match lookup.value {
-                    Ok(response) => {
-                        self.record_rate_limit_response(response);
+                    Ok(refresh) if refresh.codex.is_none() && refresh.claude.is_none() => {
+                        tracing::warn!("no harness reported account limits");
+                    }
+                    Ok(refresh) => {
+                        self.record_account_limits(refresh);
                         changed = true;
                     }
                     Err(err) => tracing::warn!(%err, "failed to refresh rate limits"),
@@ -734,13 +734,17 @@ impl ShellState {
         true
     }
 
-    pub(super) fn record_rate_limit_response(&mut self, response: GetAccountRateLimitsResponse) {
-        self.rate_limits_refreshed_for_goal_recovery(&response);
+    /// Applies a refresh in which at least one harness answered.
+    pub(super) fn record_account_limits(&mut self, refresh: AccountLimitsRefresh) {
+        // Only Codex's own answer says whether a Codex goal may continue.
+        if let Some(codex) = &refresh.codex {
+            self.rate_limits_refreshed_for_goal_recovery(codex);
+        }
         self.session_hydration.rate_limits_loaded = true;
         self.session_hydration.rate_limits_refresh_due = false;
         self.session_hydration.rate_limits_revision =
             self.session_hydration.rate_limits_revision.wrapping_add(1);
-        self.rate_limits = app_server_rate_limit_snapshots(response);
+        refresh.merge_into(&mut self.rate_limits);
     }
 
     pub(super) fn request_rate_limits_refresh(&mut self) {

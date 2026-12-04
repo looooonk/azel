@@ -44,6 +44,7 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 
 mod account_auth;
+mod account_limits;
 mod agents_overview;
 pub(crate) use agents_overview::run_agents_overview;
 mod agent_activity;
