@@ -295,6 +295,65 @@ fn unauthenticated_startup_honors_no_alt_screen_under_pty() {
     );
 }
 
+#[test]
+fn choosing_claude_skips_codex_login_on_the_next_launch() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir().expect("fixture");
+    let codex_home = fixture.path().join("codex");
+    let project = fixture.path().join("project");
+    std::fs::create_dir(&codex_home).expect("create home");
+    std::fs::create_dir(&project).expect("create workspace");
+    // Only the executable probe runs before the workspace trust screen.
+    let claude = fixture.path().join("claude");
+    std::fs::write(
+        &claude,
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.334 (Claude Code)'\n",
+    )
+    .expect("write claude probe");
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let old_path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(fixture.path().to_owned()).chain(std::env::split_paths(&old_path)),
+    )
+    .unwrap();
+    let binary = codex_utils_cargo_bin::cargo_bin("codex-tui").expect("TUI binary");
+    for first_launch in [true, false] {
+        let pty = open_pty();
+        let mut child = ProcessCommand::new(&binary)
+            .current_dir(&project)
+            .env("PATH", &path)
+            .env("CODEX_HOME", &codex_home)
+            .env("CLAUDE_CONFIG_DIR", fixture.path().join("claude-config"))
+            .env("TERM", "xterm-256color")
+            .stdin(Stdio::from(dup_file(pty.slave.as_raw_fd())))
+            .stdout(Stdio::from(dup_file(pty.slave.as_raw_fd())))
+            .stderr(Stdio::from(dup_file(pty.slave.as_raw_fd())))
+            .spawn()
+            .expect("start signed-out TUI");
+        let mut reader = dup_file(pty.master.as_raw_fd());
+        let mut writer = dup_file(pty.master.as_raw_fd());
+        set_nonblocking(reader.as_raw_fd());
+        let mut output = Vec::new();
+        if first_launch {
+            wait_for_pty_text(&mut child, &mut reader, &mut output, "Use Claude Code");
+            // Exit is always last, with Claude immediately above it.
+            for _ in 0..5 {
+                writer.write_all(b"\x1b[B").unwrap();
+            }
+            writer.write_all(b"\x1b[A\r").unwrap();
+            writer.flush().unwrap();
+        }
+        wait_for_pty_text(&mut child, &mut reader, &mut output, "Trust workspace");
+        if !first_launch {
+            assert!(!String::from_utf8_lossy(&output).contains("ACCOUNT LOGIN"));
+        }
+        writer.write_all(b"\x1b").unwrap();
+        assert!(wait_for_child_with_pty_output(&mut child, &mut reader, &mut output).success());
+    }
+    assert!(!codex_home.join("auth.json").exists());
+}
+
 fn run_restore_helper_under_pty(helper_env: &str) -> String {
     let pty = open_pty();
     let original_termios = termios(pty.slave.as_raw_fd());

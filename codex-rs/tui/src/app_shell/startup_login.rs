@@ -61,7 +61,7 @@ impl LoginSelection {
             Self::AmazonBedrock => {
                 "Connect with your AWS profile, credentials, or Bedrock API key."
             }
-            Self::ClaudeCode => "Start with the locally installed Claude Code and its own sign-in.",
+            Self::ClaudeCode => "Use the installed Claude Code. Sign in with `claude auth login`.",
             Self::Exit => "Return to the terminal without starting a thread.",
         }
     }
@@ -122,6 +122,13 @@ impl LoginOnboardingState {
         }
         choices.push(LoginSelection::Exit);
         choices
+    }
+
+    /// Whether a remembered Claude Code start may replace this screen.
+    ///
+    /// A config that forces a login method keeps the screen on every launch.
+    fn allows_remembered_claude(&self) -> bool {
+        self.claude_enabled && self.login_methods == LoginMethodAvailability::All
     }
 
     fn selected(&self) -> LoginSelection {
@@ -215,30 +222,59 @@ impl LoginOnboardingState {
     }
 }
 
+/// Asks a signed-out user how to continue, unless they already chose Claude Code.
+///
+/// Claude Code is offered only where it can run: on this machine, not in a
+/// remote workspace. Choosing it is remembered, and later launches return
+/// [`LoginOnboardingOutcome::StartClaude`] without showing the screen while
+/// Claude Code is still installed. A config that forces a login method keeps
+/// the screen on every launch.
 pub(crate) async fn run_login_onboarding(
     tui: &mut tui::Tui,
     app_server: &mut AppServerSession,
     config: &Config,
     login_status: LoginStatus,
     app_server_target: &crate::AppServerTarget,
-    allow_claude: bool,
 ) -> Result<LoginOnboardingOutcome> {
     if !matches!(login_status, LoginStatus::NotAuthenticated) {
         return Ok(LoginOnboardingOutcome::Continue);
     }
 
-    tui.enter_alt_screen()
-        .wrap_err("failed to enter login setup screen")?;
-
-    let login_methods = if app_server.uses_remote_workspace() {
-        LoginMethodAvailability::connected_workspace()
-    } else {
+    let claude_enabled = !app_server.uses_remote_workspace();
+    let login_methods = if claude_enabled {
         LoginMethodAvailability::from_auth_config(&config.auth_config())
+    } else {
+        LoginMethodAvailability::connected_workspace()
     };
     let mut state = LoginOnboardingState::new(login_methods, crate::app_theme::configured(config));
-    state.claude_enabled = allow_claude && !app_server.uses_remote_workspace();
+    state.claude_enabled = claude_enabled;
     state.bedrock_enabled =
         crate::should_show_bedrock_setup_wizard(login_status, config, app_server_target);
+    if state.allows_remembered_claude()
+        && choice::starts_with_claude(&config.codex_home).await
+        && azel_claude_bridge::ClaudeCodeBinary::locate().await.is_ok()
+    {
+        return Ok(LoginOnboardingOutcome::StartClaude);
+    }
+
+    tui.enter_alt_screen()
+        .wrap_err("failed to enter login setup screen")?;
+    let outcome = select_login(tui, app_server, &mut state).await?;
+    if outcome == LoginOnboardingOutcome::StartClaude
+        && let Err(error) = choice::remember_claude(&config.codex_home).await
+    {
+        tui.push_startup_error(format!(
+            "Could not remember the Claude Code start, so the sign-in screen will show again: {error}"
+        ));
+    }
+    Ok(outcome)
+}
+
+async fn select_login(
+    tui: &mut tui::Tui,
+    app_server: &mut AppServerSession,
+    state: &mut LoginOnboardingState,
+) -> Result<LoginOnboardingOutcome> {
     let mut bedrock: Option<BedrockFlow> = None;
     let mut clipboard_lease: Option<ClipboardLease> = None;
     let mut tui_events = tui.event_stream();
@@ -248,7 +284,7 @@ pub(crate) async fn run_login_onboarding(
         select! {
             event = tui_events.next() => {
                 let Some(event) = event else {
-                    cancel_active_login(app_server, &mut state).await;
+                    cancel_active_login(app_server, state).await;
                     return Ok(LoginOnboardingOutcome::Exit);
                 };
                 match event {
@@ -263,11 +299,11 @@ pub(crate) async fn run_login_onboarding(
                             tui.frame_requester().schedule_frame();
                             continue;
                         }
-                        let action = handle_login_key(key, &mut state);
+                        let action = handle_login_key(key, state);
                         if let Some(outcome) = apply_login_action(
                             action,
                             app_server,
-                            &mut state,
+                            state,
                             &mut clipboard_lease,
                             &mut bedrock,
                         ).await {
@@ -297,11 +333,11 @@ pub(crate) async fn run_login_onboarding(
                             size.width,
                             size.height,
                         );
-                        let action = handle_login_click(area, position, &mut state);
+                        let action = handle_login_click(area, position, state);
                         if let Some(outcome) = apply_login_action(
                             action,
                             app_server,
-                            &mut state,
+                            state,
                             &mut clipboard_lease,
                             &mut bedrock,
                         ).await {
@@ -325,7 +361,7 @@ pub(crate) async fn run_login_onboarding(
                                 flow.render(area.inner(ratatui::layout::Margin::new(/*horizontal*/ 2, /*vertical*/ 1)), frame.buffer);
                             })?;
                         } else {
-                            draw_login_onboarding(tui, &state)?;
+                            draw_login_onboarding(tui, state)?;
                         }
                     }
                 }
@@ -644,6 +680,8 @@ fn draw_login_onboarding(tui: &mut tui::Tui, state: &LoginOnboardingState) -> st
 use view::LoginOnboardingView;
 use view::login_lines;
 
+#[path = "startup_login_choice.rs"]
+mod choice;
 #[path = "startup_login_view.rs"]
 mod view;
 

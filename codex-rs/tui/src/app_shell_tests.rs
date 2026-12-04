@@ -48,6 +48,7 @@ mod command_interaction;
 mod upstream_parity;
 use crate::app_server_session::ForkGoalContinuation;
 use crate::app_theme::TuiAppTheme;
+use crate::harness::Harness;
 use crate::test_support::buffer_style_grid;
 use base64::Engine;
 use codex_app_server_client::AppServerEvent;
@@ -13938,7 +13939,13 @@ async fn start_resume_and_fork_route_through_app_shell_backend() {
     let resume_id = test_thread_id("01900000-0000-7000-8000-000000000101");
     let fork_id = test_thread_id("01900000-0000-7000-8000-000000000102");
 
-    let started = start_selected_session(&mut backend, &config, SessionSelection::StartFresh).await;
+    let started = start_selected_session(
+        &mut backend,
+        &config,
+        SessionSelection::StartFresh,
+        Harness::Codex,
+    )
+    .await;
     let resumed = start_selected_session(
         &mut backend,
         &config,
@@ -13946,6 +13953,7 @@ async fn start_resume_and_fork_route_through_app_shell_backend() {
             path: Some(PathBuf::from("/workspace/resume")),
             thread_id: resume_id,
         }),
+        Harness::Codex,
     )
     .await;
     let forked = start_selected_session(
@@ -13955,6 +13963,7 @@ async fn start_resume_and_fork_route_through_app_shell_backend() {
             path: Some(PathBuf::from("/workspace/fork")),
             thread_id: fork_id,
         }),
+        Harness::Codex,
     )
     .await;
 
@@ -13976,6 +13985,47 @@ async fn start_resume_and_fork_route_through_app_shell_backend() {
             RecordedBackendCall::Start(Some(ThreadStartSource::Startup)),
             RecordedBackendCall::Resume(resume_id),
             RecordedBackendCall::Fork(fork_id),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn fresh_startup_session_runs_on_the_startup_harness() {
+    let config = test_config().await;
+    let mut backend = RecordingBackend::default();
+    let stored_id = test_thread_id("0f0e0d0c-0b0a-4908-8706-050403020100");
+
+    for harness in Harness::ALL {
+        start_selected_session(&mut backend, &config, SessionSelection::StartFresh, harness)
+            .await
+            .expect("start should succeed");
+    }
+    // A stored session keeps its own harness, which the backend routes by ID.
+    start_selected_session(
+        &mut backend,
+        &config,
+        SessionSelection::Resume(crate::resume_picker::SessionTarget {
+            path: None,
+            thread_id: stored_id,
+        }),
+        Harness::ClaudeCode,
+    )
+    .await
+    .expect("resume should succeed");
+
+    assert_eq!(
+        backend.start_provider_overrides.lock().unwrap().clone(),
+        vec![
+            None,
+            Some(azel_claude_bridge::CLAUDE_PROVIDER_ID.to_string())
+        ]
+    );
+    assert_eq!(
+        backend.calls(),
+        vec![
+            RecordedBackendCall::Start(Some(ThreadStartSource::Startup)),
+            RecordedBackendCall::Start(Some(ThreadStartSource::Startup)),
+            RecordedBackendCall::Resume(stored_id),
         ]
     );
 }

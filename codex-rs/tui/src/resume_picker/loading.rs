@@ -164,12 +164,17 @@ pub(super) async fn load_transcript_preview(
     app_server: &mut AppServerSession,
     thread_id: ThreadId,
 ) -> std::io::Result<Vec<TranscriptPreviewLine>> {
-    const MAX_PREVIEW_LINES: usize = 6;
-
     let thread = app_server
         .thread_read(thread_id, /*include_turns*/ true)
         .await
         .map_err(std::io::Error::other)?;
+    Ok(transcript_preview_lines(&thread))
+}
+
+/// The last few user and assistant lines of a thread that was read with its turns.
+pub(super) fn transcript_preview_lines(thread: &Thread) -> Vec<TranscriptPreviewLine> {
+    const MAX_PREVIEW_LINES: usize = 6;
+
     let cwd = thread.cwd.as_path();
     let mut lines = thread
         .turns
@@ -209,7 +214,7 @@ pub(super) async fn load_transcript_preview(
     if lines.len() > MAX_PREVIEW_LINES {
         lines.drain(..lines.len() - MAX_PREVIEW_LINES);
     }
-    Ok(lines)
+    lines
 }
 
 pub(super) fn row_from_app_server_thread(thread: Thread) -> Option<Row> {

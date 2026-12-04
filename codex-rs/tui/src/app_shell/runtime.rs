@@ -18,6 +18,7 @@ use crate::app_exit::ExitReason;
 use crate::app_server_session::AppServerSession;
 use crate::app_server_session::AppServerStartedThread;
 use crate::app_server_session::writer_handoff;
+use crate::harness::Harness;
 use crate::legacy_core::config::Config;
 use crate::resume_picker::SessionSelection;
 use crate::token_usage::TokenUsage;
@@ -51,6 +52,7 @@ pub(crate) async fn run(
     initial_prompt: Option<String>,
     initial_images: Vec<std::path::PathBuf>,
     session_selection: SessionSelection,
+    startup_harness: Harness,
     startup_bootstrap: Option<crate::app_server_session::AppServerBootstrap>,
     worktree_runtime: crate::managed_worktree::WorktreeRuntime,
 ) -> Result<AppExitInfo> {
@@ -62,15 +64,17 @@ pub(crate) async fn run(
         Some(bootstrap) => bootstrap,
         None => app_server.bootstrap(&config).await?,
     };
-    if !matches!(session_selection, SessionSelection::StartClaude) && startup_model_migration::run_model_migration_onboarding(
-        tui,
-        &mut app_server,
-        &mut config,
-        bootstrap.default_model.as_str(),
-        &bootstrap.available_models,
-    )
-    .await?
-    .is_exit()
+    // Codex model migrations do not concern a launch that opens Claude Code.
+    if startup_harness == Harness::Codex
+        && startup_model_migration::run_model_migration_onboarding(
+            tui,
+            &mut app_server,
+            &mut config,
+            bootstrap.default_model.as_str(),
+            &bootstrap.available_models,
+        )
+        .await?
+        .is_exit()
     {
         app_server
             .shutdown()
@@ -108,9 +112,16 @@ pub(crate) async fn run(
         _ => None,
     };
     let mut app_server = super::harness_backend::HarnessBackend::new(app_server, &config);
+    if startup_harness == Harness::ClaudeCode
+        && let SessionSelection::Resume(target) | SessionSelection::Fork(target) =
+            &session_selection
+    {
+        app_server.remember_claude_session(target.thread_id);
+    }
     let mut tui_events = tui.event_stream();
     let start_result = {
-        let start = start_selected_session(&mut app_server, &config, session_selection);
+        let start =
+            start_selected_session(&mut app_server, &config, session_selection, startup_harness);
         tokio::pin!(start);
         let mut tick = tokio::time::interval(STATUS_SPINNER_FRAME_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -713,18 +724,25 @@ fn cancels_handoff(key: crossterm::event::KeyEvent) -> bool {
             || key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
 }
 
+/// Opens the session a launch starts with.
+///
+/// `harness` decides where a fresh session runs. A stored session runs on the
+/// harness that owns it, which the backend already knows.
 pub(super) async fn start_selected_session<S>(
     app_server: &mut S,
     config: &Config,
     session_selection: SessionSelection,
+    harness: Harness,
 ) -> Result<crate::app_server_session::AppServerStartedThread>
 where
     S: AppShellBackend,
 {
     match session_selection {
-        SessionSelection::StartFresh | SessionSelection::StartClaude | SessionSelection::Exit => {
-            let provider = matches!(session_selection, SessionSelection::StartClaude)
-                .then_some(azel_claude_bridge::CLAUDE_PROVIDER_ID);
+        SessionSelection::StartFresh | SessionSelection::Exit => {
+            let provider = match harness {
+                Harness::Codex => None,
+                Harness::ClaudeCode => Some(azel_claude_bridge::CLAUDE_PROVIDER_ID),
+            };
             app_server
                 .start_thread_with_session_start_source(
                     config,

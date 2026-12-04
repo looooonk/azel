@@ -1,5 +1,7 @@
 //! Finding the session and working directory to resume or fork at startup.
 
+mod claude;
+
 use super::AppServerTarget;
 use super::app_server_session::AppServerSession;
 use super::cwd_prompt::CwdPromptAction;
@@ -24,6 +26,8 @@ use codex_utils_absolute_path::canonicalize_existing_preserving_symlinks;
 use std::path::Path;
 use tracing::warn;
 use uuid::Uuid;
+
+pub(crate) use claude::ClaudeSessions;
 
 pub(super) fn session_target_from_app_server_thread(
     thread: AppServerThread,

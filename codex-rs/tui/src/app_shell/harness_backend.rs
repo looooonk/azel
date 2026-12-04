@@ -112,6 +112,15 @@ impl HarnessBackend {
         &self.codex
     }
 
+    /// Marks a stored session chosen at startup as a Claude Code session.
+    ///
+    /// The router knows the Claude Code sessions it has listed or started. One
+    /// picked before the shell exists is neither, and its ID alone does not say
+    /// which harness owns it.
+    pub(super) fn remember_claude_session(&self, thread_id: ThreadId) {
+        self.claude.remember(&thread_id.to_string());
+    }
+
     fn is_claude(&self, thread_id: ThreadId) -> bool {
         self.claude.owns(thread_id)
     }

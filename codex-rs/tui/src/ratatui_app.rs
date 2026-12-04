@@ -17,6 +17,7 @@ use super::lookup_latest_session_target_with_app_server;
 use super::lookup_session_target_with_app_server;
 use super::managed_worktree;
 use super::resolve_startup_resume_or_fork_cwd;
+use super::resume_lookup::ClaudeSessions;
 use super::resume_picker;
 use super::session_log;
 use super::should_show_login_screen;
@@ -25,6 +26,7 @@ use super::shutdown_app_server_if_present;
 use super::start_app_server;
 use super::tui;
 use super::uses_remote_workspace_or_environment;
+use crate::harness::Harness;
 use crate::legacy_core::config::Config;
 use crate::legacy_core::config::ConfigOverrides;
 use crate::session_resume::ResolveCwdOutcome;
@@ -171,49 +173,52 @@ pub(super) async fn run_ratatui_app(
     };
     let show_login_screen = should_show_login_screen(login_status, &initial_config);
 
-    let mut start_claude = false;
+    // Signed out of Codex, the user can run this launch on Claude Code alone.
+    let mut claude_only = false;
     let mut config = if show_login_screen {
         let Some(startup_app_server) = app_server.as_mut() else {
             unreachable!("app server should be initialized for startup login flow");
         };
-        let outcome = app_shell::run_login_onboarding(
+        match app_shell::run_login_onboarding(
             &mut tui,
             startup_app_server,
             &initial_config,
             login_status,
             &app_server_target,
-            !cli.resume_picker && !cli.fork_picker && !cli.resume_last && !cli.fork_last
-                && cli.resume_session_id.is_none() && cli.fork_session_id.is_none()
-                && !cli.agents_overview,
         )
-        .await?;
-        start_claude = outcome == app_shell::LoginOnboardingOutcome::StartClaude;
-        if outcome == app_shell::LoginOnboardingOutcome::Exit {
-            shutdown_app_server_if_present(app_server.take()).await;
-            terminal_restore_guard.restore_silently();
-            session_log::log_session_end();
-            let _ = tui.terminal.clear();
-            return Ok(AppExitInfo {
-                token_usage: crate::token_usage::TokenUsage::default(),
-                thread_id: None,
-                resume_hint: None,
-                update_action: None,
-                exit_reason: ExitReason::UserRequested,
-            });
+        .await?
+        {
+            app_shell::LoginOnboardingOutcome::Continue => {}
+            app_shell::LoginOnboardingOutcome::StartClaude => claude_only = true,
+            app_shell::LoginOnboardingOutcome::Exit => {
+                shutdown_app_server_if_present(app_server.take()).await;
+                terminal_restore_guard.restore_silently();
+                session_log::log_session_end();
+                let _ = tui.terminal.clear();
+                return Ok(AppExitInfo {
+                    token_usage: crate::token_usage::TokenUsage::default(),
+                    thread_id: None,
+                    resume_hint: None,
+                    update_action: None,
+                    exit_reason: ExitReason::UserRequested,
+                });
+            }
         }
-        // If this onboarding run included the login step, always refresh the cloud config bundle
-        // and rebuild config. This avoids missing newly available cloud-managed policy due to login
-        // status detection edge cases.
-        if !uses_remote_workspace {
+        if claude_only || uses_remote_workspace {
+            // Codex's sign-in did not change here, so its cloud policy and the
+            // config loaded from it still stand.
+            initial_config
+        } else {
+            // If this onboarding run included the login step, always refresh the cloud config
+            // bundle and rebuild config. This avoids missing newly available cloud-managed policy
+            // due to login status detection edge cases.
             cloud_config_bundle = chatgpt_config_bundle_loader_for_storage(
                 initial_config.auth_config(),
                 /*enable_codex_api_key_env*/ false,
             )
             .await?;
-        }
 
-        // Reload config so current process state reflects persisted auth changes.
-        if !uses_remote_workspace {
+            // Reload config so current process state reflects persisted auth changes.
             load_config_or_exit(
                 cli_kv_overrides.clone(),
                 overrides.clone(),
@@ -222,8 +227,6 @@ pub(super) async fn run_ratatui_app(
                 strict_config,
             )
             .await
-        } else {
-            initial_config
         }
     } else {
         initial_config
@@ -279,6 +282,16 @@ pub(super) async fn run_ratatui_app(
     };
 
     let use_fork = cli.fork_picker || cli.fork_last || cli.fork_session_id.is_some();
+    // Claude Code keeps its sessions on this machine, where Codex's app-server
+    // cannot see them.
+    let find_claude_session =
+        async |id_or_name: &str| -> color_eyre::Result<Option<resume_picker::SessionTarget>> {
+            if uses_remote_workspace {
+                return Ok(None);
+            }
+            ClaudeSessions::open(&config).find(id_or_name).await
+        };
+    let mut stored_session_harness = Harness::Codex;
     let session_selection = if use_fork {
         if let Some(id_str) = cli.fork_session_id.as_deref() {
             let Some(startup_app_server) = app_server.as_mut() else {
@@ -286,10 +299,16 @@ pub(super) async fn run_ratatui_app(
             };
             match lookup_session_target_with_app_server(startup_app_server, id_str).await? {
                 Some(target_session) => resume_picker::SessionSelection::Fork(target_session),
-                None => {
-                    shutdown_app_server_if_present(app_server.take()).await;
-                    return missing_session_exit(id_str, "fork");
-                }
+                None => match find_claude_session(id_str).await? {
+                    Some(target_session) => {
+                        stored_session_harness = Harness::ClaudeCode;
+                        resume_picker::SessionSelection::Fork(target_session)
+                    }
+                    None => {
+                        shutdown_app_server_if_present(app_server.take()).await;
+                        return missing_session_exit(id_str, "fork");
+                    }
+                },
             }
         } else if cli.fork_last {
             let filter_cwd = latest_session_cwd_filter(
@@ -298,34 +317,57 @@ pub(super) async fn run_ratatui_app(
                 &config,
                 cli.fork_show_all,
             );
-            let Some(app_server) = app_server.as_mut() else {
-                unreachable!("app server should be initialized for --fork --last");
+            let latest = if claude_only {
+                stored_session_harness = Harness::ClaudeCode;
+                ClaudeSessions::open(&config).latest(filter_cwd).await?
+            } else {
+                let Some(app_server) = app_server.as_mut() else {
+                    unreachable!("app server should be initialized for --fork --last");
+                };
+                lookup_latest_session_target_with_app_server(
+                    resume_picker::SessionPickerAction::Fork,
+                    app_server,
+                    &config,
+                    filter_cwd,
+                    /*include_non_interactive*/ false,
+                )
+                .await?
             };
-            match lookup_latest_session_target_with_app_server(
-                resume_picker::SessionPickerAction::Fork,
-                app_server,
-                &config,
-                filter_cwd,
-                /*include_non_interactive*/ false,
-            )
-            .await?
-            {
+            match latest {
                 Some(target_session) => resume_picker::SessionSelection::Fork(target_session),
                 None => resume_picker::SessionSelection::StartFresh,
             }
         } else if cli.fork_picker {
-            let Some(app_server) = app_server.take() else {
-                unreachable!("app server should be initialized for --fork picker");
+            let selection = if claude_only {
+                stored_session_harness = Harness::ClaudeCode;
+                let Some(app_server) = app_server.as_ref() else {
+                    unreachable!("app server should be initialized for --fork picker");
+                };
+                resume_picker::run_claude_session_picker(
+                    &mut tui,
+                    &config,
+                    cli.fork_show_all,
+                    resume_picker::SessionPickerAction::Fork,
+                    ClaudeSessions::open(&config),
+                    app_server.request_handle(),
+                )
+                .await?
+            } else {
+                let Some(app_server) = app_server.take() else {
+                    unreachable!("app server should be initialized for --fork picker");
+                };
+                resume_picker::run_fork_picker_with_app_server(
+                    &mut tui,
+                    &config,
+                    cli.fork_show_all,
+                    app_server,
+                )
+                .await?
             };
-            match resume_picker::run_fork_picker_with_app_server(
-                &mut tui,
-                &config,
-                cli.fork_show_all,
-                app_server,
-            )
-            .await?
-            {
+            match selection {
                 resume_picker::SessionSelection::Exit => {
+                    // The Codex picker has already shut its app-server down.
+                    shutdown_app_server_if_present(app_server.take()).await;
                     terminal_restore_guard.restore_silently();
                     session_log::log_session_end();
                     return Ok(AppExitInfo {
@@ -347,10 +389,16 @@ pub(super) async fn run_ratatui_app(
         };
         match lookup_session_target_with_app_server(startup_app_server, id_str).await? {
             Some(target_session) => resume_picker::SessionSelection::Resume(target_session),
-            None => {
-                shutdown_app_server_if_present(app_server.take()).await;
-                return missing_session_exit(id_str, "resume");
-            }
+            None => match find_claude_session(id_str).await? {
+                Some(target_session) => {
+                    stored_session_harness = Harness::ClaudeCode;
+                    resume_picker::SessionSelection::Resume(target_session)
+                }
+                None => {
+                    shutdown_app_server_if_present(app_server.take()).await;
+                    return missing_session_exit(id_str, "resume");
+                }
+            },
         }
     } else if cli.resume_last {
         let filter_cwd = latest_session_cwd_filter(
@@ -359,35 +407,58 @@ pub(super) async fn run_ratatui_app(
             &config,
             cli.resume_show_all,
         );
-        let Some(app_server) = app_server.as_mut() else {
-            unreachable!("app server should be initialized for --resume --last");
+        let latest = if claude_only {
+            stored_session_harness = Harness::ClaudeCode;
+            ClaudeSessions::open(&config).latest(filter_cwd).await?
+        } else {
+            let Some(app_server) = app_server.as_mut() else {
+                unreachable!("app server should be initialized for --resume --last");
+            };
+            lookup_latest_session_target_with_app_server(
+                resume_picker::SessionPickerAction::Resume,
+                app_server,
+                &config,
+                filter_cwd,
+                cli.resume_include_non_interactive,
+            )
+            .await?
         };
-        match lookup_latest_session_target_with_app_server(
-            resume_picker::SessionPickerAction::Resume,
-            app_server,
-            &config,
-            filter_cwd,
-            cli.resume_include_non_interactive,
-        )
-        .await?
-        {
+        match latest {
             Some(target_session) => resume_picker::SessionSelection::Resume(target_session),
             None => resume_picker::SessionSelection::StartFresh,
         }
     } else if cli.resume_picker {
-        let Some(app_server) = app_server.take() else {
-            unreachable!("app server should be initialized for --resume picker");
+        let selection = if claude_only {
+            stored_session_harness = Harness::ClaudeCode;
+            let Some(app_server) = app_server.as_ref() else {
+                unreachable!("app server should be initialized for --resume picker");
+            };
+            resume_picker::run_claude_session_picker(
+                &mut tui,
+                &config,
+                cli.resume_show_all,
+                resume_picker::SessionPickerAction::Resume,
+                ClaudeSessions::open(&config),
+                app_server.request_handle(),
+            )
+            .await?
+        } else {
+            let Some(app_server) = app_server.take() else {
+                unreachable!("app server should be initialized for --resume picker");
+            };
+            resume_picker::run_resume_picker_with_app_server(
+                &mut tui,
+                &config,
+                cli.resume_show_all,
+                cli.resume_include_non_interactive,
+                app_server,
+            )
+            .await?
         };
-        match resume_picker::run_resume_picker_with_app_server(
-            &mut tui,
-            &config,
-            cli.resume_show_all,
-            cli.resume_include_non_interactive,
-            app_server,
-        )
-        .await?
-        {
+        match selection {
             resume_picker::SessionSelection::Exit => {
+                // The Codex picker has already shut its app-server down.
+                shutdown_app_server_if_present(app_server.take()).await;
                 terminal_restore_guard.restore_silently();
                 session_log::log_session_end();
                 return Ok(AppExitInfo {
@@ -400,24 +471,27 @@ pub(super) async fn run_ratatui_app(
             }
             other => other,
         }
-    } else if start_claude {
-        resume_picker::SessionSelection::StartClaude
     } else {
         resume_picker::SessionSelection::StartFresh
     };
 
     let current_cwd = config.cwd.clone();
-    let fallback_cwd = match resolve_startup_resume_or_fork_cwd(
-        &mut tui,
-        &config,
-        state_db.as_deref(),
-        &session_selection,
-        cli.cwd.as_deref(),
-        uses_remote_workspace,
-        uses_remote_workspace_or_environment(&app_server_target, &environment_manager),
-    )
-    .await
-    {
+    let resolved_cwd = if stored_session_harness == Harness::ClaudeCode {
+        // Claude Code reopens a session in the directory it recorded for it.
+        Ok(ResolveCwdOutcome::Continue(None))
+    } else {
+        resolve_startup_resume_or_fork_cwd(
+            &mut tui,
+            &config,
+            state_db.as_deref(),
+            &session_selection,
+            cli.cwd.as_deref(),
+            uses_remote_workspace,
+            uses_remote_workspace_or_environment(&app_server_target, &environment_manager),
+        )
+        .await
+    };
+    let fallback_cwd = match resolved_cwd {
         Ok(ResolveCwdOutcome::Continue(cwd)) => cwd,
         Ok(ResolveCwdOutcome::Exit) => {
             terminal_restore_guard.restore_silently();
@@ -555,7 +629,7 @@ pub(super) async fn run_ratatui_app(
     );
     let startup_bootstrap = Some(match startup_bootstrap {
         Ok(bootstrap) => bootstrap,
-        Err(error) if start_claude => {
+        Err(error) if claude_only => {
             tracing::debug!("Codex bootstrap unavailable during Claude startup: {error}");
             crate::app_server_session::AppServerBootstrap {
                 default_model: crate::harness::CLAUDE_DEFAULT_MODEL.to_owned(),
@@ -564,17 +638,23 @@ pub(super) async fn run_ratatui_app(
         }
         Err(error) => return Err(error),
     });
-    let _startup_hooks_browser = match maybe_run_startup_hooks_review(
-        &mut app_server,
-        &mut tui,
-        &config,
-        bypass_hook_trust_for_startup_review,
-        startup_hooks_entry,
-    )
-    .await?
-    {
-        StartupHooksReviewOutcome::Continue => None,
-        StartupHooksReviewOutcome::OpenHooksBrowser(data) => Some(data),
+    // Codex hooks never run in a Claude Code session, and hooks nobody reviewed
+    // stay disabled, so a Claude-only launch does not stop for this.
+    let _startup_hooks_browser = if claude_only {
+        None
+    } else {
+        match maybe_run_startup_hooks_review(
+            &mut app_server,
+            &mut tui,
+            &config,
+            bypass_hook_trust_for_startup_review,
+            startup_hooks_entry,
+        )
+        .await?
+        {
+            StartupHooksReviewOutcome::Continue => None,
+            StartupHooksReviewOutcome::OpenHooksBrowser(data) => Some(data),
+        }
     };
     let session_selection = if agents_overview {
         match app_shell::run_agents_overview(&mut tui, &mut app_server).await? {
@@ -596,6 +676,20 @@ pub(super) async fn run_ratatui_app(
     } else {
         session_selection
     };
+    // A stored session runs on the harness that owns it. A fresh one runs on
+    // Claude Code only when the launch is Claude-only.
+    let startup_harness = match &session_selection {
+        resume_picker::SessionSelection::Resume(_) | resume_picker::SessionSelection::Fork(_) => {
+            stored_session_harness
+        }
+        resume_picker::SessionSelection::StartFresh | resume_picker::SessionSelection::Exit => {
+            if claude_only {
+                Harness::ClaudeCode
+            } else {
+                Harness::Codex
+            }
+        }
+    };
     let app_result = app_shell::run(
         &mut tui,
         app_server,
@@ -613,6 +707,7 @@ pub(super) async fn run_ratatui_app(
         prompt,
         initial_images,
         session_selection,
+        startup_harness,
         startup_bootstrap,
         managed_worktree::WorktreeRuntime {
             loader: worktree_loader,

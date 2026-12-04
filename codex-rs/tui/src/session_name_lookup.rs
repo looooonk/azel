@@ -63,7 +63,8 @@ pub(crate) async fn lookup(
     lookup_with_reader(&client, name, archived).await
 }
 
-fn display_label(thread: &Thread) -> &str {
+/// The name a session is listed and looked up by: its title, else its first prompt.
+pub(crate) fn display_label(thread: &Thread) -> &str {
     thread
         .name
         .as_deref()

@@ -77,9 +77,55 @@ fn local_onboarding_can_start_claude_without_codex_auth() {
     state.bedrock_enabled = true;
     state.claude_enabled = true;
     press(KeyCode::Char('4'), &mut state);
-    assert_eq!(press(KeyCode::Enter, &mut state), LoginKeyAction::StartClaude);
+    assert_eq!(
+        press(KeyCode::Enter, &mut state),
+        LoginKeyAction::StartClaude
+    );
     press(KeyCode::Char('5'), &mut state);
     assert_eq!(press(KeyCode::Enter, &mut state), LoginKeyAction::Exit);
+}
+
+#[test]
+fn remembered_claude_start_needs_a_local_launch_without_a_forced_login_method() {
+    let allowed: Vec<_> = [
+        (LoginMethodAvailability::All, /*claude_enabled*/ true),
+        (LoginMethodAvailability::All, /*claude_enabled*/ false),
+        (
+            LoginMethodAvailability::ChatGptOnly,
+            /*claude_enabled*/ true,
+        ),
+        (
+            LoginMethodAvailability::ApiOnly,
+            /*claude_enabled*/ true,
+        ),
+        (LoginMethodAvailability::None, /*claude_enabled*/ true),
+    ]
+    .into_iter()
+    .map(|(login_methods, claude_enabled)| {
+        let mut state = LoginOnboardingState::new(login_methods, TuiAppTheme::TokyoNight);
+        state.claude_enabled = claude_enabled;
+        state.allows_remembered_claude()
+    })
+    .collect();
+
+    assert_eq!(allowed, vec![true, false, false, false, false]);
+}
+
+#[test]
+fn login_onboarding_view_offers_claude_code_on_a_local_launch() {
+    let mut state =
+        LoginOnboardingState::new(LoginMethodAvailability::All, TuiAppTheme::TokyoNight);
+    state.claude_enabled = true;
+    press(KeyCode::Char('3'), &mut state);
+    let mut terminal =
+        Terminal::new(TestBackend::new(/*width*/ 100, /*height*/ 28)).expect("create terminal");
+
+    terminal
+        .draw(|frame| {
+            LoginOnboardingView { state: &state }.render_visible(frame.area(), frame.buffer_mut());
+        })
+        .expect("draw login onboarding");
+    insta::assert_snapshot!(terminal.backend().to_string());
 }
 
 #[test]

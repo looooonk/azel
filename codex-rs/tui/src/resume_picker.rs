@@ -24,6 +24,7 @@ use codex_protocol::ThreadId;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 
+mod claude;
 mod footer;
 mod input;
 mod launch;
@@ -32,6 +33,7 @@ mod loading;
 mod paging;
 mod preview;
 mod rows;
+pub(crate) use claude::run_claude_session_picker;
 use footer::footer_hint_lines;
 use footer::picker_footer_percent;
 use footer::picker_footer_progress_label;
@@ -112,7 +114,6 @@ impl SessionTarget {
 #[derive(Debug, Clone)]
 pub enum SessionSelection {
     StartFresh,
-    StartClaude,
     Resume(SessionTarget),
     Fork(SessionTarget),
     Exit,
