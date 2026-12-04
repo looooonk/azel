@@ -446,6 +446,36 @@ fn subagent_messages_belong_to_the_subagents_thread() {
 }
 
 #[test]
+fn finishing_nested_work_releases_settled_agent_trees() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    begin(&mut translator, &turn("t1", "delegate")).expect("starts");
+    let call = |id: String| crate::items::ToolCall {
+        id,
+        name: "Agent".to_string(),
+        input: json!({"description": "Check", "prompt": "Check files"}),
+    };
+    for index in 0..10 {
+        let parent = format!("p{index}");
+        translator.spawn_subagent(&call(parent.clone()));
+        translator
+            .subagents
+            .get_mut(&parent)
+            .unwrap()
+            .translator
+            .spawn_subagent(&call(format!("child{index}")));
+        translator.task_notification(&json!({"tool_use_id": parent, "status": "completed"}));
+    }
+    assert_eq!(translator.subagents.len(), 10);
+    for index in 0..10 {
+        translator.task_notification(
+            &json!({"tool_use_id": format!("child{index}"), "status": "completed"}),
+        );
+    }
+    assert_eq!(translator.subagents.len(), 8);
+    assert_eq!(translator.subagent_ids().len(), 20);
+}
+
+#[test]
 fn only_the_latest_finished_subagents_stay_in_memory() {
     let mut translator = Translator::new(THREAD.to_string(), cwd());
     begin(&mut translator, &turn("t1", "delegate")).expect("starts");

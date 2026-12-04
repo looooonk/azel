@@ -80,6 +80,13 @@ impl Translator {
         let translator = &mut subagent.translator;
         let translation = translator.translate(message);
         translator.record(&translation.events);
+        if translation
+            .events
+            .iter()
+            .any(|event| matches!(event, ServerNotification::TurnCompleted(_)))
+        {
+            self.trim_finished_subagents();
+        }
         translation
     }
 
@@ -261,11 +268,19 @@ impl Translator {
                 .finished_subagents
                 .iter()
                 .any(|call| call == finished_call);
-        if !newly_finished {
-            return;
+        if newly_finished {
+            self.finished_subagents.push_back(finished_call.to_string());
         }
-        self.finished_subagents.push_back(finished_call.to_string());
-        while self.finished_subagents.len() > MAX_FINISHED_SUBAGENTS {
+        self.trim_finished_subagents();
+    }
+
+    fn trim_finished_subagents(&mut self) {
+        // Some parents finish before their own background agents. Keep those
+        // trees alive, without letting them block eviction of settled siblings.
+        for _ in 0..self.finished_subagents.len() {
+            if self.finished_subagents.len() <= MAX_FINISHED_SUBAGENTS {
+                break;
+            }
             let Some(oldest) = self.finished_subagents.pop_front() else {
                 return;
             };
@@ -276,7 +291,7 @@ impl Translator {
                 // Its own subagents still report to it; keep it for now.
                 self.subagents.insert(oldest.clone(), subagent);
                 self.finished_subagents.push_back(oldest);
-                return;
+                continue;
             }
             self.released_subagents
                 .extend(subagent.translator.subagent_ids());
