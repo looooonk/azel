@@ -17,6 +17,24 @@ fn line(record: &Value) -> String {
 }
 
 #[test]
+fn fields_before_or_after_the_record_type_are_projected_the_same_way() {
+    for (kind, expected) in [
+        (
+            "assistant",
+            json!({"type":"assistant","message":{"text":"hello"},"uuid":"u"}),
+        ),
+        ("progress", json!({"type":"progress","uuid":"u"})),
+    ] {
+        for line in [
+            format!(r#"{{"type":"{kind}","message":{{"text":"hello"}},"uuid":"u"}}"#),
+            format!(r#"{{"message":{{"text":"hello"}},"uuid":"u","type":"{kind}"}}"#),
+        ] {
+            assert_eq!(conversation_record(&line).flatten(), Some(expected.clone()));
+        }
+    }
+}
+
+#[test]
 fn a_cursor_reads_only_what_was_appended() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("session.jsonl");

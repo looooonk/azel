@@ -181,55 +181,64 @@ fn fingerprint(file: &mut fs::File, end: u64) -> io::Result<Option<u64>> {
 /// Decodes one line. Returns `None` for a line that is not complete JSON, and
 /// `Some(None)` for JSON that is not a record.
 fn conversation_record(line: &str) -> Option<Option<Value>> {
-    let Ok(Links(links)) = serde_json::from_str::<Links>(line) else {
+    match serde_json::from_str::<ConversationRecord>(line) {
+        Ok(record) => Some(Some(Value::Object(record.0))),
         // Valid JSON that is not an object is a line to skip, not to wait for.
-        return serde_json::from_str::<IgnoredAny>(line).ok().map(|_| None);
-    };
-    let whole = matches!(
-        links.get("type").and_then(Value::as_str),
-        Some("user" | "assistant")
-    );
-    if !whole {
-        return Some(Some(Value::Object(links)));
+        Err(_) => serde_json::from_str::<IgnoredAny>(line).ok().map(|_| None),
     }
-    serde_json::from_str::<Value>(line).ok().map(Some)
 }
 
-/// The link fields of a record, read without building the rest of it.
-struct Links(Map<String, Value>);
+/// Retains all fields of a conversation message, and only the links of an
+/// auxiliary record. A message's tool output can be large, so decode it once.
+struct ConversationRecord(Map<String, Value>);
 
-impl<'de> Deserialize<'de> for Links {
+impl<'de> Deserialize<'de> for ConversationRecord {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct LinksVisitor;
+        struct RecordVisitor;
 
-        impl<'de> Visitor<'de> for LinksVisitor {
-            type Value = Links;
+        impl<'de> Visitor<'de> for RecordVisitor {
+            type Value = ConversationRecord;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("a transcript record")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Links, A::Error> {
-                let mut links = Map::new();
+            fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
+                let mut record = Map::new();
+                let mut whole = None;
+                let mut deferred = Vec::new();
                 while let Some(key) = fields.next_key::<String>()? {
-                    if LINK_FIELDS.contains(&key.as_str()) {
-                        links.insert(key, fields.next_value()?);
-                    } else if key == "attachment" {
-                        let raw = fields.next_value::<&serde_json::value::RawValue>()?;
-                        let kind = serde_json::from_str::<AttachmentType>(raw.get())
-                            .ok()
-                            .and_then(|attachment| attachment.kind);
-                        let attachment = kind.map(|kind| ("type".to_string(), kind));
-                        links.insert(key, Value::Object(attachment.into_iter().collect()));
+                    if key == "type" {
+                        let kind = fields.next_value::<Value>()?;
+                        whole = Some(matches!(kind.as_str(), Some("user" | "assistant")));
+                        record.insert(key, kind);
+                    } else if whole == Some(true) || LINK_FIELDS.contains(&key.as_str()) {
+                        record.insert(key, fields.next_value()?);
+                    } else if whole.is_none() || key == "attachment" {
+                        // For fields before the type, borrow from the line until we
+                        // know what to keep. Other metadata payloads can be skipped.
+                        deferred.push((key, fields.next_value::<&serde_json::value::RawValue>()?));
                     } else {
                         fields.next_value::<IgnoredAny>()?;
                     }
                 }
-                Ok(Links(links))
+                for (key, raw) in deferred {
+                    if whole == Some(true) {
+                        let value =
+                            serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
+                        record.insert(key, value);
+                    } else if key == "attachment" {
+                        let kind = serde_json::from_str::<AttachmentType>(raw.get())
+                            .ok()
+                            .and_then(|attachment| attachment.kind);
+                        let fields = kind.map(|kind| ("type".to_owned(), kind));
+                        record.insert(key, Value::Object(fields.into_iter().collect()));
+                    }
+                }
+                Ok(ConversationRecord(record))
             }
         }
-
-        deserializer.deserialize_map(LinksVisitor)
+        deserializer.deserialize_map(RecordVisitor)
     }
 }
 
