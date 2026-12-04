@@ -20,6 +20,12 @@ use std::io::BufRead;
 use std::io::Seek;
 use std::path::Path;
 
+mod cursor;
+
+pub use cursor::Growth;
+pub use cursor::TranscriptCursor;
+pub use cursor::TranscriptRead;
+
 /// Longest first prompt kept as a fallback session title, in characters.
 const PROMPT_TITLE_CHARS: usize = 200;
 
