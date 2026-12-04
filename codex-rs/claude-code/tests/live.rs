@@ -436,3 +436,85 @@ async fn forks_a_session_before_a_later_prompt() {
         "the copy ends before the second prompt: {words}"
     );
 }
+
+/// Azel's side chats copy a session without storing the copy, sessions can
+/// work in further project roots, and limits are read from a process that
+/// never runs a turn and stores nothing.
+#[tokio::test]
+#[ignore = "live: needs an installed, signed-in Claude Code"]
+async fn forks_without_storing_and_reads_limits_without_a_turn() {
+    let claude = installed_claude().await;
+    let workspace = Workspace::new();
+    let other_root = tempfile::tempdir().expect("tempdir");
+    let home = ClaudeHome::locate().expect("Claude home");
+
+    let source = uuid::Uuid::new_v4().to_string();
+    let mut session = ClaudeCodeSession::start(
+        &claude,
+        launch(workspace.path())
+            .with_session_id(&source)
+            .additional_dirs([other_root.path()]),
+    )
+    .await
+    .expect("session with a second project root starts");
+    session
+        .controller()
+        .send_text("Remember the word PLUM. Reply with only: ok")
+        .await
+        .expect("send turn");
+    let (remembered, _) = finish_turn(&mut session).await;
+    assert!(!remembered.is_error);
+    session.shutdown().await.expect("exit");
+
+    let side = uuid::Uuid::new_v4().to_string();
+    let mut fork = ClaudeCodeSession::start(
+        &claude,
+        launch(workspace.path())
+            .fork(&source)
+            .with_session_id(&side)
+            .ephemeral(),
+    )
+    .await
+    .expect("side fork starts");
+    fork.controller()
+        .send_text("Which word did I ask you to remember? Reply with only that word.")
+        .await
+        .expect("send turn");
+    let (recalled, _) = finish_turn(&mut fork).await;
+    fork.shutdown().await.expect("exit");
+    assert!(
+        recalled
+            .result
+            .unwrap_or_default()
+            .to_uppercase()
+            .contains("PLUM"),
+        "the side fork continues from its source"
+    );
+
+    let probe_id = uuid::Uuid::new_v4().to_string();
+    let probe = ClaudeCodeSession::start(
+        &claude,
+        launch(workspace.path())
+            .with_session_id(&probe_id)
+            .ephemeral(),
+    )
+    .await
+    .expect("probe starts");
+    let usage = probe
+        .controller()
+        .request(azel_claude_code::protocol::ClaudeRequest::GetUsage {
+            skip_behaviors: true,
+        })
+        .await;
+    probe.shutdown().await.expect("exit");
+    assert!(
+        usage.is_ok(),
+        "limits are readable without a turn: {usage:?}"
+    );
+
+    let stored = |id: &str| home.transcript_path(id).expect("lookup").is_some();
+    assert_eq!(
+        (stored(&source), stored(&side), stored(&probe_id)),
+        (true, false, false)
+    );
+}
