@@ -108,6 +108,30 @@ async fn image_loading_is_atomic_and_does_not_depend_on_server_files() {
     assert!(shell.composer.is_empty());
 }
 
+#[tokio::test]
+async fn relative_attachments_use_the_local_session_or_remote_client_directory() {
+    let session = tempfile::tempdir().unwrap();
+    let client = tempfile::tempdir().unwrap();
+    let mut shell = ShellState::snapshot_fixture();
+    shell.cwd = session.path().to_string_lossy().into_owned();
+    shell.resume_cwd_runtime.launch_cwd = client.path().to_owned();
+    for (remote, dir, name) in [
+        (false, session.path(), "session image.png"),
+        (true, client.path(), "local image.png"),
+    ] {
+        shell.composer.clear();
+        shell
+            .resume_cwd_runtime
+            .uses_remote_workspace_or_environment = remote;
+        image::RgbaImage::new(2, 2).save(dir.join(name)).unwrap();
+        shell
+            .run_attach_command(&format!("'{name}'"))
+            .await
+            .unwrap();
+        assert_eq!(shell.composer.image_count(), 1);
+    }
+}
+
 #[test]
 fn a_failed_turn_recovers_into_the_saved_draft_during_a_queue_edit() {
     let mut composer = ComposerState::default();

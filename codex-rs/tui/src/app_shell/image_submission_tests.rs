@@ -81,6 +81,35 @@ async fn queue_persists_structured_image_payload_and_session_switch_preserves_dr
 }
 
 #[tokio::test]
+async fn switching_harnesses_carries_an_image_only_draft() {
+    let config = test_config().await;
+    let mut shell = ShellState::snapshot_fixture();
+    shell.clear_visible_transcript();
+    shell.active_turn_id = None;
+    shell.composer.clear();
+    attach(&mut shell);
+    let mut backend = RecordingBackend::default();
+    shell.harness_switch.picked = Some(crate::harness::Harness::ClaudeCode);
+    shell
+        .apply_pending_harness(&config, &mut backend)
+        .await
+        .unwrap();
+    shell.composer.set_text("typed while switching");
+    let expected = shell.composer.submission_items(shell.composer.text());
+    complete_backend_actions(&mut shell, &backend).await;
+    assert!(
+        backend
+            .calls()
+            .iter()
+            .any(|call| matches!(call, RecordedBackendCall::Start(_)))
+    );
+    assert_eq!(
+        shell.composer.submission_items(shell.composer.text()),
+        expected
+    );
+}
+
+#[tokio::test]
 async fn local_slash_commands_keep_attached_images_until_explicit_detach() {
     let config = test_config().await;
     let mut shell = ShellState::snapshot_fixture();

@@ -138,7 +138,13 @@ impl ShellState {
     /// Takes the session a harness switch is replacing, before the new
     /// session takes focus.
     pub(super) fn take_harness_replacement(&mut self) -> Option<(ThreadId, ComposerState)> {
-        self.harness_switch.replacing.take()
+        let (id, original) = self.harness_switch.replacing.take()?;
+        let draft = if id == self.thread_id {
+            self.composer.clone_without_queue()
+        } else {
+            original
+        };
+        Some((id, draft))
     }
 
     /// Drops the empty session a harness switch replaced and carries its draft over.

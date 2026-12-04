@@ -99,6 +99,37 @@ fn composer_buttons_reflect_the_active_policy_speed_and_model_effort() {
 }
 
 #[test]
+fn toolbar_hit_targets_match_each_drawn_control_with_the_sessions_sidebar() {
+    use composer_toolbar::ComposerControl;
+    use composer_toolbar::ComposerToolbar;
+
+    let mut shell = ShellState::snapshot_fixture();
+    shell.dashboard_visible = true;
+    shell.dashboard_route = DashboardRoute::Sessions;
+    for width in 40..=150 {
+        let area = Rect::new(0, 0, width, 32);
+        let toolbar = ComposerToolbar::new(&shell, ShellView { shell: &shell }.input_area(area));
+        for control in [
+            ComposerControl::Permissions,
+            ComposerControl::Harness,
+            ComposerControl::Model,
+            ComposerControl::ReasoningEffort,
+            ComposerControl::ServiceTier,
+        ] {
+            let bounds = toolbar.button_area(control);
+            assert!(bounds.width > 0, "missing {control:?} at {width}");
+            for x in bounds.left()..bounds.right() {
+                assert_eq!(
+                    toolbar.control_at(ratatui::layout::Position::new(x, bounds.y)),
+                    Some(control),
+                    "{control:?} at column {x} in {width} columns"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn composer_model_button_shows_the_catalog_name_with_a_space_before_the_variant() {
     use composer_toolbar::ComposerControl;
     use composer_toolbar::ComposerToolbar;

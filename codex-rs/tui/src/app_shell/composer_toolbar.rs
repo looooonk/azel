@@ -181,7 +181,13 @@ impl ComposerToolbar {
         let decoration = suffix.chars().count() + usize::from(!compact);
         let first = usize::from(stacked);
         let count = buttons.len() - first;
-        let budget = usize::from(row.width).saturating_sub(count * decoration + count - 1);
+        let lock_savings = if harness_locked {
+            suffix.chars().count() - usize::from(!compact)
+        } else {
+            0
+        };
+        let budget =
+            usize::from(row.width).saturating_sub(count * decoration + count - 1 - lock_savings);
         let mut widths = buttons.each_ref().map(|button| button.label.width());
         let wanted = widths[2].min(MIN_MODEL_WIDTH);
         let other_width = widths[first..].iter().sum::<usize>() - widths[2];
@@ -190,7 +196,10 @@ impl ComposerToolbar {
             widths[1] = buttons[1].label.width();
         }
         let other_width = widths[first..].iter().sum::<usize>() - widths[2];
-        widths[2] = widths[2].min(budget.saturating_sub(other_width).max(1));
+        // In a crowded single row, keep the model recognizable and shorten
+        // longer captions (typically the permission mode) to make room.
+        let minimum = if compact { 1 } else { wanted.min(6) };
+        widths[2] = widths[2].min(budget.saturating_sub(other_width).max(minimum));
         // Shorten the widest captions until every painted and clickable rectangle fits.
         while widths[first..].iter().sum::<usize>() > budget {
             let Some(width) = widths[first..].iter_mut().max() else {
