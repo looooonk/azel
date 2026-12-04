@@ -106,6 +106,7 @@ impl ClaudeHost {
             &records,
             &cwd,
             crate::history::Transcript::Subagent,
+            crate::history::Tail::Settled,
         );
         let created_at = history
             .turns

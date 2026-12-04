@@ -13,8 +13,14 @@ pub(super) fn prompt_text(content: &Value) -> Option<String> {
     (!typed.is_empty()).then(|| typed.join("\n"))
 }
 
+/// Whether a user-role message is the marker Claude Code records when the
+/// user stops a turn, which is not something the user typed.
+pub(super) fn is_interruption(content: &Value) -> bool {
+    text_blocks(content).any(azel_claude_code::is_interrupt_marker)
+}
+
 /// The text parts of a message: the string itself, or its text blocks.
-fn text_blocks(content: &Value) -> impl Iterator<Item = &str> {
+pub(super) fn text_blocks(content: &Value) -> impl Iterator<Item = &str> {
     let (text, blocks) = match content {
         Value::String(text) => (Some(text.as_str()), None),
         Value::Array(blocks) => (None, Some(blocks)),
@@ -33,7 +39,7 @@ fn text_blocks(content: &Value) -> impl Iterator<Item = &str> {
 /// typed or pasted is.
 fn typed_part(text: &str) -> Option<Cow<'_, str>> {
     let trimmed = text.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || azel_claude_code::is_interrupt_marker(trimmed) {
         return None;
     }
     if !azel_claude_code::is_generated_prompt(trimmed) {

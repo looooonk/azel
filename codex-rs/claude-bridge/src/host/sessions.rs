@@ -5,6 +5,7 @@ use super::ClaudeHost;
 use super::ClaudeThread;
 use super::live_status;
 use crate::Workspace;
+use crate::history::Tail;
 use crate::history::turns_from_transcript;
 use crate::live::LiveSession;
 use crate::live::Origin;
@@ -416,18 +417,20 @@ impl ClaudeHost {
         if let Some(live) = &live {
             thread.status = live_status(live);
         }
-        thread.model = records.iter().rev().find_map(|record| {
-            let message = record.get("message").filter(|_| {
-                record.get("type").and_then(serde_json::Value::as_str) == Some("assistant")
-            })?;
-            let model = message.get("model").and_then(serde_json::Value::as_str)?;
-            // Synthetic replies, such as local command output, name no real model.
-            (!model.starts_with('<')).then(|| model.to_string())
-        });
         let agents = crate::history::AgentThreads::new(thread_id, self.live_agent_ids(thread_id));
         let cwd = AbsolutePathBuf::from_absolute_path_checked(thread.cwd.as_path())?;
-        let history =
-            turns_from_transcript(&records, &cwd, crate::history::Transcript::Session(agents));
+        // A turn the session is still running has not ended in the transcript.
+        let running = live.as_ref().and_then(|live| {
+            let state = lock(&live.shared);
+            state.translator.running_turn_id().map(str::to_string)
+        });
+        let history = turns_from_transcript(
+            &records,
+            &cwd,
+            crate::history::Transcript::Session(agents),
+            running.as_deref().map_or(Tail::Settled, Tail::Running),
+        );
+        thread.model = history.model;
         if let Some(path) = &thread.path {
             self.register_stored_agents(thread_id, path, &cwd, history.agents);
         }

@@ -3,6 +3,10 @@
 //!
 //! A transcript holds every branch the conversation ever took. [`chain`]
 //! decides which records the user ended up with, and only those become turns.
+//!
+//! A turn keeps the outcome Claude Code recorded for it. The marker written
+//! when the user stops a turn makes it interrupted, as does a tool call that
+//! never got a result, and a reply that reports an API error makes it failed.
 
 use crate::items::Progress;
 use crate::items::ToolCall;
@@ -15,6 +19,7 @@ use codex_app_server_protocol::SubAgentActivityKind;
 use codex_app_server_protocol::ThreadItem;
 use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::Turn;
+use codex_app_server_protocol::TurnError;
 use codex_app_server_protocol::TurnItemsView;
 use codex_app_server_protocol::TurnStatus;
 use codex_app_server_protocol::UserInput;
@@ -39,11 +44,22 @@ pub(crate) enum Transcript {
     Subagent,
 }
 
+/// Whether the session is still writing the transcript's last turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tail<'a> {
+    /// Nothing is running: a tool call without a result was cut short.
+    Settled,
+    /// The session is running the turn with this ID, so the last turn's
+    /// unanswered tool calls are still running too.
+    Running(&'a str),
+}
+
 /// A transcript's turns, and the subagents it started.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct History {
     pub(crate) turns: Vec<Turn>,
     pub(crate) agents: Vec<StoredAgent>,
+    pub(crate) model: Option<String>,
 }
 
 /// Converts transcript records into turns, oldest first.
@@ -55,11 +71,12 @@ pub(crate) fn turns_from_transcript(
     records: &[Value],
     cwd: &AbsolutePathBuf,
     transcript: Transcript,
+    tail: Tail<'_>,
 ) -> History {
     let mut reader = HistoryReader::new(transcript, cwd.clone());
     // A new reader has no earlier turns for these records to change.
     reader.take(records);
-    reader.history()
+    reader.history(tail)
 }
 
 /// Builds a transcript's turns as Claude Code appends to it, so a transcript
@@ -89,6 +106,7 @@ impl HistoryReader {
                 pending: HashMap::new(),
                 found: Vec::new(),
                 spawned: 0,
+                model: None,
             },
         }
     }
@@ -109,8 +127,8 @@ impl HistoryReader {
     }
 
     /// The turns of the records read so far.
-    pub(crate) fn history(&self) -> History {
-        self.builder.history()
+    pub(crate) fn history(&self, tail: Tail<'_>) -> History {
+        self.builder.history(tail)
     }
 
     /// Reads `records` and reports whether the turns built before still stand.
@@ -171,6 +189,8 @@ struct HistoryBuilder {
     found: Vec<StoredAgent>,
     /// Subagents started so far, for their agent-path names.
     spawned: usize,
+    /// The last real assistant model on the selected branch.
+    model: Option<String>,
 }
 
 /// A tool call without a result yet, and where its item is.
@@ -220,6 +240,9 @@ impl HistoryBuilder {
             }
             return;
         }
+        if prompt::is_interruption(content) {
+            self.end_turn(TurnStatus::Interrupted, /*error*/ None, timestamp);
+        }
         if record.get("isMeta").and_then(Value::as_bool) == Some(true) {
             return;
         }
@@ -242,11 +265,31 @@ impl HistoryBuilder {
     }
 
     fn assistant(&mut self, record: &Value, timestamp: Option<i64>) {
-        let Some(blocks) = record
+        if let Some(model) = record.pointer("/message/model").and_then(Value::as_str)
+            && !model.is_empty()
+            && !model.starts_with('<')
+        {
+            self.model = Some(model.to_string());
+        }
+        let Some(content) = record
             .get("message")
             .and_then(|message| message.get("content"))
-            .and_then(Value::as_array)
         else {
+            return;
+        };
+        // Claude Code records an API error as a reply of its own. It is how
+        // the turn ended, not something the model said.
+        if record.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true) {
+            let error = TurnError {
+                message: prompt::text_blocks(content).collect::<Vec<_>>().join("\n"),
+                codex_error_info: None,
+                additional_details: None,
+                misalignment: None,
+            };
+            self.end_turn(TurnStatus::Failed, Some(error), timestamp);
+            return;
+        }
+        let Some(blocks) = content.as_array() else {
             return;
         };
         let message_id = record_id(record);
@@ -411,10 +454,7 @@ impl HistoryBuilder {
     fn push(&mut self, payload: ThreadItemPayload, timestamp: Option<i64>) {
         let turn = self.ensure_turn(timestamp);
         let turn = &mut self.turns[turn];
-        if let Some(millis) = timestamp {
-            turn.completed_at = Some(millis / 1000);
-            turn.duration_ms = turn.started_at.map(|start| (millis - start * 1000).max(0));
-        }
+        extend_to(turn, timestamp);
         turn.items.push(ThreadItem {
             payload,
             started_at_ms: timestamp,
@@ -422,28 +462,69 @@ impl HistoryBuilder {
         });
     }
 
-    fn history(&self) -> History {
+    /// Records how the current turn ended. The first outcome stands: what
+    /// Claude Code still wrote for a turn after stopping it does not undo it.
+    fn end_turn(&mut self, status: TurnStatus, error: Option<TurnError>, timestamp: Option<i64>) {
+        let turn = self.ensure_turn(timestamp);
+        let turn = &mut self.turns[turn];
+        extend_to(turn, timestamp);
+        if turn.status == TurnStatus::Completed {
+            turn.status = status;
+            turn.error = error;
+        }
+    }
+
+    fn history(&self, tail: Tail<'_>) -> History {
         let mut turns = self.turns.clone();
-        // Calls that never got a result were interrupted.
+        let last = turns.len().checked_sub(1);
+        let running = match tail {
+            Tail::Running(turn_id) => last.map(|last| (last, turn_id)),
+            Tail::Settled => None,
+        };
+        // Calls that never got a result were interrupted, and so was their turn.
         let interrupted = Value::String("Interrupted".to_string());
         for PendingCall { call, turn, item } in self.pending.values() {
+            let Some(turn) = turns
+                .get_mut(*turn)
+                .filter(|_| running.is_none_or(|(last, _)| last != *turn))
+            else {
+                continue;
+            };
             let outcome = ToolOutcome {
                 content: &interrupted,
                 is_error: true,
                 structured: None,
             };
             let (payload, _) = self.call_item(call, Progress::Finished(outcome));
-            if let Some(item) = turns
-                .get_mut(*turn)
-                .and_then(|turn| turn.items.get_mut(*item))
-            {
+            if let Some(item) = turn.items.get_mut(*item) {
                 item.payload = payload;
             }
+            if turn.status == TurnStatus::Completed {
+                turn.status = TurnStatus::Interrupted;
+            }
+        }
+        if let Some((last, turn_id)) = running
+            && let Some(turn) = turns
+                .get_mut(last)
+                .filter(|turn| turn.id == turn_id && turn.status == TurnStatus::Completed)
+        {
+            turn.status = TurnStatus::InProgress;
+            turn.completed_at = None;
+            turn.duration_ms = None;
         }
         History {
             turns,
+            model: self.model.clone(),
             agents: self.found.clone(),
         }
+    }
+}
+
+/// Moves a turn's end to a record written at `timestamp`.
+fn extend_to(turn: &mut Turn, timestamp: Option<i64>) {
+    if let Some(millis) = timestamp {
+        turn.completed_at = Some(millis / 1000);
+        turn.duration_ms = turn.started_at.map(|start| (millis - start * 1000).max(0));
     }
 }
 

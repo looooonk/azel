@@ -15,7 +15,7 @@ fn session() -> Transcript {
 }
 
 fn session_history(records: &[Value]) -> History {
-    turns_from_transcript(records, &cwd(), session())
+    turns_from_transcript(records, &cwd(), session(), Tail::Settled)
 }
 
 /// What each turn shows: its prompt, replies, and tool output, as text.
@@ -401,6 +401,25 @@ fn records_without_parent_links_are_read_in_file_order() {
 }
 
 #[test]
+fn a_rewound_chat_uses_the_model_from_its_selected_branch() {
+    let mut kept = reply("a1", "u1", "First");
+    kept["message"]["model"] = json!("model-one");
+    let mut later = reply("a2", "u2", "Second");
+    later["message"]["model"] = json!("model-two");
+    let records = [
+        prompt("u1", None, "First"),
+        kept,
+        prompt("u2", Some("a1"), "Second"),
+        later,
+        json!({"type": "last-prompt", "leafUuid": "a1", "explicit": true}),
+    ];
+    assert_eq!(
+        session_history(&records).model.as_deref(),
+        Some("model-one")
+    );
+}
+
+#[test]
 fn a_rewind_holds_until_the_conversation_continues_from_it() {
     let rewound = |leaf: Value| json!({"type": "last-prompt", "leafUuid": leaf, "explicit": true});
     let mut records = vec![
@@ -475,6 +494,126 @@ fn appended_records_extend_the_turns_until_the_user_rewinds() {
         .and_then(|reader| reader.extend(&second))
         .expect("appended records extend the conversation");
 
-    assert_eq!(reader.history(), session_history(&whole));
+    assert_eq!(reader.history(Tail::Settled), session_history(&whole));
     assert!(reader.extend(&rewind).is_none());
+}
+
+/// How each turn ended, and the error it ended with.
+fn outcomes(history: &History) -> Vec<(TurnStatus, Option<String>)> {
+    history
+        .turns
+        .iter()
+        .map(|turn| {
+            let error = turn.error.as_ref().map(|error| error.message.clone());
+            (turn.status.clone(), error)
+        })
+        .collect()
+}
+
+#[test]
+fn reopened_turns_keep_how_they_ended() {
+    let records = [
+        prompt("u1", None, "Explain the build"),
+        reply("a1", "u1", "It starts with"),
+        json!({"type": "user", "uuid": "i1", "parentUuid": "a1", "rowSource": "harness",
+               "message": {"role": "user", "content": [
+                   {"type": "text", "text": "[Request interrupted by user]"}]}}),
+        // A part of the stopped reply that was saved after the marker.
+        reply("a2", "i1", "the manifest."),
+        prompt("u2", Some("a2"), "Run the tests"),
+        json!({"type": "assistant", "uuid": "a3", "parentUuid": "u2", "isApiErrorMessage": true,
+               "error": "rate_limit",
+               "message": {"model": "<synthetic>", "content": [
+                   {"type": "text", "text": "API Error: 429 rate limited"}]}}),
+        prompt("u3", Some("a3"), "Run them now"),
+        json!({"type": "assistant", "uuid": "a4", "parentUuid": "u3", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "cargo test"}}]}}),
+        json!({"type": "user", "uuid": "i2", "parentUuid": "a4", "message": {"content": [
+            {"type": "text", "text": "[Request interrupted by user for tool use]"}]}}),
+        prompt("u4", Some("i2"), "Thanks"),
+        reply("a5", "u4", "You are welcome."),
+    ];
+    let history = session_history(&records);
+
+    assert_eq!(
+        (outcomes(&history), shown(&history)),
+        (
+            vec![
+                (TurnStatus::Interrupted, None),
+                (
+                    TurnStatus::Failed,
+                    Some("API Error: 429 rate limited".to_string())
+                ),
+                (TurnStatus::Interrupted, None),
+                (TurnStatus::Completed, None),
+            ],
+            vec![
+                vec![
+                    "user: Explain the build".to_string(),
+                    "reply: It starts with".to_string(),
+                    "reply: the manifest.".to_string(),
+                ],
+                vec!["user: Run the tests".to_string()],
+                vec![
+                    "user: Run them now".to_string(),
+                    "command: cargo test -> Interrupted".to_string(),
+                ],
+                vec![
+                    "user: Thanks".to_string(),
+                    "reply: You are welcome.".to_string()
+                ],
+            ],
+        )
+    );
+}
+
+#[test]
+fn a_turn_the_session_is_still_running_is_in_progress() {
+    let records = [
+        prompt("u1", None, "First"),
+        json!({"type": "assistant", "uuid": "a1", "parentUuid": "u1", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "sleep 1"}}]}}),
+        prompt("u2", Some("a1"), "Second"),
+        json!({"type": "assistant", "uuid": "a2", "parentUuid": "u2", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": "sleep 2"}}]}}),
+    ];
+    let reader = HistoryReader::new(session(), cwd())
+        .extend(&records)
+        .expect("a new reader takes any records");
+    let statuses = |tail: Tail<'_>| -> Vec<_> {
+        let history = reader.history(tail);
+        let commands = history
+            .turns
+            .iter()
+            .map(|turn| match &turn.items[1].payload {
+                ThreadItemPayload::CommandExecution { status, .. } => status.clone(),
+                other => panic!("expected a command, got {other:?}"),
+            });
+        history
+            .turns
+            .iter()
+            .map(|turn| turn.status.clone())
+            .zip(commands)
+            .collect()
+    };
+    let cut_short = (
+        TurnStatus::Interrupted,
+        codex_app_server_protocol::CommandExecutionStatus::Failed,
+    );
+    let running = codex_app_server_protocol::CommandExecutionStatus::InProgress;
+
+    assert_eq!(
+        (
+            statuses(Tail::Settled),
+            statuses(Tail::Running("u2")),
+            // A turn Azel did not start, such as one a finished background
+            // task set off, extends the last prompt's turn.
+            statuses(Tail::Running("another turn")),
+        ),
+        (
+            vec![cut_short.clone(), cut_short.clone()],
+            vec![cut_short.clone(), (TurnStatus::InProgress, running.clone())],
+            vec![cut_short, (TurnStatus::Completed, running)],
+        )
+    );
 }
