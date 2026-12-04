@@ -17,6 +17,7 @@ pub(super) fn prompt_text(content: &Value) -> Option<String> {
 /// user stops a turn, which is not something the user typed.
 pub(super) fn is_interruption(content: &Value) -> bool {
     text_blocks(content).any(azel_claude_code::is_interrupt_marker)
+        && !text_blocks(content).any(|text| typed_part(text).is_some())
 }
 
 /// The text parts of a message: the string itself, or its text blocks.

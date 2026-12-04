@@ -88,9 +88,25 @@ fn interrupt_markers_are_recognized() {
             "[Request interrupted by user]",
             "[Request interrupted by user for tool use]",
             "[Requesting a review]",
+            "[Request interrupted by user] Why do I see this message?",
         ]
         .map(is_interrupt_marker),
-        [true, true, false]
+        [true, true, false, false]
+    );
+}
+
+#[test]
+fn unknown_messages_keep_metadata_and_unknown_blocks_keep_later_prompts() {
+    let line = r#"{"cwd":"/work","aiTitle":"Demo","message":true}"#;
+    let record: Record<'_> = serde_json::from_str(line).unwrap();
+    assert_eq!(record.cwd.as_deref(), Some("/work"));
+    assert_eq!(record.ai_title.as_deref(), Some("Demo"));
+    assert_eq!(record.typed_prompt(), None);
+    assert_eq!(
+        typed_prompt(json!({"type":"user","message":{"content":[3,
+            {"type":"text","text":"[Request interrupted by user]"},
+            {"type":"text","text":"Please continue"}]}})),
+        Some("Please continue".to_owned())
     );
 }
 

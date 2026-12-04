@@ -49,9 +49,6 @@ const GENERATED_TAGS: &[&str] = &[
     "user-prompt-submit-hook",
 ];
 
-/// How Claude Code records that the user stopped a turn.
-const INTERRUPT_MARKER: &str = "[Request interrupted by user";
-
 /// Reads every well-formed record of a transcript, in order.
 ///
 /// # Errors
@@ -141,7 +138,10 @@ pub fn is_generated_prompt(text: &str) -> bool {
 /// Whether user-role text is the marker Claude Code records when the user
 /// stops a turn, such as `[Request interrupted by user for tool use]`.
 pub fn is_interrupt_marker(text: &str) -> bool {
-    text.trim_start().starts_with(INTERRUPT_MARKER)
+    matches!(
+        text.trim(),
+        "[Request interrupted by user]" | "[Request interrupted by user for tool use]"
+    )
 }
 
 /// The fields of a transcript record that a session summary needs. Everything
@@ -168,18 +168,18 @@ pub(crate) struct Record<'a> {
     pub(crate) custom_title: Option<String>,
     #[serde(rename = "aiTitle", default)]
     pub(crate) ai_title: Option<String>,
-    #[serde(default)]
-    message: Option<Message>,
+    #[serde(borrow, default)]
+    message: Option<&'a serde_json::value::RawValue>,
 }
 
 impl Record<'_> {
     /// The first line of a prompt the user typed, skipping tool results and
     /// the text Claude Code generates itself.
     pub(crate) fn typed_prompt(&self) -> Option<String> {
-        let text = self.message.as_ref()?.content.0.as_deref()?;
-        if is_interrupt_marker(text) {
-            return None;
-        }
+        // Other record kinds need only their metadata, even if Claude changes
+        // the shape of the message or includes a large tool result.
+        let message: Message = serde_json::from_str(self.message?.get()).ok()?;
+        let text = message.content.0?;
         let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
         Some(line.chars().take(PROMPT_TITLE_CHARS).collect())
     }
@@ -199,7 +199,8 @@ struct TypedText(Option<String>);
 
 impl TypedText {
     fn of(text: &str) -> Option<String> {
-        (!text.trim().is_empty() && !is_generated_prompt(text)).then(|| text.to_string())
+        (!text.trim().is_empty() && !is_generated_prompt(text) && !is_interrupt_marker(text))
+            .then(|| text.to_string())
     }
 }
 
@@ -229,10 +230,13 @@ impl<'de> Deserialize<'de> for TypedText {
             fn visit_seq<A: SeqAccess<'de>>(self, mut blocks: A) -> Result<TypedText, A::Error> {
                 let mut typed = None;
                 while typed.is_none() {
-                    let Some(block) = blocks.next_element::<Block<'de>>()? else {
+                    let Some(raw) = blocks.next_element::<&'de serde_json::value::RawValue>()?
+                    else {
                         return Ok(TypedText(None));
                     };
-                    if block.kind == "text" {
+                    if let Ok(block) = serde_json::from_str::<Block<'de>>(raw.get())
+                        && block.kind == "text"
+                    {
                         typed = block.text.as_deref().and_then(TypedText::of);
                     }
                 }

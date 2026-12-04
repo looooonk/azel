@@ -568,6 +568,19 @@ fn reopened_turns_keep_how_they_ended() {
 }
 
 #[test]
+fn quoting_an_interrupt_marker_preserves_the_users_turn() {
+    let content = json!([
+        {"type":"text","text":"[Request interrupted by user]"},
+        {"type":"text","text":"Please explain this message"}
+    ]);
+    assert!(!prompt::is_interruption(&content));
+    assert_eq!(
+        prompt::prompt_text(&content).as_deref(),
+        Some("Please explain this message")
+    );
+}
+
+#[test]
 fn a_turn_the_session_is_still_running_is_in_progress() {
     let records = [
         prompt("u1", None, "First"),
