@@ -154,16 +154,62 @@ impl Catalog {
         Ok(())
     }
 
+    /// Change one directory without overwriting edits to other rows or hosts.
+    pub async fn edit_root(
+        &self,
+        id: &ProjectId,
+        host: &str,
+        original: Option<(usize, &Path)>,
+        replacement: Option<&Path>,
+    ) -> Result<Vec<PathBuf>> {
+        let mut tx = self.pool.begin_immediate().await?;
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT paths FROM roots WHERE project=? AND host=?")
+                .bind(&id.0)
+                .bind(host)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let mut paths: Vec<PathBuf> = serde_json::from_str(stored.as_deref().unwrap_or("[]"))?;
+        if let Some((index, expected)) = original {
+            ensure!(
+                paths.get(index).is_some_and(|path| path == expected),
+                "This directory changed in another window. Reopen project settings and try again."
+            );
+            if let Some(path) = replacement {
+                paths[index] = path.to_owned();
+            } else {
+                paths.remove(index);
+            }
+        } else if let Some(path) = replacement {
+            paths.push(path.to_owned());
+        }
+        Self::write_roots(&mut tx, id, host, &paths).await?;
+        tx.commit().await?;
+        Ok(paths)
+    }
+
     pub async fn set_roots(&self, id: &ProjectId, host: &str, paths: &[PathBuf]) -> Result<()> {
+        let mut tx = self.pool.begin_immediate().await?;
+        Self::write_roots(&mut tx, id, host, paths).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn write_roots(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &ProjectId,
+        host: &str,
+        paths: &[PathBuf],
+    ) -> Result<()> {
         if paths.is_empty() {
             sqlx::query("DELETE FROM roots WHERE project=? AND host=?")
                 .bind(&id.0)
                 .bind(host)
-                .execute(&self.pool)
+                .execute(&mut **tx)
                 .await?;
         } else {
             sqlx::query("INSERT INTO roots(project,host,paths) VALUES (?,?,?) ON CONFLICT(project,host) DO UPDATE SET paths=excluded.paths")
-                .bind(&id.0).bind(host).bind(serde_json::to_string(paths)?).execute(&self.pool).await?;
+                .bind(&id.0).bind(host).bind(serde_json::to_string(paths)?).execute(&mut **tx).await?;
         }
         Ok(())
     }

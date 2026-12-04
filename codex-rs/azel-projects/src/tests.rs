@@ -104,3 +104,41 @@ async fn switching_harnesses_moves_only_the_replaced_draft() -> Result<()> {
     assert_eq!(db.membership("codex", "replacement").await?, Some(project));
     Ok(())
 }
+
+#[tokio::test]
+async fn changing_a_directory_preserves_other_windows_edits_and_detects_a_stale_row() {
+    let home = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(home.path()).await.unwrap();
+    let project = catalog.create("Shared", None).await.unwrap();
+    let first = Path::new("/first");
+    let second = Path::new("/second");
+    let renamed = Path::new("/renamed");
+    catalog
+        .edit_root(&project, "local", None, Some(first))
+        .await
+        .unwrap();
+    catalog
+        .edit_root(&project, "local", None, Some(second))
+        .await
+        .unwrap();
+    catalog
+        .edit_root(&project, "remote:work", None, Some(first))
+        .await
+        .unwrap();
+    assert_eq!(
+        catalog
+            .edit_root(&project, "local", Some((0, first)), Some(renamed))
+            .await
+            .unwrap(),
+        vec![renamed.to_owned(), second.to_owned()]
+    );
+    assert!(
+        catalog
+            .edit_root(&project, "local", Some((0, first)), None)
+            .await
+            .is_err()
+    );
+    let roots = catalog.projects().await.unwrap().remove(0).roots;
+    assert_eq!(roots["local"], vec![renamed.to_owned(), second.to_owned()]);
+    assert_eq!(roots["remote:work"], vec![first.to_owned()]);
+}
