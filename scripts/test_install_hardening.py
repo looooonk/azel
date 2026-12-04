@@ -5,6 +5,7 @@ Every test installs fixture archives into its own temporary home, so nothing
 outside that directory is read or changed.
 """
 
+import contextlib
 import json
 import os
 import platform
@@ -13,6 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Optional
 
@@ -70,29 +72,53 @@ class InstallerTestCase(unittest.TestCase):
         """Returns the name of the release that `current` selects."""
         return ((root or self.install_root) / "current").resolve().name
 
+    def package(
+        self,
+        package: Path,
+        version: str,
+        *,
+        omit: tuple[str, ...] = (),
+        target: Optional[str] = None,
+    ) -> Path:
+        """Writes the files of a `version` package, except `omit`, to `package`."""
+        for name in EXECUTABLES:
+            if name in omit:
+                continue
+            contents = "#!/bin/sh\nexit 0\n"
+            if name == "bin/codex":
+                contents = f"#!/bin/sh\nprintf 'azel {version}\\n'\n"
+            self.write_executable(package / name, contents)
+        manifest = {
+            "name": "azel",
+            "target": target or self.target,
+            "version": version,
+        }
+        (package / "codex-package.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+        )
+        return package
+
     def archive(self, version: str, *, omit: tuple[str, ...] = ()) -> Path:
         """Builds a release archive for `version` without the `omit` files."""
         self.archives += 1
         directory = self.root / "archives" / str(self.archives)
-        package = directory / "azel-package"
-        for name in EXECUTABLES:
-            if name in omit:
-                continue
-            path = package / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            contents = "#!/bin/sh\nexit 0\n"
-            if name == "bin/codex":
-                contents = f"#!/bin/sh\nprintf 'azel {version}\\n'\n"
-            path.write_text(contents)
-            path.chmod(0o755)
-        manifest = {"name": "azel", "target": self.target, "version": version}
-        (package / "codex-package.json").write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n"
-        )
+        package = self.package(directory / "azel-package", version, omit=omit)
         archive = directory / f"azel-package-{self.target}.tar.gz"
         with tarfile.open(archive, "w:gz") as output:
             output.add(package, arcname=package.name)
         return archive
+
+    def plant(self, version: str, *, target: Optional[str] = None) -> Path:
+        """Places a release as an installer without retention would have."""
+        name = f"{version}-{target or self.target}"
+        return self.package(
+            self.install_root / "releases" / name, version, target=target
+        )
+
+    def releases(self, root: Optional[Path] = None) -> list[str]:
+        """Returns the names of everything stored under `root`'s releases."""
+        directory = (root or self.install_root) / "releases"
+        return sorted(path.name for path in directory.iterdir())
 
     def environment(self, overrides: Optional[dict[str, str]] = None) -> dict[str, str]:
         """Returns an environment that confines the installer to the fixture."""
@@ -149,6 +175,36 @@ class InstallerTestCase(unittest.TestCase):
         path.write_text(contents)
         path.chmod(0o755)
         return path
+
+    def tools_without(self, *names: str) -> str:
+        """Returns a PATH that offers the system's tools except `names`."""
+        tools = self.root / "tools"
+        tools.mkdir()
+        for directory in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"):
+            for tool in Path(directory).iterdir():
+                link = tools / tool.name
+                if tool.name not in names and not link.is_symlink():
+                    link.symlink_to(tool)
+        return str(tools)
+
+    @contextlib.contextmanager
+    def in_use(self, release: Path) -> Iterator[None]:
+        """Keeps `release` in use in a way the installer's check can observe."""
+        binary = release / "bin/codex"
+        if platform.system() == "Linux":
+            # The installer compares each process's executable, so run one.
+            shutil.copyfile(shutil.which("sleep"), binary)
+            process = subprocess.Popen([str(binary), "60"])
+            try:
+                yield
+            finally:
+                process.kill()
+                process.wait()
+        else:
+            # macOS refuses to run a copy of a system binary. lsof reports an
+            # open file the same way as a running executable.
+            with binary.open("rb"):
+                yield
 
     def launch(
         self, launcher: Path, *, env: Optional[dict[str, str]] = None, cwd: Path
@@ -323,6 +379,170 @@ exec {shutil.which("mv")} "$@"
             self.launch(self.bin_dir / "azel", cwd=self.root), f"azel {LATEST}\n"
         )
         self.assertEqual(self.leftovers(), [])
+
+
+class RetentionTest(InstallerTestCase):
+    def test_update_keeps_the_selected_and_the_replaced_release(self) -> None:
+        for version in (OLDEST, PREVIOUS, LATEST):
+            self.install_ok(version)
+
+        self.assertEqual(
+            self.releases(),
+            [self.release_name(PREVIOUS), self.release_name(LATEST)],
+        )
+        self.assertEqual(
+            (self.install_root / "previous-release").read_text(),
+            f"{self.release_name(PREVIOUS)}\n",
+        )
+
+    def test_releases_installed_before_retention_are_pruned(self) -> None:
+        for version in (OLDEST, PREVIOUS):
+            self.plant(version)
+        (self.install_root / "current").symlink_to(self.release(PREVIOUS))
+        other_target = "riscv64-unknown-linux-musl"
+        self.plant(OLDEST, target=other_target)
+
+        self.install_ok(LATEST)
+
+        self.assertEqual(
+            self.releases(),
+            [self.release_name(PREVIOUS), self.release_name(LATEST)],
+        )
+
+    def test_reinstall_keeps_the_replaced_release(self) -> None:
+        for version in (OLDEST, PREVIOUS, LATEST, LATEST):
+            self.install_ok(version)
+
+        self.assertEqual(
+            self.releases(),
+            [self.release_name(PREVIOUS), self.release_name(LATEST)],
+        )
+
+    def test_replaced_release_recorded_as_a_path_is_kept(self) -> None:
+        self.install_ok(LATEST)
+        for version in (OLDEST, PREVIOUS):
+            self.plant(version)
+        # The first retention release stored the resolved directory.
+        (self.install_root / "previous-release").write_text(
+            f"{self.release(PREVIOUS).resolve()}\n"
+        )
+
+        self.install_ok(LATEST)
+
+        self.assertEqual(
+            self.releases(),
+            [self.release_name(PREVIOUS), self.release_name(LATEST)],
+        )
+
+    def test_symlinked_releases_directory_keeps_the_replaced_release(self) -> None:
+        storage = self.root / "storage"
+        storage.mkdir()
+        self.install_root.mkdir()
+        (self.install_root / "releases").symlink_to(storage)
+
+        for version in (OLDEST, PREVIOUS, LATEST):
+            self.install_ok(version)
+
+        self.assertEqual(
+            self.releases(),
+            [self.release_name(PREVIOUS), self.release_name(LATEST)],
+        )
+
+    def test_only_installer_made_directories_are_removed(self) -> None:
+        releases = self.install_root / "releases"
+        elsewhere = self.package(self.root / "elsewhere", OLDEST)
+        self.package(releases / "development-build", OLDEST)
+        self.package(releases / "notes", OLDEST)
+        (releases / "notes/codex-package.json").unlink()
+        (releases / self.release_name(OLDEST)).symlink_to(elsewhere)
+        (releases / "README").write_text("kept\n")
+
+        for version in (PREVIOUS, LATEST):
+            self.install_ok(version)
+
+        self.assertEqual(
+            self.releases(),
+            sorted(
+                [
+                    self.release_name(OLDEST),
+                    self.release_name(PREVIOUS),
+                    self.release_name(LATEST),
+                    "README",
+                    "development-build",
+                    "notes",
+                ]
+            ),
+        )
+        self.assertTrue((elsewhere / "bin/codex").exists())
+
+    def test_release_in_use_is_kept_until_it_is_idle(self) -> None:
+        with self.in_use(self.plant(OLDEST)):
+            self.install_ok(PREVIOUS)
+            self.assertIn(self.release_name(OLDEST), self.releases())
+
+        self.install_ok(PREVIOUS)
+
+        self.assertEqual(self.releases(), [self.release_name(PREVIOUS)])
+
+    @unittest.skipUnless(platform.system() == "Darwin", "Linux always has /proc")
+    def test_release_is_kept_when_use_cannot_be_determined(self) -> None:
+        self.plant(OLDEST)
+
+        self.install_ok(PREVIOUS, env={"PATH": self.tools_without("lsof")})
+
+        self.assertIn(self.release_name(OLDEST), self.releases())
+
+    def test_failed_removal_does_not_fail_the_install(self) -> None:
+        for version in (OLDEST, PREVIOUS):
+            self.install_ok(version)
+        self.write_executable(
+            self.root / "mock/rm",
+            f"""#!/bin/sh
+for last; do :; done
+case "$last" in
+    */releases/.install.*) exit 1 ;;
+esac
+exec {shutil.which("rm")} "$@"
+""",
+        )
+        path = f"{self.root / 'mock'}{os.pathsep}{os.environ['PATH']}"
+
+        result = self.install(LATEST, env={"PATH": path})
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("could not remove every old release", result.stderr)
+        self.assertEqual(
+            self.launch(self.bin_dir / "azel", cwd=self.root), f"azel {LATEST}\n"
+        )
+        self.assertNotEqual(self.leftovers(), [])
+        self.install_ok(LATEST)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(
+            self.releases(),
+            [self.release_name(PREVIOUS), self.release_name(LATEST)],
+        )
+
+    def test_abandoned_stage_is_cleared_by_the_next_install(self) -> None:
+        abandoned = self.install_root / "releases/.install.abandoned"
+        self.package(abandoned, OLDEST)
+
+        self.install_ok(LATEST)
+
+        self.assertEqual(self.releases(), [self.release_name(LATEST)])
+
+    def test_daemon_packages_are_left_to_the_daemon(self) -> None:
+        root = self.home / ".codex/packages/azel-daemon"
+
+        for version in (OLDEST, PREVIOUS, LATEST):
+            self.install_ok(version, env={"CODEX_INSTALL_DAEMON_ONLY": "1"})
+
+        self.assertEqual(self.selected(root), self.release_name(LATEST))
+        self.assertEqual(
+            self.releases(root),
+            [self.release_name(version) for version in (OLDEST, PREVIOUS, LATEST)],
+        )
+        self.assertFalse((root / "previous-release").exists())
+        self.assertFalse(self.install_root.exists())
 
 
 if __name__ == "__main__":

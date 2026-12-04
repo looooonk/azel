@@ -219,7 +219,8 @@ if [ "$defer_selection" = 1 ]; then
     selection=.migration-current
 fi
 asset="azel-package-$target.tar.gz"
-release_dir="$install_root/releases/$version-$target"
+release_name="$version-$target"
+release_dir="$install_root/releases/$release_name"
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/azel.XXXXXX")
 stage=
 displaced=
@@ -386,6 +387,9 @@ release_matches_stage() {
         cmp -s "$stage/$file" "$release_dir/$file" || return 1
     done
 }
+# Stages and displaced releases exist only while their installer holds the
+# lock, so any that remain were abandoned by an interrupted install.
+rm -rf "$install_root"/releases/.install.* 2>/dev/null || true
 stage=$(mktemp -d "$install_root/releases/.install.XXXXXX")
 tar -xzf "$archive" -C "$stage" --strip-components 1
 missing=$(missing_package_file "$stage")
@@ -413,7 +417,15 @@ if [ "$daemon_only" = 1 ] && [ "$defer_selection" != 1 ]; then
     "$release_dir/bin/codex" app-server daemon pid-update-loop --check-package-ownership || \
         fail "release does not support daemon package ownership"
 fi
-previous=$(cd "$install_root/current" 2>/dev/null && pwd -P || true)
+# The release this install replaces, when it is one under releases/. Compare
+# resolved paths, because either directory may be reached through a symlink.
+replaced=
+releases=$(cd "$install_root/releases" && pwd -P)
+selected=$(cd "$install_root/current" 2>/dev/null && pwd -P) || selected=
+case "$selected" in
+    "$releases"/*/*) ;;
+    "$releases"/*) replaced=${selected#"$releases"/} ;;
+esac
 current_link="$install_root/.current.$$"
 ln -s "$release_dir" "$current_link"
 case "$target" in
@@ -462,30 +474,70 @@ launcher="$bin_dir/.azel.$$"
 chmod 755 "$launcher"
 mv -f "$launcher" "$bin_dir/azel"
 
-# Keep the current and previous standalone packages. Only remove directories
-# marked by this installer. Daemon packages have their own selection policy.
-: >"$release_dir/.azel-cli-release"
-if [ -n "$previous" ] && [ "$previous" != "$release_dir" ]; then
-    printf '%s\n' "$previous" >"$install_root/.previous.$$"
-    mv -f "$install_root/.previous.$$" "$install_root/previous-release"
-fi
-previous=$(cat "$install_root/previous-release" 2>/dev/null || true)
-for old in "$install_root"/releases/*-"$target"; do
-    [ -f "$old/.azel-cli-release" ] && [ ! -L "$old" ] || continue
-    [ "$old" != "$release_dir" ] && [ "$old" != "$previous" ] || continue
-    if command -v lsof >/dev/null 2>&1; then
-        if lsof -t "$old/bin/codex" >/dev/null 2>&1; then continue; fi
-    elif [ -d /proc/self ]; then
-        busy=0
+manifest_field() {
+    sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        "$1/codex-package.json" 2>/dev/null | head -n 1
+}
+# Only a directory whose manifest agrees with its own name was created by this
+# installer. The daemon prunes its own packages by the same rule.
+release_is_prunable() {
+    [ -d "$1" ] && [ ! -L "$1" ] || return 1
+    manifest_version=$(manifest_field "$1" version)
+    [ -n "$manifest_version" ] &&
+        [ "${1##*/}" = "$manifest_version-$(manifest_field "$1" target)" ]
+}
+# A session that outlives an update still finds its helpers next to its own
+# binary, so a release with running processes is kept until a later install.
+# A release whose state cannot be determined counts as busy.
+release_is_busy() {
+    set -- "$1"/bin/* "$1"/codex-path/* "$1"/codex-resources/*
+    if [ -d /proc/self ]; then
         for exe in /proc/[0-9]*/exe; do
-            if [ "$exe" -ef "$old/bin/codex" ]; then busy=1; break; fi
+            for file; do
+                [ ! "$exe" -ef "$file" ] || return 0
+            done
         done
-        [ "$busy" = 0 ] || continue
-    else
-        continue
+        return 1
     fi
-    rm -rf "$old"
-done
+    command -v lsof >/dev/null 2>&1 || return 0
+    # lsof reports failure when any one of the files is unused, so read its
+    # output instead of its status.
+    [ -n "$(lsof -t -- "$@" 2>/dev/null)" ]
+}
+# Renaming first means an interrupted removal never leaves a release
+# half-deleted under its own name. The next install clears what is left.
+remove_release() {
+    retired=$(mktemp -d "$install_root/releases/.install.XXXXXX") || return 1
+    if ! mv "$1" "$retired/release"; then
+        rmdir "$retired"
+        return 1
+    fi
+    rm -rf "$retired"
+}
+# Keep the selected release and the one it replaced. Daemon packages are pruned
+# by the daemon itself and never reach this point.
+prune_releases() {
+    if [ -n "$replaced" ] && [ "$replaced" != "$release_name" ]; then
+        printf '%s\n' "$replaced" >"$install_root/.previous-release.$$" &&
+            mv -f "$install_root/.previous-release.$$" "$install_root/previous-release" ||
+            return 1
+    fi
+    kept=$(cat "$install_root/previous-release" 2>/dev/null) || kept=
+    # Earlier installers recorded the whole path.
+    kept=${kept##*/}
+    failed=0
+    for old in "$install_root"/releases/*; do
+        name=${old##*/}
+        [ "$name" != "$release_name" ] && [ "$name" != "$kept" ] || continue
+        release_is_prunable "$old" || continue
+        ! release_is_busy "$old" || continue
+        remove_release "$old" || failed=1
+    done
+    return "$failed"
+}
+# The new release is already active, so a leftover package is not a failure.
+prune_releases ||
+    printf '%s\n' 'azel installer: could not remove every old release; the next install retries' >&2
 
 printf 'Azel %s installed to %s\n' "$version" "$bin_dir/azel"
 case ":$PATH:" in
