@@ -5,7 +5,6 @@
 
 mod agent_history;
 mod background;
-mod fs;
 mod history;
 mod side;
 pub(crate) use history::HistoryReader;
@@ -250,13 +249,6 @@ impl AppServerSession {
         local_codex_home: &AbsolutePathBuf,
     ) -> Option<AppServerPath> {
         self.client.codex_home(local_codex_home)
-    }
-
-    pub(crate) fn server_version(&self) -> Option<&str> {
-        let AppServerClient::Remote(client) = &self.client else {
-            return None;
-        };
-        client.server_version()
     }
 
     pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AppServerBootstrap> {

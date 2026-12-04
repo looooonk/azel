@@ -146,12 +146,6 @@ impl WorkspaceCommand {
         self.timeout = timeout;
         self
     }
-
-    /// Requests uncapped stdout/stderr capture from app-server.
-    pub(crate) fn disable_output_cap(mut self) -> Self {
-        self.disable_output_cap = true;
-        self
-    }
 }
 
 /// Captured result from a completed workspace command.

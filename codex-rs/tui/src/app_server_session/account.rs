@@ -12,7 +12,6 @@ use codex_app_server_protocol::ExternalAgentConfigImportParams;
 use codex_app_server_protocol::ExternalAgentConfigImportResponse;
 use codex_app_server_protocol::ExternalAgentConfigMigrationItem;
 use codex_app_server_protocol::GetAccountParams;
-use codex_app_server_protocol::GetAccountRateLimitsResponse;
 use codex_app_server_protocol::GetAccountResponse;
 use codex_app_server_protocol::LoginAccountParams;
 use codex_app_server_protocol::LoginAccountResponse;
@@ -37,17 +36,6 @@ impl AppServerSession {
             })
             .await
             .map_err(|err| bootstrap_request_error("account/read failed during TUI bootstrap", err))
-    }
-
-    pub(crate) async fn account_rate_limits(&mut self) -> Result<GetAccountRateLimitsResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::GetAccountRateLimits {
-                request_id,
-                params: None,
-            })
-            .await
-            .wrap_err("account/rateLimits/read failed")
     }
 
     pub(crate) async fn login_account(

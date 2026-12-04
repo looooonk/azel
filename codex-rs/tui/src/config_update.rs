@@ -8,19 +8,13 @@ use codex_app_server_client::AppServerRequestHandle;
 use codex_app_server_protocol::ClientRequest;
 use codex_app_server_protocol::ConfigBatchWriteParams;
 use codex_app_server_protocol::ConfigEdit;
-use codex_app_server_protocol::ConfigReadParams;
-use codex_app_server_protocol::ConfigReadResponse;
 use codex_app_server_protocol::ConfigWriteResponse;
 use codex_app_server_protocol::MergeStrategy;
 use codex_app_server_protocol::RequestId;
-use codex_app_server_protocol::SkillsConfigWriteParams;
-use codex_app_server_protocol::SkillsConfigWriteResponse;
 use codex_config::loader::project_trust_key;
 use codex_config::types::SessionPickerViewMode;
-use codex_features::FEATURES;
 use codex_protocol::config_types::SERVICE_TIER_DEFAULT_REQUEST_VALUE;
 use codex_protocol::config_types::TrustLevel;
-use codex_utils_path_uri::PathUri;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use serde_json::Value as JsonValue;
@@ -71,10 +65,6 @@ pub(crate) fn build_project_trust_level_edit(
         format!("projects.\"{project_key}\".trust_level"),
         serde_json::json!(trust_level.to_string()),
     )
-}
-
-fn trusted_project_edit(project_path: &Path) -> ConfigEdit {
-    build_project_trust_level_edit(project_path, TrustLevel::Trusted)
 }
 
 pub(crate) fn build_model_selection_edits(
@@ -133,38 +123,8 @@ pub(crate) fn build_windows_sandbox_mode_edits(elevated_enabled: bool) -> Vec<Co
     ]
 }
 
-pub(crate) fn build_feature_enabled_edit(feature_key: &str, enabled: bool) -> ConfigEdit {
-    let key_path = format!("features.{feature_key}");
-    let is_default_false_feature = FEATURES
-        .iter()
-        .find(|spec| spec.key == feature_key)
-        .is_some_and(|spec| !spec.default_enabled);
-    if enabled || !is_default_false_feature {
-        replace_config_value(key_path, serde_json::json!(enabled))
-    } else {
-        clear_config_value(key_path)
-    }
-}
-
-pub(crate) fn build_memory_settings_edits(
-    use_memories: bool,
-    generate_memories: bool,
-) -> Vec<ConfigEdit> {
-    vec![
-        replace_config_value("memories.use_memories", serde_json::json!(use_memories)),
-        replace_config_value(
-            "memories.generate_memories",
-            serde_json::json!(generate_memories),
-        ),
-    ]
-}
-
 pub(crate) fn build_oss_provider_edit(provider: &str) -> ConfigEdit {
     replace_config_value("oss_provider", serde_json::json!(provider))
-}
-
-pub(crate) fn build_notice_bool_edit(key: &str, acknowledged: bool) -> ConfigEdit {
-    replace_config_value(key_path(&["notice", key]), serde_json::json!(acknowledged))
 }
 
 pub(crate) fn build_model_migration_seen_edit(from_model: &str, to_model: &str) -> ConfigEdit {
@@ -181,46 +141,8 @@ pub(crate) fn build_session_picker_view_edit(mode: SessionPickerViewMode) -> Con
     )
 }
 
-pub(crate) fn build_status_line_edits(items: &[String], use_theme_colors: bool) -> Vec<ConfigEdit> {
-    vec![
-        replace_config_value(key_path(&["tui", "status_line"]), serde_json::json!(items)),
-        replace_config_value(
-            key_path(&["tui", "status_line_use_colors"]),
-            serde_json::json!(use_theme_colors),
-        ),
-    ]
-}
-
-pub(crate) fn build_terminal_title_items_edit(items: &[String]) -> ConfigEdit {
-    replace_config_value(
-        key_path(&["tui", "terminal_title"]),
-        serde_json::json!(items),
-    )
-}
-
 pub(crate) fn build_syntax_theme_edit(name: &str) -> ConfigEdit {
     replace_config_value(key_path(&["tui", "theme"]), serde_json::json!(name))
-}
-
-pub(crate) fn build_tui_pet_edit(pet_id: &str) -> ConfigEdit {
-    replace_config_value(key_path(&["tui", "pet"]), serde_json::json!(pet_id))
-}
-
-pub(crate) fn build_keymap_bindings_edit(
-    context: &str,
-    action: &str,
-    bindings: &[String],
-) -> ConfigEdit {
-    let value = if let [binding] = bindings {
-        serde_json::json!(binding)
-    } else {
-        serde_json::json!(bindings)
-    };
-    replace_config_value(key_path(&["tui", "keymap", context, action]), value)
-}
-
-pub(crate) fn build_keymap_binding_clear_edit(context: &str, action: &str) -> ConfigEdit {
-    clear_config_value(key_path(&["tui", "keymap", context, action]))
 }
 
 pub(crate) async fn write_config_batch(
@@ -248,53 +170,6 @@ pub(crate) async fn write_config_batch_at_version(
         })
         .await
         .wrap_err("config/batchWrite failed in TUI")
-}
-
-pub(crate) async fn write_trusted_project(
-    request_handle: AppServerRequestHandle,
-    project_path: &Path,
-) -> Result<ConfigWriteResponse> {
-    write_config_batch(request_handle, vec![trusted_project_edit(project_path)]).await
-}
-
-pub(crate) async fn read_effective_config(
-    request_handle: AppServerRequestHandle,
-    cwd: String,
-) -> Result<ConfigReadResponse> {
-    let request_id = RequestId::String(format!("tui-config-read-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::ConfigRead {
-            request_id,
-            params: ConfigReadParams {
-                include_layers: false,
-                cwd: Some(cwd),
-            },
-        })
-        .await
-        .wrap_err("config/read failed in TUI")
-}
-
-pub(crate) async fn write_skill_enabled(
-    request_handle: AppServerRequestHandle,
-    path: PathUri,
-    enabled: bool,
-) -> Result<()> {
-    // TODO(anp): Support foreign skill paths through skills/config/write and persisted config.
-    // Both still require host-native paths, so retain that restriction here.
-    let path = path.to_abs_path()?;
-    let request_id = RequestId::String(format!("tui-skill-config-write-{}", Uuid::new_v4()));
-    let _: SkillsConfigWriteResponse = request_handle
-        .request_typed(ClientRequest::SkillsConfigWrite {
-            request_id,
-            params: SkillsConfigWriteParams {
-                path: Some(path),
-                name: None,
-                enabled,
-            },
-        })
-        .await
-        .wrap_err("skills/config/write failed in TUI")?;
-    Ok(())
 }
 
 #[cfg(test)]

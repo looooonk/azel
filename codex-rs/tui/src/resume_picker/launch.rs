@@ -85,24 +85,6 @@ pub async fn run_resume_picker_with_app_server(
     .await
 }
 
-pub async fn run_resume_picker_from_existing_session_with_app_server(
-    tui: &mut Tui,
-    config: &Config,
-    show_all: bool,
-    include_non_interactive: bool,
-    app_server: AppServerSession,
-) -> Result<SessionSelection> {
-    run_resume_picker_with_launch_context(
-        tui,
-        config,
-        show_all,
-        include_non_interactive,
-        app_server,
-        SessionPickerLaunchContext::ExistingSession,
-    )
-    .await
-}
-
 pub(super) async fn run_resume_picker_with_launch_context(
     tui: &mut Tui,
     config: &Config,

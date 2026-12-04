@@ -42,14 +42,6 @@ impl Harness {
         }
     }
 
-    /// A short mark used in dense lists such as the Sessions dashboard.
-    pub(crate) fn badge(self) -> &'static str {
-        match self {
-            Self::Codex => "CX",
-            Self::ClaudeCode => "CC",
-        }
-    }
-
     pub(crate) fn icon(self) -> &'static str {
         match self {
             Self::Codex => "◆",

@@ -111,10 +111,6 @@ impl HarnessBackend {
         &self.codex
     }
 
-    pub(super) fn codex_mut(&mut self) -> &mut AppServerSession {
-        &mut self.codex
-    }
-
     fn is_claude(&self, thread_id: ThreadId) -> bool {
         self.claude.owns(thread_id)
     }

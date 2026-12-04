@@ -84,25 +84,6 @@ pub(crate) fn available(models: &[ModelPreset]) -> bool {
     })
 }
 
-/// Missing or empty program lists do not establish that the account lacks access.
-pub(crate) fn availability(models: &[ModelPreset]) -> Option<bool> {
-    if available(models) {
-        return Some(true);
-    }
-    if models.is_empty() {
-        return None;
-    }
-    models
-        .iter()
-        .all(|model| {
-            model
-                .available_access_programs
-                .as_ref()
-                .is_some_and(|programs| !programs.cyber.is_empty())
-        })
-        .then_some(false)
-}
-
 #[cfg(test)]
 #[path = "daybreak_tests.rs"]
 mod tests;
