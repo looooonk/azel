@@ -10,6 +10,7 @@ use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
 use color_eyre::Result;
 use color_eyre::eyre::ensure;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -165,24 +166,11 @@ pub(super) async fn load(
                 }
             }
         }
-        threads.sort_by(|a, b| {
-            b.recency_at
-                .unwrap_or(b.created_at)
-                .cmp(&a.recency_at.unwrap_or(a.created_at))
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        stack.truncate(threads.len().div_ceil(limit).max(1));
-        let start = stack.len().saturating_sub(1) * limit;
-        let next = (threads.len() > start + limit).then(|| (start + limit).to_string());
+        let (chats, next) = page_of(threads, &mut stack);
         groups.push(Group {
             members,
             project,
-            chats: threads
-                .into_iter()
-                .skip(start)
-                .take(limit)
-                .filter_map(Chat::from_thread)
-                .collect(),
+            chats: chats.into_iter().filter_map(Chat::from_thread).collect(),
             next,
             pages: stack,
             unavailable,
@@ -190,3 +178,25 @@ pub(super) async fn load(
     }
     Ok(groups)
 }
+
+/// The page of `threads` that `stack` has reached, newest first, and the
+/// cursor of the page after it. `stack` drops pages that no longer exist.
+///
+/// Chats whose times fall in the same second keep the order they arrived in.
+/// Codex orders them by milliseconds, and each later page asks it for a longer
+/// list, so any other tie-break would reshuffle the pages already shown.
+fn page_of(
+    mut threads: Vec<Thread>,
+    stack: &mut Vec<Option<String>>,
+) -> (Vec<Thread>, Option<String>) {
+    let limit = PAGE_SIZE as usize;
+    threads.sort_by_key(|thread| Reverse(thread.recency_at.unwrap_or(thread.created_at)));
+    stack.truncate(threads.len().div_ceil(limit).max(1));
+    let start = stack.len().saturating_sub(1) * limit;
+    let next = (threads.len() > start + limit).then(|| (start + limit).to_string());
+    (threads.into_iter().skip(start).take(limit).collect(), next)
+}
+
+#[cfg(test)]
+#[path = "project_catalog_tests.rs"]
+mod tests;
