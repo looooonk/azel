@@ -312,7 +312,14 @@ impl super::ShellState {
     pub(super) fn report_composer_insert(&mut self, result: ComposerInsertResult) {
         if let ComposerInsertResult::TooLarge { attempted_bytes } = result {
             let message = input_too_large_message(attempted_bytes);
-            if let Some(pending) = &mut self.pending_user_input {
+            if self
+                .projects
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.editor().is_some())
+            {
+                self.projects.error = Some(message);
+            } else if let Some(pending) = &mut self.pending_user_input {
                 pending.error = Some(message);
             } else {
                 self.show_hint(message);

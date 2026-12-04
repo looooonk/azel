@@ -34,6 +34,7 @@ pub(super) const MAX_VIM_SUBMISSION_BYTES: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct VimInputRequest {
+    pub(super) directory: bool,
     pub(super) question: Option<(super::user_input::QuestionSource, usize)>,
     seed: String,
     replace_current_draft: bool,
@@ -46,6 +47,7 @@ impl VimInputRequest {
             seed: String::new(),
             replace_current_draft: false,
             question: None,
+            directory: false,
             thread_id,
         }
     }
@@ -249,7 +251,10 @@ impl ShellState {
     pub(super) fn request_external_editor(&mut self) {
         self.request_vim_input();
         if let Some(request) = self.pending_vim_input.as_mut() {
-            if let Some(pending) = &mut self.pending_user_input {
+            if let Some(editor) = self.projects.settings.as_ref().and_then(|s| s.editor()) {
+                request.directory = true;
+                request.seed = editor.submission_text();
+            } else if let Some(pending) = &mut self.pending_user_input {
                 pending.snooze_auto_resolution();
                 request.seed = pending.draft().editor.submission_text();
                 request.question = Some((pending.source.clone(), pending.question_position().0));

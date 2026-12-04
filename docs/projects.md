@@ -18,8 +18,8 @@ Restoring a chat brings it back into its project.
 ## Working directories
 
 A project can be a collection with no directories. To set launch defaults,
-choose **Edit directories**, enter absolute paths, and press Tab
-between directories. The first directory is the working directory for a new
+choose **+ Add directory**, type an absolute path, and press Enter. Click a path
+to edit it in place, or click its **x** to remove it. The first directory is the working directory for a new
 chat. Additional directories are available to harnesses that support them.
 Moving or resuming a chat preserves its own workspace. Forks inherit the
 parent's project, and switching harnesses on an unsent draft keeps its project.

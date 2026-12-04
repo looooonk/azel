@@ -172,6 +172,28 @@ async fn project_details_and_move_menu_share_pointer_and_keyboard_rows() {
             .is_some_and(|s| s.id == "research")
     );
     insta::assert_snapshot!("sessions_project_details", render_shell(&shell, area));
+    for label in [
+        "Rename project",
+        "Delete project",
+        "Close",
+        "● blue",
+        "✓ purple",
+    ] {
+        shell.clear_pointer_position();
+        let before = render_shell_buffer(&shell, area);
+        let y = row_containing(&before, area, label).unwrap();
+        let x = row_needle_x(&before, area, y, label).unwrap();
+        let end = x + label.chars().count() as u16;
+        shell.set_pointer_position(Position::new(x, y));
+        let after = render_shell_buffer(&shell, area);
+        for col in x..end {
+            assert_eq!(after[(col, y)].bg, design::palette::border());
+        }
+        for col in [x - 1, end] {
+            assert_eq!(after[(col, y)], before[(col, y)]);
+        }
+    }
+    shell.clear_pointer_position();
     shell
         .handle_session_list_key(
             KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
@@ -696,13 +718,8 @@ async fn project_controls_reorder_and_save_colors_from_mouse_and_keyboard() {
         .handle_key(key_char('.'), &config, &mut backend)
         .await
         .unwrap();
-    for code in [
-        KeyCode::Down,
-        KeyCode::Down,
-        KeyCode::Right,
-        KeyCode::Down,
-        KeyCode::Enter,
-    ] {
+    let _ = render_shell_buffer(&shell, area);
+    for code in [KeyCode::Down, KeyCode::Right, KeyCode::Down, KeyCode::Enter] {
         shell
             .handle_key(KeyEvent::from(code), &config, &mut backend)
             .await
@@ -749,4 +766,137 @@ fn collapsed_project_shows_only_running_members_even_outside_the_displayed_page(
     shell.unread_completion = true;
     let frame = render_shell(&shell, area);
     assert!(!frame.contains("Research ⠋") && !frame.contains("Research ●"));
+}
+
+#[tokio::test]
+async fn inline_directory_edits_share_message_selection_and_save_individual_rows() {
+    use super::super::project_hub::Action;
+    use super::super::project_library::Library;
+
+    let home = tempfile::tempdir().unwrap();
+    let db = azel_projects::Catalog::open(home.path()).await.unwrap();
+    let project = db.create("Research", None).await.unwrap();
+    let mut shell = ShellState::snapshot_fixture();
+    shell.projects.library = Some(Library {
+        db: db.clone(),
+        codex: Some("codex".into()),
+        claude: "claude".into(),
+        codex_host: Some("local".into()),
+        legacy_file: home.path().join("legacy.json"),
+    });
+    let mut backend = RecordingBackend::default();
+    let config = test_config().await;
+    shell.refresh_projects(&backend);
+    while !shell.poll_projects().await {
+        tokio::task::yield_now().await;
+    }
+    shell
+        .activate_project(Action::Details(project.0.clone()), &config, &mut backend)
+        .await;
+    let message = shell.composer.text().to_owned();
+    let area = Rect::new(0, 0, 100, 32);
+    let locate = |shell: &ShellState, label: &str| {
+        let buf = render_shell_buffer(shell, area);
+        let y = row_containing(&buf, area, label).unwrap();
+        Position::new(row_needle_x(&buf, area, y, label).unwrap(), y)
+    };
+    shell
+        .handle_mouse_selection_down(
+            area,
+            locate(&shell, "+ Add directory"),
+            &config,
+            &mut backend,
+        )
+        .await
+        .unwrap();
+    shell.paste_directory("relative\r\nignored", &backend).await;
+    assert!(
+        shell
+            .projects
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("absolute")
+    );
+    assert_eq!(shell.focused_editor().text(), "relative");
+
+    shell
+        .handle_key(
+            KeyEvent::new(KeyCode::Home, KeyModifiers::SHIFT),
+            &config,
+            &mut backend,
+        )
+        .await
+        .unwrap();
+    assert_eq!(shell.focused_editor().selected_text(), Some("relative"));
+    let start = locate(&shell, "relative");
+    assert_eq!(
+        render_shell_buffer(&shell, area)[start].bg,
+        design::text_selection_style().bg.unwrap()
+    );
+    let path = test_absolute_path("first");
+    shell
+        .paste_directory(&format!("{}\r\nignored", path.display()), &backend)
+        .await;
+    assert_eq!(
+        db.projects().await.unwrap()[0].roots["local"],
+        vec![path.to_path_buf()]
+    );
+
+    let start = locate(&shell, "first");
+    shell
+        .handle_mouse_selection_down(area, start, &config, &mut backend)
+        .await
+        .unwrap();
+    let end = Position::new(start.x + 4, start.y);
+    shell.handle_mouse_selection_drag(area, end);
+    shell
+        .handle_mouse_selection_release(area, end, &config, &mut backend)
+        .await
+        .unwrap();
+    assert_eq!(shell.focused_editor().selected_text(), Some("first"));
+    shell.paste_directory("second", &backend).await;
+    shell
+        .handle_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT),
+            &config,
+            &mut backend,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        db.projects().await.unwrap()[0].roots["local"],
+        vec![test_absolute_path("second").to_path_buf()]
+    );
+    let start = locate(&shell, "• ");
+    let buf = render_shell_buffer(&shell, area);
+    let x = (start.x..area.right())
+        .find(|&x| buf[(x, start.y)].symbol() == "x")
+        .unwrap();
+    shell
+        .handle_mouse_selection_down(area, Position::new(x, start.y), &config, &mut backend)
+        .await
+        .unwrap();
+    assert!(db.projects().await.unwrap()[0].roots.is_empty());
+    shell
+        .handle_mouse_click(
+            area,
+            locate(&shell, "Rename project"),
+            &config,
+            &mut backend,
+        )
+        .await
+        .unwrap();
+    shell
+        .handle_mouse_click(area, locate(&shell, "Save"), &config, &mut backend)
+        .await
+        .unwrap();
+    for key in [KeyCode::Right, KeyCode::Enter] {
+        shell
+            .handle_key(key.into(), &config, &mut backend)
+            .await
+            .unwrap();
+    }
+    assert!(render_shell(&shell, area).contains("ungroup its chats?"));
+    assert_eq!(shell.composer.text(), message);
 }

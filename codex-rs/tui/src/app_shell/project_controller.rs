@@ -153,7 +153,10 @@ impl ShellState {
                     self.project_menu(HubView::Browse);
                 }
                 Action::Details(id) => {
-                    self.projects.settings = Some(super::project_settings::Settings::new(id));
+                    if let Some(group) = self.projects.group(&id) {
+                        self.projects.settings =
+                            Some(super::project_settings::Settings::new(&group.project));
+                    }
                     self.session_list.focused = true;
                 }
                 Action::Delete(_) => {

@@ -13,12 +13,18 @@ use crossterm::event::KeyModifiers;
 
 impl ShellState {
     pub(super) fn focused_editor(&self) -> &ComposerState {
+        if let Some(editor) = self.projects.settings.as_ref().and_then(|s| s.editor()) {
+            return editor;
+        }
         self.pending_user_input
             .as_ref()
             .map_or(&self.composer, |pending| &pending.draft().editor)
     }
 
     pub(super) fn focused_editor_mut(&mut self) -> &mut ComposerState {
+        if let Some(editor) = self.projects.settings.as_mut().and_then(|s| s.editor_mut()) {
+            return editor;
+        }
         self.pending_user_input
             .as_mut()
             .map_or(&mut self.composer, |pending| {

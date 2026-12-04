@@ -43,7 +43,6 @@ pub(super) enum Action {
     Create(Option<ProjectChat>),
     SetColor(String, usize),
     Rename(String),
-    Roots(String),
     Shift(String, azel_projects::OrderChange),
     Delete(String),
     ConfirmDelete(String),

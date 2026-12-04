@@ -38,16 +38,23 @@ impl ShellState {
         }
     }
 
+    pub(super) fn focused_editor_body(&self, area: Rect) -> Rect {
+        if let Some(field) = self.directory_field(area) {
+            return field;
+        }
+        let view = ShellView { shell: self };
+        view.question_popup(area).map_or_else(
+            || composer_body(view.input_area(area)),
+            |popup| popup.editor,
+        )
+    }
+
     pub(super) fn composer_vertical_target(
         &self,
         area: Rect,
         direction: ComposerVerticalDirection,
     ) -> ComposerVerticalTarget {
-        let view = ShellView { shell: self };
-        let body = view.question_popup(area).map_or_else(
-            || composer_body(view.input_area(area)),
-            |popup| popup.editor,
-        );
+        let body = self.focused_editor_body(area);
         if body.width == 0 {
             return ComposerVerticalTarget::Boundary;
         }

@@ -16,7 +16,7 @@ use crossterm::event::KeyModifiers;
 use std::path::Path;
 use std::path::PathBuf;
 
-fn absolute_on_host(path: &Path, host: &str) -> bool {
+pub(super) fn absolute_on_host(path: &Path, host: &str) -> bool {
     if host == "local" {
         path.is_absolute()
     } else {
@@ -33,7 +33,6 @@ pub(super) struct Editor {
 impl Editor {
     pub fn label(&self) -> &str {
         match self.action {
-            Action::Roots(_) => "Workspace directories · Tab separates paths · clear to remove",
             Action::ChooseDirectory(_) => "Directory for this chat",
             Action::Rename(_) => "Rename project",
             _ => "New project name",
@@ -112,27 +111,12 @@ impl ShellState {
             .clone()
             .ok_or_else(|| eyre!("project catalog unavailable"))?;
         match action {
-            Action::Create(_)
-            | Action::Rename(_)
-            | Action::Roots(_)
-            | Action::ChooseDirectory(_) => {
+            Action::Create(_) | Action::Rename(_) | Action::ChooseDirectory(_) => {
                 let text = match &action {
                     Action::Rename(id) => self
                         .projects
                         .group(id)
                         .map(|g| g.project.name.clone())
-                        .unwrap_or_default(),
-                    Action::Roots(id) => self
-                        .projects
-                        .group(id)
-                        .and_then(|g| g.project.roots.get(lib.host(self.harness()).ok()?))
-                        .map(|paths| {
-                            paths
-                                .iter()
-                                .map(|p| p.display().to_string())
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                        })
                         .unwrap_or_default(),
                     _ => String::new(),
                 };
@@ -274,10 +258,6 @@ impl ShellState {
                 editor.text.pop();
                 return true;
             }
-            KeyCode::Tab if matches!(editor.action, Action::Roots(_)) => {
-                editor.text.push('\n');
-                return true;
-            }
             KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => {
                 editor.text.clear();
                 return true;
@@ -316,22 +296,6 @@ impl ShellState {
                     .rename(&ProjectId(id.clone()), &text)
                     .await
                     .map_err(|e| eyre!("{e:#}"))?,
-                Action::Roots(id) => {
-                    let paths: Vec<_> = text
-                        .lines()
-                        .filter(|s| !s.trim().is_empty())
-                        .map(PathBuf::from)
-                        .collect();
-                    let host = lib.host(self.harness())?;
-                    ensure!(
-                        paths.iter().all(|p| absolute_on_host(p, host)),
-                        "enter absolute directory paths"
-                    );
-                    lib.db
-                        .set_roots(&ProjectId(id.clone()), host, &paths)
-                        .await
-                        .map_err(|e| eyre!("{e:#}"))?;
-                }
                 Action::ChooseDirectory(id) => {
                     let path = PathBuf::from(&text);
                     let harness = Harness::of_provider(

@@ -202,6 +202,9 @@ impl ShellView<'_> {
     }
 
     pub(super) fn cursor_position(&self, area: Rect) -> Option<Position> {
+        if self.shell.projects.settings.is_some() {
+            return super::project_settings::cursor(&self.shell.projects, area);
+        }
         if self.shell.selector.is_some()
             || self.shell.command_palette.is_some()
             || self.shell.pending_account_auth.is_some()
@@ -211,7 +214,6 @@ impl ShellView<'_> {
             || self.shell.preview.is_some()
             || self.shell.diff_view.is_some()
             || self.shell.pending_approval.is_some()
-            || self.shell.projects.settings.is_some()
             || self.shell.pending_session_delete.is_some()
             || self.shell.pending_elicitation.is_some()
             || self.shell.pending_external_agent_import.is_some()

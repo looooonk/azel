@@ -8,29 +8,29 @@ expression: "render_shell(&shell, area)"
      Create a divergent standalone TUI.                           │
                                                                   │ Projects
                                                                   │ ⌄ Research                             ↑  ↓  …
-   Started a fullscree╭──────────────────────────────────────────────────────────────────────╮                   …
-                      │◆ PROJECT SETTINGS                                                    │
-      ▸ Edited files  │Research                                                              │
+   Started a fullscreen app shell backed by app-server turns.     │     ◆ Earlier experiment                     …
+                                                                  │     ↓ Older chats
+      ▸ Edited files                                              │     + New chat
+                      ╭──────────────────────────────────────────────────────────────────────╮
+   The new shell owns │                                                                      │
+                      │  Research                                                            │
+                      │                                                                      │                   …
+                      │  Workspace directories                                               │                   …
+                      │  • /research                                                      x  │
+                      │  • /datasets                                                      x  │
+                      │  + Add directory                                                     │
                       │                                                                      │
-   The new shell owns │> Rename project                                                      │
+                      │  Project color                                                       │
+                      │         ● red      ● orange   ● amber     ● yellow   ● lime          │
+                      │         ● green    ● mint     ● teal      ● cyan     ● blue          │
+                      │         ● indigo   ✓ purple   ● magenta   ● pink     ● gray          │
                       │                                                                      │
-                      │Workspace directories                                                 │                   …
-                      │  /research                                                           │                   …
-                      │  /datasets                                                           │
-                      │  Edit directories                                                    │
-                      │                                                                      │
-                      │Project color   purple                                                │
-                      │  ● red       ● orange    ● amber     ● yellow    ● lime              │
-                      │  ● green     ● mint      ● teal      ● cyan      ● blue              │
-                      │  ● indigo    ◉ purple    ● magenta   ● pink      ● gray              │
-                      │                                                                      │
-                      │  New chat                                                            │
-                      │  Delete project…                                                     │
-                      │  Close                                                               │
-                      │                                                                      │
-                      │Arrows or Tab to navigate · Enter to select · Esc to close            │
+                      │              Rename project    Delete project    Close               │
                       │                                                                      │
                       ╰──────────────────────────────────────────────────────────────────────╯
+                                                                  │
+                                                                  │
+                                                                  │
                                                                   │
 ╭────────────────────────────────────────────────────────────────╮│
 │> Type a message                                                ││

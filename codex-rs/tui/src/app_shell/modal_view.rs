@@ -40,6 +40,19 @@ pub(super) fn render_modal(screen: Rect, title: &str, lines: Vec<Line<'static>>,
         .map(|segment| segment.content.clone())
         .collect::<Vec<_>>();
 
+    render_modal_frame(screen, panel, buf);
+    Paragraph::new(Line::from(vec![
+        "◆ ".fg(palette::purple()),
+        title.to_uppercase().fg(palette::text()).bold(),
+    ]))
+    .style(pane_style(palette::elevated()))
+    .render(title_rect(content), buf);
+    Paragraph::new(lines)
+        .style(pane_style(palette::elevated()))
+        .render(body, buf);
+}
+
+pub(super) fn render_modal_frame(screen: Rect, panel: Rect, buf: &mut Buffer) {
     buf.set_style(
         screen,
         Style::new().fg(palette::muted()).bg(palette::dark()),
@@ -52,15 +65,6 @@ pub(super) fn render_modal(screen: Rect, title: &str, lines: Vec<Line<'static>>,
         .border_style(Style::new().fg(palette::focus()))
         .style(pane_style(palette::elevated()))
         .render(panel, buf);
-    Paragraph::new(Line::from(vec![
-        "◆ ".fg(palette::purple()),
-        title.to_uppercase().fg(palette::text()).bold(),
-    ]))
-    .style(pane_style(palette::elevated()))
-    .render(title_rect(content), buf);
-    Paragraph::new(lines)
-        .style(pane_style(palette::elevated()))
-        .render(body, buf);
 }
 
 pub(super) fn modal_hit(

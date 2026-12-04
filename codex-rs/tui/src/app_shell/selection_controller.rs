@@ -136,9 +136,27 @@ impl ShellState {
         self.set_pointer_position(position);
         self.text_selection.drag = None;
         if self.projects.settings.is_some() {
-            return self
-                .handle_mouse_click(area, position, config, app_server)
-                .await;
+            self.clear_transcript_text_selection();
+            self.handle_mouse_click(area, position, config, app_server)
+                .await?;
+            if let Some(field) = self.directory_field(area) {
+                let editor = self.focused_editor_mut();
+                let display = editor.display();
+                if let Some(hit) = composer_render::editor_text_hit(
+                    field,
+                    display.text(),
+                    display.cursor(),
+                    position,
+                ) {
+                    editor.set_cursor_from_display_range(hit.caret_range());
+                    self.text_selection.drag = Some(TextSelectionDrag::Message {
+                        anchor: hit.grapheme_range(),
+                        origin: position,
+                        moved: false,
+                    });
+                }
+            }
+            return Ok(());
         }
         if self.begin_dashboard_resize(area, position) {
             self.clear_text_selections();
@@ -327,11 +345,7 @@ impl ShellState {
                     origin,
                     moved,
                 });
-                let view = ShellView { shell: self };
-                let body = view.question_popup(area).map_or_else(
-                    || super::composer_layout::composer_body(view.input_area(area)),
-                    |popup| popup.editor,
-                );
+                let body = self.focused_editor_body(area);
                 let display = self.focused_editor().display();
                 let Some(focus) = composer_render::editor_text_hit_clamped(
                     body,

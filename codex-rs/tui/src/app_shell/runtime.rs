@@ -380,6 +380,7 @@ pub(crate) async fn run(
                             while let Some(request) = shell.take_vim_input_request() {
                                 let originating_thread_id = request.thread_id();
                                 let question = request.question.clone();
+                                let directory = request.directory;
                                 let replaced_draft = request.replaced_draft().map(str::to_string);
                                 draw_shell(tui, &shell)?;
                                 shell.pets.clear()?;
@@ -403,6 +404,10 @@ pub(crate) async fn run(
                                         );
                                     }
                                 };
+                                if directory {
+                                    shell.complete_directory_editor(result, &app_server).await;
+                                    continue;
+                                }
                                 if let Some((source, position)) = question {
                                     shell.complete_question_editor(originating_thread_id, source, position, result, &mut app_server).await?;
                                     continue;
@@ -524,7 +529,11 @@ pub(crate) async fn run(
                             if !accepts_interaction {
                                 continue;
                             }
-                            shell.insert_pasted_text(&text);
+                            if shell.projects.settings.as_ref().is_some_and(|s| s.editor().is_some()) {
+                                shell.paste_directory(&text, &app_server).await;
+                            } else {
+                                shell.insert_pasted_text(&text);
+                            }
                             tui.frame_requester().schedule_frame();
                         }
                         TuiEvent::Resize => {
