@@ -219,3 +219,46 @@ fn a_prompt_that_starts_with_markup_is_still_a_prompt() {
         }]]
     );
 }
+
+#[test]
+fn a_typed_prompt_is_kept_when_generated_blocks_surround_it() {
+    let records = [
+        json!({"type": "user", "uuid": "u1", "message": {"content": [
+            {"type": "text", "text": "<ide_opened_file>The user opened a.rs</ide_opened_file>"},
+            {"type": "text", "text": "fix the bug"},
+            {"type": "text", "text": "<system-reminder>be brief</system-reminder>"},
+            {"type": "text", "text": "and add a test"}]}}),
+        json!({"type": "user", "uuid": "u2", "message": {"content": "<bash-input>ls</bash-input>"}}),
+        json!({"type": "user", "uuid": "u3",
+               "message": {"content": "<bash-stdout>a.rs</bash-stdout><bash-stderr></bash-stderr>"}}),
+        json!({"type": "user", "uuid": "u4", "message": {"content": [
+            {"type": "text", "text": "<ide_selection>fn main() {}</ide_selection>"},
+            {"type": "text", "text": "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>a.rs</command-args>"}]}}),
+        json!({"type": "user", "uuid": "u5",
+               "message": {"content": "What does <command-name>x</command-name> mean in a transcript?"}}),
+    ];
+    let history = session_history(&records);
+
+    let prompts: Vec<_> = history.turns.iter().map(payloads).collect();
+    let prompt = |id: &str, text: &str| {
+        vec![ThreadItemPayload::UserMessage {
+            id: id.to_string(),
+            client_id: None,
+            content: vec![UserInput::Text {
+                text: text.to_string(),
+                text_elements: Vec::new(),
+            }],
+        }]
+    };
+    assert_eq!(
+        prompts,
+        vec![
+            prompt("u1", "fix the bug\nand add a test"),
+            prompt("u4", "/review a.rs"),
+            prompt(
+                "u5",
+                "What does <command-name>x</command-name> mean in a transcript?"
+            ),
+        ]
+    );
+}

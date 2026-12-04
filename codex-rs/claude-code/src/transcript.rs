@@ -25,20 +25,28 @@ const PROMPT_TITLE_CHARS: usize = 200;
 
 /// Recognized Claude Code wrappers. Custom HTML elements also contain hyphens.
 const GENERATED_TAGS: &[&str] = &[
+    "bash-input",
+    "bash-stderr",
+    "bash-stdout",
     "channel",
     "command-args",
     "command-message",
     "command-name",
+    "cross-session-message",
+    "fork-boilerplate",
     "ide_opened_file",
     "ide_selection",
     "local-command-caveat",
     "local-command-stderr",
     "local-command-stdout",
+    "new-diagnostics",
     "system-reminder",
     "task-notification",
     "teammate-message",
     "tick",
     "ultraplan",
+    "user-memory-input",
+    "user-prompt-submit-hook",
 ];
 
 /// How Claude Code records that the user stopped a turn.
@@ -108,10 +116,12 @@ pub(crate) fn read_lines(
 }
 
 /// Whether user-role text was written by Claude Code rather than typed: it
-/// starts with one of the tags Claude Code wraps around slash commands, local
-/// command output, reminders, and notifications.
+/// starts with one of the tags Claude Code wraps around slash commands, shell
+/// and local command output, IDE context, reminders, and notifications.
 ///
-/// Other text that starts with `<`, such as pasted markup, is a prompt.
+/// Other text that starts with `<`, such as pasted markup, is a prompt. A
+/// message can hold several text blocks, so check each block on its own: a
+/// typed prompt often follows a generated block.
 pub fn is_generated_prompt(text: &str) -> bool {
     let Some(rest) = text.trim_start().strip_prefix('<') else {
         return false;
@@ -167,7 +177,7 @@ impl Record<'_> {
     /// the text Claude Code generates itself.
     pub(crate) fn typed_prompt(&self) -> Option<String> {
         let text = self.message.as_ref()?.content.0.as_deref()?;
-        if is_generated_prompt(text) || is_interrupt_marker(text) {
+        if is_interrupt_marker(text) {
             return None;
         }
         let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
@@ -178,61 +188,69 @@ impl Record<'_> {
 #[derive(Deserialize)]
 struct Message {
     #[serde(default)]
-    content: FirstText,
+    content: TypedText,
 }
 
-/// The text of a message: the string itself, or its first text block.
+/// The text of a message that Claude Code did not generate: the string
+/// itself, or the first such text block. Blocks are judged one by one because
+/// a typed prompt can follow generated ones, such as the file an IDE has open.
 #[derive(Default)]
-struct FirstText(Option<String>);
+struct TypedText(Option<String>);
 
-impl<'de> Deserialize<'de> for FirstText {
+impl TypedText {
+    fn of(text: &str) -> Option<String> {
+        (!text.trim().is_empty() && !is_generated_prompt(text)).then(|| text.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for TypedText {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         struct Block<'a> {
             #[serde(rename = "type", borrow, default)]
             kind: Cow<'a, str>,
-            #[serde(default)]
-            text: Option<String>,
+            #[serde(borrow, default)]
+            text: Option<Cow<'a, str>>,
         }
 
-        struct FirstTextVisitor;
+        struct TypedTextVisitor;
 
-        impl<'de> Visitor<'de> for FirstTextVisitor {
-            type Value = FirstText;
+        impl<'de> Visitor<'de> for TypedTextVisitor {
+            type Value = TypedText;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("message content")
             }
 
-            fn visit_str<E>(self, text: &str) -> Result<FirstText, E> {
-                Ok(FirstText(Some(text.to_string())))
+            fn visit_str<E>(self, text: &str) -> Result<TypedText, E> {
+                Ok(TypedText(TypedText::of(text)))
             }
 
-            fn visit_seq<A: SeqAccess<'de>>(self, mut blocks: A) -> Result<FirstText, A::Error> {
-                let mut first = None;
-                while first.is_none() {
+            fn visit_seq<A: SeqAccess<'de>>(self, mut blocks: A) -> Result<TypedText, A::Error> {
+                let mut typed = None;
+                while typed.is_none() {
                     let Some(block) = blocks.next_element::<Block<'de>>()? else {
-                        return Ok(FirstText(None));
+                        return Ok(TypedText(None));
                     };
                     if block.kind == "text" {
-                        first = block.text;
+                        typed = block.text.as_deref().and_then(TypedText::of);
                     }
                 }
                 while blocks.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(FirstText(first))
+                Ok(TypedText(typed))
             }
 
-            fn visit_unit<E>(self) -> Result<FirstText, E> {
-                Ok(FirstText(None))
+            fn visit_unit<E>(self) -> Result<TypedText, E> {
+                Ok(TypedText(None))
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<FirstText, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<TypedText, A::Error> {
                 while fields.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(FirstText(None))
+                Ok(TypedText(None))
             }
         }
 
-        deserializer.deserialize_any(FirstTextVisitor)
+        deserializer.deserialize_any(TypedTextVisitor)
     }
 }
 

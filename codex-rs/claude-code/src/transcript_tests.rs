@@ -12,6 +12,14 @@ fn only_claude_code_wrappers_count_as_generated_text() {
         "<ide_opened_file>The user opened a.rs</ide_opened_file>",
         "<tick>",
         "<channel source=\"chat\">hello</channel>",
+        "<bash-input>ls</bash-input>",
+        "<bash-stdout>a.rs</bash-stdout><bash-stderr></bash-stderr>",
+        "<bash-stderr>no such file</bash-stderr>",
+        "<user-memory-input>prefer tabs</user-memory-input>",
+        "<user-prompt-submit-hook>checked</user-prompt-submit-hook>",
+        "<new-diagnostics>a.rs: unused import</new-diagnostics>",
+        "<fork-boilerplate>continue from the copy</fork-boilerplate>",
+        "<cross-session-message from=\"other\">done</cross-session-message>",
     ];
     let typed = [
         "<html> Please explain this page",
@@ -29,7 +37,47 @@ fn only_claude_code_wrappers_count_as_generated_text() {
             generated.map(is_generated_prompt),
             typed.map(is_generated_prompt)
         ),
-        ([true; 7], [false; 8])
+        ([true; 15], [false; 8])
+    );
+}
+
+fn typed_prompt(record: serde_json::Value) -> Option<String> {
+    let line = record.to_string();
+    serde_json::from_str::<Record<'_>>(&line)
+        .expect("record")
+        .typed_prompt()
+}
+
+#[test]
+fn a_typed_prompt_is_found_after_generated_blocks() {
+    let prompts = [
+        json!({"type": "user", "message": {"content": [
+            {"type": "text", "text": "<ide_opened_file>The user opened a.rs</ide_opened_file>"},
+            {"type": "text", "text": "<ide_selection>fn main() {}</ide_selection>"},
+            {"type": "text", "text": "\n fix the bug\nand add a test"}]}}),
+        json!({"type": "user", "message": {"content": [
+            {"type": "image", "source": {"type": "base64", "data": "AAAA"}},
+            {"type": "text", "text": "  "},
+            {"type": "text", "text": "describe this"}]}}),
+        json!({"type": "user", "message": {"content": [
+            {"type": "text", "text": "<system-reminder>context</system-reminder>"},
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"}]}}),
+        json!({"type": "user", "message": {"content": "<bash-input>ls</bash-input>"}}),
+        json!({"type": "user", "message": {"content": [
+            {"type": "text", "text": "[Request interrupted by user]"}]}}),
+        json!({"type": "user", "message": {"content": "<html> explain this page"}}),
+    ];
+
+    assert_eq!(
+        prompts.map(typed_prompt),
+        [
+            Some("fix the bug".to_string()),
+            Some("describe this".to_string()),
+            None,
+            None,
+            None,
+            Some("<html> explain this page".to_string()),
+        ]
     );
 }
 
