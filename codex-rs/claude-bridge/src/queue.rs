@@ -129,7 +129,8 @@ impl ClaudeHost {
 
     /// Changes the settings later turns run with, applying them at once when
     /// the session's process is running. New sessions start with them too,
-    /// once Claude Code accepts them.
+    /// once Claude Code accepts them, and the session remembers its
+    /// permission mode for the next time it is opened.
     ///
     /// # Errors
     ///
@@ -154,7 +155,6 @@ impl ClaudeHost {
                 return Err(error.into());
             }
         }
-        let defaults = crate::host::merge_settings(self.default_settings(), settings);
-        self.save_defaults(defaults)
+        self.save_settings(thread_id, settings)
     }
 }

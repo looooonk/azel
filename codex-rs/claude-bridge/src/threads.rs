@@ -1,8 +1,13 @@
 //! Presents stored Claude Code sessions as Codex threads, and keeps the
-//! display data Azel adds to them (archive state and defaults) in Azel's own
-//! store, never in `~/.claude`.
+//! display data Azel adds to them (archive state, defaults, and what the user
+//! chose for each session) in Azel's own store, never in `~/.claude`.
+//!
+//! Every Azel window shares the store file. Reads take the latest file, and
+//! edits apply one change to the latest file under a lock, so windows never
+//! overwrite each other with what they loaded at startup.
 
 use azel_claude_code::StoredSession;
+use azel_claude_code::protocol::PermissionMode;
 use codex_app_server_protocol::GitInfo;
 use codex_app_server_protocol::SessionSource;
 use codex_app_server_protocol::Thread;
@@ -33,27 +38,56 @@ pub(crate) struct LocalStore {
     /// Settings new sessions start with: the last ones the user chose.
     #[serde(default)]
     defaults: crate::ThreadSettings,
+    /// What the user chose for individual sessions, by session ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sessions: BTreeMap<String, SessionChoices>,
     #[serde(skip)]
     path: Option<PathBuf>,
+}
+
+/// What Azel remembers about one session, so reopening it does not fall back
+/// to choices made in other sessions.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SessionChoices {
+    /// The permission mode the user last chose in this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) permission_mode: Option<PermissionMode>,
+    /// Directories besides the working directory that the session may use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) additional_dirs: Vec<PathBuf>,
 }
 
 impl LocalStore {
     /// Loads the store, starting empty when it does not exist yet.
     pub(crate) fn load(path: PathBuf) -> Self {
-        let mut store = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                tracing::warn!("ignoring unreadable Claude session store: {error}");
-                Self::default()
-            }),
-            Err(error) => {
-                if error.kind() != io::ErrorKind::NotFound {
-                    tracing::warn!("could not read the Claude session store: {error}");
-                }
-                Self::default()
-            }
+        let mut store = Self {
+            path: Some(path),
+            ..Self::default()
         };
-        store.path = Some(path);
+        store.refresh();
         store
+    }
+
+    /// Takes the latest store file, which another Azel window may have
+    /// edited. A file that cannot be read leaves the store as it was.
+    pub(crate) fn refresh(&mut self) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        let latest = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice::<Self>(&bytes).map_err(io::Error::from),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error),
+        };
+        match latest {
+            Ok(latest) => {
+                *self = Self {
+                    path: Some(path),
+                    ..latest
+                }
+            }
+            Err(error) => tracing::warn!("could not read the Claude session store: {error}"),
+        }
     }
 
     pub(crate) fn is_archived(&self, id: &str) -> bool {
@@ -64,13 +98,42 @@ impl LocalStore {
         &self.defaults
     }
 
-    /// Records the settings new sessions start with.
+    /// What the user chose for a session; nothing for one Azel never changed.
+    pub(crate) fn session(&self, id: &str) -> SessionChoices {
+        self.sessions.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Applies the settings the user just changed to the ones new sessions
+    /// start with, leaving the other settings as the latest store has them.
     ///
     /// # Errors
     ///
     /// Fails when the store cannot be written.
-    pub(crate) fn set_defaults(&mut self, defaults: crate::ThreadSettings) -> io::Result<()> {
-        self.edit(|store| store.defaults = defaults)
+    pub(crate) fn merge_defaults(&mut self, update: crate::ThreadSettings) -> io::Result<()> {
+        self.edit(|store| {
+            store.defaults = crate::host::merge_settings(store.defaults.clone(), update);
+        })
+    }
+
+    /// Changes what a session remembers, forgetting it once nothing is left.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store cannot be written.
+    pub(crate) fn update_session(
+        &mut self,
+        id: &str,
+        update: impl FnOnce(&mut SessionChoices),
+    ) -> io::Result<()> {
+        self.edit(|store| {
+            let mut choices = store.session(id);
+            update(&mut choices);
+            if choices == SessionChoices::default() {
+                store.sessions.remove(id);
+            } else {
+                store.sessions.insert(id.to_owned(), choices);
+            }
+        })
     }
 
     pub(crate) fn set_archived(&mut self, id: &str, archived: bool) -> io::Result<()> {
@@ -87,11 +150,13 @@ impl LocalStore {
         self.edit(|store| {
             store.archived.remove(id);
             store.projects.remove(id);
+            store.sessions.remove(id);
         })
     }
 
-    // Read under the writer lock so an archive/default edit cannot replace a newer
-    // legacy project mapping with an old in-memory copy. Fail closed on malformed data.
+    // Read under the writer lock so an edit changes the latest file rather than
+    // replacing it with an old in-memory copy. A damaged file is set aside, not
+    // overwritten, and editing continues from what this window last read.
     fn edit(&mut self, update: impl FnOnce(&mut Self)) -> io::Result<()> {
         let Some(path) = self.path.clone() else {
             update(self);
@@ -107,7 +172,21 @@ impl LocalStore {
             .open(path.with_extension("json.lock"))?;
         lock.lock()?;
         let mut latest: Self = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(latest) => latest,
+                Err(error) => {
+                    let damaged = path.with_extension(format!(
+                        "json.damaged-{}",
+                        chrono::Utc::now().timestamp_millis()
+                    ));
+                    std::fs::rename(&path, &damaged)?;
+                    tracing::warn!(
+                        "the Claude session store was damaged ({error}); kept it as {}",
+                        damaged.display()
+                    );
+                    self.clone()
+                }
+            },
             Err(err) if err.kind() == io::ErrorKind::NotFound => Self::default(),
             Err(err) => return Err(err),
         };

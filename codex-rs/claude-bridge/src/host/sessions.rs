@@ -32,7 +32,12 @@ impl ClaudeHost {
         let stored = tokio::task::spawn_blocking(move || host.stored_sessions())
             .await
             .map_err(|error| std::io::Error::other(error.to_string()))??;
-        let store = lock(&self.inner.store).clone();
+        let store = {
+            // Another window may have archived or restored sessions.
+            let mut store = lock(&self.inner.store);
+            store.refresh();
+            store.clone()
+        };
         let sessions = lock(&self.inner.sessions).clone();
         let mut threads: Vec<Thread> = stored
             .iter()
@@ -113,6 +118,11 @@ impl ClaudeHost {
 
     /// Opens a stored session and reads its history.
     ///
+    /// The session continues with the model it last used and the permission
+    /// mode the user last chose in it; `settings` supplies the rest. Its
+    /// permission mode is ignored, because a mode chosen in another session
+    /// must not carry over into this one.
+    ///
     /// # Errors
     ///
     /// Fails when the session does not exist or cannot be read.
@@ -136,6 +146,7 @@ impl ClaudeHost {
                 .map(|model| self.catalog_value(model));
             let settings = ThreadSettings {
                 model: model.or(settings.model),
+                permission_mode: lock(&self.inner.store).session(thread_id).permission_mode,
                 ..settings
             };
             self.register(LiveSession::new(
@@ -171,6 +182,10 @@ impl ClaudeHost {
 
     /// Copies a session up to, but not including, one of its turns.
     ///
+    /// The copy starts in its source's permission mode: the current one when
+    /// the source is open, otherwise the one the user last chose in it. The
+    /// permission mode in `settings` is ignored.
+    ///
     /// # Errors
     ///
     /// Fails when the session or turn does not exist or cannot be read.
@@ -201,6 +216,18 @@ impl ClaudeHost {
         };
         let id = uuid::Uuid::new_v4().to_string();
         let cwd = AbsolutePathBuf::from_absolute_path_checked(parent.thread.cwd.as_path())?;
+        let permission_mode = match self.thread_settings(thread_id) {
+            Some(open) => open.permission_mode,
+            None => lock(&self.inner.store).session(thread_id).permission_mode,
+        };
+        if let Some(mode) = permission_mode.clone() {
+            lock(&self.inner.store)
+                .update_session(&id, |choices| choices.permission_mode = Some(mode))?;
+        }
+        let settings = ThreadSettings {
+            permission_mode,
+            ..settings
+        };
         // Forking before the first turn copies nothing: it is a new session.
         let origin = match (before_turn_id, &at) {
             (Some(_), None) => Origin::New,

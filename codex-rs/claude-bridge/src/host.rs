@@ -252,13 +252,27 @@ impl ClaudeHost {
             .map_or_else(|| model.to_string(), |info| info.value.clone())
     }
 
-    /// The settings new sessions start with: the last ones the user chose.
+    /// The settings new sessions start with: the last ones the user chose,
+    /// in this window or another.
     pub fn default_settings(&self) -> ThreadSettings {
-        lock(&self.inner.store).defaults().clone()
+        let mut store = lock(&self.inner.store);
+        store.refresh();
+        store.defaults().clone()
     }
 
-    pub(crate) fn save_defaults(&self, defaults: ThreadSettings) -> Result<(), BridgeError> {
-        lock(&self.inner.store).set_defaults(defaults)?;
+    /// Saves a settings change in Azel's store: new sessions start with every
+    /// changed setting, and an open session remembers its permission mode.
+    pub(crate) fn save_settings(
+        &self,
+        thread_id: &str,
+        settings: ThreadSettings,
+    ) -> Result<(), BridgeError> {
+        let open = lock(&self.inner.sessions).contains_key(thread_id);
+        let mut store = lock(&self.inner.store);
+        if let Some(mode) = settings.permission_mode.clone().filter(|_| open) {
+            store.update_session(thread_id, |choices| choices.permission_mode = Some(mode))?;
+        }
+        store.merge_defaults(settings)?;
         Ok(())
     }
 
