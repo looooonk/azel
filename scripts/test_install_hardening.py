@@ -102,6 +102,8 @@ class InstallerTestCase(unittest.TestCase):
             if name == "bin/codex":
                 contents = CODEX.format(version=version)
             self.write_executable(package / name, contents)
+        (package / "licenses").mkdir()
+        (package / "licenses/NOTICE").write_text("fixture notice\n")
         manifest = {
             "name": "azel",
             "target": target or self.target,
@@ -392,18 +394,23 @@ class RepairTest(InstallerTestCase):
             self.assertTrue(os.access(release / name, os.X_OK), name)
 
     def test_reinstall_replaces_a_corrupted_file(self) -> None:
-        release = self.reinstall_after(
-            lambda release: (release / "bin/codex-code-mode-host").write_text("")
-        )
+        def damage(release: Path) -> None:
+            (release / "bin/codex-code-mode-host").write_text("")
+            (release / "licenses/NOTICE").write_text("")
+
+        release = self.reinstall_after(damage)
 
         self.assertEqual(
             (release / "bin/codex-code-mode-host").read_text(), "#!/bin/sh\nexit 0\n"
         )
+        self.assertEqual((release / "licenses/NOTICE").read_text(), "fixture notice\n")
 
     def test_reinstall_leaves_a_healthy_release_in_place(self) -> None:
         self.install_ok(LATEST)
         binary = self.release(LATEST) / "bin/codex"
         installed = binary.stat().st_ino
+        # A file the archive never contained does not make the release damaged.
+        (self.release(LATEST) / ".DS_Store").write_text("")
 
         self.install_ok(LATEST)
 

@@ -401,14 +401,16 @@ missing_package_file() {
         fi
     done
 }
-# An installed release is reused only while its required files are those of the
+# An installed release is reused only while it still holds every file of the
 # verified archive. Leaving such a release alone keeps a running daemon's
 # executable identity; anything else is replaced below rather than patched.
 release_matches_stage() {
     [ -z "$(missing_package_file "$release_dir")" ] || return 1
-    for file in codex-package.json $package_executables; do
-        cmp -s "$stage/$file" "$release_dir/$file" || return 1
-    done
+    (cd "$stage" && find . -type f) | (
+        while IFS= read -r file; do
+            cmp -s "$stage/$file" "$release_dir/$file" || exit 1
+        done
+    )
 }
 # Stages and displaced releases exist only while their installer holds the
 # lock, so any that remain were abandoned by an interrupted install.
@@ -513,6 +515,7 @@ release_is_prunable() {
 # binary, so a release with running processes is kept until a later install.
 # A release whose state cannot be determined counts as busy.
 release_is_busy() {
+    release_path=$(CDPATH= cd -P -- "$1" && pwd -P) || return 0
     set -- "$1"/bin/* "$1"/codex-path/* "$1"/codex-resources/*
     if [ -d /proc/self ]; then
         for exe in /proc/[0-9]*/exe; do
@@ -520,7 +523,10 @@ release_is_busy() {
                 [ ! "$exe" -ef "$file" ] || return 0
             done
         done
-        return 1
+        # Under binary translation /proc/PID/exe names the translator. The
+        # guest executable still has its own file-backed memory mapping.
+        grep -Fq -- " $release_path/" /proc/[0-9]*/maps 2>/dev/null
+        return $?
     fi
     command -v lsof >/dev/null 2>&1 || return 0
     # lsof reports failure when any one of the files is unused, so read its
