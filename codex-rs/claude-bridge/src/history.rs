@@ -12,8 +12,6 @@ use crate::items::Progress;
 use crate::items::ToolCall;
 use crate::items::ToolOutcome;
 use crate::items::tool_item;
-use chain::Links;
-use chain::Side;
 use codex_app_server_protocol::CollabAgentToolCallStatus;
 use codex_app_server_protocol::SubAgentActivityKind;
 use codex_app_server_protocol::ThreadItem;
@@ -30,9 +28,11 @@ use std::collections::HashMap;
 mod agents;
 mod chain;
 mod prompt;
+mod reader;
 
 pub(crate) use agents::AgentThreads;
 pub(crate) use agents::StoredAgent;
+pub(crate) use reader::HistoryReader;
 
 /// Which transcript is being read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,101 +60,9 @@ pub(crate) struct History {
     pub(crate) turns: Vec<Turn>,
     pub(crate) agents: Vec<StoredAgent>,
     pub(crate) model: Option<String>,
-}
-
-/// Converts transcript records into turns, oldest first.
-///
-/// Each prompt the user typed starts a turn. Metadata and tool results that
-/// belong to earlier calls fold into the turn they extend. Records on a
-/// branch the user rewound past or retried are left out.
-pub(crate) fn turns_from_transcript(
-    records: &[Value],
-    cwd: &AbsolutePathBuf,
-    transcript: Transcript,
-    tail: Tail<'_>,
-) -> History {
-    let mut reader = HistoryReader::new(transcript, cwd.clone());
-    // A new reader has no earlier turns for these records to change.
-    reader.take(records);
-    reader.history(tail)
-}
-
-/// Builds a transcript's turns as Claude Code appends to it, so a transcript
-/// that grew is not read again from its start.
-#[derive(Debug, Clone)]
-pub(crate) struct HistoryReader {
-    links: Links,
-    /// Whether each record that turns are built from belonged to the
-    /// conversation when it was read, by its row in `links`.
-    shown: Vec<(usize, bool)>,
-    builder: HistoryBuilder,
-}
-
-impl HistoryReader {
-    pub(crate) fn new(transcript: Transcript, cwd: AbsolutePathBuf) -> Self {
-        let (side, agents) = match transcript {
-            Transcript::Session(agents) => (Side::Session, Some(agents)),
-            Transcript::Subagent => (Side::Subagent, None),
-        };
-        Self {
-            links: Links::new(side),
-            shown: Vec::new(),
-            builder: HistoryBuilder {
-                cwd,
-                agents,
-                turns: Vec::new(),
-                pending: HashMap::new(),
-                found: Vec::new(),
-                spawned: 0,
-                model: None,
-            },
-        }
-    }
-
-    /// Takes the records appended to the transcript since the last call, in
-    /// order.
-    ///
-    /// Returns `None` when they change which earlier records belong to the
-    /// conversation, as after the user rewinds. The turns built so far no
-    /// longer stand then, and the whole transcript must be read into a new
-    /// reader.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the parsed-history cache is its caller")
-    )]
-    pub(crate) fn extend(mut self, records: &[Value]) -> Option<Self> {
-        self.take(records).then_some(self)
-    }
-
-    /// The turns of the records read so far.
-    pub(crate) fn history(&self, tail: Tail<'_>) -> History {
-        self.builder.history(tail)
-    }
-
-    /// Reads `records` and reports whether the turns built before still stand.
-    fn take(&mut self, records: &[Value]) -> bool {
-        let rows: Vec<Option<usize>> = records
-            .iter()
-            .map(|record| self.links.push(record))
-            .collect();
-        let kept = self.links.kept();
-        if self.shown.iter().any(|(row, shown)| kept[*row] != *shown) {
-            return false;
-        }
-        for (record, row) in records.iter().zip(rows) {
-            let Some(content) = Content::of(record) else {
-                continue;
-            };
-            let keep = row.is_none_or(|row| kept[row]);
-            if let Some(row) = row {
-                self.shown.push((row, keep));
-            }
-            if keep {
-                self.builder.record(content, record);
-            }
-        }
-        true
-    }
+    /// For each turn, the UUID of the last reply before its prompt, which is
+    /// where a copy of the session that leaves the turn out ends.
+    pub(crate) replies_before: Vec<Option<String>>,
 }
 
 /// The records turns are built from.
@@ -191,6 +99,10 @@ struct HistoryBuilder {
     spawned: usize,
     /// The last real assistant model on the selected branch.
     model: Option<String>,
+    /// The UUID of the last reply read.
+    last_reply: Option<String>,
+    /// The reply that was the last one when each turn started.
+    replies_before: Vec<Option<String>>,
 }
 
 /// A tool call without a result yet, and where its item is.
@@ -202,11 +114,26 @@ struct PendingCall {
 }
 
 impl HistoryBuilder {
-    fn record(&mut self, content: Content, record: &Value) {
+    fn new(cwd: AbsolutePathBuf, agents: Option<AgentThreads>) -> Self {
+        Self {
+            cwd,
+            agents,
+            turns: Vec::new(),
+            pending: HashMap::new(),
+            found: Vec::new(),
+            spawned: 0,
+            model: None,
+            last_reply: None,
+            replies_before: Vec::new(),
+        }
+    }
+
+    /// Adds a record to the turns. Returns whether it is part of them.
+    fn record(&mut self, content: Content, record: &Value) -> bool {
         // A session's sidechain records belong to its subagents' transcripts.
         if self.agents.is_some() && record.get("isSidechain").and_then(Value::as_bool) == Some(true)
         {
-            return;
+            return false;
         }
         let timestamp = record
             .get("timestamp")
@@ -215,12 +142,19 @@ impl HistoryBuilder {
             .map(|stamp| stamp.timestamp_millis());
         match content {
             Content::User => self.user(record, timestamp),
-            Content::Assistant => self.assistant(record, timestamp),
+            Content::Assistant => {
+                self.assistant(record, timestamp);
+                // Noted last: a reply that opens a turn does not come before it.
+                if let Some(uuid) = record.get("uuid").and_then(Value::as_str) {
+                    self.last_reply = Some(uuid.to_string());
+                }
+            }
             Content::Compaction => {
                 let id = record_id(record);
                 self.push(ThreadItemPayload::ContextCompaction { id }, timestamp);
             }
         }
+        true
     }
 
     fn user(&mut self, record: &Value, timestamp: Option<i64>) {
@@ -429,6 +363,7 @@ impl HistoryBuilder {
     }
 
     fn start_turn(&mut self, id: String, timestamp: Option<i64>) {
+        self.replies_before.push(self.last_reply.clone());
         self.turns.push(Turn {
             id,
             root_turn_id: None,
@@ -516,6 +451,7 @@ impl HistoryBuilder {
             turns,
             model: self.model.clone(),
             agents: self.found.clone(),
+            replies_before: self.replies_before.clone(),
         }
     }
 }

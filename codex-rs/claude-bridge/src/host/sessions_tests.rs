@@ -1,6 +1,3 @@
-use super::*;
-use pretty_assertions::assert_eq;
-
 #[cfg(unix)]
 mod with_claude {
     use super::super::super::test_support::FakeClaude;
@@ -182,6 +179,102 @@ mod with_claude {
     }
 
     #[tokio::test]
+    async fn a_fork_before_a_turn_ends_at_the_reply_the_user_kept() {
+        let mut claude = FakeClaude::new();
+        let record = |kind: &str, uuid: &str, parent: Option<&str>, content: serde_json::Value| {
+            serde_json::json!({
+                "type": kind, "uuid": uuid, "parentUuid": parent, "sessionId": STORED,
+                "cwd": claude.cwd().as_path(), "timestamp": "2026-12-01T10:00:00Z",
+                "message": {"content": content},
+            })
+        };
+        let said = |text: &str| serde_json::json!([{"type": "text", "text": text}]);
+        // The user went back to the first reply and asked something else, so
+        // the reply written last before that prompt is not on its branch.
+        let records = [
+            record("user", "prompt-1", None, "Remember APPLE".into()),
+            record("assistant", "reply-1", Some("prompt-1"), said("OK")),
+            record(
+                "user",
+                "prompt-2",
+                Some("reply-1"),
+                "Remember BANANA".into(),
+            ),
+            record("assistant", "reply-2", Some("prompt-2"), said("OK")),
+            record(
+                "user",
+                "prompt-3",
+                Some("reply-1"),
+                "Remember CHERRY".into(),
+            ),
+            record("assistant", "reply-3", Some("prompt-3"), said("OK")),
+        ];
+        let lines: String = records.iter().map(|record| format!("{record}\n")).collect();
+        std::fs::write(claude.transcript(STORED), lines).expect("write transcript");
+
+        let mut launches = Vec::new();
+        for turn in ["prompt-3", "prompt-1"] {
+            let fork = claude
+                .host
+                .fork_thread_before(STORED, Some(turn), ThreadSettings::default(), claude.cwd())
+                .await
+                .expect("fork");
+            claude
+                .host
+                .start_turn(
+                    &fork.thread.id,
+                    text("go on"),
+                    "client".to_string(),
+                    ThreadSettings::default(),
+                )
+                .await
+                .expect("turn starts");
+            claude.events_until("status Idle").await;
+            let turns: Vec<String> = fork.turns.into_iter().map(|turn| turn.id).collect();
+            let launch = claude.launches();
+            let launch = launch
+                .iter()
+                .find(|launch| launch.contains(&fork.thread.id));
+            let flags: Vec<String> = launch
+                .map(|launch| launch.split(' ').map(str::to_string).collect())
+                .unwrap_or_default();
+            let after = |flag: &str| {
+                let at = flags.iter().position(|word| word == flag)?;
+                flags.get(at + 1).cloned()
+            };
+            launches.push((turns, after("--resume"), after("--resume-session-at")));
+        }
+        let missing = claude
+            .host
+            .fork_thread_before(
+                STORED,
+                Some("prompt-2"),
+                ThreadSettings::default(),
+                claude.cwd(),
+            )
+            .await;
+
+        assert_eq!(
+            launches,
+            vec![
+                (
+                    vec!["prompt-1".to_string()],
+                    Some(STORED.to_string()),
+                    Some("reply-1".to_string())
+                ),
+                // A copy that leaves out the first turn is a new session.
+                (Vec::new(), None, None),
+            ]
+        );
+        // A turn on a branch the user left is not part of the session.
+        assert!(matches!(
+            missing,
+            Err(crate::BridgeError::UnknownSession(turn)) if turn == "prompt-2"
+        ));
+        claude.host.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn a_fork_works_where_its_source_does() {
         let claude = FakeClaude::new();
         let docs = claude.dir(/*name*/ "docs");
@@ -214,32 +307,4 @@ mod with_claude {
         );
         claude.host.shutdown().await;
     }
-}
-
-#[tokio::test]
-async fn a_fork_before_a_turn_ends_at_the_reply_before_its_prompt() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let transcript = dir.path().join("session.jsonl");
-    let records = [
-        r#"{"type":"user","uuid":"prompt-1","message":{"content":"Remember APPLE"}}"#,
-        r#"{"type":"assistant","uuid":"reply-1","message":{"content":[{"type":"text","text":"OK"}]}}"#,
-        r#"{"type":"assistant","uuid":"side-1","isSidechain":true,"message":{"content":[]}}"#,
-        r#"{"type":"user","uuid":"prompt-2","message":{"content":"Remember BANANA"}}"#,
-        r#"{"type":"assistant","uuid":"reply-2","message":{"content":[{"type":"text","text":"OK"}]}}"#,
-    ];
-    std::fs::write(&transcript, records.join("\n")).expect("write transcript");
-
-    assert_eq!(
-        last_reply_before(&transcript, "prompt-2")
-            .await
-            .expect("found"),
-        Some("reply-1".to_string())
-    );
-    assert_eq!(
-        last_reply_before(&transcript, "prompt-1")
-            .await
-            .expect("found"),
-        None
-    );
-    assert!(last_reply_before(&transcript, "missing").await.is_err());
 }

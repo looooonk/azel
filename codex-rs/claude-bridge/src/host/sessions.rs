@@ -5,15 +5,13 @@ use super::ClaudeHost;
 use super::ClaudeThread;
 use super::live_status;
 use crate::Workspace;
-use crate::history::Tail;
-use crate::history::turns_from_transcript;
+use crate::history::AgentThreads;
 use crate::live::LiveSession;
 use crate::live::Origin;
 use crate::live::ThreadSettings;
 use crate::live::lock;
 use crate::threads;
 use crate::threads::SessionChoices;
-use azel_claude_code::StoredSession;
 use azel_claude_code::protocol::ClaudeRequest;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
@@ -289,7 +287,7 @@ impl ClaudeHost {
         fallback_cwd: AbsolutePathBuf,
         persisted: bool,
     ) -> Result<ClaudeThread, BridgeError> {
-        let parent = self.read_thread(thread_id, fallback_cwd).await?;
+        let (parent, replies_before) = self.read_history(thread_id, fallback_cwd).await?;
         let (turns, at) = match before_turn_id {
             None => (parent.turns, None),
             Some(turn_id) => {
@@ -298,10 +296,8 @@ impl ClaudeHost {
                     .iter()
                     .position(|turn| turn.id == turn_id)
                     .ok_or_else(|| BridgeError::UnknownSession(turn_id.to_string()))?;
-                let at = match &parent.thread.path {
-                    Some(path) => last_reply_before(path, turn_id).await?,
-                    None => None,
-                };
+                // A session Claude Code has not stored has no reply to end at.
+                let at = replies_before.get(index).cloned().flatten();
                 let mut turns = parent.turns;
                 turns.truncate(index);
                 (turns, at)
@@ -359,7 +355,7 @@ impl ClaudeHost {
             .name
             .clone()
             .map(|name| format!("{name} (fork)"));
-        thread.preview = parent.thread.preview.clone();
+        thread.preview = parent.thread.preview;
         Ok(ClaudeThread { thread, turns })
     }
 
@@ -373,18 +369,30 @@ impl ClaudeHost {
         thread_id: &str,
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<ClaudeThread, BridgeError> {
+        let (thread, _) = self.read_history(thread_id, fallback_cwd).await?;
+        Ok(thread)
+    }
+
+    /// Reads a session, and for each turn of a stored one the UUID of the
+    /// last reply before it, which is where a copy without that turn ends.
+    async fn read_history(
+        &self,
+        thread_id: &str,
+        fallback_cwd: AbsolutePathBuf,
+    ) -> Result<(ClaudeThread, Vec<Option<String>>), BridgeError> {
+        let unstored = |thread| Ok((thread, Vec::new()));
         if let Some((record, cwd)) = self.subagent(thread_id) {
-            return Ok(super::agents::subagent_thread(record, cwd));
+            return unstored(super::agents::subagent_thread(record, cwd));
         }
         if let Some(stored) = self.read_stored_agent(thread_id).await {
-            return stored;
+            return unstored(stored?);
         }
         // A finished subagent that is no longer kept in memory is read from
         // its transcript, which reading its session's history locates.
         if let Some(owner) = self.released_subagent_owner(thread_id) {
             Box::pin(self.read_thread(&owner, fallback_cwd.clone())).await?;
             if let Some(stored) = self.read_stored_agent(thread_id).await {
-                return stored;
+                return unstored(stored?);
             }
         }
         let live = lock(&self.inner.sessions).get(thread_id).cloned();
@@ -400,44 +408,39 @@ impl ClaudeHost {
             thread.status = live_status(&live);
             thread.ephemeral = !live.persisted;
             let kept = lock(&live.shared).translator.history().map(<[_]>::to_vec);
-            return Ok(ClaudeThread {
+            return unstored(ClaudeThread {
                 thread,
                 turns: kept.unwrap_or_default(),
             });
         };
-        let (session, records) = tokio::task::spawn_blocking(move || {
-            Ok::<_, std::io::Error>((
-                StoredSession::read(transcript.clone())?,
-                azel_claude_code::read_transcript(&transcript)?,
-            ))
+        let agents = AgentThreads::new(thread_id, self.live_agent_ids(thread_id));
+        let host = self.clone();
+        let session = live.clone();
+        let (mut thread, history) = tokio::task::spawn_blocking(move || {
+            host.inner
+                .histories
+                .session(&transcript, agents, &fallback_cwd, || {
+                    // A turn the session is still running has not ended in
+                    // the transcript.
+                    let state = lock(&session.as_ref()?.shared);
+                    state.translator.running_turn_id().map(str::to_string)
+                })
         })
         .await
         .map_err(|error| std::io::Error::other(error.to_string()))??;
-        let mut thread = threads::stored_thread(&session, &fallback_cwd);
         if let Some(live) = &live {
             thread.status = live_status(live);
         }
-        let agents = crate::history::AgentThreads::new(thread_id, self.live_agent_ids(thread_id));
-        let cwd = AbsolutePathBuf::from_absolute_path_checked(thread.cwd.as_path())?;
-        // A turn the session is still running has not ended in the transcript.
-        let running = live.as_ref().and_then(|live| {
-            let state = lock(&live.shared);
-            state.translator.running_turn_id().map(str::to_string)
-        });
-        let history = turns_from_transcript(
-            &records,
-            &cwd,
-            crate::history::Transcript::Session(agents),
-            running.as_deref().map_or(Tail::Settled, Tail::Running),
-        );
         thread.model = history.model;
         if let Some(path) = &thread.path {
+            let cwd = AbsolutePathBuf::from_absolute_path_checked(thread.cwd.as_path())?;
             self.register_stored_agents(thread_id, path, &cwd, history.agents);
         }
-        Ok(ClaudeThread {
+        let thread = ClaudeThread {
             thread,
             turns: history.turns,
-        })
+        };
+        Ok((thread, history.replies_before))
     }
 
     /// Renames a session through Claude Code.
@@ -497,35 +500,6 @@ impl ClaudeHost {
 
 fn paths(dirs: &[AbsolutePathBuf]) -> Vec<PathBuf> {
     dirs.iter().map(AbsolutePathBuf::to_path_buf).collect()
-}
-
-/// The UUID of the last assistant record before the user prompt that started
-/// `turn_id`, which is where a copy that drops that turn must end.
-async fn last_reply_before(
-    transcript: &std::path::Path,
-    turn_id: &str,
-) -> Result<Option<String>, BridgeError> {
-    let transcript = transcript.to_path_buf();
-    let records =
-        tokio::task::spawn_blocking(move || azel_claude_code::read_transcript(&transcript))
-            .await
-            .map_err(|error| std::io::Error::other(error.to_string()))??;
-    let mut last = None;
-    for record in &records {
-        let uuid = record.get("uuid").and_then(serde_json::Value::as_str);
-        if uuid == Some(turn_id) {
-            return Ok(last);
-        }
-        let sidechain = record
-            .get("isSidechain")
-            .and_then(serde_json::Value::as_bool)
-            == Some(true);
-        if !sidechain && record.get("type").and_then(serde_json::Value::as_str) == Some("assistant")
-        {
-            last = uuid.map(str::to_string);
-        }
-    }
-    Err(BridgeError::UnknownSession(turn_id.to_string()))
 }
 
 #[cfg(test)]

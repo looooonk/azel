@@ -32,6 +32,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 mod agents;
+mod histories;
 mod lifecycle;
 mod sessions;
 mod summary_index;
@@ -128,6 +129,8 @@ struct Inner {
     /// Processes of closed sessions that may still be exiting.
     exiting: Mutex<Vec<JoinHandle<()>>>,
     summaries: summary_index::SummaryIndex,
+    /// The turns of the stored transcripts read lately.
+    histories: histories::Histories,
     /// Subagents found in stored sessions, by their thread ID.
     stored_agents: Mutex<HashMap<String, StoredAgentRef>>,
     events: mpsc::UnboundedSender<HostEvent>,
@@ -161,6 +164,7 @@ impl ClaudeHost {
             sessions: Mutex::new(HashMap::new()),
             exiting: Mutex::new(Vec::new()),
             summaries: summary_index::SummaryIndex::default(),
+            histories: histories::Histories::default(),
             stored_agents: Mutex::new(HashMap::new()),
             events,
         };

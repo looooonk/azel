@@ -164,6 +164,12 @@ impl Links {
         Some(id as usize)
     }
 
+    /// How many record UUIDs the links know, which is what their size in
+    /// memory grows with.
+    pub(crate) fn uuids(&self) -> usize {
+        self.named.len()
+    }
+
     /// Which rows belong to the conversation, by the row numbers
     /// [`Links::push`] returned.
     pub(crate) fn kept(&self) -> Vec<bool> {

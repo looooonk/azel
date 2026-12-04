@@ -15,7 +15,7 @@ fn session() -> Transcript {
 }
 
 fn session_history(records: &[Value]) -> History {
-    turns_from_transcript(records, &cwd(), session(), Tail::Settled)
+    HistoryReader::read(session(), cwd(), records).history(Tail::Settled)
 }
 
 /// What each turn shows: its prompt, replies, and tool output, as text.
@@ -325,6 +325,35 @@ fn a_reopened_chat_follows_the_branch_the_user_kept() {
             vec!["user: Pick a name", "reply: Call it Azel."],
             vec!["user: Why that name?", "reply: It is easy to say."],
         ]
+    );
+}
+
+#[test]
+fn each_turn_names_the_reply_a_copy_without_it_ends_at() {
+    let records = [
+        // A session that was continued opens with a reply.
+        json!({"type": "assistant", "uuid": "a0", "message": {"content": [{"type": "text", "text": "Zero."}]}}),
+        prompt("u1", Some("a0"), "First"),
+        reply("a1", "u1", "One."),
+        json!({"type": "assistant", "uuid": "side", "parentUuid": "a1", "isSidechain": true,
+               "message": {"content": [{"type": "text", "text": "inside"}]}}),
+        prompt("u2", Some("a1"), "Second"),
+        reply("a2", "u2", "Two."),
+        // The user went back to the first reply and asked something else.
+        prompt("u3", Some("a1"), "Second, reworded"),
+        reply("a3", "u3", "Again."),
+        prompt("u4", Some("a3"), "Third"),
+    ];
+    let history = session_history(&records);
+    let turns: Vec<&str> = history.turns.iter().map(|turn| turn.id.as_str()).collect();
+    let reply = |uuid: &str| Some(uuid.to_string());
+
+    assert_eq!(
+        (turns, history.replies_before),
+        (
+            vec!["turn-0", "u1", "u3", "u4"],
+            vec![None, reply("a0"), reply("a1"), reply("a3")]
+        )
     );
 }
 

@@ -94,26 +94,21 @@ impl ClaudeHost {
             .join("subagents")
             .join(format!("agent-{}.jsonl", stored.agent.agent_id));
         let cwd = stored.cwd.clone();
+        let host = self.clone();
         let read =
-            tokio::task::spawn_blocking(move || azel_claude_code::read_transcript(&transcript))
+            tokio::task::spawn_blocking(move || host.inner.histories.subagent(&transcript, &cwd))
                 .await
                 .map_err(|error| std::io::Error::other(error.to_string()));
-        let records = match read {
-            Ok(Ok(records)) => records,
+        let history = match read {
+            Ok(Ok(history)) => history,
             Ok(Err(error)) | Err(error) => return Some(Err(error.into())),
         };
-        let history = crate::history::turns_from_transcript(
-            &records,
-            &cwd,
-            crate::history::Transcript::Subagent,
-            crate::history::Tail::Settled,
-        );
         let created_at = history
             .turns
             .first()
             .and_then(|turn| turn.started_at)
             .unwrap_or_default();
-        let mut thread = crate::threads::new_thread(thread_id, cwd, created_at);
+        let mut thread = crate::threads::new_thread(thread_id, stored.cwd, created_at);
         thread.parent_thread_id = Some(stored.session_id);
         thread.agent_nickname = Some(stored.agent.kind.clone());
         thread.agent_role = Some(stored.agent.kind);
