@@ -14,6 +14,9 @@
 //! Like Claude Code, it stores a session's transcript on its first message,
 //! unless it was started with `--no-session-persistence`.
 
+// The stand-in is a shell script.
+#![cfg(unix)]
+
 use super::ClaudeHost;
 use super::Setup;
 use super::warmup::Timing;

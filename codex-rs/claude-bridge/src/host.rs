@@ -114,7 +114,7 @@ pub struct ClaudeHost {
     inner: Arc<Inner>,
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "host/test_support.rs"]
 mod test_support;
 

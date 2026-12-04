@@ -137,6 +137,46 @@ async fn a_session_started_right_after_warming_up_adopts_the_process() {
 }
 
 #[tokio::test]
+async fn callers_that_arrive_while_claude_code_starts_share_one_process() {
+    let claude = FakeClaude::with(Fake {
+        start_delay: "0.3",
+        ..Fake::default()
+    });
+    let cwd = claude.cwd();
+    let (first, second, opened) = tokio::join!(
+        claude.host.warm_up(&cwd),
+        claude.host.warm_up(&cwd),
+        claude
+            .host
+            .start_thread(cwd.clone(), ThreadSettings::default()),
+    );
+    let opened = opened.expect("start");
+
+    let launches = claude.launches();
+    assert_eq!(
+        (
+            first.expect("warm up") == second.expect("warm up"),
+            launches.len(),
+            launches[0].contains(&format!("--session-id {}", opened.thread.id))
+        ),
+        (true, 1, true)
+    );
+    claude.host.shutdown().await;
+}
+
+#[tokio::test]
+async fn shutting_down_stops_a_process_that_is_still_starting() {
+    let claude = FakeClaude::with(Fake {
+        start_delay: "0.3",
+        ..Fake::default()
+    });
+    let cwd = claude.cwd();
+    let (warmed, ()) = tokio::join!(claude.host.warm_up(&cwd), claude.host.shutdown());
+    warmed.expect("warm up");
+    assert_eq!((claude.launches().len(), claude.exits()), (1, 1));
+}
+
+#[tokio::test]
 async fn old_limits_are_refreshed_by_a_process_that_does_not_stay() {
     let mut claude = FakeClaude::with(quick(Timing {
         spare_grace: Duration::ZERO,

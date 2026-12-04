@@ -31,6 +31,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::OnceCell;
+use tokio::sync::watch;
 
 /// How long the host waits before it gives up on, repeats, or refreshes
 /// something. Tests shorten these.
@@ -67,9 +68,7 @@ pub(super) struct Warmup {
     catalog: Mutex<Option<ClaudeCatalog>>,
     /// The latest known limits, and when they were read.
     rate_limits: Mutex<Option<(RateLimitSnapshot, Instant)>>,
-    /// A started process with no transcript, handed to the next new session.
-    /// Held while one starts, so a session started meanwhile waits for it.
-    spare: tokio::sync::Mutex<Option<Spare>>,
+    spare: Mutex<SpareSlot>,
     spares_started: AtomicU64,
     timing: Timing,
     /// Where the TUI last warmed up, which is where limits are probed.
@@ -84,12 +83,40 @@ struct Located {
     warning: Option<String>,
 }
 
+/// A started process with no transcript, handed to the next new session.
 struct Spare {
     id: String,
     cwd: AbsolutePathBuf,
     session: ClaudeCodeSession,
     /// Tells this spare from a later one when its grace period ends.
     number: u64,
+}
+
+/// Where the spare process stands.
+enum SpareSlot {
+    Empty,
+    /// Warming up is starting one; the receiver turns true once that ended,
+    /// so a session started meanwhile can wait for it instead of starting a
+    /// second process.
+    Starting(watch::Receiver<bool>),
+    Ready(Box<Spare>),
+}
+
+/// Empties the slot again if warming up is abandoned midway, and releases
+/// whoever waits for it either way.
+struct SpareStart<'a> {
+    slot: &'a Mutex<SpareSlot>,
+    done: watch::Sender<bool>,
+    armed: bool,
+}
+
+impl Drop for SpareStart<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            *lock(self.slot) = SpareSlot::Empty;
+        }
+        let _ = self.done.send(true);
+    }
 }
 
 impl Warmup {
@@ -100,7 +127,7 @@ impl Warmup {
             warned: AtomicBool::new(false),
             catalog: Mutex::new(None),
             rate_limits: Mutex::new(None),
-            spare: tokio::sync::Mutex::new(None),
+            spare: Mutex::new(SpareSlot::Empty),
             spares_started: AtomicU64::new(0),
             timing,
             cwd: Mutex::new(None),
@@ -207,11 +234,29 @@ impl ClaudeHost {
     pub async fn warm_up(&self, cwd: &AbsolutePathBuf) -> Result<ClaudeCatalog, BridgeError> {
         let warmup = &self.inner.warmup;
         *lock(&warmup.cwd) = Some(cwd.clone());
-        let mut spare = warmup.spare.lock().await;
-        // Another caller may have finished warming up while this one waited.
-        if let Some(catalog) = self.cached_catalog() {
-            return Ok(catalog);
-        }
+        let mut start = loop {
+            let mut starting = {
+                let mut slot = lock(&warmup.spare);
+                // Another caller may have warmed up while this one waited.
+                if let Some(catalog) = self.cached_catalog() {
+                    return Ok(catalog);
+                }
+                match &*slot {
+                    SpareSlot::Starting(starting) => starting.clone(),
+                    SpareSlot::Empty | SpareSlot::Ready(_) => {
+                        let (done, starting) = watch::channel(false);
+                        *slot = SpareSlot::Starting(starting);
+                        break SpareStart {
+                            slot: &warmup.spare,
+                            done,
+                            armed: true,
+                        };
+                    }
+                }
+            };
+            // A starter that gives up drops its sender, which also ends the wait.
+            let _ = starting.wait_for(|done| *done).await;
+        };
         let binary = self.binary().await?;
         let id = uuid::Uuid::new_v4().to_string();
         let session = ClaudeCodeSession::start(
@@ -223,30 +268,21 @@ impl ClaudeHost {
         *lock(&warmup.catalog) = Some(catalog.clone());
         let controller = session.controller();
         let number = warmup.spares_started.fetch_add(1, Ordering::AcqRel);
-        *spare = Some(Spare {
+        *lock(&warmup.spare) = SpareSlot::Ready(Box::new(Spare {
             id,
             cwd: cwd.clone(),
             session,
             number,
-        });
-        drop(spare);
+        }));
+        start.armed = false;
+        drop(start);
         let host = self.clone();
         tokio::spawn(async move {
             // The shell asks for limits at startup, before Claude Code is
             // running, so announce them once they are known.
             host.announce_rate_limits(&controller).await;
             tokio::time::sleep(host.inner.warmup.timing.spare_grace).await;
-            let unused = {
-                let mut spare = host.inner.warmup.spare.lock().await;
-                spare
-                    .take_if(|spare| spare.number == number)
-                    .map(|spare| spare.session)
-            };
-            if let Some(session) = unused
-                && let Err(error) = session.shutdown().await
-            {
-                tracing::debug!("spare Claude Code process did not exit cleanly: {error}");
-            }
+            host.stop_spare(Some(number)).await;
         });
         Ok(catalog)
     }
@@ -265,19 +301,42 @@ impl ClaudeHost {
         if !workspace.additional_dirs().is_empty() {
             return None;
         }
-        let mut spare = self.inner.warmup.spare.lock().await;
-        spare
-            .take_if(|spare| &spare.cwd == workspace.cwd())
+        self.spare_started().await;
+        self.take_spare_if(|spare| &spare.cwd == workspace.cwd())
             .map(|spare| (spare.id, spare.session))
     }
 
-    /// Stops the spare process, if one is waiting.
-    pub(super) async fn stop_spare(&self) {
-        let spare = self.inner.warmup.spare.lock().await.take();
-        if let Some(spare) = spare
+    /// Stops the spare process, including one that is still starting:
+    /// whichever it is, or only the `number`th one started.
+    pub(super) async fn stop_spare(&self, number: Option<u64>) {
+        self.spare_started().await;
+        let stale = |spare: &Spare| number.is_none_or(|number| spare.number == number);
+        if let Some(spare) = self.take_spare_if(stale)
             && let Err(error) = spare.session.shutdown().await
         {
             tracing::debug!("spare Claude Code process did not exit cleanly: {error}");
+        }
+    }
+
+    /// Waits out a spare process that is still starting.
+    async fn spare_started(&self) {
+        loop {
+            let mut starting = match &*lock(&self.inner.warmup.spare) {
+                SpareSlot::Starting(starting) => starting.clone(),
+                SpareSlot::Empty | SpareSlot::Ready(_) => return,
+            };
+            let _ = starting.wait_for(|done| *done).await;
+        }
+    }
+
+    fn take_spare_if(&self, wanted: impl FnOnce(&Spare) -> bool) -> Option<Box<Spare>> {
+        let mut slot = lock(&self.inner.warmup.spare);
+        if !matches!(&*slot, SpareSlot::Ready(spare) if wanted(spare)) {
+            return None;
+        }
+        match std::mem::replace(&mut *slot, SpareSlot::Empty) {
+            SpareSlot::Ready(spare) => Some(spare),
+            SpareSlot::Empty | SpareSlot::Starting(_) => None,
         }
     }
 
@@ -292,9 +351,9 @@ impl ClaudeHost {
             let sessions: Vec<_> = lock(&self.inner.sessions).values().cloned().collect();
             sessions.iter().find_map(|live| live.running_controller())
         };
-        let running = running.or_else(|| {
-            let spare = self.inner.warmup.spare.try_lock().ok()?;
-            spare.as_ref().map(|spare| spare.session.controller())
+        let running = running.or_else(|| match &*lock(&self.inner.warmup.spare) {
+            SpareSlot::Ready(spare) => Some(spare.session.controller()),
+            SpareSlot::Empty | SpareSlot::Starting(_) => None,
         });
         match running {
             Some(controller) => {

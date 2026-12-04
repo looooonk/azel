@@ -8,7 +8,6 @@ use azel_claude_code::StoredSession;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::hash_map::Entry;
 use std::ops::Deref;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::task::JoinHandle;
@@ -92,7 +91,7 @@ impl ClaudeHost {
         let mut exiting: Vec<JoinHandle<()>> =
             sessions.iter().filter_map(|live| live.stop()).collect();
         exiting.append(&mut lock(&self.inner.exiting));
-        self.stop_spare().await;
+        self.stop_spare(/*number*/ None).await;
         for process in exiting {
             // A reader that panicked has nothing left to wait for.
             let _ = process.await;
@@ -118,7 +117,7 @@ impl ClaudeHost {
         let transcript = self.transcript(thread_id).ok_or_else(unknown)?;
         let cwd = StoredSession::read(transcript)?
             .cwd
-            .and_then(|cwd| AbsolutePathBuf::try_from(PathBuf::from(cwd)).ok())
+            .and_then(|cwd| AbsolutePathBuf::try_from(cwd).ok())
             .ok_or_else(unknown)?;
         let opened = self.stored_session(thread_id, cwd, crate::ThreadSettings::default());
         *lock(&opened.borrowed) = Some(0);
