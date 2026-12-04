@@ -14,6 +14,8 @@ mod claude_side;
 mod thread_list;
 mod workspace;
 
+use super::account_limits::AccountLimitsRefresh;
+use super::account_limits::HARNESS_ANSWER_BUDGET;
 use super::backend::AppShellBackend;
 use super::backend::AppShellTurnStart;
 use super::backend::AppShellTurnSteer;
@@ -27,7 +29,6 @@ use crate::app_server_session::AppServerStartedThread;
 use crate::app_server_session::ForkGoalContinuation;
 use crate::app_theme::TuiAppTheme;
 use crate::legacy_core::config::Config;
-use azel_claude_bridge::CLAUDE_LIMIT_ID;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use azel_claude_bridge::ClaudeHost;
 use azel_claude_bridge::HostEvent;
@@ -441,19 +442,18 @@ impl AppShellBackend for HarnessBackend {
     fn account_rate_limits_in_background(
         &self,
     ) -> impl Future<Output = Result<GetAccountRateLimitsResponse>> + Send + 'static {
-        let codex = AppShellBackend::account_rate_limits_in_background(&self.codex);
+        AppShellBackend::account_rate_limits_in_background(&self.codex)
+    }
+
+    fn account_limits_refresh_in_background(
+        &self,
+    ) -> impl Future<Output = AccountLimitsRefresh> + Send + 'static {
         let host = self.claude.host.clone();
-        async move {
-            let (codex, claude) = tokio::join!(codex, host.rate_limits());
-            let mut response = codex?;
-            if let Some(claude) = claude {
-                response
-                    .rate_limits_by_limit_id
-                    .get_or_insert_with(Default::default)
-                    .insert(CLAUDE_LIMIT_ID.to_string(), claude);
-            }
-            Ok(response)
-        }
+        AccountLimitsRefresh::gather(
+            AppShellBackend::account_rate_limits_in_background(&self.codex),
+            async move { host.rate_limits().await },
+            HARNESS_ANSWER_BUDGET,
+        )
     }
 
     fn thread_usage_in_background(
