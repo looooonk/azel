@@ -23,10 +23,23 @@ use std::path::Path;
 /// Longest first prompt kept as a fallback session title, in characters.
 const PROMPT_TITLE_CHARS: usize = 200;
 
-/// Single-word tags Claude Code wraps around text it writes into user turns.
-/// Its other wrappers, such as `<system-reminder>` and `<command-name>`, are
-/// recognized by their hyphenated names.
-const GENERATED_WORD_TAGS: &[&str] = &["channel", "tick", "ultraplan"];
+/// Recognized Claude Code wrappers. Custom HTML elements also contain hyphens.
+const GENERATED_TAGS: &[&str] = &[
+    "channel",
+    "command-args",
+    "command-message",
+    "command-name",
+    "ide_opened_file",
+    "ide_selection",
+    "local-command-caveat",
+    "local-command-stderr",
+    "local-command-stdout",
+    "system-reminder",
+    "task-notification",
+    "teammate-message",
+    "tick",
+    "ultraplan",
+];
 
 /// How Claude Code records that the user stopped a turn.
 const INTERRUPT_MARKER: &str = "[Request interrupted by user";
@@ -112,8 +125,7 @@ pub fn is_generated_prompt(text: &str) -> bool {
     {
         return false;
     }
-    GENERATED_WORD_TAGS.contains(&name)
-        || (name.contains(['-', '_']) && after.contains(&format!("</{name}>")))
+    GENERATED_TAGS.contains(&name)
 }
 
 /// Whether user-role text is the marker Claude Code records when the user

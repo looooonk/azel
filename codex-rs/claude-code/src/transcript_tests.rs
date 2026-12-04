@@ -18,6 +18,7 @@ fn only_claude_code_wrappers_count_as_generated_text() {
         "<div class=\"card\">why is this not centered?</div>",
         "<Foo-Bar>component</Foo-Bar>",
         "<my-element> never closes",
+        "<my-element>closed user component</my-element>",
         "<= 5 should also match",
         "<3",
         "plain text with a <system-reminder>quoted</system-reminder> later",
@@ -28,7 +29,7 @@ fn only_claude_code_wrappers_count_as_generated_text() {
             generated.map(is_generated_prompt),
             typed.map(is_generated_prompt)
         ),
-        ([true; 7], [false; 7])
+        ([true; 7], [false; 8])
     );
 }
 
