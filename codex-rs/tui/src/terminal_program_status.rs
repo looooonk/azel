@@ -133,36 +133,6 @@ impl ProgramStatus {
     }
 }
 
-pub(crate) fn set_terminal_program_status(
-    status: ProgramStatus,
-    detail: Option<&str>,
-) -> io::Result<()> {
-    if cfg!(test) {
-        return Ok(());
-    }
-
-    let support = current_terminal_program_status_support();
-    if !support.osc_7501 {
-        return Ok(());
-    }
-
-    let detail = if support.osc_21337 {
-        sanitize_iterm_session_detail(detail.unwrap_or_default())
-    } else {
-        String::new()
-    };
-    SESSION_STATUS_STATE.update(CachedStatus::Reported(status), &detail, || {
-        execute!(
-            stdout(),
-            SetTerminalProgramStatus {
-                status,
-                iterm_detail: &detail,
-                emit_iterm_status: support.osc_21337,
-            }
-        )
-    })
-}
-
 pub(crate) fn clear_terminal_program_status() -> io::Result<()> {
     if cfg!(test) {
         return Ok(());

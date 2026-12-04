@@ -173,7 +173,6 @@ impl RuntimeKeymap {
                     "tui.keymap.chat.toggle_voice_mute",
                 )?
             },
-            chord_hints: Arc::clone(chords),
             interrupt_turn: resolve_bindings(
                 keymap.chat.interrupt_turn.as_ref(),
                 &defaults.chat.interrupt_turn,
@@ -258,7 +257,6 @@ impl RuntimeKeymap {
     pub(super) fn resolve_list(
         keymap: &TuiKeymap,
         defaults: &Self,
-        chords: &Arc<RuntimeChordKeymap>,
         app: &AppKeymap,
         approval: &ApprovalKeymap,
     ) -> Result<ListKeymap, String> {
@@ -385,7 +383,6 @@ impl RuntimeKeymap {
             )?,
             accept: list_accept,
             cancel: list_cancel,
-            chord_hints: Arc::clone(chords),
         };
         Ok(list)
     }

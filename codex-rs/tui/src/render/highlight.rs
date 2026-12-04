@@ -194,12 +194,6 @@ fn adaptive_default_embedded_theme_name() -> EmbeddedThemeName {
     adaptive_default_theme_selection().0
 }
 
-/// Return the kebab-case name of the adaptive default syntax theme selected
-/// from terminal background lightness.
-pub(crate) fn adaptive_default_theme_name() -> &'static str {
-    adaptive_default_theme_selection().1
-}
-
 /// Build the theme from current override/default-theme settings.
 /// Extracted from the old `theme()` init closure so it can be reused.
 pub(crate) fn resolve_theme_with_override(name: Option<&str>, codex_home: Option<&Path>) -> Theme {
@@ -270,16 +264,6 @@ pub(crate) struct DiffScopeBackgroundRgbs {
     pub deleted: Option<(u8, u8, u8)>,
 }
 
-/// Query the active syntax theme for diff-scope background colors.
-///
-/// Prefers `markup.inserted` / `markup.deleted` (the TextMate convention used
-/// by most VS Code themes) and falls back to `diff.inserted` / `diff.deleted`
-/// (used by some older `.tmTheme` files).
-pub(crate) fn diff_scope_background_rgbs() -> DiffScopeBackgroundRgbs {
-    let theme = current_syntax_theme();
-    diff_scope_background_rgbs_for_theme(&theme)
-}
-
 /// Pure extraction helper, separated from the global theme singleton so tests
 /// can pass arbitrary themes.
 fn diff_scope_background_rgbs_for_theme(theme: &Theme) -> DiffScopeBackgroundRgbs {
@@ -331,26 +315,6 @@ pub(crate) fn markdown_heading_color(theme: &Theme, level: usize) -> Option<RtCo
         })
         .max_by_key(|(score, _)| *score)
         .and_then(|(_, color)| convert_syntect_color(color))
-}
-
-/// Return the configured kebab-case theme name when it resolves; otherwise
-/// return the adaptive auto-detected default theme name.
-///
-/// This intentionally reflects persisted configuration/default selection, not
-/// transient runtime swaps applied via `set_syntax_theme`.
-pub(crate) fn configured_theme_name() -> String {
-    // Explicit user override?
-    if let Some(Some(name)) = THEME_OVERRIDE.get() {
-        if parse_theme_name(name).is_some() {
-            return name.clone();
-        }
-        if let Some(Some(home)) = CODEX_HOME.get()
-            && load_custom_theme(name, home).is_some()
-        {
-            return name.clone();
-        }
-    }
-    adaptive_default_theme_name().to_string()
 }
 
 /// Resolve a theme name to a `Theme` (bundled or custom). Returns `None`
@@ -587,15 +551,6 @@ const MAX_HIGHLIGHT_BYTES: usize = 512 * 1024;
 
 /// Skip highlighting for inputs with more than 10,000 lines.
 const MAX_HIGHLIGHT_LINES: usize = 10_000;
-
-/// Check whether an input exceeds the safe highlighting limits.
-///
-/// Callers that highlight content in a loop (e.g. per diff-line) should
-/// pre-check the aggregate size with this function and skip highlighting
-/// entirely when it returns `true`.
-pub(crate) fn exceeds_highlight_limits(total_bytes: usize, total_lines: usize) -> bool {
-    total_bytes > MAX_HIGHLIGHT_BYTES || total_lines > MAX_HIGHLIGHT_LINES
-}
 
 // -- Core highlighting --------------------------------------------------------
 

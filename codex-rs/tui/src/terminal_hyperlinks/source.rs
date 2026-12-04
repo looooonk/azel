@@ -6,16 +6,6 @@ use ratatui::text::Span;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// Wrapping policy of an existing display renderer.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum LineWrapPolicy {
-    #[default]
-    Word,
-    /// Keep fitting URL tokens intact and split oversized tokens to fit the viewport.
-    UrlAware,
-    Hard,
-}
-
 /// A displayed line's contiguous fragment of one original logical line.
 ///
 /// Wrapped fragments share `text`. `prefix_bytes` counts synthetic display bytes before
@@ -36,7 +26,6 @@ pub(crate) struct LogicalLineSource {
     pub(crate) span_style: Style,
     pub(crate) range: Range<usize>,
     pub(crate) prefix_bytes: usize,
-    pub(crate) wrap_policy: LineWrapPolicy,
     pub(crate) continuation_indent: Line<'static>,
     /// Blank columns after wrapped content; they remain outside the copied source text.
     pub(crate) right_reserve: u16,
@@ -55,7 +44,6 @@ impl LogicalLineSource {
             span_style: Style::default(),
             range: 0..end,
             prefix_bytes: 0,
-            wrap_policy: LineWrapPolicy::Word,
             continuation_indent: Line::default(),
             right_reserve: 0,
         }
@@ -116,7 +104,6 @@ impl LogicalLineSource {
             span_style: self.span_style,
             range: self.range.start + start - source_start..self.range.start + end - source_start,
             prefix_bytes: prefix_bytes + start.saturating_sub(displayed.start).min(displayed.len()),
-            wrap_policy: self.wrap_policy,
             continuation_indent: self.continuation_indent.clone(),
             right_reserve: self.right_reserve,
         }

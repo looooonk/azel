@@ -4,6 +4,7 @@
 //! Press-only terminals use a bounded window that extends while repeat events continue to arrive.
 
 use crate::key_hint::KeyBinding;
+use crossterm::event::KeyCode;
 use crossterm::event::KeyEventKind;
 use std::time::Duration;
 use std::time::Instant;
@@ -38,7 +39,7 @@ impl ActivationKeyGuard {
             return false;
         }
 
-        if self.key.is_same_physical_key(key) {
+        if physical_key(self.key) == physical_key(key) {
             if kind == KeyEventKind::Release {
                 self.active = false;
                 return true;
@@ -63,6 +64,14 @@ impl ActivationKeyGuard {
 
     pub(crate) fn is_active(self) -> bool {
         self.active
+    }
+}
+
+// Shift can turn a held Tab into BackTab between events.
+fn physical_key(binding: KeyBinding) -> KeyCode {
+    match binding.normalized_parts().0 {
+        KeyCode::BackTab => KeyCode::Tab,
+        code => code,
     }
 }
 

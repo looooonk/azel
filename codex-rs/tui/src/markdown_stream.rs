@@ -58,11 +58,6 @@ impl MarkdownStreamCollector {
         }
     }
 
-    /// Update the rendering width used by test-only line-commit helpers.
-    pub fn set_width(&mut self, width: Option<usize>) {
-        self.width = width;
-    }
-
     /// Reset all buffered source and commit bookkeeping.
     pub fn clear(&mut self) {
         self.buffer.clear();

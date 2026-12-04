@@ -1,14 +1,7 @@
 //! The resolved keymap for each surface of the TUI.
 
-use super::bindings::KeymapContext;
-use super::bindings::keymap_action_id;
 use super::chords;
-use super::chords::RuntimeChordKeymap;
 use crate::key_hint::KeyBinding;
-use crate::key_hint::KeyBindingListExt;
-use crate::key_hint::ShortcutHint;
-use crossterm::event::KeyEvent;
-use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub(crate) struct AppKeymap {
@@ -54,7 +47,6 @@ pub(crate) struct ChatKeymap {
     pub(crate) toggle_voice: Vec<KeyBinding>,
     /// Toggle capture in the active voice session.
     pub(crate) toggle_voice_mute: Vec<KeyBinding>,
-    pub(crate) chord_hints: Arc<RuntimeChordKeymap>,
     /// Interrupt the active turn.
     pub(crate) interrupt_turn: Vec<KeyBinding>,
     /// Decrease the active reasoning effort.
@@ -71,14 +63,6 @@ pub(crate) struct ChatKeymap {
     pub(crate) prompt_stack_back: Vec<KeyBinding>,
     /// Skip the focused question.
     pub(crate) skip_question: Vec<KeyBinding>,
-}
-
-impl ChatKeymap {
-    pub(crate) fn voice_mute_hint(&self) -> Option<ShortcutHint> {
-        let action = keymap_action_id("chat", "toggle_voice_mute")?;
-        self.chord_hints
-            .primary_hint(action, &self.toggle_voice_mute)
-    }
 }
 
 /// Composer-level keybindings validated in the second app-scope conflict pass.
@@ -231,50 +215,6 @@ pub(crate) struct PagerKeymap {
     pub(crate) close: Vec<KeyBinding>,
     pub(crate) close_transcript: Vec<KeyBinding>,
     pub(crate) find: Vec<KeyBinding>,
-    pub(super) chord_hints: Arc<RuntimeChordKeymap>,
-}
-
-impl PagerKeymap {
-    pub(crate) fn primary_hint(
-        &self,
-        action: &'static str,
-        bindings: &[KeyBinding],
-    ) -> Option<ShortcutHint> {
-        let action = keymap_action_id(KeymapContext::Pager.config_name(), action)?;
-        self.chord_hints.primary_hint(action, bindings)
-    }
-}
-
-/// Semantic navigation and confirmation actions shared by list-like views.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ListAction {
-    MoveUp,
-    MoveDown,
-    MoveLeft,
-    MoveRight,
-    PageUp,
-    PageDown,
-    JumpTop,
-    JumpBottom,
-    Accept,
-    Cancel,
-}
-
-impl ListAction {
-    pub(super) fn config_name(self) -> &'static str {
-        match self {
-            Self::MoveUp => "move_up",
-            Self::MoveDown => "move_down",
-            Self::MoveLeft => "move_left",
-            Self::MoveRight => "move_right",
-            Self::PageUp => "page_up",
-            Self::PageDown => "page_down",
-            Self::JumpTop => "jump_top",
-            Self::JumpBottom => "jump_bottom",
-            Self::Accept => "accept",
-            Self::Cancel => "cancel",
-        }
-    }
 }
 
 /// Generic list picker keybindings shared across popup list views.
@@ -298,68 +238,6 @@ pub(crate) struct ListKeymap {
     pub(crate) jump_bottom: Vec<KeyBinding>,
     pub(crate) accept: Vec<KeyBinding>,
     pub(crate) cancel: Vec<KeyBinding>,
-    pub(super) chord_hints: Arc<RuntimeChordKeymap>,
-}
-
-impl ListKeymap {
-    pub(crate) fn bindings_for(&self, action: ListAction) -> &[KeyBinding] {
-        match action {
-            ListAction::MoveUp => &self.move_up,
-            ListAction::MoveDown => &self.move_down,
-            ListAction::MoveLeft => &self.move_left,
-            ListAction::MoveRight => &self.move_right,
-            ListAction::PageUp => &self.page_up,
-            ListAction::PageDown => &self.page_down,
-            ListAction::JumpTop => &self.jump_top,
-            ListAction::JumpBottom => &self.jump_bottom,
-            ListAction::Accept => &self.accept,
-            ListAction::Cancel => &self.cancel,
-        }
-    }
-
-    pub(crate) fn action_for(&self, event: KeyEvent) -> Option<ListAction> {
-        [
-            ListAction::MoveUp,
-            ListAction::MoveDown,
-            ListAction::MoveLeft,
-            ListAction::MoveRight,
-            ListAction::PageUp,
-            ListAction::PageDown,
-            ListAction::JumpTop,
-            ListAction::JumpBottom,
-            ListAction::Accept,
-            ListAction::Cancel,
-        ]
-        .into_iter()
-        .find(|action| self.bindings_for(*action).is_pressed(event))
-    }
-
-    /// Resolve only vertical navigation, preserving its historical priority.
-    pub(crate) fn vertical_action_for(&self, event: KeyEvent) -> Option<ListAction> {
-        [
-            ListAction::MoveUp,
-            ListAction::MoveDown,
-            ListAction::PageUp,
-            ListAction::PageDown,
-            ListAction::JumpTop,
-            ListAction::JumpBottom,
-        ]
-        .into_iter()
-        .find(|action| self.bindings_for(*action).is_pressed(event))
-    }
-
-    pub(crate) fn has_chord_prefix(&self, event: KeyEvent) -> bool {
-        self.chord_hints.bindings.iter().any(|binding| {
-            binding.action.context.overlaps(KeymapContext::List)
-                && binding.chord.prefix.is_press(event)
-        })
-    }
-
-    pub(crate) fn primary_hint(&self, action: ListAction) -> Option<ShortcutHint> {
-        let action_id = keymap_action_id(KeymapContext::List.config_name(), action.config_name())?;
-        self.chord_hints
-            .primary_hint(action_id, self.bindings_for(action))
-    }
 }
 
 /// Task-management shortcuts specific to the agents dashboard.
@@ -377,18 +255,6 @@ pub(crate) struct AgentsKeymap {
     pub(crate) hide: Vec<KeyBinding>,
     pub(crate) toggle_pin: Vec<KeyBinding>,
     pub(crate) toggle_grouping: Vec<KeyBinding>,
-    pub(super) chord_hints: Arc<RuntimeChordKeymap>,
-}
-
-impl AgentsKeymap {
-    pub(crate) fn primary_hint(
-        &self,
-        action: &'static str,
-        bindings: &[KeyBinding],
-    ) -> Option<ShortcutHint> {
-        let action_id = keymap_action_id(KeymapContext::Agents.config_name(), action)?;
-        self.chord_hints.primary_hint(action_id, bindings)
-    }
 }
 
 /// Approval modal keybindings.
@@ -405,38 +271,6 @@ pub(crate) struct ApprovalKeymap {
     pub(crate) deny: Vec<KeyBinding>,
     pub(crate) decline: Vec<KeyBinding>,
     pub(crate) cancel: Vec<KeyBinding>,
-    pub(super) chord_hints: Arc<RuntimeChordKeymap>,
-}
-
-impl ApprovalKeymap {
-    pub(crate) fn primary_hint(
-        &self,
-        action: &'static str,
-        bindings: &[KeyBinding],
-    ) -> Option<ShortcutHint> {
-        let action = keymap_action_id(KeymapContext::Approval.config_name(), action)?;
-        self.chord_hints.primary_hint(action, bindings)
-    }
-
-    pub(crate) fn hint_for_bindings(&self, bindings: &[KeyBinding]) -> Option<ShortcutHint> {
-        [
-            ("open_fullscreen", self.open_fullscreen.as_slice()),
-            ("open_thread", self.open_thread.as_slice()),
-            ("approve", self.approve.as_slice()),
-            ("approve_for_session", self.approve_for_session.as_slice()),
-            ("approve_for_prefix", self.approve_for_prefix.as_slice()),
-            ("deny", self.deny.as_slice()),
-            ("decline", self.decline.as_slice()),
-            ("cancel", self.cancel.as_slice()),
-        ]
-        .into_iter()
-        .find_map(|(action, configured)| {
-            (!bindings.is_empty() && bindings.iter().all(|binding| configured.contains(binding)))
-                .then(|| self.primary_hint(action, configured))
-                .flatten()
-        })
-        .or_else(|| primary_binding(bindings).map(ShortcutHint::from))
-    }
 }
 
 /// Returns the first binding, used as the primary UI hint for an action.

@@ -285,10 +285,6 @@ pub(crate) fn plain_hyperlink_lines(lines: Vec<Line<'static>>) -> Vec<HyperlinkL
     lines.into_iter().map(HyperlinkLine::new).collect()
 }
 
-pub(crate) fn annotate_web_urls(lines: Vec<Line<'static>>) -> Vec<HyperlinkLine> {
-    lines.into_iter().map(annotate_web_urls_in_line).collect()
-}
-
 pub(crate) fn annotate_web_urls_in_line(line: Line<'static>) -> HyperlinkLine {
     let text = line
         .spans

@@ -183,7 +183,6 @@ pub(crate) struct InlineVisualizationRewrite<'a> {
 
 pub(crate) struct TrustedFileLink {
     pub(crate) destination: Url,
-    pub(crate) markdown_label: String,
     pub(crate) display_label: String,
     pub(crate) markdown_destination_label: String,
 }
@@ -250,7 +249,6 @@ pub(crate) fn rewrite_inline_visualizations<'a>(
                     placeholder,
                     TrustedFileLink {
                         destination,
-                        markdown_label,
                         display_label,
                         markdown_destination_label,
                     },

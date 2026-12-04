@@ -22,47 +22,6 @@ pub trait Renderable {
     }
 }
 
-pub enum RenderableItem<'a> {
-    Owned(Box<dyn Renderable + 'a>),
-    Borrowed(&'a dyn Renderable),
-}
-
-impl<'a> Renderable for RenderableItem<'a> {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        match self {
-            RenderableItem::Owned(child) => child.render(area, buf),
-            RenderableItem::Borrowed(child) => child.render(area, buf),
-        }
-    }
-
-    fn desired_height(&self, width: u16) -> u16 {
-        match self {
-            RenderableItem::Owned(child) => child.desired_height(width),
-            RenderableItem::Borrowed(child) => child.desired_height(width),
-        }
-    }
-
-    fn cursor_pos(&self, area: Rect) -> Option<(u16, u16)> {
-        match self {
-            RenderableItem::Owned(child) => child.cursor_pos(area),
-            RenderableItem::Borrowed(child) => child.cursor_pos(area),
-        }
-    }
-
-    fn cursor_style(&self, area: Rect) -> SetCursorStyle {
-        match self {
-            RenderableItem::Owned(child) => child.cursor_style(area),
-            RenderableItem::Borrowed(child) => child.cursor_style(area),
-        }
-    }
-}
-
-impl<'a> From<Box<dyn Renderable + 'a>> for RenderableItem<'a> {
-    fn from(value: Box<dyn Renderable + 'a>) -> Self {
-        RenderableItem::Owned(value)
-    }
-}
-
 impl<'a, R> From<R> for Box<dyn Renderable + 'a>
 where
     R: Renderable + 'a,
@@ -168,7 +127,7 @@ impl<R: Renderable> Renderable for Arc<R> {
 }
 
 pub struct ColumnRenderable<'a> {
-    children: Vec<RenderableItem<'a>>,
+    children: Vec<Box<dyn Renderable + 'a>>,
 }
 
 impl Renderable for ColumnRenderable<'_> {
@@ -229,24 +188,14 @@ impl<'a> ColumnRenderable<'a> {
         Self { children: vec![] }
     }
 
-    pub fn with<I, T>(children: I) -> Self
-    where
-        I: IntoIterator<Item = T>,
-        T: Into<RenderableItem<'a>>,
-    {
-        Self {
-            children: children.into_iter().map(Into::into).collect(),
-        }
-    }
-
     pub fn push(&mut self, child: impl Into<Box<dyn Renderable + 'a>>) {
-        self.children.push(RenderableItem::Owned(child.into()));
+        self.children.push(child.into());
     }
 }
 
 pub struct FlexChild<'a> {
     flex: i32,
-    child: RenderableItem<'a>,
+    child: Box<dyn Renderable + 'a>,
 }
 
 pub struct FlexRenderable<'a> {
@@ -262,7 +211,7 @@ impl<'a> FlexRenderable<'a> {
         Self { children: vec![] }
     }
 
-    pub fn push(&mut self, flex: i32, child: impl Into<RenderableItem<'a>>) {
+    pub fn push(&mut self, flex: i32, child: impl Into<Box<dyn Renderable + 'a>>) {
         self.children.push(FlexChild {
             flex,
             child: child.into(),
@@ -377,7 +326,7 @@ impl<'a> Renderable for FlexRenderable<'a> {
 }
 
 pub struct RowRenderable<'a> {
-    children: Vec<(u16, RenderableItem<'a>)>,
+    children: Vec<(u16, Box<dyn Renderable + 'a>)>,
 }
 
 impl Renderable for RowRenderable<'_> {
@@ -445,13 +394,12 @@ impl<'a> RowRenderable<'a> {
     }
 
     pub fn push(&mut self, width: u16, child: impl Into<Box<dyn Renderable>>) {
-        self.children
-            .push((width, RenderableItem::Owned(child.into())));
+        self.children.push((width, child.into()));
     }
 }
 
 pub struct InsetRenderable<'a> {
-    child: RenderableItem<'a>,
+    child: Box<dyn Renderable + 'a>,
     insets: Insets,
 }
 
@@ -474,27 +422,19 @@ impl<'a> Renderable for InsetRenderable<'a> {
     }
 }
 
-impl<'a> InsetRenderable<'a> {
-    pub fn new(child: impl Into<RenderableItem<'a>>, insets: Insets) -> Self {
-        Self {
-            child: child.into(),
-            insets,
-        }
-    }
-}
-
 pub trait RenderableExt<'a> {
-    fn inset(self, insets: Insets) -> RenderableItem<'a>;
+    fn inset(self, insets: Insets) -> Box<dyn Renderable + 'a>;
 }
 
 impl<'a, R> RenderableExt<'a> for R
 where
     R: Renderable + 'a,
 {
-    fn inset(self, insets: Insets) -> RenderableItem<'a> {
-        let child: RenderableItem<'a> =
-            RenderableItem::Owned(Box::new(self) as Box<dyn Renderable + 'a>);
-        RenderableItem::Owned(Box::new(InsetRenderable { child, insets }))
+    fn inset(self, insets: Insets) -> Box<dyn Renderable + 'a> {
+        Box::new(InsetRenderable {
+            child: Box::new(self),
+            insets,
+        })
     }
 }
 

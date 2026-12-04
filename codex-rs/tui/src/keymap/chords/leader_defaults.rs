@@ -78,5 +78,4 @@ pub(in crate::keymap) fn register(keymap: &TuiKeymap, resolved: &mut RuntimeKeym
             }
         }
     }
-    resolved.chat.chord_hints = std::sync::Arc::clone(&resolved.chords);
 }

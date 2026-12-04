@@ -65,10 +65,6 @@ pub(crate) enum ShortcutHint {
 }
 
 impl ShortcutHint {
-    pub(crate) fn spans(self) -> Vec<Span<'static>> {
-        vec![self.into()]
-    }
-
     pub(crate) fn display_label(self) -> String {
         match self {
             Self::Single(binding) => binding.display_label(),
@@ -76,10 +72,6 @@ impl ShortcutHint {
                 format!("{} {}", prefix.display_label(), completion.display_label())
             }
         }
-    }
-
-    pub(crate) fn is_press(self, event: KeyEvent) -> bool {
-        matches!(self, Self::Single(binding) if binding.is_press(event))
     }
 }
 
@@ -123,11 +115,6 @@ impl KeyBinding {
         Self { key, modifiers }
     }
 
-    pub(crate) fn from_event(event: KeyEvent) -> Self {
-        let (key, modifiers) = normalize_key_parts(event.code, event.modifiers);
-        Self { key, modifiers }
-    }
-
     pub fn is_press(&self, event: KeyEvent) -> bool {
         normalize_key_parts(self.key, self.modifiers)
             == normalize_key_parts(event.code, event.modifiers)
@@ -144,21 +131,6 @@ impl KeyBinding {
             (KeyCode::Char('5'), KeyModifiers::CONTROL) => ctrl(KeyCode::Char(']')).parts(),
             parts => parts,
         }
-    }
-
-    /// Return whether two events came from the same held key.
-    ///
-    /// Shift can change Tab into BackTab while it is held, so both codes represent Tab here.
-    pub(crate) fn is_same_physical_key(self, other: Self) -> bool {
-        let physical_code = |binding: Self| match binding.normalized_parts().0 {
-            KeyCode::BackTab => KeyCode::Tab,
-            code => code,
-        };
-        physical_code(self) == physical_code(other)
-    }
-
-    pub(crate) fn spans(&self) -> Vec<Span<'static>> {
-        vec![self.into()]
     }
 }
 

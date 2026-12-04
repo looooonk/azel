@@ -37,16 +37,6 @@ pub(crate) fn tags(size: Size) -> [(&'static str, &'static str); 2] {
     [("terminal_columns", columns), ("terminal_rows", rows)]
 }
 
-pub(crate) fn read_size() -> Size {
-    // On Unix, size() may synchronously spawn tput when the direct query fails.
-    #[cfg(unix)]
-    let size = crossterm::terminal::window_size().map(|size| Size::new(size.columns, size.rows));
-    // Windows size() queries the console directly; window_size() is unsupported there.
-    #[cfg(not(unix))]
-    let size = crossterm::terminal::size().map(|(width, height)| Size::new(width, height));
-    size.unwrap_or_default()
-}
-
 pub(crate) fn record(context: &LaunchTags, config: &Config, reason: &'static str, size: Size) {
     if !context.is_empty()
         && let Some(metrics) = codex_otel::global()

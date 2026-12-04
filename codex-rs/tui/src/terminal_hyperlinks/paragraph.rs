@@ -1,39 +1,17 @@
 //! Paragraph and prelaid-out row rendering that keeps visible text and links aligned.
 
 use super::HyperlinkLine;
-use super::annotate_web_urls;
 use super::mark_buffer_hyperlinks;
 use super::visible_lines_ref;
 use crate::render::line_utils::line_to_borrowed;
-use crate::render::renderable::Renderable;
 use ratatui::buffer::Buffer;
 use ratatui::buffer::CellWidth;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::Line;
 use ratatui::text::Text;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget;
 use ratatui::widgets::Wrap;
-
-/// Owns a word-wrapped paragraph whose web destinations survive clipping and wrapping.
-pub(crate) struct HyperlinkText(Vec<HyperlinkLine>);
-
-impl HyperlinkText {
-    pub(crate) fn new(lines: Vec<Line<'static>>) -> Self {
-        Self(annotate_web_urls(lines))
-    }
-}
-
-impl Renderable for HyperlinkText {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        HyperlinkParagraph::new(&self.0, Style::default()).render(area, buf);
-    }
-
-    fn desired_height(&self, width: u16) -> u16 {
-        HyperlinkParagraph::new(&self.0, Style::default()).line_count(width) as u16
-    }
-}
 
 /// Word-wraps without trimming and applies the same vertical scroll to text and links.
 pub(crate) struct HyperlinkParagraph<'a> {
@@ -53,10 +31,6 @@ impl<'a> HyperlinkParagraph<'a> {
         }
     }
 
-    pub(crate) fn line_count(&self, width: u16) -> usize {
-        self.paragraph.line_count(width)
-    }
-
     pub(crate) fn scroll(mut self, rows: u16) -> Self {
         self.scroll_rows = rows;
         self
@@ -69,32 +43,6 @@ impl Widget for HyperlinkParagraph<'_> {
             .scroll((self.scroll_rows, 0))
             .render(area, buf);
         mark_buffer_hyperlinks(buf, area, self.lines, usize::from(self.scroll_rows));
-    }
-}
-
-/// Owns rows that have already been wrapped or clipped by their layout code.
-/// Rendering clips to the viewport without changing row count or spacing.
-pub(crate) struct HyperlinkRows(Vec<HyperlinkLine>);
-
-impl From<Vec<HyperlinkLine>> for HyperlinkRows {
-    fn from(lines: Vec<HyperlinkLine>) -> Self {
-        Self(lines)
-    }
-}
-
-impl Renderable for HyperlinkRows {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        for (row, line) in self.0.iter().take(usize::from(area.height)).enumerate() {
-            line.render(Rect::new(area.x, area.y + row as u16, area.width, 1), buf);
-        }
-    }
-
-    fn desired_height(&self, width: u16) -> u16 {
-        if width == 0 {
-            0
-        } else {
-            self.0.len().min(usize::from(u16::MAX)) as u16
-        }
     }
 }
 

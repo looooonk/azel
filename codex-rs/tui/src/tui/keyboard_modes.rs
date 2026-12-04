@@ -8,8 +8,6 @@
 
 use std::fmt;
 use std::io::Write;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use codex_terminal_detection::TerminalName;
 use codex_terminal_detection::terminal_info;
@@ -20,7 +18,6 @@ use crossterm::event::PushKeyboardEnhancementFlags;
 use ratatui::crossterm::execute;
 
 const DISABLE_KEYBOARD_ENHANCEMENT_ENV_VAR: &str = "CODEX_TUI_DISABLE_KEYBOARD_ENHANCEMENT";
-static REPORTS_KEY_RELEASES: AtomicBool = AtomicBool::new(/*v*/ false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VscodeDetection {
@@ -81,10 +78,6 @@ fn running_in_wsl() -> bool {
     {
         false
     }
-}
-
-pub(super) fn running_in_vscode_terminal() -> bool {
-    detect_vscode_terminal() == VscodeDetection::VsCode
 }
 
 pub(crate) fn detect_vscode_terminal() -> VscodeDetection {
@@ -213,7 +206,6 @@ mod windows_term_program_tests;
 pub(super) fn enable_keyboard_enhancement(writer: &mut impl Write) -> super::tmux::MouseCapture {
     let tmux_options = super::tmux::options();
     if keyboard_enhancement_disabled() {
-        set_reports_key_releases(/*reports*/ false);
         return tmux_options.mouse_capture;
     }
 
@@ -229,13 +221,10 @@ pub(super) fn enable_keyboard_enhancement(writer: &mut impl Write) -> super::tmu
         running_in_tmux_session,
         tmux_extended_keys_format,
     );
-    let result = execute!(
+    let _ = execute!(
         writer,
         DisableModifyOtherKeys,
         PushKeyboardEnhancementFlags(flags)
-    );
-    set_reports_key_releases(
-        result.is_ok() && flags.contains(KeyboardEnhancementFlags::REPORT_EVENT_TYPES),
     );
 
     if tmux_should_enable_modify_other_keys_for(running_in_tmux_session, tmux_extended_keys_format)
@@ -266,14 +255,6 @@ fn keyboard_enhancement_flags(
     }
 }
 
-pub(super) fn reports_key_releases() -> bool {
-    REPORTS_KEY_RELEASES.load(Ordering::Relaxed)
-}
-
-pub(super) fn set_reports_key_releases(reports: bool) {
-    REPORTS_KEY_RELEASES.store(reports, Ordering::Relaxed);
-}
-
 fn running_in_tmux_session() -> bool {
     tmux_session_detected(
         std::env::var("TMUX").ok().as_deref(),
@@ -296,23 +277,17 @@ fn tmux_should_enable_modify_other_keys_for(
 }
 
 pub(super) fn restore_keyboard_enhancement_stack(writer: &mut impl Write) {
-    if execute!(writer, PopKeyboardEnhancementFlags, DisableModifyOtherKeys).is_ok() {
-        set_reports_key_releases(/*reports*/ false);
-    }
+    let _ = execute!(writer, PopKeyboardEnhancementFlags, DisableModifyOtherKeys);
 }
 
 pub(super) fn reset_keyboard_reporting_after_exit(writer: &mut impl Write) {
-    if execute!(
+    let _ = execute!(
         writer,
         PopKeyboardEnhancementFlags,
         ResetKeyboardEnhancementFlags,
         ClearKeyboardEnhancementFlags,
         DisableModifyOtherKeys
-    )
-    .is_ok()
-    {
-        set_reports_key_releases(/*reports*/ false);
-    }
+    );
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

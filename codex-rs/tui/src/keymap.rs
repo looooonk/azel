@@ -319,7 +319,6 @@ impl RuntimeKeymap {
             close: resolve_local!(keymap, defaults, pager, close),
             close_transcript: resolve_local!(keymap, defaults, pager, close_transcript),
             find: resolve_local!(keymap, defaults, pager, find),
-            chord_hints: Arc::clone(&chords),
         };
 
         let mut agents = AgentsKeymap {
@@ -335,7 +334,6 @@ impl RuntimeKeymap {
             hide: resolve_local!(keymap, defaults, agents, hide),
             toggle_pin: resolve_local!(keymap, defaults, agents, toggle_pin),
             toggle_grouping: resolve_local!(keymap, defaults, agents, toggle_grouping),
-            chord_hints: Arc::clone(&chords),
         };
 
         // New defaults yield to explicit bindings, including existing list shortcuts.
@@ -381,10 +379,9 @@ impl RuntimeKeymap {
             deny: resolve_local!(keymap, defaults, approval, deny),
             decline: resolve_local!(keymap, defaults, approval, decline),
             cancel: resolve_local!(keymap, defaults, approval, cancel),
-            chord_hints: Arc::clone(&chords),
         };
 
-        let list = Self::resolve_list(keymap, &defaults, &chords, &app, &approval)?;
+        let list = Self::resolve_list(keymap, &defaults, &app, &approval)?;
 
         for (configured, bindings) in [
             (keymap.agents.resume.as_ref(), &mut agents.resume),

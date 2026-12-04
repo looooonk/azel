@@ -24,10 +24,6 @@ pub(crate) struct StreamingMarkdownRender {
     pub(crate) pending_math_start: Option<usize>,
     /// Byte offset of the final top-level block when at least one earlier block exists.
     pub(crate) last_top_level_block_start: Option<usize>,
-    /// Whether a reference definition can retroactively change another block's rendering.
-    pub(crate) has_reference_link_definition: bool,
-    /// Whether the first block is raw HTML, which joins a retained prefix without a separator.
-    pub(crate) first_top_level_block_is_html: bool,
     /// Transformable fences in the final block stay mutable, including within a list or quote.
     pub(crate) mutable_fence_start: Option<usize>,
 }
@@ -91,7 +87,6 @@ pub(crate) fn render_with_copy_sources_and_styles(
     let directives = InlineDirectives::new(input, options);
     let math = MathMarkdown::new(&directives.markdown, options, width);
     let parser = Parser::new_ext(&math.markdown, options);
-    let has_reference_link_definition = parser.reference_definitions().iter().next().is_some();
     let parser = TopLevelBlockTracker {
         iter: DecodedTextMerge::new(super::source_tables::preserve(
             input,
@@ -100,7 +95,6 @@ pub(crate) fn render_with_copy_sources_and_styles(
         depth: 0,
         block_count: 0,
         last_start: 0,
-        first_is_html: false,
         mutable_fence_start: None,
     };
     let mut writer = Writer::new(input, width, cwd, is_hidden_link_destination);
@@ -122,8 +116,6 @@ pub(crate) fn render_with_copy_sources_and_styles(
                     .iter()
                     .any(|range| range.start < *start && *start < range.end)
             }),
-        has_reference_link_definition,
-        first_top_level_block_is_html: parser.first_is_html,
         mutable_fence_start: parser.mutable_fence_start,
     }
 }
@@ -134,7 +126,6 @@ struct TopLevelBlockTracker<I> {
     depth: usize,
     block_count: usize,
     last_start: usize,
-    first_is_html: bool,
     mutable_fence_start: Option<usize>,
 }
 
@@ -150,10 +141,6 @@ where
             self.mutable_fence_start = None;
             self.block_count += 1;
             self.last_start = range.start;
-            if self.block_count == 1 {
-                self.first_is_html =
-                    matches!(&event, Event::Start(Tag::HtmlBlock) | Event::Html(_));
-            }
         }
         if let Event::Start(Tag::CodeBlock(pulldown_cmark::CodeBlockKind::Fenced(info))) = &event
             && (super::preferences::current().mermaid

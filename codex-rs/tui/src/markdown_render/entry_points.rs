@@ -84,17 +84,6 @@ pub(crate) fn render_markdown_lines_with_width_cwd_and_hidden_link_destinations(
     )
 }
 
-pub(crate) fn render_markdown_text_with_width_cwd_and_styles(
-    input: &str,
-    width: Option<usize>,
-    cwd: Option<&Path>,
-    styles: MarkdownStyles,
-) -> Text<'static> {
-    Text::from(visible_lines(
-        render_markdown_lines_with_width_cwd_and_styles(input, width, cwd, styles),
-    ))
-}
-
 pub(crate) fn render_markdown_lines_with_width_cwd_and_styles(
     input: &str,
     width: Option<usize>,

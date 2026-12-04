@@ -22,12 +22,9 @@ fn flex_redistributes_space_unused_by_short_children() {
     let mut flex = FlexRenderable::new();
     flex.push(
         /*flex*/ 1,
-        RenderableItem::Owned(Box::new(HeightRenderable::with_height(/*height*/ 20))),
+        HeightRenderable::with_height(/*height*/ 20),
     );
-    flex.push(
-        /*flex*/ 1,
-        RenderableItem::Owned(Box::new(HeightRenderable::with_height(/*height*/ 2))),
-    );
+    flex.push(/*flex*/ 1, HeightRenderable::with_height(/*height*/ 2));
 
     let allocated = flex.allocate(Rect::new(
         /*x*/ 0, /*y*/ 0, /*width*/ 80, /*height*/ 10,
@@ -47,15 +44,12 @@ fn flex_reserves_non_flex_space_before_flexible_children() {
     let mut flex = FlexRenderable::new();
     flex.push(
         /*flex*/ 1,
-        RenderableItem::Owned(Box::new(HeightRenderable::with_height(/*height*/ 20))),
+        HeightRenderable::with_height(/*height*/ 20),
     );
-    flex.push(
-        /*flex*/ 0,
-        RenderableItem::Owned(Box::new(HeightRenderable::with_height(/*height*/ 2))),
-    );
+    flex.push(/*flex*/ 0, HeightRenderable::with_height(/*height*/ 2));
     flex.push(
         /*flex*/ 1,
-        RenderableItem::Owned(Box::new(HeightRenderable::with_height(/*height*/ 20))),
+        HeightRenderable::with_height(/*height*/ 20),
     );
 
     let allocated = flex.allocate(Rect::new(
