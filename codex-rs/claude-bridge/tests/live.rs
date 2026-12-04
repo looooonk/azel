@@ -21,6 +21,7 @@ use azel_claude_bridge::QueueOutcome;
 use azel_claude_bridge::ThreadSettings;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ThreadItemPayload;
+use codex_app_server_protocol::Turn;
 use codex_app_server_protocol::TurnStatus;
 use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -363,4 +364,189 @@ async fn runs_queued_interrupted_side_and_reopened_turns() {
     later.delete(&id).await.expect("delete");
     later.shutdown().await;
     assert_eq!(transcript(&id), None);
+}
+
+/// What each stored turn shows: its prompt, then its replies.
+fn shown(turns: &[Turn]) -> Vec<(String, String)> {
+    let texts = |turn: &Turn, prompt: bool| -> String {
+        let text = |item: &codex_app_server_protocol::ThreadItem| match &item.payload {
+            ThreadItemPayload::UserMessage { content, .. } if prompt => {
+                let texts = content.iter().filter_map(|input| match input {
+                    UserInput::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                });
+                Some(texts.collect::<String>())
+            }
+            ThreadItemPayload::AgentMessage { text, .. } if !prompt => Some(text.clone()),
+            _ => None,
+        };
+        turn.items.iter().filter_map(text).collect()
+    };
+    turns
+        .iter()
+        .map(|turn| (texts(turn, true), texts(turn, false)))
+        .collect()
+}
+
+/// Runs a turn, then reads the session the way the Agents view polls it
+/// until Claude Code has stored the turn's reply. Returns the stored turns.
+async fn run_and_poll(
+    host: &ClaudeHost,
+    events: &mut UnboundedReceiver<HostEvent>,
+    id: &str,
+    cwd: &AbsolutePathBuf,
+    prompt: &str,
+) -> Vec<Turn> {
+    let started = host
+        .start_turn(
+            id,
+            text(prompt),
+            "client".to_string(),
+            ThreadSettings::default(),
+        )
+        .await
+        .expect("turn starts");
+    let ended = turn_end(events, id).await;
+    assert!(
+        ended.ran(&started.id, prompt) && ended.status == TurnStatus::Completed,
+        "{ended:?}"
+    );
+    let stored = (prompt.to_string(), ended.reply);
+    let poll = async {
+        loop {
+            let turns = host.read_thread(id, cwd.clone()).await.expect("read");
+            if shown(&turns.turns).last() == Some(&stored) {
+                return turns.turns;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), poll)
+        .await
+        .expect("Claude Code stores the turn")
+}
+
+/// What the Agents view and a copy read from a stored session: its turns
+/// while Claude Code is still adding to the transcript, the subagent it
+/// started, and the reply at which a copy that leaves a turn out ends.
+#[tokio::test]
+#[ignore = "live: needs an installed, signed-in Claude Code"]
+async fn reads_a_growing_session_its_subagent_and_a_copy_before_a_turn() {
+    let mut workspace = Workspace::new();
+    let azel_home = tempfile::tempdir().expect("tempdir");
+    let home = ClaudeHome::locate().expect("Claude home");
+    let cwd = workspace.cwd();
+    let (host, mut events) = ClaudeHost::new(azel_home.path());
+    let opened = host
+        .start_thread(cwd.clone(), haiku(PermissionMode::AcceptEdits))
+        .await
+        .expect("start");
+    let id = opened.thread.id;
+
+    // The second read finds a transcript the host has already read part of.
+    let apple = "Remember the word APPLE. Reply with only the word: ok";
+    let banana = "Remember the word BANANA too. Reply with only the word: ok";
+    let first = run_and_poll(&host, &mut events, &id, &cwd, apple).await;
+    workspace.project = home
+        .transcript_path(&id)
+        .expect("lookup")
+        .as_deref()
+        .and_then(Path::parent)
+        .map(PathBuf::from);
+    let grown = run_and_poll(&host, &mut events, &id, &cwd, banana).await;
+
+    // In the foreground: a background agent outlives the turn that starts it.
+    let delegate = "Use the Agent tool exactly once, with subagent_type general-purpose, \
+                    run_in_background false, and the prompt: Reply with only the word pear. \
+                    Then reply with only the word the agent returned.";
+    host.start_turn(
+        &id,
+        text(delegate),
+        "delegate".to_string(),
+        ThreadSettings::default(),
+    )
+    .await
+    .expect("turn starts");
+    let delegated = turn_end(&mut events, &id).await;
+    assert!(
+        delegated.status == TurnStatus::Completed && delegated.says("pear"),
+        "{delegated:?}"
+    );
+    let cherry = "Remember the word CHERRY too. Reply with only the word: ok";
+    let last = run_and_poll(&host, &mut events, &id, &cwd, cherry).await;
+    host.shutdown().await;
+
+    // A later launch reads the whole transcript at once. It finds the turns
+    // the first host built while the transcript grew, and the subagent.
+    let (later, mut later_events) = ClaudeHost::new(azel_home.path());
+    let whole = later.read_thread(&id, cwd.clone()).await.expect("read");
+    let subagents = later.subagent_threads(&id).await;
+    let subagent_turns = |threads: &[azel_claude_bridge::ClaudeThread]| -> Vec<Vec<Turn>> {
+        threads.iter().map(|thread| thread.turns.clone()).collect()
+    };
+    let again = later.read_thread(&id, cwd.clone()).await.expect("read");
+    let subagents_again = later.subagent_threads(&id).await;
+    let prompts: Vec<String> = shown(&whole.turns)
+        .into_iter()
+        .map(|(prompt, _)| prompt)
+        .collect();
+    let statuses: Vec<TurnStatus> = whole.turns.iter().map(|turn| turn.status.clone()).collect();
+    assert_eq!(
+        (prompts, statuses, first.len(), last.len()),
+        (
+            vec![
+                apple.to_string(),
+                banana.to_string(),
+                delegate.to_string(),
+                cherry.to_string()
+            ],
+            vec![TurnStatus::Completed; 4],
+            1,
+            4
+        )
+    );
+    assert_eq!(grown, whole.turns[..2]);
+    assert_eq!(
+        (again.turns, subagent_turns(&subagents_again)),
+        (whole.turns.clone(), subagent_turns(&subagents))
+    );
+    let said: Vec<String> = subagents
+        .iter()
+        .flat_map(|subagent| shown(&subagent.turns))
+        .map(|(_, reply)| reply.to_lowercase())
+        .collect();
+    assert!(said.len() == 1 && said[0].contains("pear"), "{said:?}");
+
+    // A copy that leaves out the last turn ends at the reply before it.
+    let copy = later
+        .fork_thread_before(
+            &id,
+            Some(&whole.turns[3].id),
+            haiku(PermissionMode::AcceptEdits),
+            cwd.clone(),
+        )
+        .await
+        .expect("copy");
+    later
+        .start_turn(
+            &copy.thread.id,
+            text("Which words did I ask you to remember? Reply with only those words."),
+            "recall".to_string(),
+            ThreadSettings::default(),
+        )
+        .await
+        .expect("turn starts");
+    let recalled = turn_end(&mut later_events, &copy.thread.id).await;
+    assert!(
+        copy.turns == whole.turns[..3]
+            && recalled.status == TurnStatus::Completed
+            && recalled.says("apple")
+            && recalled.says("banana")
+            && !recalled.says("cherry"),
+        "{recalled:?}"
+    );
+
+    later.delete(&copy.thread.id).await.expect("delete copy");
+    later.delete(&id).await.expect("delete");
+    later.shutdown().await;
 }
