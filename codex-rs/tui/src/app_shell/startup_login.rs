@@ -482,7 +482,7 @@ async fn apply_login_action(
     bedrock: &mut Option<BedrockFlow>,
 ) -> Option<LoginOnboardingOutcome> {
     match action {
-        LoginKeyAction::StartClaude => match azel_claude_code::ClaudeCodeBinary::locate().await {
+        LoginKeyAction::StartClaude => match azel_claude_bridge::ClaudeCodeBinary::locate().await {
             Ok(_) => return Some(LoginOnboardingOutcome::StartClaude),
             Err(error) => state.error = Some(error.to_string()),
         },
