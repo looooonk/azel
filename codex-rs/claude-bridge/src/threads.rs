@@ -315,8 +315,10 @@ fn unix_seconds(time: SystemTime) -> i64 {
 
 /// Deletes a stored session's transcript and its subagent transcripts.
 ///
-/// Claude Code has no delete command, so this is the one change Azel makes to
-/// `~/.claude`, and only when the user deletes the session.
+/// Claude Code has no delete command, so Azel removes a session's files
+/// itself: here when the user deletes the session, and in
+/// [`delete_side_chat_folder`] when a side chat closes. It makes no other
+/// change to `~/.claude`.
 ///
 /// # Errors
 ///
@@ -326,6 +328,30 @@ pub(crate) fn delete_transcript(transcript: &Path) -> io::Result<()> {
     match std::fs::remove_file(transcript) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
+    }
+}
+
+/// Removes the folder Claude Code keeps for a side chat.
+///
+/// Claude Code stores no transcript of a side chat, but it still records each
+/// subagent the chat runs in a folder named after the chat, beside the
+/// transcript the chat was copied from. The chat is never listed and cannot
+/// be reopened, so nothing else would ever remove that folder.
+///
+/// Only a folder is removed. Anything else at that path, such as a link, is
+/// not what Claude Code makes there, so it stays, and so does what it points
+/// to. A missing folder is not an error: a side chat that ran no subagent has
+/// none.
+///
+/// # Errors
+///
+/// Fails when the folder exists but cannot be removed.
+pub(crate) fn delete_side_chat_folder(folder: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(folder) {
+        Ok(found) if found.is_dir() => delete_folder(folder),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
     }
 }
 

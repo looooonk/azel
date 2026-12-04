@@ -28,6 +28,7 @@ use codex_app_server_protocol::UserInput;
 use codex_app_server_protocol::WarningNotification;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -141,6 +142,9 @@ pub(crate) struct LiveSession {
     origin: Origin,
     /// Whether Claude Code stores a transcript of the session.
     pub(crate) persisted: bool,
+    /// The folder Claude Code keeps for a side chat's subagents, which is
+    /// removed once the chat's process has exited.
+    side_chat_folder: Option<PathBuf>,
     pub(crate) shared: Arc<Mutex<Shared>>,
     process: Mutex<Process>,
     /// The settings most recently applied to the process. The reader keeps
@@ -214,6 +218,7 @@ impl LiveSession {
             additional_dirs: workspace.additional_dirs().to_vec(),
             origin,
             persisted: true,
+            side_chat_folder: None,
             shared: Arc::new(Mutex::new(Shared {
                 translator,
                 prompts: HashMap::new(),
@@ -237,10 +242,16 @@ impl LiveSession {
         self
     }
 
-    /// Makes this a session Claude Code stores no transcript of. Azel keeps
-    /// its turns itself, after the `history` it starts from.
-    pub(crate) fn ephemeral(mut self, history: Vec<Turn>) -> Self {
+    /// Makes this a side chat: a session Claude Code stores no transcript of.
+    /// Azel keeps its turns itself, after the `history` it starts from.
+    ///
+    /// Claude Code still keeps `folder` for the chat once it runs a subagent,
+    /// so stopping the chat removes it. It is unknown while the session the
+    /// chat copies has no transcript, which Claude Code needs to start the
+    /// chat at all.
+    pub(crate) fn ephemeral(mut self, history: Vec<Turn>, folder: Option<PathBuf>) -> Self {
         self.persisted = false;
+        self.side_chat_folder = folder;
         let translator = Translator::new(self.id.clone(), self.cwd.clone()).with_history(history);
         lock(&self.shared).translator = translator;
         self
@@ -449,19 +460,35 @@ impl LiveSession {
 
     /// Closes the session for good and asks its process to exit. Prompts
     /// still waiting are withdrawn. The returned task ends once the process
-    /// has exited.
+    /// has exited and, for a side chat, the folder Claude Code kept for it
+    /// is removed.
     pub(crate) fn stop(&self) -> Option<JoinHandle<()>> {
         self.closed.store(true, Ordering::Release);
         lock(&self.shared).drop_prompts(|_| true);
         let process = std::mem::replace(&mut *lock(&self.process), Process::Stopped);
-        let Process::Running(mut running) = process else {
-            return None;
+        let exited = match process {
+            Process::Running(mut running) => {
+                if let Some(stop) = running.stop.take() {
+                    // The reader has already gone when the process exited by itself.
+                    let _ = stop.send(());
+                }
+                Some(running.reader)
+            }
+            Process::Starting(_) | Process::Stopped => None,
         };
-        if let Some(stop) = running.stop.take() {
-            // The reader has already gone when the process exited by itself.
-            let _ = stop.send(());
-        }
-        Some(running.reader)
+        let Some(folder) = self.side_chat_folder.clone() else {
+            return exited;
+        };
+        Some(tokio::spawn(async move {
+            // Claude Code writes to the folder for as long as it runs.
+            if let Some(exited) = exited {
+                // A reader that panicked has nothing left to wait for.
+                let _ = exited.await;
+            }
+            if let Err(error) = crate::threads::delete_side_chat_folder(&folder) {
+                tracing::warn!("could not remove what Claude Code kept of a side chat: {error}");
+            }
+        }))
     }
 
     fn spawn_reader(&self, session: ClaudeCodeSession) -> Running {

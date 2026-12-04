@@ -12,7 +12,10 @@
 //! - Anything else gets a short reply.
 //!
 //! Like Claude Code, it stores a session's transcript on its first message,
-//! unless it was started with `--no-session-persistence`.
+//! unless it was started with `--no-session-persistence`. Of such a session
+//! it keeps only a folder with a record of each subagent, as Claude Code
+//! does: the stand-in writes one on every message and one more as it exits,
+//! for a subagent that was still finishing.
 
 // The stand-in is a shell script.
 #![cfg(unix)]
@@ -42,8 +45,16 @@ const SCRIPT: &str = r#"#!/bin/sh
 if [ "$1" = "--version" ]; then printf '%s\n' '@VERSION@ (Claude Code)'; exit 0; fi
 if [ "$1" = "--help" ]; then printf '%s\n' '@HELP@'; exit 0; fi
 printf '%s\n' "$*" >> '@DIR@/launches'
-trap 'printf "x\n" >> "@DIR@/exits"' EXIT
-sid=""; prev=""; persist=1
+sid=""; prev=""; persist=1; ran_subagent=0
+subagent() {
+  mkdir -p "@DIR@/home/projects/p/$sid/subagents"
+  printf '{"agentType":"general-purpose"}\n' > "@DIR@/home/projects/p/$sid/subagents/agent-$1.meta.json"
+}
+leave() {
+  if [ "$ran_subagent" = 1 ]; then subagent last; fi
+  printf 'x\n' >> '@DIR@/exits'
+}
+trap leave EXIT
 for arg in "$@"; do
   case "$prev" in
     --session-id) sid="$arg" ;;
@@ -79,6 +90,9 @@ while IFS= read -r line; do
       case "$line" in *CRASH*) exit 3 ;; esac
       if [ "$persist" = 1 ]; then
         printf '{"type":"user","uuid":"u-%s","sessionId":"%s","cwd":"%s","message":{"role":"user","content":"hello"}}\n' "$sid" "$sid" "$PWD" >> "@DIR@/home/projects/p/$sid.jsonl"
+      else
+        subagent first
+        ran_subagent=1
       fi
       case "$line" in
         *EXIT*) exit 3 ;;
@@ -194,6 +208,31 @@ impl FakeClaude {
     /// Where Azel keeps its own store.
     pub(crate) fn azel_home(&self) -> PathBuf {
         self.dir.path().join("azel")
+    }
+
+    /// The stand-in's Claude home.
+    pub(crate) fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
+    /// Every file, folder, and link in the Claude home, by its path there.
+    /// Links are listed, not followed.
+    pub(crate) fn home_entries(&self) -> Vec<PathBuf> {
+        let home = self.home();
+        let mut folders = vec![home.clone()];
+        let mut entries = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).expect("list a folder") {
+                let entry = entry.expect("folder entry");
+                let path = entry.path();
+                if entry.file_type().expect("entry type").is_dir() {
+                    folders.push(path.clone());
+                }
+                entries.push(path.strip_prefix(&home).expect("in the home").to_path_buf());
+            }
+        }
+        entries.sort();
+        entries
     }
 
     /// Stores a session as Claude Code would, with one prompt in it.

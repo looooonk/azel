@@ -224,3 +224,43 @@ fn deleting_a_transcript_removes_its_subagent_transcripts() {
     // Deleting again is not an error.
     delete_transcript(&transcript).expect("delete again");
 }
+
+#[cfg(unix)]
+#[test]
+fn deleting_a_side_chat_folder_removes_a_folder_and_follows_no_link() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = |name: &str| dir.path().join(name);
+    std::fs::create_dir_all(path("kept/subagents")).expect("mkdir");
+    std::fs::write(path("kept/subagents/agent-a.meta.json"), "{}").expect("write");
+    std::fs::write(path("file"), "{}").expect("write");
+    std::os::unix::fs::symlink(path("kept"), path("link")).expect("link");
+    // The side chat's own folder, with a link in it to what someone else keeps.
+    std::fs::create_dir_all(path("side/subagents")).expect("mkdir");
+    std::fs::write(path("side/subagents/agent-b.meta.json"), "{}").expect("write");
+    std::os::unix::fs::symlink(path("kept"), path("side/subagents/link")).expect("link");
+
+    for name in ["side", "link", "file", "missing"] {
+        delete_side_chat_folder(&path(name)).expect("delete");
+    }
+
+    let mut left: Vec<(String, bool)> = std::fs::read_dir(dir.path())
+        .expect("list")
+        .map(|entry| {
+            let entry = entry.expect("entry");
+            let is_link = entry.file_type().expect("entry type").is_symlink();
+            (entry.file_name().to_string_lossy().into_owned(), is_link)
+        })
+        .collect();
+    left.sort();
+    assert_eq!(
+        (left, path("kept/subagents/agent-a.meta.json").is_file()),
+        (
+            vec![
+                ("file".to_string(), false),
+                ("kept".to_string(), false),
+                ("link".to_string(), true),
+            ],
+            true
+        )
+    );
+}

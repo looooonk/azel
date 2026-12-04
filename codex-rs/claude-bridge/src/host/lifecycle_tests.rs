@@ -5,8 +5,10 @@ use super::super::test_support::FakeClaude;
 use super::super::test_support::text;
 use crate::ThreadSettings;
 use pretty_assertions::assert_eq;
+use std::path::PathBuf;
 
 const STORED: &str = "0b7f4f0e-6a56-4a5e-9d0c-3f1f6f7a1c11";
+const OTHER: &str = "5c2f0d7e-1b1a-4c1e-8a57-0d2a6b9f3e21";
 
 async fn start(claude: &FakeClaude) -> String {
     let opened = claude
@@ -28,6 +30,45 @@ async fn send(claude: &FakeClaude, id: &str, message: &str) {
         )
         .await
         .expect("turn starts");
+}
+
+/// Opens a side chat of a stored session and sends it `message`, which has
+/// Claude Code keep a folder for the chat. Returns the chat's ID, that
+/// folder, and everything else in the Claude home, none of which is the
+/// chat's: what the session it copies and another session keep, the
+/// project's own files, a link, and a folder named like the chat's in
+/// another project.
+async fn side_chat(claude: &FakeClaude, message: &str) -> (String, PathBuf, Vec<PathBuf>) {
+    claude.store_session(STORED);
+    let project = claude.home().join("projects/p");
+    for kept in [
+        format!("{STORED}/subagents/agent-a.meta.json"),
+        format!("{OTHER}/subagents/agent-b.meta.json"),
+        "memory/MEMORY.md".to_string(),
+    ] {
+        let kept = project.join(kept);
+        std::fs::create_dir_all(kept.parent().expect("folder")).expect("create folder");
+        std::fs::write(kept, "{}").expect("write file");
+    }
+    let side = claude
+        .host
+        .fork_side_thread(STORED, ThreadSettings::default(), claude.cwd())
+        .await
+        .expect("fork");
+    let id = side.thread.id;
+    let elsewhere = claude.home().join("projects/q").join(&id);
+    std::fs::create_dir_all(elsewhere.join("subagents")).expect("create folder");
+    std::os::unix::fs::symlink(&elsewhere, project.join("link")).expect("link");
+    let others = claude.home_entries();
+
+    send(claude, &id, message).await;
+    let folder = project.join(&id);
+    claude
+        .until("Claude Code keeps a folder for the side chat", |_| {
+            folder.join("subagents/agent-first.meta.json").exists()
+        })
+        .await;
+    (id, folder, others)
 }
 
 #[tokio::test]
@@ -209,4 +250,58 @@ async fn deleting_a_session_removes_what_claude_code_stored() {
         (claude.exits(), claude.transcript(&id).exists()),
         (1, false)
     );
+}
+
+#[tokio::test]
+async fn closing_a_side_chat_removes_only_the_folder_claude_code_kept_for_it() {
+    let mut claude = FakeClaude::new();
+    let (id, folder, others) = side_chat(&claude, "hello").await;
+    claude.events_until("status Idle").await;
+
+    claude.host.close(&id).await;
+    // The process adds to the folder as it exits, so the folder goes after.
+    claude
+        .until("the side chat's folder is gone", |claude| {
+            claude.exits() == 1 && !folder.exists()
+        })
+        .await;
+    assert_eq!(claude.home_entries(), others);
+}
+
+#[tokio::test]
+async fn a_side_chat_closed_during_a_turn_keeps_its_folder_until_the_turn_ends() {
+    let mut claude = FakeClaude::new();
+    let (id, folder, others) = side_chat(&claude, "HOLD").await;
+    claude.events_until("status Active").await;
+
+    claude.host.close(&id).await;
+    assert_eq!((claude.exits(), folder.exists()), (0, true));
+
+    claude.host.interrupt(&id).await.expect("interrupt");
+    claude
+        .until("the side chat's folder is gone", |claude| {
+            claude.exits() == 1 && !folder.exists()
+        })
+        .await;
+    assert_eq!(claude.home_entries(), others);
+}
+
+#[tokio::test]
+async fn shutting_down_removes_the_folder_of_an_open_side_chat() {
+    let mut claude = FakeClaude::new();
+    let (_, _, others) = side_chat(&claude, "hello").await;
+    claude.events_until("status Idle").await;
+
+    claude.host.shutdown().await;
+    assert_eq!((claude.exits(), claude.home_entries()), (1, others));
+}
+
+#[tokio::test]
+async fn deleting_a_side_chat_removes_the_folder_claude_code_kept_for_it() {
+    let mut claude = FakeClaude::new();
+    let (id, _, others) = side_chat(&claude, "hello").await;
+    claude.events_until("status Idle").await;
+
+    claude.host.delete(&id).await.expect("delete");
+    assert_eq!((claude.exits(), claude.home_entries()), (1, others));
 }

@@ -16,6 +16,7 @@ use azel_claude_code::protocol::ClaudeRequest;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -233,6 +234,10 @@ impl ClaudeHost {
     /// resumed once closed. While it is open, [`ClaudeHost::read_thread`]
     /// returns the copied history followed by the side chat's own turns.
     ///
+    /// Claude Code does keep a record of each subagent a side chat runs.
+    /// Closing or deleting the chat, or shutting the host down, removes those
+    /// records once the chat's process has exited.
+    ///
     /// # Errors
     ///
     /// Fails when the session does not exist or cannot be read.
@@ -344,7 +349,9 @@ impl ClaudeHost {
         self.register(if persisted {
             copy.remembering(choices)
         } else {
-            copy.ephemeral(turns.clone())
+            // Claude Code keeps a copy's files where it keeps its source's.
+            let project = parent.thread.path.as_deref().and_then(Path::parent);
+            copy.ephemeral(turns.clone(), project.map(|project| project.join(&id)))
         });
         let mut thread = threads::new_thread(&id, cwd, crate::translate::now_ms() / 1000);
         thread.forked_from_id = Some(thread_id.to_string());
