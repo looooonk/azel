@@ -33,6 +33,12 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 const TURN_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// Has a session run one subagent in the foreground and repeat its answer.
+/// A background agent would outlive the turn that starts it.
+const DELEGATE: &str = "Use the Agent tool exactly once, with subagent_type general-purpose, \
+                        run_in_background false, and the prompt: Reply with only the word pear. \
+                        Then reply with only the word the agent returned.";
+
 /// A temporary working directory whose Claude Code sessions are deleted with it.
 struct Workspace {
     dir: tempfile::TempDir,
@@ -304,15 +310,42 @@ async fn runs_queued_interrupted_side_and_reopened_turns() {
         side.thread.ephemeral && recalled.status == TurnStatus::Completed && recalled.says("one"),
         "{recalled:?}"
     );
-    host.close(&side_id).await;
-    host.shutdown().await;
     workspace.project = transcript(&id)
         .as_deref()
         .and_then(Path::parent)
         .map(PathBuf::from);
+
+    // Claude Code records a side chat's subagent in a folder named after the
+    // chat, in the session's project. Closing the chat removes that folder.
+    let kept = workspace
+        .project
+        .as_ref()
+        .expect("the session is stored")
+        .join(&side_id);
+    host.start_turn(
+        &side_id,
+        text(DELEGATE),
+        "delegate".to_string(),
+        ThreadSettings::default(),
+    )
+    .await
+    .expect("turn starts");
+    let delegated = turn_end(&mut events, &side_id).await;
+    assert!(
+        delegated.status == TurnStatus::Completed
+            && delegated.says("pear")
+            && kept.join("subagents").is_dir(),
+        "{delegated:?}"
+    );
+    host.close(&side_id).await;
+    host.shutdown().await;
     assert_eq!(
-        (workspace.project.is_some(), transcript(&side_id)),
-        (true, None)
+        (
+            kept.exists(),
+            transcript(&side_id),
+            transcript(&id).is_some()
+        ),
+        (false, None, true)
     );
 
     // A later launch reopens the session in the mode it was started in,
@@ -455,13 +488,9 @@ async fn reads_a_growing_session_its_subagent_and_a_copy_before_a_turn() {
         .map(PathBuf::from);
     let grown = run_and_poll(&host, &mut events, &id, &cwd, banana).await;
 
-    // In the foreground: a background agent outlives the turn that starts it.
-    let delegate = "Use the Agent tool exactly once, with subagent_type general-purpose, \
-                    run_in_background false, and the prompt: Reply with only the word pear. \
-                    Then reply with only the word the agent returned.";
     host.start_turn(
         &id,
-        text(delegate),
+        text(DELEGATE),
         "delegate".to_string(),
         ThreadSettings::default(),
     )
@@ -497,7 +526,7 @@ async fn reads_a_growing_session_its_subagent_and_a_copy_before_a_turn() {
             vec![
                 apple.to_string(),
                 banana.to_string(),
-                delegate.to_string(),
+                DELEGATE.to_string(),
                 cherry.to_string()
             ],
             vec![TurnStatus::Completed; 4],
