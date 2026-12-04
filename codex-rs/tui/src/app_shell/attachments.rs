@@ -92,7 +92,12 @@ impl ShellState {
             self.show_hint("finish editing the queued message before attaching images");
             return Ok(());
         }
-        let paths = paths.into_iter().map(|path| Path::new(&self.cwd).join(path)).collect();
+        let directory = if self.resume_cwd_runtime.uses_remote_workspace_or_environment {
+            self.resume_cwd_runtime.launch_cwd.as_path()
+        } else {
+            Path::new(&self.cwd)
+        };
+        let paths = paths.into_iter().map(|path| directory.join(path)).collect();
         match self.attach_image_paths(paths).await {
             Ok(()) => self.show_hint("Images attached"),
             Err(error) => self.command_feedback("Image attachment failed", error.to_string()),

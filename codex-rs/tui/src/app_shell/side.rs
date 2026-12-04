@@ -133,9 +133,11 @@ impl ShellState {
             );
             return Ok(());
         }
-        if self.active_turn_id.is_some() {
-            self.interrupt_active_turn(app_server).await?;
-        }
+        let interrupt_error = if self.active_turn_id.is_some() {
+            self.interrupt_active_turn(app_server).await.err()
+        } else {
+            None
+        };
         self.cancel_agent_history().await;
         let thread_id = self.thread_id;
         let draft = self.composer.clone_without_queue();
@@ -162,7 +164,13 @@ impl ShellState {
             self.composer.restore_input_images(&images);
         }
         self.terminal_clear_requested.set(true);
-        self.show_hint("returned to main conversation");
+        if let Some(error) = interrupt_error {
+            self.push_error(format!(
+                "Returned to main conversation. Could not interrupt the side chat: {error}"
+            ));
+        } else {
+            self.show_hint("returned to main conversation");
+        }
         app_server.unsubscribe_thread(thread_id).await?;
         Ok(())
     }

@@ -190,16 +190,17 @@ impl ComposerToolbar {
             widths[1] = buttons[1].label.width();
         }
         let other_width = widths[first..].iter().sum::<usize>() - widths[2];
-        widths[2] = widths[2].min(budget.saturating_sub(other_width).max(wanted));
+        widths[2] = widths[2].min(budget.saturating_sub(other_width).max(1));
         // Shorten the widest captions until every painted and clickable rectangle fits.
         while widths[first..].iter().sum::<usize>() > budget {
-            let Some(width) = widths[first..].iter_mut().max() else { break };
+            let Some(width) = widths[first..].iter_mut().max() else {
+                break;
+            };
             *width -= 1;
         }
         for (button, width) in buttons.iter_mut().zip(widths) {
-            button.label = truncate_line_with_ellipsis_if_overflow(
-                std::mem::take(&mut button.label), width,
-            );
+            button.label =
+                truncate_line_with_ellipsis_if_overflow(std::mem::take(&mut button.label), width);
         }
         let mut right = row.right();
         for button in buttons.iter_mut().rev() {
@@ -241,6 +242,7 @@ impl ComposerToolbar {
     pub(super) fn control_at(&self, position: Position) -> Option<ComposerControl> {
         self.buttons
             .iter()
+            .rev()
             .find(|button| button.area.contains(position))
             .map(|button| button.control)
     }

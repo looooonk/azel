@@ -337,6 +337,16 @@ fn find_caps_query_and_results_and_rejects_a_stale_match() {
     );
 }
 
+#[test]
+fn transcript_search_shows_a_match_crossing_a_chunk_boundary() {
+    let mut shell = ShellState::snapshot_fixture();
+    shell.transcript.clear();
+    shell.push_assistant(format!("{}ÄZEL-NEEDLE", "x".repeat(16 * 1024 - 2)));
+    shell.open_transcript_find("äzel-needle");
+    let rendered = render_shell(&shell, Rect::new(0, 0, 110, 28));
+    assert!(rendered.contains("ÄZEL-NEEDLE"));
+}
+
 #[tokio::test]
 async fn configured_find_navigation_does_not_edit_the_query() {
     let config = test_config().await;

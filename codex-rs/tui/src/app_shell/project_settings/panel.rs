@@ -64,7 +64,9 @@ impl Panel {
                 .fg(project_colors::color(project))
                 .bold(),
         ));
-        if !settings.confirming { p.lines.push(Line::default()); }
+        if !settings.confirming {
+            p.lines.push(Line::default());
+        }
         if let Some(err) = &hub.error {
             p.lines.extend(
                 textwrap::wrap(err, width.max(1))
@@ -124,7 +126,9 @@ impl Panel {
                 ("Close", Control::Close),
             ]
         };
-        if !settings.confirming { p.lines.push(Line::default()); }
+        if !settings.confirming {
+            p.lines.push(Line::default());
+        }
         let footer_start = p.lines.len();
         p.buttons(&footer);
         p.frame = design::centered_band_rect(
@@ -132,7 +136,8 @@ impl Panel {
             u16::try_from(p.lines.len() + 4).unwrap_or(u16::MAX),
         );
         let content = design::pane_content_rect(p.frame);
-        let vertical_margin = u16::from(!settings.confirming || usize::from(content.height) >= p.lines.len() + 2);
+        let vertical_margin =
+            u16::from(!settings.confirming || usize::from(content.height) >= p.lines.len() + 2);
         p.body = content.inner(ratatui::layout::Margin::new(2, vertical_margin));
         let height = usize::from(p.body.height).min(p.lines.len());
         let focus = p

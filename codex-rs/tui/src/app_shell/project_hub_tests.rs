@@ -897,6 +897,7 @@ async fn inline_directory_edits_share_message_selection_and_save_individual_rows
             .await
             .unwrap();
     }
-    assert!(render_shell(&shell, area).contains("ungroup its chats?"));
+    assert!(render_shell(&shell, area).contains("chats will be ungrouped"));
+    assert!(render_shell(&shell, Rect::new(0, 0, 40, 11)).contains("chats will be ungrouped"));
     assert_eq!(shell.composer.text(), message);
 }

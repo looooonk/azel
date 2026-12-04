@@ -1,4 +1,4 @@
-//! Bounded search over the conversation already retained by this terminal.
+//! Search the retained conversation and show a short excerpt around each match.
 
 use super::ShellState;
 use super::TranscriptKind;
@@ -14,6 +14,42 @@ use crossterm::event::KeyModifiers;
 const QUERY_MAX_BYTES: usize = 256;
 const MAX_RESULTS: usize = 50;
 
+/// Lowercase bounded chunks so long tool output can be searched without making
+/// a second copy of the entire message. Overlap covers a match crossing a chunk.
+fn match_offset(text: &str, needle: &str, scratch: &mut String) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    let overlap = needle.len() * 4;
+    let mut start = 0;
+    while start < text.len() {
+        let next = text.floor_char_boundary((start + 16 * 1024).min(text.len()));
+        let end = text.ceil_char_boundary((next + overlap).min(text.len()));
+        let chunk = &text[start..end];
+        scratch.clear();
+        if chunk.is_ascii() {
+            scratch.push_str(chunk);
+            scratch.make_ascii_lowercase();
+        } else {
+            scratch.extend(chunk.chars().flat_map(char::to_lowercase));
+        }
+        if let Some(offset) = scratch.find(needle) {
+            if chunk.is_ascii() {
+                return Some(start + offset);
+            }
+            let mut lowered = 0;
+            for (index, ch) in chunk.char_indices() {
+                lowered += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+                if lowered > offset {
+                    return Some(start + index);
+                }
+            }
+        }
+        start = next;
+    }
+    None
+}
+
 impl ShellState {
     pub(super) fn open_transcript_find(&mut self, query: &str) {
         self.show_transcript_find(EditableText::new(
@@ -23,15 +59,14 @@ impl ShellState {
 
     fn show_transcript_find(&mut self, query: EditableText) {
         let needle = query.text().to_lowercase();
+        let mut scratch = String::new();
         let options = self
             .transcript
             .iter()
             .rev()
             .filter_map(|line| {
                 let text = &line.text;
-                if !needle.is_empty() && !text.to_lowercase().contains(&needle) {
-                    return None;
-                }
+                let matched = match_offset(text, &needle, &mut scratch)?;
                 let role = match line.kind {
                     TranscriptKind::User => "You",
                     TranscriptKind::Assistant => "Assistant",
@@ -42,13 +77,28 @@ impl ShellState {
                     TranscriptKind::Separator => return None,
                     TranscriptKind::Error => "Error",
                 };
-                let preview: String = text.split_whitespace()
+                let start = text[..matched]
+                    .char_indices()
+                    .rev()
+                    .nth(23)
+                    .map_or(0, |(i, _)| i);
+                let preview: String = text[start..]
+                    .split_whitespace()
                     .flat_map(|word| word.chars().chain(std::iter::once(' ')))
-                    .take(174).collect();
+                    .take(174)
+                    .collect();
                 Some(SelectorOption::new(
                     SelectorValue::TranscriptMatch(line.render_revision),
-                    format!("{role}: {}", preview.trim_end().chars().take(64).collect::<String>()),
-                    preview.trim_end().chars().skip(64).take(110).collect::<String>(),
+                    format!(
+                        "{role}: {}",
+                        preview.trim_end().chars().take(64).collect::<String>()
+                    ),
+                    preview
+                        .trim_end()
+                        .chars()
+                        .skip(64)
+                        .take(110)
+                        .collect::<String>(),
                 ))
             })
             .take(MAX_RESULTS)
