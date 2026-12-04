@@ -303,6 +303,29 @@ async fn closing_a_side_chat_removes_only_the_folder_claude_code_kept_for_it() {
 }
 
 #[tokio::test]
+async fn a_side_chat_opened_before_its_parent_is_saved_cleans_up_after_parent_deletion() {
+    let mut claude = FakeClaude::new();
+    let parent = start(&claude).await;
+    let side = claude
+        .host
+        .fork_side_thread(&parent, ThreadSettings::default(), claude.cwd())
+        .await
+        .expect("fork before the parent's first turn is written");
+
+    send(&claude, &parent, "hello").await;
+    claude.events_until("status Idle").await;
+    let id = &side.thread.id;
+    send(&claude, id, "delegate").await;
+    claude.events_until("status Idle").await;
+    let folder = claude.home().join("projects/p").join(id);
+    assert!(folder.join("subagents/agent-first.meta.json").is_file());
+    claude.host.delete(&parent).await.expect("delete parent");
+    claude.host.close(id).await;
+    claude.host.shutdown().await;
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
 async fn a_side_chat_closed_during_a_turn_keeps_its_folder_until_the_turn_ends() {
     let mut claude = FakeClaude::new();
     let (id, folder, others) = side_chat(&claude, "HOLD").await;

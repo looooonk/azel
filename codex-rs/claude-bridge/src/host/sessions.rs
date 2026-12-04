@@ -351,7 +351,12 @@ impl ClaudeHost {
         } else {
             // Claude Code keeps a copy's files where it keeps its source's.
             let project = parent.thread.path.as_deref().and_then(Path::parent);
-            copy.ephemeral(turns.clone(), project.map(|project| project.join(&id)))
+            copy.ephemeral(
+                turns.clone(),
+                project.map(|project| project.join(&id)),
+                self.inner.home.clone(),
+                thread_id,
+            )
         });
         let mut thread = threads::new_thread(&id, cwd, crate::translate::now_ms() / 1000);
         thread.forked_from_id = Some(thread_id.to_string());

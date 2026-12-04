@@ -31,6 +31,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -58,6 +59,29 @@ pub(crate) enum Origin {
     /// A copy of another session, which gets its own ID. With `at`, the copy
     /// ends at that assistant message.
     ForkOf { parent: String, at: Option<String> },
+}
+
+/// Claude can first save a new parent after the user has opened a side chat.
+/// Remember its project once it exists, so deleting the parent later still
+/// allows the side chat to remove its own subagent files.
+struct SideChatFolder {
+    known: OnceLock<PathBuf>,
+    home: Option<crate::ClaudeHome>,
+    parent: String,
+    id: String,
+}
+
+impl SideChatFolder {
+    fn locate(&self) -> Option<&PathBuf> {
+        if let Some(folder) = self.known.get() {
+            return Some(folder);
+        }
+        let transcript = self.home.as_ref()?.transcript_path(&self.parent).ok()??;
+        Some(
+            self.known
+                .get_or_init(|| transcript.with_file_name(&self.id)),
+        )
+    }
 }
 
 /// The effort level that turns on Claude Code's ultracode, which `--effort`
@@ -144,7 +168,7 @@ pub(crate) struct LiveSession {
     pub(crate) persisted: bool,
     /// The folder Claude Code keeps for a side chat's subagents, which is
     /// removed once the chat's process has exited.
-    side_chat_folder: Option<PathBuf>,
+    side_chat_folder: Option<Arc<SideChatFolder>>,
     pub(crate) shared: Arc<Mutex<Shared>>,
     process: Mutex<Process>,
     /// The settings most recently applied to the process. The reader keeps
@@ -249,9 +273,24 @@ impl LiveSession {
     /// so stopping the chat removes it. It is unknown while the session the
     /// chat copies has no transcript, which Claude Code needs to start the
     /// chat at all.
-    pub(crate) fn ephemeral(mut self, history: Vec<Turn>, folder: Option<PathBuf>) -> Self {
+    pub(crate) fn ephemeral(
+        mut self,
+        history: Vec<Turn>,
+        folder: Option<PathBuf>,
+        home: Option<crate::ClaudeHome>,
+        parent: &str,
+    ) -> Self {
         self.persisted = false;
-        self.side_chat_folder = folder;
+        let known = OnceLock::new();
+        if let Some(folder) = folder {
+            let _ = known.set(folder);
+        }
+        self.side_chat_folder = Some(Arc::new(SideChatFolder {
+            known,
+            home,
+            parent: parent.to_owned(),
+            id: self.id.clone(),
+        }));
         let translator = Translator::new(self.id.clone(), self.cwd.clone()).with_history(history);
         lock(&self.shared).translator = translator;
         self
@@ -337,6 +376,9 @@ impl LiveSession {
         self.warn_of_missing_dirs();
         let mut guard = guard;
         let session = ClaudeCodeSession::start(binary, launch).await?;
+        if let Some(folder) = &self.side_chat_folder {
+            folder.locate();
+        }
         let started = {
             let mut process = lock(&self.process);
             if self.closed.load(Ordering::Acquire) {
@@ -489,7 +531,9 @@ impl LiveSession {
                 // A reader that panicked has nothing left to wait for.
                 let _ = exited.await;
             }
-            if let Err(error) = crate::threads::delete_side_chat_folder(&folder) {
+            if let Some(folder) = folder.locate()
+                && let Err(error) = crate::threads::delete_side_chat_folder(folder)
+            {
                 tracing::warn!("could not remove what Claude Code kept of a side chat: {error}");
             }
         }))
