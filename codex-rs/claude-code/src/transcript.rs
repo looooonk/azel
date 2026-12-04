@@ -168,6 +168,8 @@ pub(crate) struct Record<'a> {
     pub(crate) version: Option<Cow<'a, str>>,
     #[serde(rename = "isMeta", default)]
     pub(crate) is_meta: bool,
+    #[serde(rename = "isCompactSummary", default)]
+    is_compact_summary: bool,
     #[serde(rename = "isSidechain", default)]
     pub(crate) is_sidechain: bool,
     #[serde(rename = "customTitle", default)]
@@ -184,6 +186,9 @@ impl Record<'_> {
     pub(crate) fn typed_prompt(&self) -> Option<String> {
         // Other record kinds need only their metadata, even if Claude changes
         // the shape of the message or includes a large tool result.
+        if self.is_compact_summary {
+            return None;
+        }
         let message: Message = serde_json::from_str(self.message?.get()).ok()?;
         let text = message.content.0?;
         let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;

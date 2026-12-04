@@ -153,6 +153,8 @@ fn markup_prompts_and_ai_titles_name_a_session() {
                    "message": {"content": "<html> Please explain"}}),
             json!({"type": "user", "timestamp": "2026-11-29T10:00:02.000Z",
                    "message": {"content": "[Request interrupted by user]"}}),
+            json!({"type": "user", "timestamp": "2026-11-29T10:00:03.000Z",
+                   "isCompactSummary": true, "message": {"content": "Earlier conversation summary"}}),
         ],
         modified,
     );
