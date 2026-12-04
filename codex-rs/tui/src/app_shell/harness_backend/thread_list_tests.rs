@@ -205,3 +205,75 @@ fn a_temporarily_unavailable_provider_can_rejoin_the_next_page() {
 fn malformed_merged_cursor_is_an_error() {
     assert!(MergedCursor::parse(Some("azel2|bad")).is_err());
 }
+
+/// Sessions spread over three seconds, so most of them tie. `seed` decides the
+/// IDs and the order of the ties, the way Codex's millisecond ordering would.
+fn tied_sessions(prefix: &str, provider: &str, count: usize, seed: u64) -> Vec<Thread> {
+    let mut state = seed;
+    let mut draw = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        state >> 33
+    };
+    let mut sessions: Vec<Thread> = (0..count)
+        .map(|_| {
+            let id = format!("{prefix}-{:08x}", draw());
+            thread(&id, provider, 100 + (draw() % 3) as i64)
+        })
+        .collect();
+    sessions.sort_by_key(|session| std::cmp::Reverse(session.recency_at));
+    sessions
+}
+
+/// Follows cursors to the end with one page size, as the dashboard does. The
+/// Codex store pages by position in its own order.
+fn page_through(codex: &[Thread], claude: &[Thread], limit: u32) -> Vec<String> {
+    let mut shown = Vec::new();
+    let mut cursor = None::<String>;
+    for _ in 0..(codex.len() + claude.len() + 2) * 2 {
+        let merged = MergedCursor::parse(cursor.as_deref()).unwrap();
+        let codex_page = (!merged.codex_done).then(|| {
+            let start = merged
+                .codex
+                .as_deref()
+                .map_or(0, |position| position.parse().unwrap());
+            let end = (start + limit as usize).min(codex.len());
+            let next = (end < codex.len()).then(|| end.to_string());
+            page(codex[start..end].to_vec(), next.as_deref())
+        });
+        let response = merge_page(&params(limit), &merged, codex_page, Some(claude));
+        shown.extend(response.data.into_iter().map(|session| session.id));
+        match response.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return shown,
+        }
+    }
+    panic!("the listing did not end: {shown:?}");
+}
+
+#[test]
+fn every_session_appears_exactly_once_when_timestamps_tie() {
+    for seed in 0..400_u64 {
+        let codex = tied_sessions("codex", "openai", (seed % 9) as usize, seed);
+        let mut claude = tied_sessions(
+            "claude",
+            CLAUDE_PROVIDER_ID,
+            ((seed / 9) % 7) as usize,
+            seed + 1_000,
+        );
+        // The bridge lists by recency, then ascending ID.
+        claude.sort_by(|a, b| b.recency_at.cmp(&a.recency_at).then(a.id.cmp(&b.id)));
+        let limit = 1 + (seed % 5) as u32;
+
+        let mut shown = page_through(&codex, &claude, limit);
+        shown.sort();
+        let mut expected: Vec<String> = codex
+            .iter()
+            .chain(&claude)
+            .map(|session| session.id.clone())
+            .collect();
+        expected.sort();
+        assert_eq!(shown, expected, "seed {seed}, limit {limit}");
+    }
+}

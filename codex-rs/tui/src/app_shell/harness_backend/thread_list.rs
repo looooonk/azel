@@ -100,6 +100,11 @@ pub(super) async fn claude_threads(
 /// Combines one Codex page with the Claude Code sessions that belong on it.
 ///
 /// `claude` holds every matching Claude Code session, newest first.
+///
+/// Follow a cursor with the `limit` it was issued for. A Codex page that was
+/// only partly shown is fetched again, and the rows already shown are told
+/// apart by sort key and ID. Codex orders by milliseconds, so that split is
+/// only right when the same rows come back.
 pub(super) fn merge_page(
     params: &ThreadListParams,
     cursor: &MergedCursor,
