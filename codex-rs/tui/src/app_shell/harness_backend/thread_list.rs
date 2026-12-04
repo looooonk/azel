@@ -9,14 +9,18 @@ use codex_app_server_protocol::ThreadListCwdFilter;
 use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
 use codex_app_server_protocol::ThreadSortKey;
+use std::collections::HashSet;
 
 const CURSOR_PREFIX: &str = "azel2|";
 
-/// The upstream page and the last displayed sort key. A newly inserted chat
-/// before this boundary cannot shift the next Claude page.
+/// The upstream page, what has been shown from it, and the last displayed
+/// Claude sort key. A newly inserted chat before that key cannot shift the
+/// next Claude page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct MergedCursor {
     claude_after: Option<(i64, String)>,
+    /// How cursors issued before `codex_shown` marked the rows already shown:
+    /// everything up to this sort key and ID. Only read, never issued.
     codex_after: Option<(i64, String)>,
     pub(super) codex: Option<String>,
     pub(super) codex_done: bool,
@@ -24,6 +28,10 @@ pub(super) struct MergedCursor {
     /// still to be shown. Cursors issued before sizes were recorded lack it.
     #[serde(default)]
     codex_limit: Option<u32>,
+    /// The rows already shown from the Codex page at `codex`, while part of it
+    /// is still to be shown. Only rows still on that page are kept.
+    #[serde(default)]
+    codex_shown: Vec<String>,
 }
 
 impl MergedCursor {
@@ -40,9 +48,9 @@ impl MergedCursor {
     /// The page size to ask Codex for when following this cursor with `params`.
     ///
     /// A Codex page that was only partly shown is asked for again at its first
-    /// size, whatever page size the caller asks for now. The rows already shown
-    /// are told apart by sort key and ID, which is only right when the same rows
-    /// come back.
+    /// size, whatever page size the caller asks for now. The rows shown from it
+    /// are remembered only while they are on the page, so a smaller page would
+    /// show some of them a second time.
     pub(super) fn codex_request_limit(&self, params: &ThreadListParams) -> u32 {
         self.codex_limit.unwrap_or_else(|| requested_limit(params))
     }
@@ -122,6 +130,12 @@ pub(super) async fn claude_threads(
 /// the cursors shows each of them exactly once. That holds when times tie, when
 /// a lookup fails on the way, and when Codex returns rows out of time order. In
 /// the last two cases a session can come after an older one.
+///
+/// When sessions change between requests, one that newly enters a partly shown
+/// Codex page is still shown, wherever it sorts. One that a newer session
+/// pushes from that page onto the next can come back a second time, so callers
+/// drop repeated IDs. One that moves to before the cursor is not seen again
+/// until the list is loaded from the start.
 pub(super) fn merge_page(
     params: &ThreadListParams,
     cursor: &MergedCursor,
@@ -155,9 +169,14 @@ pub(super) fn merge_page(
     let times = page.iter().map(|t| sort_value(t, key));
     let furthest = if ascending { times.max() } else { times.min() };
     let end = furthest.filter(|_| codex_next.is_some());
+    // Shown rows are told apart by ID. A sort key cannot tell them from a row
+    // that entered the page since, after another was archived or updated.
+    let shown_before: HashSet<&str> = cursor.codex_shown.iter().map(String::as_str).collect();
+    let consumed =
+        |t: &Thread| shown_before.contains(t.id.as_str()) || !past(t, &cursor.codex_after);
     let mut candidates: Vec<_> = page
         .iter()
-        .filter(|t| past(t, &cursor.codex_after))
+        .filter(|t| !consumed(t))
         .map(|t| (t, false))
         .collect();
     let codex_count = candidates.len();
@@ -189,15 +208,20 @@ pub(super) fn merge_page(
         .filter(|(_, is_claude)| !is_claude)
         .count();
     let repeat_codex = shown_codex < codex_count;
-    let codex_after = if codex_failed || repeat_codex {
-        candidates
+    let codex_shown = if repeat_codex {
+        let shown_now: HashSet<&str> = candidates
             .iter()
-            .rev()
-            .find(|(_, is_claude)| !is_claude)
-            .map(|(t, _)| position(t))
-            .or_else(|| cursor.codex_after.clone())
+            .filter(|(_, is_claude)| !is_claude)
+            .map(|(t, _)| t.id.as_str())
+            .collect();
+        page.iter()
+            .filter(|t| consumed(t) || shown_now.contains(t.id.as_str()))
+            .map(|t| t.id.clone())
+            .collect()
+    } else if codex_failed {
+        cursor.codex_shown.clone()
     } else {
-        None
+        Vec::new()
     };
     let mut claude_after = cursor.claude_after.clone();
     if claude.is_some()
@@ -208,7 +232,7 @@ pub(super) fn merge_page(
     }
     let next = MergedCursor {
         claude_after,
-        codex_after,
+        codex_after: cursor.codex_after.clone().filter(|_| codex_failed),
         codex_done: !codex_failed && !repeat_codex && codex_next.is_none(),
         codex: if codex_failed || repeat_codex {
             cursor.codex.clone()
@@ -220,6 +244,7 @@ pub(super) fn merge_page(
         } else {
             cursor.codex_limit.filter(|_| codex_failed)
         },
+        codex_shown,
     };
     if let Some(states) = &mut read_states {
         states.retain(|id, _| candidates.iter().any(|(t, _)| &t.id == id));
