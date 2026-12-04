@@ -261,6 +261,7 @@ impl StoredSession {
         if record.kind == "user"
             && !record.is_meta
             && !record.is_sidechain
+            && (self.first_prompt.is_none() || record.timestamp.is_some())
             && let Some(prompt) = record.typed_prompt()
         {
             if let Some(timestamp) = &record.timestamp {
