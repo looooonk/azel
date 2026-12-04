@@ -28,8 +28,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 /// How many of a session's finished subagents keep their turns in memory. A
-/// long session can run hundreds, and Claude Code stores every one's
-/// transcript, so older ones are read from there when they are opened.
+/// long session can run hundreds, so older ones are read when they are
+/// opened: from the transcript Claude Code stores of every one, or from the
+/// session's own archive when Claude Code stores nothing of it.
 const MAX_FINISHED_SUBAGENTS: usize = 8;
 
 /// Tools that start a subagent.
@@ -251,13 +252,10 @@ impl Translator {
 
     /// Notes that one of the session's subagents finished and stops keeping
     /// the turns of those that finished longest ago. A released subagent's
-    /// thread ID stays known, so its stored transcript opens as the same
-    /// thread.
+    /// thread ID stays known, so its turns open as the same thread.
     fn release_old_subagents(&mut self, finished_call: &str) {
-        // A thread that keeps its own turns has no transcript to read its
-        // subagents back from. That is a subagent, whose session decides for
-        // it, or a session Claude Code does not store.
-        if self.history.is_some() {
+        // A subagent's session decides what to keep of the agents below it.
+        if self.scope.is_some() {
             return;
         }
         let newly_finished = self
@@ -292,6 +290,20 @@ impl Translator {
                 self.subagents.insert(oldest.clone(), subagent);
                 self.finished_subagents.push_back(oldest);
                 continue;
+            }
+            // A session that keeps its own turns has no transcript to read
+            // the tree back from, so its turns move to the session's archive.
+            if self.history.is_some() {
+                let mut tree = vec![subagent.record(&self.thread_id)];
+                tree.extend(subagent.translator.subagent_records());
+                if let Err(error) = self.archived_subagents.store(tree) {
+                    // Nothing else holds these turns. Keep them in memory and
+                    // try again when the next subagent finishes.
+                    tracing::warn!("could not move a finished subagent out of memory: {error}");
+                    self.subagents.insert(oldest.clone(), subagent);
+                    self.finished_subagents.push_front(oldest);
+                    return;
+                }
             }
             self.released_subagents
                 .extend(subagent.translator.subagent_ids());
@@ -339,14 +351,18 @@ impl Translator {
             .find_map(|subagent| subagent.translator.subagent_mut(scope))
     }
 
-    /// The record of a subagent thread anywhere below this translator.
+    /// The record of a subagent thread anywhere below this translator. One
+    /// that was archived is read back, which reads that subagent alone.
     pub(crate) fn subagent_record(&self, thread_id: &str) -> Option<SubagentRecord> {
-        self.subagents.values().find_map(|subagent| {
-            if subagent.translator.thread_id == thread_id {
-                return Some(subagent.record(&self.thread_id));
-            }
-            subagent.translator.subagent_record(thread_id)
-        })
+        self.subagents
+            .values()
+            .find_map(|subagent| {
+                if subagent.translator.thread_id == thread_id {
+                    return Some(subagent.record(&self.thread_id));
+                }
+                subagent.translator.subagent_record(thread_id)
+            })
+            .or_else(|| self.archived_subagents.load(thread_id))
     }
 
     /// The thread ID of every subagent below this translator, by the ID of
@@ -361,12 +377,16 @@ impl Translator {
     }
 
     /// Every subagent thread below this translator, parents before children.
+    ///
+    /// An archived subagent is listed from memory, with only the agent
+    /// messages of its turns; [`Translator::subagent_record`] reads the rest.
     pub(crate) fn subagent_records(&self) -> Vec<SubagentRecord> {
         let mut records = Vec::new();
         for subagent in self.subagents.values() {
             records.push(subagent.record(&self.thread_id));
             records.extend(subagent.translator.subagent_records());
         }
+        records.extend(self.archived_subagents.outlines().cloned());
         records
     }
 

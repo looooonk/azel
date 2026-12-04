@@ -29,6 +29,7 @@ use std::collections::VecDeque;
 
 mod queue;
 mod stream;
+mod subagent_archive;
 mod subagents;
 mod tasks;
 mod turns;
@@ -65,8 +66,11 @@ pub(crate) struct Translator {
     /// their `Agent` call, the one that finished first in front.
     finished_subagents: VecDeque<String>,
     /// The thread IDs of subagents that are no longer kept, by the ID of
-    /// their `Agent` call. Their turns are read from Claude Code's transcripts.
+    /// their `Agent` call. Their turns are read from Claude Code's
+    /// transcripts, or from `archived_subagents` in a session without one.
     released_subagents: HashMap<String, String>,
+    /// The turns of released subagents that no transcript holds.
+    archived_subagents: subagent_archive::SubagentArchive,
     /// The thread's turns, kept when no transcript can supply them later: a
     /// subagent's for its agent view, and a session's that Claude Code does
     /// not store.
@@ -127,6 +131,7 @@ impl Translator {
             spawned: 0,
             finished_subagents: VecDeque::new(),
             released_subagents: HashMap::new(),
+            archived_subagents: subagent_archive::SubagentArchive::default(),
             history: None,
             tasks: Vec::new(),
             tasks_revision: 0,
