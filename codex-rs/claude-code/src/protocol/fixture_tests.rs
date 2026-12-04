@@ -1,8 +1,7 @@
-//! Contract tests against a session recorded from Claude Code 2.1.332.
+//! Contract tests against sessions recorded from supported Claude Code releases.
 //!
-//! The fixtures are a sanitized, two-turn headless session with one
-//! host-answered permission prompt. When supporting a newer Claude Code
-//! release, record a fresh session and keep these expectations passing.
+//! The recordings cover a two-turn permission exchange on 2.1.332 and the
+//! initialization, assistant reply and result of a headless turn on 2.1.334.
 
 use super::*;
 use pretty_assertions::assert_eq;
@@ -20,6 +19,29 @@ fn recorded_output() -> Vec<OutputMessage> {
         .lines()
         .map(|line| OutputMessage::parse_line(line).expect("recorded line is a JSON object"))
         .collect()
+}
+
+#[test]
+fn decodes_the_completed_turn_from_claude_code_2_1_334() {
+    let messages: Vec<_> =
+        include_str!("../../tests/fixtures/2.1.334/successful_turn.output.jsonl")
+            .lines()
+            .map(|line| OutputMessage::parse_line(line).expect("recorded output"))
+            .collect();
+    let [
+        OutputMessage::System(SystemMessage::Init(init)),
+        OutputMessage::Assistant(reply),
+        OutputMessage::Result(result),
+    ] = messages.as_slice()
+    else {
+        panic!("expected the session initialization, reply and result");
+    };
+    assert_eq!(init.claude_code_version.as_deref(), Some("2.1.334"));
+    assert_eq!(init.session_id, result.session_id);
+    assert_eq!(init.model, reply.message.model);
+    assert_eq!(result.result.as_deref(), Some("AZEL_READY"));
+    assert_eq!(result.stop_reason.as_deref(), Some("end_turn"));
+    assert!(!result.is_error);
 }
 
 fn label(message: &OutputMessage) -> String {

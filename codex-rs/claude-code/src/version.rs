@@ -11,7 +11,7 @@ use std::fmt;
 const MINIMUM: Version = Version::new(2, 1, 332);
 
 /// The newest Claude Code release covered by Azel's fixtures and live tests.
-const TESTED: Version = Version::new(2, 1, 332);
+const TESTED: Version = Version::new(2, 1, 334);
 
 /// The range of Claude Code releases this build of Azel supports.
 #[derive(Debug, Clone, PartialEq, Eq)]
