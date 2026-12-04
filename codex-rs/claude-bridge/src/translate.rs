@@ -52,7 +52,7 @@ pub(crate) struct Translator {
     /// Turns the user queued while another was running, oldest first.
     queued: VecDeque<PendingTurn>,
     total: TokenUsageBreakdown,
-    context_window: Option<i64>,
+    context_window: Option<(Option<String>, i64)>,
     /// The `Agent` call whose messages this translator handles; `None` for
     /// the session itself.
     scope: Option<String>,

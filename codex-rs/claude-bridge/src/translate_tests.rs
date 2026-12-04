@@ -296,7 +296,7 @@ fn the_context_window_is_the_sessions_own_models() {
             window(Some("claude-haiku-5-5"), helper_is_larger.clone()),
             // Usage can be keyed by a longer name than the reply carries.
             window(Some("claude-opus-5-5"), helper_is_larger.clone()),
-            // With no reply to name the model, the largest is the best guess.
+            window(Some("unlisted-main"), helper_is_larger.clone()),
             window(None, helper_is_larger),
             window(
                 None,
@@ -307,7 +307,8 @@ fn the_context_window_is_the_sessions_own_models() {
         (
             Some(200_000),
             Some(1_000_000),
-            Some(1_000_000),
+            None,
+            None,
             Some(200_000),
             None
         )

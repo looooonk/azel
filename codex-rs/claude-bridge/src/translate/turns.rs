@@ -148,9 +148,13 @@ impl Translator {
                 turn_id: turn.id.clone(),
             }));
         }
-        let window = context_window(&result.model_usage, self.model.as_deref());
-        if window.is_some() {
-            self.context_window = window;
+        if result
+            .model_usage
+            .as_object()
+            .is_some_and(|models| !models.is_empty())
+        {
+            self.context_window = context_window(&result.model_usage, self.model.as_deref())
+                .map(|window| (self.model.clone(), window));
         }
         let turn_output = breakdown(&result.usage);
         add_usage(&mut self.total, &turn_output);
@@ -165,7 +169,11 @@ impl Translator {
                 token_usage: ThreadTokenUsage {
                     total: self.total.clone(),
                     last,
-                    model_context_window: self.context_window,
+                    model_context_window: self
+                        .context_window
+                        .as_ref()
+                        .filter(|(model, _)| model == &self.model)
+                        .map(|(_, window)| *window),
                 },
             },
         ));
@@ -202,22 +210,21 @@ impl ActiveTurn {
 /// stretch the session's meter.
 fn context_window(model_usage: &Value, model: Option<&str>) -> Option<i64> {
     let models = model_usage.as_object()?;
-    let window = |usage: &Value| usage.get("contextWindow").and_then(Value::as_i64);
-    if let Some(model) = model {
-        if let Some(exact) = models.get(model).and_then(window) {
-            return Some(exact);
-        }
-        // Usage can be keyed by a longer name than replies carry, such as one
-        // with a `[1m]` suffix, or by a shorter one.
-        let related = models
-            .iter()
-            .filter(|(key, _)| key.starts_with(model) || model.starts_with(key.as_str()))
-            .find_map(|(_, usage)| window(usage));
-        if related.is_some() {
-            return related;
-        }
+    let window = |usage: &Value| usage.get("contextWindow")?.as_i64().filter(|n| *n > 0);
+    if let Some(usage) = model.and_then(|name| models.get(name)) {
+        return window(usage);
     }
-    // Without a model to match, only a lone entry is certain to be the
-    // session's; otherwise the largest is the best guess left.
-    models.values().filter_map(window).max()
+    // Claude can report the same model with or without its context suffix.
+    // An ambiguous result has no reliable denominator for the meter.
+    fn base(name: &str) -> &str {
+        name.split_once('[').map_or(name, |(base, _)| base)
+    }
+    let mut candidates = models
+        .iter()
+        .filter(|(key, _)| model.is_none_or(|name| base(key) == base(name)))
+        .map(|(_, usage)| window(usage));
+    let first = candidates.next()??;
+    candidates
+        .all(|other| other == Some(first))
+        .then_some(first)
 }
