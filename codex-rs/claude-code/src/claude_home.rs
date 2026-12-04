@@ -278,6 +278,9 @@ pub struct SessionScan {
     session: StoredSession,
     /// Where the next read starts: the end of the last complete record.
     offset: u64,
+    length: u64,
+    #[cfg(unix)]
+    identity: Option<(u64, u64)>,
 }
 
 impl SessionScan {
@@ -304,6 +307,9 @@ impl SessionScan {
                 modified: SystemTime::UNIX_EPOCH,
             },
             offset: 0,
+            length: 0,
+            #[cfg(unix)]
+            identity: None,
         }
     }
 
@@ -313,7 +319,7 @@ impl SessionScan {
     }
 
     /// Reads the records appended since the last refresh, or the whole
-    /// transcript when it was replaced by a shorter one.
+    /// transcript when the file was replaced, truncated, or rewritten in place.
     ///
     /// # Errors
     ///
@@ -323,17 +329,38 @@ impl SessionScan {
         let mut file = fs::File::open(&self.session.transcript)?;
         let metadata = file.metadata()?;
         let modified = metadata.modified()?;
-        if metadata.len() < self.offset {
-            *self = Self::new(self.session.transcript.clone());
-        }
-        file.seek(io::SeekFrom::Start(self.offset))?;
-        let session = &mut self.session;
-        self.offset += read_lines(io::BufReader::new(file), |line| {
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
+        #[cfg(unix)]
+        let replaced = self.identity.is_some_and(|old| old != identity);
+        #[cfg(not(unix))]
+        let replaced = false;
+
+        let restart = replaced
+            || metadata.len() < self.length
+            || (metadata.len() == self.length && modified != self.session.modified);
+        let (mut session, offset) = if restart {
+            (Self::new(self.session.transcript.clone()).session, 0)
+        } else {
+            (self.session.clone(), self.offset)
+        };
+        file.seek(io::SeekFrom::Start(offset))?;
+        let bytes = read_lines(io::BufReader::new(file), |line| {
             serde_json::from_str::<Record<'_>>(line)
                 .map(|record| session.apply(record))
                 .is_ok()
         })?;
-        self.session.modified = modified;
+        session.modified = modified;
+        self.session = session;
+        self.offset = offset + bytes;
+        self.length = metadata.len();
+        #[cfg(unix)]
+        {
+            self.identity = Some(identity);
+        }
         Ok(&self.session)
     }
 }

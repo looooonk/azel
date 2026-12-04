@@ -1,4 +1,23 @@
 use super::*;
+
+#[cfg(unix)]
+#[test]
+fn session_scan_recognizes_a_larger_replacement_file() {
+    let dir = tempfile::tempdir().expect("test directory");
+    let path = dir.path().join("chat.jsonl");
+    fs::write(&path, "{\"type\":\"ai-title\",\"aiTitle\":\"old\"}\n").unwrap();
+    let mut scan = SessionScan::new(path.clone());
+    assert_eq!(scan.refresh().unwrap().title(), Some("old"));
+    let replacement = dir.path().join("new.jsonl");
+    fs::write(
+        &replacement,
+        "{\"type\":\"ai-title\",\"aiTitle\":\"longer replacement\"}\n",
+    )
+    .unwrap();
+    fs::rename(replacement, &path).unwrap();
+    assert_eq!(scan.refresh().unwrap().title(), Some("longer replacement"));
+}
+
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;
