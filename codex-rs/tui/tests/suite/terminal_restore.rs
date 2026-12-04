@@ -273,7 +273,8 @@ fn unauthenticated_startup_honors_no_alt_screen_under_pty() {
     let mut reader = dup_file(pty.master.as_raw_fd());
     set_nonblocking(reader.as_raw_fd());
     let mut output = Vec::new();
-    wait_for_pty_text(&mut child, &mut reader, &mut output, "ACCOUNT LOGIN");
+    // A new local home must offer the installed Claude harness before sign-in.
+    wait_for_pty_text(&mut child, &mut reader, &mut output, "Use Claude Code");
 
     let mut writer = dup_file(pty.master.as_raw_fd());
     writer.write_all(b"\x1b").expect("exit startup");
