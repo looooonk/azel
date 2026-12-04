@@ -107,6 +107,11 @@ impl ClaudeHome {
                         path,
                         modified,
                         len: metadata.len(),
+                        #[cfg(unix)]
+                        identity: {
+                            use std::os::unix::fs::MetadataExt;
+                            (metadata.dev(), metadata.ino())
+                        },
                     });
                 }
             }
@@ -180,6 +185,8 @@ pub struct TranscriptFile {
     pub modified: SystemTime,
     /// The transcript's size in bytes.
     pub len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64),
 }
 
 /// A conversation Claude Code stored on disk.

@@ -28,6 +28,10 @@ use color_eyre::Result;
 pub(super) struct HarnessSwitch {
     /// Picked from the menu; applied where the config is at hand.
     pub(super) picked: Option<Harness>,
+    /// Last task snapshot displayed for a particular session.
+    tasks_revision: Option<(ThreadId, u64)>,
+    /// An empty command catalog is a valid answer from Claude Code.
+    commands_loaded: bool,
     /// The empty session being replaced, and the draft typed into it.
     pub(super) replacing: Option<(ThreadId, ComposerState)>,
 }
@@ -186,23 +190,26 @@ impl ShellState {
             changed = claude.permission_mode != mode;
             claude.permission_mode = mode;
         }
-        if self.harness_commands.is_empty()
+        if !self.harness_switch.commands_loaded
             && let Some(catalog) = host.cached_catalog()
         {
+            self.harness_switch.commands_loaded = true;
             self.harness_commands = catalog
                 .commands
-                .iter()
+                .into_iter()
                 .map(|command| HarnessCommand {
                     name: format!("/{}", command.name),
-                    description: command.description.clone(),
+                    description: command.description,
                 })
                 .collect();
-            changed = true;
+            changed |= !self.harness_commands.is_empty();
         }
-        let tasks = host.background_tasks(&thread_id);
-        if tasks != self.claude_tasks {
+        let revision = (self.thread_id, host.background_tasks_revision(&thread_id));
+        if self.harness_switch.tasks_revision != Some(revision) {
+            self.harness_switch.tasks_revision = Some(revision);
+            let tasks = host.background_tasks(&thread_id);
+            changed |= tasks != self.claude_tasks;
             self.claude_tasks = tasks;
-            changed = true;
         }
         changed
     }

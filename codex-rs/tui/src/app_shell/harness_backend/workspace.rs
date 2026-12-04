@@ -60,16 +60,7 @@ pub(super) async fn claude_request(
             } else {
                 azel_claude_bridge::PermissionMode::Default
             };
-            claude
-                .host
-                .update_settings(
-                    &id,
-                    azel_claude_bridge::ThreadSettings {
-                        permission_mode: Some(permission),
-                        ..Default::default()
-                    },
-                )
-                .await?;
+            claude.host.set_chat_permission(&id, permission).await?;
             Ok(WorkspaceResponse::Mode(mode))
         }
         WorkspaceRequest::ClaudeMcp => {

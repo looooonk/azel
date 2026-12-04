@@ -283,6 +283,7 @@ pub(crate) async fn run(
             WORKSPACE_STATUS_POLL_INTERVAL,
         );
         workspace_status_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut stored_sessions_revision = app_server.claude_host().map(|host| host.stored_sessions_revision());
         let mut project_poll = tokio::time::interval(Duration::from_secs(8));
         project_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut status_spinner = tokio::time::interval(STATUS_SPINNER_FRAME_INTERVAL);
@@ -596,7 +597,14 @@ pub(crate) async fn run(
                     }
                 }
                 _ = project_poll.tick(), if shell.dashboard_visible && shell.dashboard_route == super::DashboardRoute::Sessions && shell.projects.task.is_none() => {
-                    shell.refresh_projects(&app_server);
+                    let revision = app_server.claude_host().map(|host| host.stored_sessions_revision());
+                    if revision != stored_sessions_revision {
+                        stored_sessions_revision = revision;
+                        shell.invalidate_session_list_refresh();
+                        shell.start_session_list_refresh(&app_server);
+                    } else {
+                        shell.poll_project_catalog(&app_server);
+                    }
                 }
                 _ = rate_limits_refresh.tick() => {
                     for session in shell.hidden_sessions_mut() {

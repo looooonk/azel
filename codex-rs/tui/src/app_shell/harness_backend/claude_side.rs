@@ -82,15 +82,23 @@ impl ClaudeSide {
     pub(in crate::app_shell) fn start(
         &self,
         config: &Config,
+        workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
         let side = self.clone();
         let config = config.clone();
+        let roots = workspace_roots.map(<[_]>::to_vec);
         async move {
+            let roots = match roots {
+                Some(paths) => paths
+                    .into_iter()
+                    .map(AbsolutePathBuf::try_from)
+                    .collect::<std::result::Result<Vec<_>, _>>()?,
+                None => config.workspace_roots.clone(),
+            };
+            let workspace =
+                azel_claude_bridge::Workspace::new(config.cwd.clone()).with_additional_dirs(roots);
             let settings = side.host.default_settings();
-            let opened = side
-                .host
-                .start_thread(config.cwd.clone(), settings.clone())
-                .await?;
+            let opened = side.host.start_thread(workspace, settings.clone()).await?;
             side.remember(&opened.thread.id);
             started_thread(config, opened, settings, &side.host).await
         }
@@ -117,6 +125,7 @@ impl ClaudeSide {
         &self,
         config: Config,
         thread_id: ThreadId,
+        ephemeral: bool,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + use<> {
         let side = self.clone();
         async move {
@@ -125,10 +134,14 @@ impl ClaudeSide {
                 .host
                 .thread_settings(&id)
                 .unwrap_or_else(|| side.host.default_settings());
-            let opened = side
-                .host
-                .fork_thread(&id, settings.clone(), side.fallback_cwd.clone())
-                .await?;
+            let cwd = side.fallback_cwd.clone();
+            let opened = if ephemeral {
+                side.host
+                    .fork_side_thread(&id, settings.clone(), cwd)
+                    .await?
+            } else {
+                side.host.fork_thread(&id, settings.clone(), cwd).await?
+            };
             side.remember(&opened.thread.id);
             started_thread(config, opened, settings, &side.host).await
         }
@@ -325,6 +338,7 @@ async fn started_thread(
     host: &ClaudeHost,
 ) -> Result<AppServerStartedThread> {
     let ClaudeThread { thread, turns } = opened;
+    let settings = host.thread_settings(&thread.id).unwrap_or(settings);
     // The picker lists the model Claude Code's default selects, not the default.
     let model = settings
         .model
@@ -350,7 +364,9 @@ async fn started_thread(
         config.permissions.permission_profile().clone(),
         /*active_permission_profile*/ None,
         thread.cwd.clone(),
-        vec![thread.cwd.clone()],
+        std::iter::once(thread.cwd.clone())
+            .chain(host.additional_dirs(&thread.id).into_iter().map(Into::into))
+            .collect(),
         instructions,
         effort,
         &config,

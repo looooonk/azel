@@ -176,9 +176,9 @@ impl PendingUserInput {
     pub(super) fn multi_select(&self) -> bool {
         self.request_id()
             .is_some_and(azel_claude_bridge::is_claude_request)
-            && self
-                .current_question()
-                .is_some_and(|q| q.id.starts_with("claude-multi:"))
+            && self.current_question().is_some_and(|q| {
+                q.id.starts_with(azel_claude_bridge::MULTI_SELECT_QUESTION_PREFIX)
+            })
     }
 
     pub(super) fn toggle_selected(&mut self) {
@@ -260,7 +260,9 @@ impl PendingUserInput {
                 let answers = if self
                     .request_id()
                     .is_some_and(azel_claude_bridge::is_claude_request)
-                    && question.id.starts_with("claude-multi:")
+                    && question
+                        .id
+                        .starts_with(azel_claude_bridge::MULTI_SELECT_QUESTION_PREFIX)
                 {
                     let options = question.options.as_deref().unwrap_or_default();
                     let mut answers: Vec<_> = draft

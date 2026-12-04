@@ -204,7 +204,7 @@ impl AppShellBackend for HarnessBackend {
         workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> Result<AppServerStartedThread> {
         if model_provider_override == Some(CLAUDE_PROVIDER_ID) {
-            return self.claude.start(config).await;
+            return self.claude.start(config, workspace_roots).await;
         }
         AppShellBackend::start_thread_with_session_start_source(
             &mut self.codex,
@@ -222,7 +222,8 @@ impl AppShellBackend for HarnessBackend {
         provider: Option<&str>,
         workspace_roots: Option<&[std::path::PathBuf]>,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        let claude = (provider == Some(CLAUDE_PROVIDER_ID)).then(|| self.claude.start(config));
+        let claude = (provider == Some(CLAUDE_PROVIDER_ID))
+            .then(|| self.claude.start(config, workspace_roots));
         let codex = claude.is_none().then(|| {
             AppShellBackend::start_new_thread_in_background(
                 &mut self.codex,
@@ -272,7 +273,7 @@ impl AppShellBackend for HarnessBackend {
         let claude_config = config.clone();
         self.route(
             thread_id,
-            move |claude| claude.fork(claude_config, thread_id),
+            move |claude| claude.fork(claude_config, thread_id, /*ephemeral*/ true),
             move |codex| AppShellBackend::fork_side_thread_in_background(codex, config, thread_id),
         )
     }
@@ -283,7 +284,10 @@ impl AppShellBackend for HarnessBackend {
         thread_id: ThreadId,
     ) -> Result<AppServerStartedThread> {
         if self.is_claude(thread_id) {
-            return self.claude.fork(config, thread_id).await;
+            return self
+                .claude
+                .fork(config, thread_id, /*ephemeral*/ false)
+                .await;
         }
         AppShellBackend::fork_thread(&mut self.codex, config, thread_id).await
     }
@@ -342,33 +346,53 @@ impl AppShellBackend for HarnessBackend {
         &self,
         params: ThreadListParams,
     ) -> impl Future<Output = Result<ThreadListResponse>> + Send + 'static {
-        let cursor = thread_list::MergedCursor::parse(params.cursor.as_deref());
-        let codex = cursor.as_ref().ok().filter(|cursor| !cursor.codex_done).map(|cursor| {
-            let mut codex_params = params.clone();
-            codex_params.cursor = cursor.codex.clone();
-            AppShellBackend::thread_list_in_background(&self.codex, codex_params)
-        });
         let claude = thread_list::includes_claude(&params).then(|| self.claude.clone());
+        let only_claude = claude.is_some()
+            && params.model_providers.as_deref().is_some_and(|providers| {
+                !providers.is_empty() && providers.iter().all(|p| p == CLAUDE_PROVIDER_ID)
+            });
+        let cursor =
+            thread_list::MergedCursor::parse(params.cursor.as_deref()).map(|mut cursor| {
+                cursor.codex_done |= only_claude;
+                cursor
+            });
+        let codex = cursor
+            .as_ref()
+            .ok()
+            .filter(|cursor| !cursor.codex_done)
+            .map(|cursor| {
+                let mut codex_params = params.clone();
+                codex_params.cursor = cursor.codex.clone();
+                AppShellBackend::thread_list_in_background(&self.codex, codex_params)
+            });
         async move {
             let cursor = cursor?;
+            let Some(side) = claude else {
+                // Preserve server order and both cursors for Codex-only queries.
+                return codex
+                    .ok_or_else(|| eyre!("The session cursor belongs to a different filter"))?
+                    .await;
+            };
             let codex_lookup = async {
                 match codex {
                     Some(future) => tokio::time::timeout(std::time::Duration::from_secs(4), future)
-                        .await?.map(Some),
+                        .await?
+                        .map(Some),
                     None => Ok(None),
                 }
             };
             let claude_lookup = async {
-                match claude {
-                    Some(side) => tokio::time::timeout(std::time::Duration::from_secs(4), thread_list::claude_threads(&side, &params)).await?.map(Some),
-                    None => Ok(None),
-                }
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(4),
+                    thread_list::claude_threads(&side, &params),
+                )
+                .await?
             };
             let (codex, claude) = tokio::join!(codex_lookup, claude_lookup);
             let mut partial_error = None;
             let (codex_page, claude_threads) = match (codex, claude) {
-                (Ok(page), Ok(rows)) => (page, Some(rows.unwrap_or_default())),
-                (Err(error), Ok(Some(rows))) if !rows.is_empty() => {
+                (Ok(page), Ok(rows)) => (page, Some(rows)),
+                (Err(error), Ok(rows)) if !rows.is_empty() => {
                     tracing::warn!("could not list Codex sessions: {error}");
                     partial_error = Some(error);
                     (None, Some(rows))
@@ -380,13 +404,11 @@ impl AppShellBackend for HarnessBackend {
                 }
                 (Err(error), _) | (_, Err(error)) => return Err(error),
             };
-            let page = thread_list::merge_page(
-                &params,
-                &cursor,
-                codex_page,
-                claude_threads.as_deref(),
-            );
-            if page.data.is_empty() && let Some(error) = partial_error {
+            let page =
+                thread_list::merge_page(&params, &cursor, codex_page, claude_threads.as_deref());
+            if page.data.is_empty()
+                && let Some(error) = partial_error
+            {
                 return Err(error);
             }
             Ok(page)
