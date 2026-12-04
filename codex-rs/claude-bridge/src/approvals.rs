@@ -27,6 +27,11 @@ pub const CLAUDE_REQUEST_PREFIX: &str = "claude-request-";
 /// commands, followed by the tool's name, so the TUI can title them.
 pub const TOOL_APPROVAL_PREFIX: &str = "claude-tool:";
 
+/// Prefix of the ID of an `AskUserQuestion` question that lets the user pick
+/// several options, such as `claude-multi:q0`. The answer to such a question
+/// lists every option picked.
+pub const MULTI_SELECT_QUESTION_PREFIX: &str = "claude-multi:";
+
 /// The plan-approval choices offered when Claude Code leaves plan mode.
 const PLAN_ACCEPT_EDITS: &str = "Yes, and auto-accept edits";
 const PLAN_MANUAL: &str = "Yes, and manually approve edits";
@@ -91,7 +96,12 @@ pub(crate) fn present(
             .enumerate()
             .map(|(index, question)| {
                 let text = string(question, "question");
-                let id = format!("q{index}");
+                let multi_select = question.get("multiSelect").and_then(Value::as_bool);
+                let id = if multi_select == Some(true) {
+                    format!("{MULTI_SELECT_QUESTION_PREFIX}q{index}")
+                } else {
+                    format!("q{index}")
+                };
                 ids.push((id.clone(), text.clone()));
                 let options = question
                     .get("options")

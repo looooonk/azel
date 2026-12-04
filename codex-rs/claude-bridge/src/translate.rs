@@ -2,17 +2,12 @@
 //! TUI already understands: turn and item lifecycles, streaming deltas, token
 //! usage, model activity for output-speed estimates, and rate limits.
 
-use crate::items::Progress;
 use crate::items::ToolCall;
-use crate::items::ToolOutcome;
-use crate::items::tool_item;
 use crate::usage::rate_limit_snapshot;
 use azel_claude_code::protocol::OutputMessage;
-use azel_claude_code::protocol::ResultMessage;
 use azel_claude_code::protocol::SystemMessage;
 use azel_claude_code::protocol::Usage;
 use codex_app_server_protocol::AccountRateLimitsUpdatedNotification;
-use codex_app_server_protocol::ErrorNotification;
 use codex_app_server_protocol::ItemCompletedNotification;
 use codex_app_server_protocol::ItemStartedNotification;
 use codex_app_server_protocol::ServerNotification;
@@ -20,16 +15,12 @@ use codex_app_server_protocol::ThreadItem;
 use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::ThreadStatus;
 use codex_app_server_protocol::ThreadStatusChangedNotification;
-use codex_app_server_protocol::ThreadTokenUsage;
-use codex_app_server_protocol::ThreadTokenUsageUpdatedNotification;
 use codex_app_server_protocol::TokenUsageBreakdown;
 use codex_app_server_protocol::Turn;
-use codex_app_server_protocol::TurnCompletedNotification;
 use codex_app_server_protocol::TurnError;
 use codex_app_server_protocol::TurnItemsView;
 use codex_app_server_protocol::TurnModelActivity;
 use codex_app_server_protocol::TurnModelActivityNotification;
-use codex_app_server_protocol::TurnStartedNotification;
 use codex_app_server_protocol::TurnStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde_json::Value;
@@ -40,6 +31,7 @@ mod queue;
 mod stream;
 mod subagents;
 mod tasks;
+mod turns;
 
 pub(crate) use queue::PendingTurn;
 pub(crate) use subagents::SubagentRecord;
@@ -69,9 +61,13 @@ pub(crate) struct Translator {
     /// Subagents by the ID of the `Agent` call that started them.
     subagents: HashMap<String, subagents::Subagent>,
     spawned: usize,
-    /// A subagent thread's turns, kept for its agent view.
+    /// The thread's turns, kept when no transcript can supply them later: a
+    /// subagent's for its agent view, and a session's that Claude Code does
+    /// not store.
     history: Option<Vec<Turn>>,
     tasks: Vec<tasks::BackgroundTask>,
+    /// Changes whenever `tasks` does.
+    tasks_revision: u64,
     /// The model of the latest response, which subagents inherit by default.
     model: Option<String>,
     /// Tool calls whose work continues in the background, by tool-use ID.
@@ -82,7 +78,8 @@ pub(crate) struct Translator {
 #[derive(Debug, Default)]
 pub(crate) struct Translation {
     pub(crate) events: Vec<ServerNotification>,
-    /// A queued turn that just started and must now be sent to Claude Code.
+    /// A queued turn the session is now reserved for. It must be sent to
+    /// Claude Code and then announced, or abandoned if it cannot be sent.
     pub(crate) send: Option<PendingTurn>,
 }
 
@@ -98,6 +95,8 @@ struct ActiveTurn {
     tools: HashMap<String, ToolCall>,
     last_usage: TokenUsageBreakdown,
     interrupted: bool,
+    /// The user turn this was reserved for, until its start is reported.
+    held: Option<queue::Held>,
 }
 
 enum StreamBlock {
@@ -122,14 +121,35 @@ impl Translator {
             spawned: 0,
             history: None,
             tasks: Vec::new(),
+            tasks_revision: 0,
             model: None,
             waiting: HashMap::new(),
         }
     }
 
-    /// Whether a turn is running.
+    /// Keeps the thread's own turns after `turns`, for a session Claude Code
+    /// stores no transcript of.
+    pub(crate) fn with_history(mut self, turns: Vec<Turn>) -> Self {
+        self.history = Some(turns);
+        self
+    }
+
+    /// The turns kept for a thread without a transcript.
+    pub(crate) fn history(&self) -> Option<&[Turn]> {
+        self.history.as_deref()
+    }
+
+    /// Whether a turn is running or about to start.
     pub(crate) fn is_busy(&self) -> bool {
         self.turn.is_some()
+    }
+
+    /// The turn Claude Code is running, which excludes one still being sent.
+    pub(crate) fn running_turn_id(&self) -> Option<&str> {
+        self.turn
+            .as_ref()
+            .filter(|turn| turn.held.is_none())
+            .map(|turn| turn.id.as_str())
     }
 
     /// The running turn's ID, opening a turn for output Azel did not request.
@@ -146,48 +166,6 @@ impl Translator {
         &self.thread_id
     }
 
-    /// Ends the running turn because Claude Code exited.
-    pub(crate) fn process_exited(&mut self, message: String) -> Vec<ServerNotification> {
-        let result = ResultMessage {
-            subtype: "error_during_execution".to_string(),
-            is_error: true,
-            session_id: self.thread_id.clone(),
-            result: Some(message),
-            num_turns: 0,
-            duration_ms: 0,
-            total_cost_usd: None,
-            stop_reason: None,
-            usage: Usage::default(),
-            permission_denials: Vec::new(),
-            model_usage: Value::Null,
-        };
-        let mut events = self.finish_turn(&result).events;
-        events.retain(|event| !matches!(event, ServerNotification::TurnStarted(_)));
-        events
-    }
-
-    fn open_turn(&mut self, id: String) -> Vec<ServerNotification> {
-        let now = now_ms();
-        let mut events = vec![ServerNotification::TurnStarted(TurnStartedNotification {
-            thread_id: self.thread_id.clone(),
-            turn: self.turn_record(&id, TurnStatus::InProgress, now, None),
-        })];
-        events.extend(self.status(ThreadStatus::Active {
-            active_flags: Vec::new(),
-        }));
-        self.turn = Some(ActiveTurn {
-            id,
-            started_at_ms: now,
-            blocks: HashMap::new(),
-            message_id: String::new(),
-            streamed_messages: Vec::new(),
-            tools: HashMap::new(),
-            last_usage: empty_usage(),
-            interrupted: false,
-        });
-        events
-    }
-
     /// The session's status while it waits for the user, or after it stops waiting.
     pub(crate) fn waiting_status(
         &self,
@@ -199,13 +177,6 @@ impl Translator {
         })
     }
 
-    /// Records that the user stopped the running turn, so it ends as interrupted.
-    pub(crate) fn mark_interrupted(&mut self) {
-        if let Some(turn) = self.turn.as_mut() {
-            turn.interrupted = true;
-        }
-    }
-
     /// Translates one message from Claude Code.
     pub(crate) fn translate(&mut self, message: &OutputMessage) -> Translation {
         if let Some(scope) = subagents::parent_of(message)
@@ -214,7 +185,14 @@ impl Translator {
             return self.translate_for_subagent(scope, message);
         }
         if let OutputMessage::Result(result) = message {
-            return self.finish_turn(result);
+            // A reply can end before the host reports that its turn started.
+            let mut events = self.announce_turn();
+            events.extend(self.finish_turn(result));
+            let send = self.reserve_next_queued();
+            if send.is_none() {
+                events.extend(self.status(ThreadStatus::Idle));
+            }
+            return Translation { events, send };
         }
         let events = match message {
             OutputMessage::StreamEvent(event) => self.stream_event(&event.event),
@@ -256,111 +234,6 @@ impl Translator {
             _ => Vec::new(),
         };
         Translation { events, send: None }
-    }
-
-    fn finish_turn(&mut self, result: &ResultMessage) -> Translation {
-        let Some(turn) = self.turn.take() else {
-            return Translation::default();
-        };
-        let mut events = Vec::new();
-        // Tools that never reported a result were cut short.
-        let interrupted = Value::String("Interrupted".to_string());
-        for call in turn.tools.values() {
-            let outcome = ToolOutcome {
-                content: &interrupted,
-                is_error: true,
-                structured: None,
-            };
-            let item = tool_item(call, &self.cwd, Progress::Finished(outcome));
-            events.extend(self.item_completed_in(&turn.id, item));
-        }
-        let status = if turn.interrupted {
-            TurnStatus::Interrupted
-        } else if result.subtype == "success" && !result.is_error {
-            TurnStatus::Completed
-        } else if result.subtype.contains("interrupt")
-            || result.stop_reason.as_deref() == Some("interrupted")
-        {
-            TurnStatus::Interrupted
-        } else if result.is_error {
-            TurnStatus::Failed
-        } else {
-            TurnStatus::Interrupted
-        };
-        let error = (status == TurnStatus::Failed).then(|| TurnError {
-            message: result
-                .result
-                .clone()
-                .unwrap_or_else(|| result.subtype.replace('_', " ")),
-            codex_error_info: None,
-            additional_details: None,
-            misalignment: None,
-        });
-        if let Some(error) = &error {
-            events.push(ServerNotification::Error(ErrorNotification {
-                error: error.clone(),
-                will_retry: false,
-                thread_id: self.thread_id.clone(),
-                turn_id: turn.id.clone(),
-            }));
-        }
-        let window = result
-            .model_usage
-            .as_object()
-            .into_iter()
-            .flat_map(|models| models.values())
-            .filter_map(|usage| usage.get("contextWindow").and_then(Value::as_i64))
-            .max();
-        if window.is_some() {
-            self.context_window = window;
-        }
-        let turn_output = breakdown(&result.usage);
-        add_usage(&mut self.total, &turn_output);
-        let last = TokenUsageBreakdown {
-            // The context in use is the latest request's full prompt plus its reply.
-            ..turn.last_usage
-        };
-        events.push(ServerNotification::ThreadTokenUsageUpdated(
-            ThreadTokenUsageUpdatedNotification {
-                thread_id: self.thread_id.clone(),
-                turn_id: turn.id.clone(),
-                token_usage: ThreadTokenUsage {
-                    total: self.total.clone(),
-                    last,
-                    model_context_window: self.context_window,
-                },
-            },
-        ));
-        let mut record = self.turn_record(&turn.id, status, turn.started_at_ms, error);
-        record.duration_ms = Some(i64::try_from(result.duration_ms).unwrap_or(i64::MAX));
-        events.push(ServerNotification::TurnCompleted(
-            TurnCompletedNotification {
-                thread_id: self.thread_id.clone(),
-                turn: record,
-            },
-        ));
-        match self.start_next_queued() {
-            Some((next, started)) => {
-                events.extend(started);
-                Translation {
-                    events,
-                    send: Some(next),
-                }
-            }
-            None => {
-                events.extend(self.status(ThreadStatus::Idle));
-                Translation { events, send: None }
-            }
-        }
-    }
-
-    /// Output Claude Code produced outside an Azel turn, such as after `/compact`,
-    /// still belongs to a turn so the TUI can show it.
-    fn ensure_turn(&mut self) -> Vec<ServerNotification> {
-        if self.turn.is_some() {
-            return Vec::new();
-        }
-        self.open_turn(uuid::Uuid::new_v4().to_string())
     }
 
     fn turn_id(&self) -> String {

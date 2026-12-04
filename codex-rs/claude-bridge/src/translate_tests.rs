@@ -20,7 +20,15 @@ fn turn(id: &str, text: &str) -> PendingTurn {
             text_elements: Vec::new(),
         }],
         client_id: format!("client-{id}"),
+        settings: crate::ThreadSettings::default(),
     }
+}
+
+/// Starts a user turn the way the host does once its input has been sent.
+fn begin(translator: &mut Translator, pending: &PendingTurn) -> Option<Vec<ServerNotification>> {
+    translator
+        .reserve_turn(pending)
+        .then(|| translator.announce_turn())
 }
 
 fn result() -> OutputMessage {
@@ -64,9 +72,8 @@ fn kinds(events: &[ServerNotification]) -> Vec<String> {
 #[test]
 fn a_streamed_reply_becomes_a_live_agent_message() {
     let mut translator = Translator::new(THREAD.to_string(), cwd());
-    let mut events = translator
-        .begin_turn(&turn("t1", "hi"))
-        .expect("idle session starts the turn");
+    let mut events =
+        begin(&mut translator, &turn("t1", "hi")).expect("idle session starts the turn");
     for line in [
         json!({"type": "stream_event", "session_id": THREAD, "event": {"type": "message_start", "message": {"id": "msg_1", "model": "claude-haiku-5-5"}}}),
         json!({"type": "stream_event", "session_id": THREAD, "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}}),
@@ -109,19 +116,29 @@ fn a_streamed_reply_becomes_a_live_agent_message() {
 }
 
 #[test]
-fn a_queued_turn_starts_when_the_running_one_ends() {
+fn a_queued_turn_starts_once_it_is_sent_after_the_running_one_ends() {
     let mut translator = Translator::new(THREAD.to_string(), cwd());
-    translator.begin_turn(&turn("t1", "first")).expect("starts");
-    assert!(translator.begin_turn(&turn("t2", "second")).is_none());
+    begin(&mut translator, &turn("t1", "first")).expect("starts");
+    assert!(!translator.reserve_turn(&turn("t2", "second")));
     assert_eq!(
         kinds(&translator.enqueue(turn("t2", "second"))),
         vec!["queue changed"]
     );
 
+    // The session is reserved for the queued turn, which is not reported
+    // until the reader has sent it.
     let finished = translator.translate(&result());
     assert_eq!(finished.send, Some(turn("t2", "second")));
     assert_eq!(
-        kinds(&finished.events)[2..],
+        (
+            kinds(&finished.events)[1..].to_vec(),
+            translator.is_busy(),
+            translator.running_turn_id().map(str::to_string),
+        ),
+        (vec!["turn completed Completed".to_string()], true, None)
+    );
+    assert_eq!(
+        kinds(&translator.announce_turn()),
         [
             "turn started t2",
             "status Active { active_flags: [] }",
@@ -134,11 +151,229 @@ fn a_queued_turn_starts_when_the_running_one_ends() {
 }
 
 #[test]
+fn a_turn_that_could_not_be_sent_leaves_no_trace() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    assert!(translator.reserve_turn(&turn("t1", "lost")));
+    assert!(translator.is_busy());
+    assert!(translator.abandon_turn("t1"));
+    assert_eq!(
+        (translator.is_busy(), kinds(&translator.announce_turn())),
+        (false, Vec::<String>::new())
+    );
+
+    // A queued turn that cannot be sent goes back to the front of the queue.
+    translator.enqueue(turn("t2", "second"));
+    translator.enqueue(turn("t3", "third"));
+    assert_eq!(translator.reserve_next_queued(), Some(turn("t2", "second")));
+    assert!(translator.abandon_turn("t2"));
+    assert_eq!(
+        translator.queued().cloned().collect::<Vec<_>>(),
+        vec![turn("t2", "second"), turn("t3", "third")]
+    );
+
+    // A turn that was reported is no longer given up.
+    translator.delete_queued("t2");
+    translator.delete_queued("t3");
+    begin(&mut translator, &turn("t4", "sent")).expect("starts");
+    assert!(!translator.abandon_turn("t4"));
+    assert_eq!(translator.running_turn_id(), Some("t4"));
+}
+
+#[test]
+fn a_reply_that_arrives_before_its_turn_is_reported_reports_it_first() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    assert!(translator.reserve_turn(&turn("t1", "hi")));
+    let events = translator
+        .translate(&message(json!({"type": "assistant", "session_id": THREAD, "uuid": "a1", "message": {"id": "msg_1", "model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Hello"}], "usage": {"input_tokens": 10, "output_tokens": 2}}})))
+        .events;
+    assert_eq!(
+        kinds(&events)[..4],
+        [
+            "turn started t1",
+            "status Active { active_flags: [] }",
+            "item started t1:user",
+            "item completed t1:user",
+        ]
+    );
+    // The host's own report then has nothing left to add.
+    assert_eq!(kinds(&translator.announce_turn()), Vec::<String>::new());
+
+    // Even a bare result, such as a local command's, ends a reported turn.
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    assert!(translator.reserve_turn(&turn("t2", "/cost")));
+    let finished = kinds(&translator.translate(&result()).events);
+    assert_eq!(
+        (
+            finished.first().cloned(),
+            finished[finished.len() - 2..].to_vec(),
+            translator.is_busy()
+        ),
+        (
+            Some("turn started t2".to_string()),
+            vec![
+                "turn completed Completed".to_string(),
+                "status Idle".to_string()
+            ],
+            false
+        )
+    );
+}
+
+#[test]
+fn queued_turns_stay_queued_when_claude_code_exits() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    begin(&mut translator, &turn("t1", "first")).expect("starts");
+    translator.enqueue(turn("t2", "second"));
+
+    let exited = kinds(&translator.process_exited("Claude Code exited.".to_string()));
+    assert_eq!(
+        (
+            exited[exited.len() - 3..].to_vec(),
+            translator.is_busy(),
+            translator.queued().cloned().collect::<Vec<_>>(),
+        ),
+        (
+            vec![
+                "turn completed Failed".to_string(),
+                "status Idle".to_string(),
+                "queue changed".to_string(),
+            ],
+            false,
+            vec![turn("t2", "second")]
+        )
+    );
+
+    // The user can start the queued turn again once Claude Code is back.
+    assert_eq!(translator.reserve_next_queued(), Some(turn("t2", "second")));
+    // An exit does not fail a turn that was never sent: its sender gives it up.
+    assert_eq!(
+        kinds(&translator.process_exited("again".to_string())),
+        Vec::<String>::new()
+    );
+    assert!(translator.is_busy());
+}
+
+#[test]
+fn an_interrupt_claude_code_refused_does_not_end_the_turn_as_interrupted() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    begin(&mut translator, &turn("t1", "work")).expect("starts");
+    assert_eq!(translator.mark_interrupted(), Some("t1".to_string()));
+    translator.clear_interrupted("t1");
+    let finished = translator.translate(&result());
+    assert!(kinds(&finished.events).contains(&"turn completed Completed".to_string()));
+
+    begin(&mut translator, &turn("t2", "work")).expect("starts");
+    translator.mark_interrupted();
+    let finished = translator.translate(&result());
+    assert!(kinds(&finished.events).contains(&"turn completed Interrupted".to_string()));
+}
+
+#[test]
+fn the_context_window_is_the_sessions_own_models() {
+    let window = |model: Option<&str>, usage: Value| {
+        let mut translator = Translator::new(THREAD.to_string(), cwd());
+        begin(&mut translator, &turn("t1", "hi")).expect("starts");
+        if let Some(model) = model {
+            translator.translate(&message(json!({"type": "assistant", "session_id": THREAD, "uuid": "a1", "message": {"id": "msg_1", "model": model, "content": [{"type": "text", "text": "Hello"}], "usage": {"input_tokens": 1, "output_tokens": 1}}})));
+        }
+        let finished = translator.translate(&message(json!({
+            "type": "result", "subtype": "success", "is_error": false, "session_id": THREAD,
+            "result": "done", "duration_ms": 1, "usage": {}, "modelUsage": usage,
+        })));
+        finished.events.iter().find_map(|event| match event {
+            ServerNotification::ThreadTokenUsageUpdated(updated) => {
+                updated.token_usage.model_context_window
+            }
+            _ => None,
+        })
+    };
+    let helper_is_larger = json!({
+        "claude-haiku-5-5": {"contextWindow": 200_000},
+        "claude-opus-5-5[1m]": {"contextWindow": 1_000_000},
+    });
+    assert_eq!(
+        (
+            window(Some("claude-haiku-5-5"), helper_is_larger.clone()),
+            // Usage can be keyed by a longer name than the reply carries.
+            window(Some("claude-opus-5-5"), helper_is_larger.clone()),
+            // With no reply to name the model, the largest is the best guess.
+            window(None, helper_is_larger),
+            window(
+                None,
+                json!({"claude-haiku-5-5": {"contextWindow": 200_000}})
+            ),
+            window(Some("claude-haiku-5-5"), Value::Null),
+        ),
+        (
+            Some(200_000),
+            Some(1_000_000),
+            Some(1_000_000),
+            Some(200_000),
+            None
+        )
+    );
+}
+
+#[test]
+fn only_the_latest_finished_background_tasks_are_kept() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    let system = |subtype: &str, fields: Value| {
+        let mut record = json!({"type": "system", "subtype": subtype, "session_id": THREAD});
+        record
+            .as_object_mut()
+            .expect("an object")
+            .extend(fields.as_object().expect("fields").clone());
+        message(record)
+    };
+    assert_eq!(translator.background_tasks_revision(), 0);
+    translator.translate(&system(
+        "task_started",
+        json!({"task_id": "keeps-running", "task_type": "local_bash", "description": "server"}),
+    ));
+    let started = translator.background_tasks_revision();
+    assert!(started > 0);
+    for index in 0..40 {
+        let task_id = format!("task-{index}");
+        translator.translate(&system(
+            "task_started",
+            json!({"task_id": task_id, "task_type": "local_bash", "description": "build"}),
+        ));
+        translator.translate(&system(
+            "task_notification",
+            json!({"task_id": task_id, "status": "completed"}),
+        ));
+    }
+
+    let tasks = translator.background_tasks();
+    let finished: Vec<&str> = tasks
+        .iter()
+        .filter(|task| task.status != TaskStatus::Running)
+        .map(|task| task.task_id.as_str())
+        .collect();
+    assert_eq!(
+        (
+            tasks.first().map(|task| task.task_id.as_str()),
+            finished.len(),
+            finished.contains(&"task-39"),
+            finished.contains(&"task-7"),
+        ),
+        (Some("keeps-running"), 32, true, false)
+    );
+
+    // Nothing changes the revision while nothing changes the tasks.
+    let settled = translator.background_tasks_revision();
+    assert!(settled > started);
+    translator.translate(&system(
+        "task_notification",
+        json!({"task_id": "task-39", "status": "completed"}),
+    ));
+    assert_eq!(translator.background_tasks_revision(), settled);
+}
+
+#[test]
 fn subagent_messages_belong_to_the_subagents_thread() {
     let mut translator = Translator::new(THREAD.to_string(), cwd());
-    translator
-        .begin_turn(&turn("t1", "delegate"))
-        .expect("starts");
+    begin(&mut translator, &turn("t1", "delegate")).expect("starts");
     let spawned = translator
         .translate(&message(json!({
             "type": "assistant", "session_id": THREAD, "uuid": "a1",
@@ -215,7 +450,7 @@ fn background_work_keeps_its_item_running_until_the_task_ends() {
     let output = tempfile::NamedTempFile::new().expect("temp file");
     std::fs::write(output.path(), "ci-finished\n").expect("write output");
     let mut translator = Translator::new(THREAD.to_string(), cwd());
-    translator.begin_turn(&turn("t1", "watch")).expect("starts");
+    begin(&mut translator, &turn("t1", "watch")).expect("starts");
     translator.translate(&message(json!({
         "type": "assistant", "session_id": THREAD, "uuid": "a1",
         "message": {"id": "msg_1", "model": "m", "content": [

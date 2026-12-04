@@ -30,6 +30,8 @@ pub const REQUIRED_FLAGS: &[&str] = &[
     "--session-id",
     "--setting-sources",
     "--allow-dangerously-skip-permissions",
+    "--add-dir",
+    "--no-session-persistence",
 ];
 
 /// An installed Claude Code executable and the release it reports.

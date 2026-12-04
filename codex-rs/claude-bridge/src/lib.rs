@@ -16,8 +16,10 @@ mod queue;
 mod threads;
 mod translate;
 mod usage;
+mod workspace;
 
 pub use approvals::CLAUDE_REQUEST_PREFIX;
+pub use approvals::MULTI_SELECT_QUESTION_PREFIX;
 pub use approvals::TOOL_APPROVAL_PREFIX;
 pub use approvals::is_claude_request;
 pub use azel_claude_code::ClaudeCodeBinary;
@@ -39,6 +41,7 @@ pub use translate::BackgroundTask;
 pub use translate::TaskKind;
 pub use translate::TaskStatus;
 pub use usage::CLAUDE_LIMIT_ID;
+pub use workspace::Workspace;
 
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ServerRequest;

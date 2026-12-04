@@ -289,8 +289,8 @@ impl Translator {
         records
     }
 
-    /// Keeps a subagent thread's finished items and turns.
-    pub(super) fn record(&mut self, events: &[ServerNotification]) {
+    /// Keeps the thread's own finished items and turns, when it keeps history.
+    pub(crate) fn record(&mut self, events: &[ServerNotification]) {
         let Some(history) = self.history.as_mut() else {
             return;
         };
@@ -399,7 +399,7 @@ fn finish(
         permission_denials: Vec::new(),
         model_usage: Value::Null,
     };
-    events.extend(translator.finish_turn(&result).events);
+    events.extend(translator.finish_turn(&result));
     translator.record(&events);
     events
 }

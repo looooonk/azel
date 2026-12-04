@@ -4,17 +4,22 @@ use super::BridgeError;
 use super::ClaudeHost;
 use super::ClaudeThread;
 use super::live_status;
+use crate::Workspace;
 use crate::history::turns_from_transcript;
 use crate::live::LiveSession;
 use crate::live::Origin;
 use crate::live::ThreadSettings;
 use crate::live::lock;
 use crate::threads;
+use crate::threads::SessionChoices;
 use azel_claude_code::StoredSession;
 use azel_claude_code::protocol::ClaudeRequest;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 impl ClaudeHost {
     /// Lists stored sessions, newest first.
@@ -28,10 +33,39 @@ impl ClaudeHost {
         search: Option<String>,
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<Vec<Thread>, BridgeError> {
-        let host = self.clone();
-        let stored = tokio::task::spawn_blocking(move || host.stored_sessions())
+        self.list_indexed(archived, search, fallback_cwd, false)
             .await
-            .map_err(|error| std::io::Error::other(error.to_string()))??;
+    }
+
+    /// Lists every matching stored session, waiting for the full index.
+    /// Use this for an explicit title lookup or a startup choice such as `--last`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the Claude Code session store cannot be read.
+    pub async fn list_threads_complete(
+        &self,
+        archived: bool,
+        search: Option<String>,
+        fallback_cwd: AbsolutePathBuf,
+    ) -> Result<Vec<Thread>, BridgeError> {
+        self.list_indexed(archived, search, fallback_cwd, true)
+            .await
+    }
+
+    /// Changes whenever a stored session summary is added, changed or removed.
+    pub fn stored_sessions_revision(&self) -> u64 {
+        self.inner.summaries.revision()
+    }
+
+    async fn list_indexed(
+        &self,
+        archived: bool,
+        search: Option<String>,
+        fallback_cwd: AbsolutePathBuf,
+        complete: bool,
+    ) -> Result<Vec<Thread>, BridgeError> {
+        let stored = self.inner.summaries.sessions(self, complete).await?;
         let store = {
             // Another window may have archived or restored sessions.
             let mut store = lock(&self.inner.store);
@@ -65,44 +99,45 @@ impl ClaudeHost {
         Ok(threads)
     }
 
-    /// Opens a new session in `cwd`.
+    /// Opens a new session in a workspace: a working directory, which is
+    /// all an `AbsolutePathBuf` gives, or one with further project roots.
     ///
     /// # Errors
     ///
     /// Fails when Claude Code is unavailable.
     pub async fn start_thread(
         &self,
-        cwd: AbsolutePathBuf,
+        workspace: impl Into<Workspace>,
         settings: ThreadSettings,
     ) -> Result<ClaudeThread, BridgeError> {
+        let workspace = workspace.into();
         self.binary().await?;
-        let spare = {
-            let mut spare = self.inner.spare.lock().await;
-            match spare.as_ref() {
-                Some((_, spare_cwd, _)) if spare_cwd == &cwd => spare.take(),
-                _ => None,
-            }
-        };
+        let spare = self.take_spare(&workspace).await;
         let id = spare
             .as_ref()
-            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(id, _, _)| id.clone());
-        let live = self.register(LiveSession::new(
-            id.clone(),
-            cwd.clone(),
-            Origin::New,
-            settings,
-            self.inner.events.clone(),
-        ));
+            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(id, _)| id.clone());
+        let cwd = workspace.cwd().clone();
+        let choices = SessionChoices {
+            permission_mode: settings.permission_mode.clone(),
+            additional_dirs: paths(workspace.additional_dirs()),
+        };
+        let live = self.register(
+            LiveSession::new(
+                id.clone(),
+                workspace,
+                Origin::New,
+                settings,
+                self.inner.events.clone(),
+            )
+            .remembering(choices),
+        );
         match spare {
-            Some((_, _, session)) => live.adopt(session, ThreadSettings::default()).await,
+            Some((_, session)) => live.adopt(session, ThreadSettings::default()),
             None => {
                 // Launch now so the first turn does not wait for Claude Code.
                 let host = self.clone();
-                let warming = live.clone();
                 tokio::spawn(async move {
-                    if let Ok(binary) = host.binary().await
-                        && let Err(error) = warming.controller(binary).await
-                    {
+                    if let Err(error) = host.controller(&live).await {
                         tracing::warn!("could not start Claude Code: {error}");
                     }
                 });
@@ -118,10 +153,11 @@ impl ClaudeHost {
 
     /// Opens a stored session and reads its history.
     ///
-    /// The session continues with the model it last used and the permission
-    /// mode the user last chose in it; `settings` supplies the rest. Its
-    /// permission mode is ignored, because a mode chosen in another session
-    /// must not carry over into this one.
+    /// The session continues with the model it last used, in the permission
+    /// mode the user last chose in it, and with the project roots it was
+    /// started with; `settings` supplies the rest. Its permission mode is
+    /// ignored, because a mode chosen in another session must not carry over
+    /// into this one.
     ///
     /// # Errors
     ///
@@ -133,30 +169,43 @@ impl ClaudeHost {
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<ClaudeThread, BridgeError> {
         let mut opened = self.read_thread(thread_id, fallback_cwd).await?;
-        let live = lock(&self.inner.sessions).get(thread_id).cloned();
         if opened.thread.status == ThreadStatus::NotLoaded {
             opened.thread.status = ThreadStatus::Idle;
         }
-        if live.is_none() {
-            // Continue with the model the session last used.
-            let model = opened
-                .thread
-                .model
-                .as_deref()
-                .map(|model| self.catalog_value(model));
-            let settings = ThreadSettings {
-                model: model.or(settings.model),
-                permission_mode: lock(&self.inner.store).session(thread_id).permission_mode,
-                ..settings
-            };
-            self.register(LiveSession::new(
-                thread_id.to_string(),
-                AbsolutePathBuf::from_absolute_path_checked(opened.thread.cwd.as_path())?,
-                Origin::Stored,
-                settings,
-                self.inner.events.clone(),
-            ));
+        // Continue with the model the session last used.
+        let model = opened
+            .thread
+            .model
+            .as_deref()
+            .map(|model| self.catalog_value(model));
+        let settings = ThreadSettings {
+            model: model.or(settings.model),
+            ..settings
+        };
+        let cwd = AbsolutePathBuf::from_absolute_path_checked(opened.thread.cwd.as_path())?;
+        let reopened = self.stored_session(thread_id, cwd, settings);
+        {
+            let mut sessions = lock(&self.inner.sessions);
+            match sessions.get(thread_id) {
+                Some(live) => {
+                    // The user is back before the session finished closing.
+                    live.closing.store(false, Ordering::Release);
+                    live.notify_idle();
+                    // A session opened only to serve a request is now the user's.
+                    if lock(&live.borrowed).take().is_some() {
+                        let mut desired = lock(&live.desired);
+                        let stored = lock(&reopened.desired).clone();
+                        let mut promoted = super::merge_settings(stored.clone(), desired.clone());
+                        promoted.permission_mode = stored.permission_mode;
+                        *desired = promoted;
+                    }
+                }
+                None => {
+                    sessions.insert(thread_id.to_string(), Arc::new(reopened));
+                }
+            }
         }
+        self.warn_if_untested();
         Ok(opened)
     }
 
@@ -180,11 +229,36 @@ impl ClaudeHost {
         .await
     }
 
+    /// Copies a session into a side chat that leaves nothing behind: Claude
+    /// Code stores no transcript of it, so it is never listed and cannot be
+    /// resumed once closed. While it is open, [`ClaudeHost::read_thread`]
+    /// returns the copied history followed by the side chat's own turns.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the session does not exist or cannot be read.
+    pub async fn fork_side_thread(
+        &self,
+        thread_id: &str,
+        settings: ThreadSettings,
+        fallback_cwd: AbsolutePathBuf,
+    ) -> Result<ClaudeThread, BridgeError> {
+        self.fork(
+            thread_id,
+            /*before_turn_id*/ None,
+            settings,
+            fallback_cwd,
+            /*persisted*/ false,
+        )
+        .await
+    }
+
     /// Copies a session up to, but not including, one of its turns.
     ///
-    /// The copy starts in its source's permission mode: the current one when
-    /// the source is open, otherwise the one the user last chose in it. The
-    /// permission mode in `settings` is ignored.
+    /// The copy works in its source's directories and starts in its source's
+    /// permission mode: the current one when the source is open, otherwise
+    /// the one the user last chose in it. The permission mode in `settings`
+    /// is ignored.
     ///
     /// # Errors
     ///
@@ -195,6 +269,24 @@ impl ClaudeHost {
         before_turn_id: Option<&str>,
         settings: ThreadSettings,
         fallback_cwd: AbsolutePathBuf,
+    ) -> Result<ClaudeThread, BridgeError> {
+        self.fork(
+            thread_id,
+            before_turn_id,
+            settings,
+            fallback_cwd,
+            /*persisted*/ true,
+        )
+        .await
+    }
+
+    async fn fork(
+        &self,
+        thread_id: &str,
+        before_turn_id: Option<&str>,
+        settings: ThreadSettings,
+        fallback_cwd: AbsolutePathBuf,
+        persisted: bool,
     ) -> Result<ClaudeThread, BridgeError> {
         let parent = self.read_thread(thread_id, fallback_cwd).await?;
         let (turns, at) = match before_turn_id {
@@ -216,14 +308,23 @@ impl ClaudeHost {
         };
         let id = uuid::Uuid::new_v4().to_string();
         let cwd = AbsolutePathBuf::from_absolute_path_checked(parent.thread.cwd.as_path())?;
-        let permission_mode = match self.thread_settings(thread_id) {
-            Some(open) => open.permission_mode,
-            None => lock(&self.inner.store).session(thread_id).permission_mode,
+        let (permission_mode, additional_dirs) = match self.live(thread_id) {
+            Ok(open) => (
+                lock(&open.desired).permission_mode.clone(),
+                open.additional_dirs.clone(),
+            ),
+            Err(_) => {
+                let choices = lock(&self.inner.store).session(thread_id);
+                (
+                    choices.permission_mode,
+                    super::absolute_dirs(choices.additional_dirs),
+                )
+            }
         };
-        if let Some(mode) = permission_mode.clone() {
-            lock(&self.inner.store)
-                .update_session(&id, |choices| choices.permission_mode = Some(mode))?;
-        }
+        let choices = SessionChoices {
+            permission_mode: permission_mode.clone(),
+            additional_dirs: paths(&additional_dirs),
+        };
         let settings = ThreadSettings {
             permission_mode,
             ..settings
@@ -236,15 +337,21 @@ impl ClaudeHost {
                 at,
             },
         };
-        self.register(LiveSession::new(
+        let copy = LiveSession::new(
             id.clone(),
-            cwd.clone(),
+            Workspace::new(cwd.clone()).with_additional_dirs(additional_dirs),
             origin,
             settings,
             self.inner.events.clone(),
-        ));
+        );
+        self.register(if persisted {
+            copy.remembering(choices)
+        } else {
+            copy.ephemeral(turns.clone())
+        });
         let mut thread = threads::new_thread(&id, cwd, crate::translate::now_ms() / 1000);
         thread.forked_from_id = Some(thread_id.to_string());
+        thread.ephemeral = !persisted;
         thread.status = ThreadStatus::Idle;
         thread.name = parent
             .thread
@@ -272,13 +379,9 @@ impl ClaudeHost {
             return stored;
         }
         let live = lock(&self.inner.sessions).get(thread_id).cloned();
-        let transcript = self
-            .inner
-            .home
-            .as_ref()
-            .and_then(|home| home.transcript_path(thread_id).ok().flatten());
-        let Some(transcript) = transcript else {
-            // A new session has no transcript until its first turn.
+        let Some(transcript) = self.transcript(thread_id) else {
+            // A new session has no transcript until its first turn, and a
+            // side chat never has one: Azel keeps its turns itself.
             let live = live.ok_or_else(|| BridgeError::UnknownSession(thread_id.to_string()))?;
             let mut thread = threads::new_thread(
                 thread_id,
@@ -286,9 +389,11 @@ impl ClaudeHost {
                 crate::translate::now_ms() / 1000,
             );
             thread.status = live_status(&live);
+            thread.ephemeral = !live.persisted;
+            let kept = lock(&live.shared).translator.history().map(<[_]>::to_vec);
             return Ok(ClaudeThread {
                 thread,
-                turns: Vec::new(),
+                turns: kept.unwrap_or_default(),
             });
         };
         let (session, records) = tokio::task::spawn_blocking(move || {
@@ -330,8 +435,9 @@ impl ClaudeHost {
     ///
     /// Fails when Claude Code cannot be started or rejects the title.
     pub async fn rename(&self, thread_id: &str, title: String) -> Result<(), BridgeError> {
-        let live = self.live_or_resume(thread_id)?;
-        let controller = live.controller(self.binary().await?).await?;
+        // Held until the title is set; a chat that was not open closes again.
+        let live = self.borrow(thread_id)?;
+        let controller = self.controller(&live).await?;
         controller
             .request(ClaudeRequest::RenameSession { title })
             .await?;
@@ -348,15 +454,16 @@ impl ClaudeHost {
         Ok(())
     }
 
-    /// Deletes a session's transcript after stopping its process.
+    /// Deletes a session's transcript once its process has exited.
     ///
     /// # Errors
     ///
     /// Fails when the transcript cannot be removed.
     pub async fn delete(&self, thread_id: &str) -> Result<(), BridgeError> {
         let live = lock(&self.inner.sessions).remove(thread_id);
-        if let Some(live) = live {
-            live.stop().await;
+        if let Some(process) = live.and_then(|live| live.stop()) {
+            // An exiting process may still write the files removed below.
+            let _ = process.await;
         }
         // Session IDs are UUIDs; refusing anything else keeps the paths below
         // inside Claude Code's own folders.
@@ -375,6 +482,10 @@ impl ClaudeHost {
         lock(&self.inner.store).forget(thread_id)?;
         Ok(())
     }
+}
+
+fn paths(dirs: &[AbsolutePathBuf]) -> Vec<PathBuf> {
+    dirs.iter().map(AbsolutePathBuf::to_path_buf).collect()
 }
 
 /// The UUID of the last assistant record before the user prompt that started

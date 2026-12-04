@@ -7,7 +7,6 @@
 use crate::BridgeError;
 use crate::ClaudeHost;
 use crate::QueueOutcome;
-use crate::live::LiveSession;
 use crate::live::ThreadSettings;
 use crate::live::lock;
 use crate::translate::PendingTurn;
@@ -43,21 +42,19 @@ impl ClaudeHost {
         client_id: String,
     ) -> Result<QueueOutcome, BridgeError> {
         let live = self.live(thread_id)?;
-        if !lock(&live.shared).translator.is_busy() {
-            let turn = self
-                .start_turn(thread_id, input, client_id, ThreadSettings::default())
-                .await?;
-            return Ok(QueueOutcome::Started(Box::new(turn)));
+        let pending = PendingTurn::new(input, client_id, ThreadSettings::default());
+        let interrupts = live.interrupts();
+        {
+            let mut state = lock(&live.shared);
+            if !state.translator.reserve_turn(&pending) {
+                let submission = pending.submission();
+                let events = state.translator.enqueue(pending);
+                state.emit(events);
+                return Ok(QueueOutcome::Queued(submission));
+            }
         }
-        let pending = PendingTurn {
-            id: uuid::Uuid::new_v4().to_string(),
-            input,
-            client_id,
-        };
-        let submission = pending.submission();
-        let events = lock(&live.shared).translator.enqueue(pending);
-        live.emit(events);
-        Ok(QueueOutcome::Queued(submission))
+        let turn = self.deliver(&live, &pending, interrupts).await?;
+        Ok(QueueOutcome::Started(Box::new(turn)))
     }
 
     /// Replaces a queued message.
@@ -108,7 +105,9 @@ impl ClaudeHost {
         Ok(())
     }
 
-    /// Starts the oldest queued message now.
+    /// Starts the oldest queued message now, such as after Claude Code
+    /// exited and left messages queued. A message that cannot be sent stays
+    /// at the front of the queue.
     ///
     /// # Errors
     ///
@@ -116,15 +115,12 @@ impl ClaudeHost {
     /// cannot start.
     pub async fn queue_start(&self, thread_id: &str) -> Result<Turn, BridgeError> {
         let live = self.live(thread_id)?;
-        let controller = live.controller(self.binary().await?).await?;
-        live.apply_settings(&controller).await?;
-        let started = lock(&live.shared).translator.start_next_queued();
-        let (pending, events) = started.ok_or(BridgeError::Busy)?;
-        live.emit(events);
-        LiveSession::send_input(&controller, &pending.input, Some(&pending.id)).await?;
-        let mut turn = crate::host::pending_turn(&pending.id);
-        turn.id = pending.id;
-        Ok(turn)
+        let interrupts = live.interrupts();
+        let pending = lock(&live.shared)
+            .translator
+            .reserve_next_queued()
+            .ok_or(BridgeError::Busy)?;
+        self.deliver(&live, &pending, interrupts).await
     }
 
     /// Changes the settings later turns run with, applying them at once when
@@ -141,6 +137,37 @@ impl ClaudeHost {
         thread_id: &str,
         settings: ThreadSettings,
     ) -> Result<(), BridgeError> {
+        self.apply_session_settings(thread_id, settings.clone())
+            .await?;
+        self.save_default_settings(settings)
+    }
+
+    /// Changes the mode of this chat when entering or leaving Plan mode.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the chat is no longer open or Claude Code rejects the mode.
+    pub async fn set_chat_permission(
+        &self,
+        thread_id: &str,
+        permission_mode: crate::PermissionMode,
+    ) -> Result<(), BridgeError> {
+        self.live(thread_id)?;
+        self.apply_session_settings(
+            thread_id,
+            ThreadSettings {
+                permission_mode: Some(permission_mode),
+                ..ThreadSettings::default()
+            },
+        )
+        .await
+    }
+
+    async fn apply_session_settings(
+        &self,
+        thread_id: &str,
+        settings: ThreadSettings,
+    ) -> Result<(), BridgeError> {
         if let Ok(live) = self.live(thread_id) {
             let previous = {
                 let mut desired = lock(&live.desired);
@@ -148,13 +175,14 @@ impl ClaudeHost {
                 *desired = crate::host::merge_settings(previous.clone(), settings.clone());
                 previous
             };
-            if let Some(controller) = live.running_controller().await
-                && let Err(error) = live.apply_settings(&controller).await
+            if let Some(controller) = live.running_controller()
+                && let Err(error) =
+                    crate::live::apply_settings(&controller, &live.desired, &live.applied).await
             {
                 *lock(&live.desired) = previous;
                 return Err(error.into());
             }
         }
-        self.save_settings(thread_id, settings)
+        self.save_session_permission(thread_id, settings.permission_mode)
     }
 }

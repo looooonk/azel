@@ -156,13 +156,17 @@ fn question_answers_are_keyed_by_question_text() {
         params
             .questions
             .iter()
-            .map(|question| question.id.as_str())
+            .map(|question| question.id.clone())
             .collect::<Vec<_>>(),
-        vec!["q0", "q1"]
+        // A question that takes several answers says so in its ID.
+        vec![
+            "q0".to_string(),
+            format!("{MULTI_SELECT_QUESTION_PREFIX}q1")
+        ]
     );
     let answer = answer(
         &prompt(kind, input.clone(), Vec::new()),
-        json!({"answers": {"q0": {"answers": ["a.py"]}, "q1": {"answers": ["lint", "tests"]}}}),
+        json!({"answers": {"q0": {"answers": ["a.py"]}, "claude-multi:q1": {"answers": ["lint", "tests"]}}}),
     )
     .expect("a valid answer");
     let mut expected = input;

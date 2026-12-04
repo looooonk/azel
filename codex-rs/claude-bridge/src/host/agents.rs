@@ -18,6 +18,16 @@ impl ClaudeHost {
             .unwrap_or_default()
     }
 
+    /// A number that changes whenever a session's background tasks do, so a
+    /// caller that polls can skip [`ClaudeHost::background_tasks`] while it
+    /// stays the same. It is 0 for a session that is not open.
+    pub fn background_tasks_revision(&self, thread_id: &str) -> u64 {
+        let live = lock(&self.inner.sessions).get(thread_id).cloned();
+        live.map_or(0, |live| {
+            lock(&live.shared).translator.background_tasks_revision()
+        })
+    }
+
     /// Stops a session's running background tasks. Returns how many it stopped.
     ///
     /// # Errors
@@ -29,7 +39,7 @@ impl ClaudeHost {
             .into_iter()
             .filter(|task| task.status == crate::TaskStatus::Running)
             .collect();
-        let Some(controller) = self.live(thread_id)?.running_controller().await else {
+        let Some(controller) = self.live(thread_id)?.running_controller() else {
             return Ok(0);
         };
         for task in &running {

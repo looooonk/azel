@@ -17,6 +17,9 @@ use std::io::Read;
 /// The most output Azel reads back from a finished background task.
 const MAX_TASK_OUTPUT_BYTES: u64 = 64 * 1024;
 
+/// Finished tasks kept for `/ps`. A long session can finish thousands.
+const MAX_FINISHED_TASKS: usize = 32;
+
 /// What a background task runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskKind {
@@ -79,6 +82,7 @@ impl Translator {
                     .and_then(|id| self.turn.as_ref().and_then(|turn| turn.tools.get(id)))
                     .is_some_and(|call| call.name == "Monitor");
                 self.tasks.retain(|task| task.task_id != task_id);
+                self.tasks_revision += 1;
                 self.tasks.push(BackgroundTask {
                     task_id: task_id.to_string(),
                     kind: if monitor { TaskKind::Monitor } else { kind },
@@ -110,8 +114,9 @@ impl Translator {
                     .filter_map(|task| task.get("task_id").and_then(Value::as_str))
                     .collect();
                 for task in &mut self.tasks {
-                    if listed.contains(&task.task_id.as_str()) {
+                    if listed.contains(&task.task_id.as_str()) && !task.backgrounded {
                         task.backgrounded = true;
+                        self.tasks_revision += 1;
                     }
                 }
                 Vec::new()
@@ -186,12 +191,39 @@ impl Translator {
         tasks
     }
 
+    /// A number that changes whenever the background tasks do, so a caller
+    /// that polls can skip reading them while nothing happened.
+    pub(crate) fn background_tasks_revision(&self) -> u64 {
+        self.tasks_revision
+    }
+
     fn set_task_status(&mut self, task_id: &str, status: TaskStatus) {
-        if let Some(task) = self.tasks.iter_mut().find(|task| task.task_id == task_id) {
-            task.status = status;
-            if status != TaskStatus::Running {
-                task.ended_at_ms.get_or_insert_with(super::now_ms);
-            }
+        let Some(task) = self.tasks.iter_mut().find(|task| task.task_id == task_id) else {
+            return;
+        };
+        if task.status == status {
+            return;
+        }
+        task.status = status;
+        self.tasks_revision += 1;
+        if status == TaskStatus::Running {
+            return;
+        }
+        task.ended_at_ms.get_or_insert_with(super::now_ms);
+        // Tasks finish one at a time, so at most one is ever over the limit.
+        let finished = |task: &&BackgroundTask| task.status != TaskStatus::Running;
+        if self.tasks.iter().filter(finished).count() <= MAX_FINISHED_TASKS {
+            return;
+        }
+        let oldest = self
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, task)| finished(task))
+            .min_by_key(|(_, task)| task.ended_at_ms)
+            .map(|(index, _)| index);
+        if let Some(index) = oldest {
+            self.tasks.remove(index);
         }
     }
 }
