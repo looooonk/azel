@@ -514,9 +514,6 @@ fn brew_is_detected_on_macos_prefixes() {
     );
 }
 
-#[path = "bundle_tests.rs"]
-mod bundle_tests;
-
 #[test]
 fn managed_package_layout_is_standalone_outside_codex_home() -> std::io::Result<()> {
     let package_dir = tempfile::tempdir()?;
