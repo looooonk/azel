@@ -69,16 +69,17 @@ directory you want to work in.
   terminal session. Azel never bundles, patches, or replaces the binary.
 - **Your own sign-in.** Authentication belongs to Claude Code. Sign in with
   `claude auth login` in a terminal. Azel never reads, stores, or forwards
-  Claude credentials or session tokens, and it starts `claude` with your
-  environment unchanged so Claude Code chooses the authentication method.
+  Claude credentials or session tokens. Claude Code inherits your authentication
+  settings. If you set a relative `CLAUDE_CONFIG_DIR`, Azel resolves it before
+  starting a session in another directory.
 - **Shared sessions.** Claude Code CLI and Claude app sessions live in
   `~/.claude/projects/<project>/<session>.jsonl`. Azel reads them in place and
   shows them together with your Codex sessions from `~/.codex`. New sessions,
   resumes, forks, and renames all go through `claude` itself, so the same
-  sessions keep working in Claude Code. Azel writes to `~/.claude` in one case
-  only: when you delete a Claude Code session in Azel, it removes that
-  session's transcript, subagent transcripts, file backups, and saved
-  environment, because Claude Code has no delete command.
+  sessions keep working in Claude Code. Deleting a saved session in Azel removes
+  its transcript, subagent transcripts, file backups, and saved environment.
+  Closing a temporary side chat deletes that chat. Once its process exits,
+  Azel removes the subagent records Claude Code created for it.
 - **Separate display data.** What Azel adds for its own display, such as
   archive state and the defaults for new sessions, is
   stored in `~/.codex/azel/claude-sessions.json`, apart from both `~/.claude`

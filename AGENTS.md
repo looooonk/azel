@@ -164,7 +164,9 @@ app-server types to the bridge, so both harnesses render through the same code p
   response.
 - Never add code that reads Claude credentials or strips authentication settings from the
   environment passed to `claude`. Change sessions only through `claude` itself; the one exception
-  is deleting a session's files when the user deletes the session in Azel.
+  is deletion. Remove a stored session's files only when the user deletes it in Azel. Closing an
+  ephemeral side chat deletes that chat. After its process exits, remove only the subagent folder
+  Claude Code created for that side chat.
 - Live tests are ignored by default. Run them with
   `just test -p azel-claude-code --run-ignored only`; they use Claude Haiku 5.5 through the user's
   own `claude` login and delete the sessions they create.
