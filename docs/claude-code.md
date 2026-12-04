@@ -14,6 +14,14 @@ pickers, dashboards, and agent views.
   that the harness is fixed and the picker shows it without an arrow. `/new`
   and `/clear` start a fresh session that can switch again. A draft typed
   before switching moves to the new session.
+- **Without a Codex sign-in.** On this machine, the sign-in screen also offers
+  **Use Claude Code**. Azel remembers that choice in its own store and opens
+  Claude Code directly on later launches, until you sign in to Codex with
+  `azel login`. A config that forces a login method keeps the screen. While
+  Azel starts this way, `azel resume` and `azel fork` list and reopen Claude
+  Code sessions, with `--last` and `--all` as usual. `azel resume <id or
+  title>` and `azel fork <id or title>` find a Claude Code session on any
+  local launch, signed in to Codex or not.
 - **Models, effort, speed, permissions.** The model picker lists Claude Code's
   models, newest release first and the strongest family first within a
   release, and starts new sessions on the model Claude Code recommends. The
