@@ -286,6 +286,11 @@ impl ClaudeHost {
         home.transcript_path(thread_id).ok().flatten()
     }
 
+    /// Whether Claude Code wrote a transcript that a later launch can reopen.
+    pub fn has_saved_session(&self, thread_id: &str) -> bool {
+        self.transcript(thread_id).is_some()
+    }
+
     /// A handle on a stored session, working where the user set it up to
     /// and in the permission mode they last chose in it.
     fn stored_session(

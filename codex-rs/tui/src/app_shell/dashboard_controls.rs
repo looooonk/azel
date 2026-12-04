@@ -193,11 +193,18 @@ impl ShellState {
     }
 
     pub(super) fn resume_hint(&self) -> Option<String> {
-        let thread = self
+        let id = self.thread_id.to_string();
+        let target = self
             .thread_name
-            .clone()
-            .unwrap_or_else(|| self.thread_id.to_string());
-        Some(format!("azel resume {thread}"))
+            .as_deref()
+            .filter(|name| {
+                self.claude.is_none()
+                    && !name.is_empty()
+                    && !name.starts_with('-')
+                    && !name.chars().any(char::is_control)
+            })
+            .unwrap_or(&id);
+        shlex::try_join(["azel", "resume", target]).ok()
     }
 
     pub(super) fn dashboard_focused(&self) -> bool {

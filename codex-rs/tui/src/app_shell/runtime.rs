@@ -678,6 +678,13 @@ pub(crate) async fn run(
     .await;
 
     let pet_clear_result = shell.pets.clear();
+    let resume_target = shell.side_parent.as_deref().unwrap_or(&shell);
+    let resume_id = resume_target.thread_id;
+    let resume_hint = resume_target.resume_hint();
+    let claude_resume = resume_target
+        .claude
+        .as_ref()
+        .and_then(|_| app_server.claude_host());
     let mut subscriptions = std::collections::HashSet::new();
     let mut parked = std::mem::take(&mut shell.background_sessions);
     let mut parent = shell.side_parent.take();
@@ -709,10 +716,13 @@ pub(crate) async fn run(
     let exit_reason = run_result?;
     pet_clear_result?;
 
+    // Shutdown waits for Claude's final transcript write. A fresh chat or
+    // unused fork may still have no saved session.
+    let saved = claude_resume.is_none_or(|host| host.has_saved_session(&resume_id.to_string()));
     Ok(AppExitInfo {
         token_usage: shell.token_usage.clone(),
-        thread_id: Some(shell.thread_id),
-        resume_hint: shell.resume_hint(),
+        thread_id: saved.then_some(resume_id),
+        resume_hint: resume_hint.filter(|_| saved),
         update_action: shell.pending_update_action,
         exit_reason,
     })

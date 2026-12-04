@@ -5764,6 +5764,12 @@ fn resume_hint_uses_public_azel_command() {
         Some("azel resume stage-one".to_string())
     );
 
+    shell.thread_name = Some("A chat with spaces".to_string());
+    let command = shell.resume_hint().expect("named session");
+    assert_eq!(
+        shlex::split(&command).unwrap(),
+        ["azel", "resume", "A chat with spaces"]
+    );
     shell.thread_name = None;
     assert_eq!(
         shell.resume_hint(),
