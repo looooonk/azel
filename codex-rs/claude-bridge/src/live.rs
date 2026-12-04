@@ -474,7 +474,11 @@ impl LiveSession {
                 }
                 Some(running.reader)
             }
-            Process::Starting(_) | Process::Stopped => None,
+            Process::Starting(mut finished) => Some(tokio::spawn(async move {
+                // The starter shuts the new process down if it finds the session closed.
+                let _ = finished.wait_for(|done| *done).await;
+            })),
+            Process::Stopped => None,
         };
         let Some(folder) = self.side_chat_folder.clone() else {
             return exited;

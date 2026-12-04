@@ -1,6 +1,7 @@
 // The stand-in `claude` is a shell script.
 #![cfg(unix)]
 
+use super::super::test_support::Fake;
 use super::super::test_support::FakeClaude;
 use super::super::test_support::text;
 use crate::ThreadSettings;
@@ -250,6 +251,39 @@ async fn deleting_a_session_removes_what_claude_code_stored() {
         (claude.exits(), claude.transcript(&id).exists()),
         (1, false)
     );
+}
+
+#[tokio::test]
+async fn shutdown_joins_a_session_that_is_still_handshaking() {
+    let claude = FakeClaude::with(Fake {
+        start_delay: "0.4",
+        ..Fake::default()
+    });
+    claude.store_session(STORED);
+    claude
+        .host
+        .resume_thread(STORED, ThreadSettings::default(), claude.cwd())
+        .await
+        .expect("resume");
+
+    let host = claude.host.clone();
+    let turn = tokio::spawn(async move {
+        host.start_turn(
+            STORED,
+            text("hello"),
+            "client".to_string(),
+            ThreadSettings::default(),
+        )
+        .await
+    });
+    claude
+        .until("the session is starting", |claude| {
+            !claude.launches().is_empty()
+        })
+        .await;
+    claude.host.shutdown().await;
+    assert_eq!(claude.exits(), 1);
+    assert!(turn.await.expect("turn task").is_err());
 }
 
 #[tokio::test]
