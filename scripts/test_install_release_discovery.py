@@ -75,6 +75,48 @@ class InstallReleaseDiscoveryTest(unittest.TestCase):
         self.assertIn("set GH_TOKEN or GITHUB_TOKEN", result.stderr)
         self.assertIn("pass --version VERSION", result.stderr)
 
+    def test_standalone_install_ignores_codex_release(self) -> None:
+        result = self.run_installer(
+            index_mode="available",
+            api_mode="unexpected",
+            extra_env={"CODEX_RELEASE": "9.9.9"},
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.root / "install/current").resolve().name, f"{VERSION}-{self.target}"
+        )
+        self.assertNotIn("9.9.9", self.log.read_text())
+
+    def test_azel_release_selects_the_standalone_version(self) -> None:
+        result = self.run_installer(
+            index_mode="unexpected",
+            api_mode="unexpected",
+            extra_env={"AZEL_RELEASE": VERSION, "CODEX_RELEASE": "9.9.9"},
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self.log.read_text()
+        self.assertIn(f"/releases/download/v{VERSION}/", log)
+        self.assertNotIn("latest-release", log)
+        self.assertFalse((self.root / "install/auto-update-version").exists())
+
+    def test_daemon_install_follows_codex_release(self) -> None:
+        result = self.run_installer(
+            index_mode="unexpected",
+            api_mode="unexpected",
+            extra_env={
+                "CODEX_INSTALL_DAEMON_ONLY": "1",
+                "CODEX_RELEASE": VERSION,
+                "AZEL_RELEASE": "9.9.9",
+            },
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root = self.root / "home/.codex/packages/azel-daemon"
+        self.assertEqual((root / "current").resolve().name, f"{VERSION}-{self.target}")
+        self.assertNotIn("9.9.9", self.log.read_text())
+
     def test_daemon_install_keeps_launcher_separate_and_marks_latest(self) -> None:
         result = self.run_installer(
             index_mode="available",

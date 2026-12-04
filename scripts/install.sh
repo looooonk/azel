@@ -1,13 +1,17 @@
 #!/bin/sh
 
 set -eu
+# A relative directory must resolve against the working directory alone.
+unset CDPATH
 
 repository="looooonk/azel"
 daemon_only=${CODEX_INSTALL_DAEMON_ONLY:-0}
+# Only the daemon's updater sets CODEX_RELEASE. A standalone install must not
+# pick up a version that was exported for the separate Codex installer.
 if [ "$daemon_only" = 1 ]; then
     version=${CODEX_RELEASE:-${AZEL_RELEASE:-}}
 else
-    version=${AZEL_RELEASE:-${CODEX_RELEASE:-}}
+    version=${AZEL_RELEASE:-}
 fi
 defer_selection=${CODEX_INSTALL_DEFER_SELECTION:-0}
 guard_latest=${CODEX_INSTALL_IF_LATEST:-0}
@@ -196,8 +200,19 @@ if [ "$daemon_only" = 1 ] || [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]
     fi
 fi
 # Symlink targets and the generated launcher must work from any directory.
-mkdir -p "$install_root"
-install_root=$(cd "$install_root" && pwd -P)
+# Only complete a relative path: resolving symlinks would pin a home or data
+# directory that is itself a symlink to wherever it points today.
+absolute_path() {
+    case "$1" in
+        /*) printf '%s\n' "$1" ;;
+        *)
+            working_directory=$(pwd)
+            printf '%s/%s\n' "$working_directory" "$1"
+            ;;
+    esac
+}
+install_root=$(absolute_path "$install_root")
+bin_dir=$(absolute_path "$bin_dir")
 selection=current
 if [ "$defer_selection" = 1 ]; then
     [ "$daemon_only" = 1 ] || fail "deferred selection requires daemon-only installation"
@@ -404,9 +419,13 @@ escaped_root=$(printf '%s' "$install_root" | sed "s/'/'\\\\''/g")
 launcher="$bin_dir/.azel.$$"
 {
     printf '%s\n' '#!/bin/sh' 'set -eu'
-    printf "install_root=\${AZEL_INSTALL_ROOT:-'%s'}\n" "$escaped_root"
+    printf "install_root='%s'\n" "$escaped_root"
     # shellcheck disable=SC2016
     printf '%s\n' \
+        '# A relative override would name another directory from each working directory.' \
+        'case ${AZEL_INSTALL_ROOT:-} in' \
+        '    /*) install_root=$AZEL_INSTALL_ROOT ;;' \
+        'esac' \
         'export AZEL_MANAGED=1' \
         'export AZEL_INSTALL_ROOT="$install_root"' \
         'export CODEX_CODE_MODE_HOST_PATH="$install_root/current/bin/codex-code-mode-host"' \
