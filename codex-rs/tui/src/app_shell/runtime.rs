@@ -62,7 +62,7 @@ pub(crate) async fn run(
         Some(bootstrap) => bootstrap,
         None => app_server.bootstrap(&config).await?,
     };
-    if startup_model_migration::run_model_migration_onboarding(
+    if !matches!(session_selection, SessionSelection::StartClaude) && startup_model_migration::run_model_migration_onboarding(
         tui,
         &mut app_server,
         &mut config,
@@ -711,12 +711,14 @@ where
     S: AppShellBackend,
 {
     match session_selection {
-        SessionSelection::StartFresh | SessionSelection::Exit => {
+        SessionSelection::StartFresh | SessionSelection::StartClaude | SessionSelection::Exit => {
+            let provider = matches!(session_selection, SessionSelection::StartClaude)
+                .then_some(azel_claude_bridge::CLAUDE_PROVIDER_ID);
             app_server
                 .start_thread_with_session_start_source(
                     config,
                     Some(codex_app_server_protocol::ThreadStartSource::Startup),
-                    /*model_provider_override*/ None,
+                    provider,
                     /*project*/ None,
                 )
                 .await

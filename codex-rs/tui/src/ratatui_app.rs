@@ -171,20 +171,24 @@ pub(super) async fn run_ratatui_app(
     };
     let show_login_screen = should_show_login_screen(login_status, &initial_config);
 
+    let mut start_claude = false;
     let mut config = if show_login_screen {
         let Some(startup_app_server) = app_server.as_mut() else {
             unreachable!("app server should be initialized for startup login flow");
         };
-        if app_shell::run_login_onboarding(
+        let outcome = app_shell::run_login_onboarding(
             &mut tui,
             startup_app_server,
             &initial_config,
             login_status,
             &app_server_target,
+            !cli.resume_picker && !cli.fork_picker && !cli.resume_last && !cli.fork_last
+                && cli.resume_session_id.is_none() && cli.fork_session_id.is_none()
+                && !cli.agents_overview,
         )
-        .await?
-            == app_shell::LoginOnboardingOutcome::Exit
-        {
+        .await?;
+        start_claude = outcome == app_shell::LoginOnboardingOutcome::StartClaude;
+        if outcome == app_shell::LoginOnboardingOutcome::Exit {
             shutdown_app_server_if_present(app_server.take()).await;
             terminal_restore_guard.restore_silently();
             session_log::log_session_end();
@@ -396,6 +400,8 @@ pub(super) async fn run_ratatui_app(
             }
             other => other,
         }
+    } else if start_claude {
+        resume_picker::SessionSelection::StartClaude
     } else {
         resume_picker::SessionSelection::StartFresh
     };
@@ -547,7 +553,17 @@ pub(super) async fn run_ratatui_app(
         app_server.bootstrap(&config),
         load_startup_hooks_review_entry(hooks_request_handle, hooks_cwd),
     );
-    let startup_bootstrap = Some(startup_bootstrap?);
+    let startup_bootstrap = Some(match startup_bootstrap {
+        Ok(bootstrap) => bootstrap,
+        Err(error) if start_claude => {
+            tracing::debug!("Codex bootstrap unavailable during Claude startup: {error}");
+            crate::app_server_session::AppServerBootstrap {
+                default_model: crate::harness::CLAUDE_DEFAULT_MODEL.to_owned(),
+                available_models: Vec::new(),
+            }
+        }
+        Err(error) => return Err(error),
+    });
     let _startup_hooks_browser = match maybe_run_startup_hooks_review(
         &mut app_server,
         &mut tui,

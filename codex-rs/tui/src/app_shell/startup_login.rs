@@ -30,6 +30,7 @@ use tokio_stream::StreamExt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoginOnboardingOutcome {
     Continue,
+    StartClaude,
     Exit,
 }
 
@@ -38,6 +39,7 @@ enum LoginSelection {
     ChatGptDeviceCode,
     ApiKey,
     AmazonBedrock,
+    ClaudeCode,
     Exit,
 }
 
@@ -47,6 +49,7 @@ impl LoginSelection {
             Self::ChatGptDeviceCode => "Sign in with ChatGPT",
             Self::ApiKey => "Use API key",
             Self::AmazonBedrock => "Use Amazon Bedrock",
+            Self::ClaudeCode => "Use Claude Code",
             Self::Exit => "Exit",
         }
     }
@@ -58,6 +61,7 @@ impl LoginSelection {
             Self::AmazonBedrock => {
                 "Connect with your AWS profile, credentials, or Bedrock API key."
             }
+            Self::ClaudeCode => "Start with the locally installed Claude Code and its own sign-in.",
             Self::Exit => "Return to the terminal without starting a thread.",
         }
     }
@@ -78,6 +82,7 @@ enum LoginMode {
 struct LoginOnboardingState {
     login_methods: LoginMethodAvailability,
     bedrock_enabled: bool,
+    claude_enabled: bool,
     app_theme: TuiAppTheme,
     selected: usize,
     mode: LoginMode,
@@ -91,6 +96,7 @@ impl LoginOnboardingState {
         Self {
             login_methods,
             bedrock_enabled: false,
+            claude_enabled: false,
             app_theme,
             selected: 0,
             mode: LoginMode::Select,
@@ -110,6 +116,9 @@ impl LoginOnboardingState {
             if self.bedrock_enabled {
                 choices.push(LoginSelection::AmazonBedrock);
             }
+        }
+        if self.claude_enabled {
+            choices.push(LoginSelection::ClaudeCode);
         }
         choices.push(LoginSelection::Exit);
         choices
@@ -212,6 +221,7 @@ pub(crate) async fn run_login_onboarding(
     config: &Config,
     login_status: LoginStatus,
     app_server_target: &crate::AppServerTarget,
+    allow_claude: bool,
 ) -> Result<LoginOnboardingOutcome> {
     if !matches!(login_status, LoginStatus::NotAuthenticated) {
         return Ok(LoginOnboardingOutcome::Continue);
@@ -226,6 +236,7 @@ pub(crate) async fn run_login_onboarding(
         LoginMethodAvailability::from_auth_config(&config.auth_config())
     };
     let mut state = LoginOnboardingState::new(login_methods, crate::app_theme::configured(config));
+    state.claude_enabled = allow_claude && !app_server.uses_remote_workspace();
     state.bedrock_enabled =
         crate::should_show_bedrock_setup_wizard(login_status, config, app_server_target);
     let mut bedrock: Option<BedrockFlow> = None;
@@ -355,6 +366,7 @@ pub(crate) async fn run_login_onboarding(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LoginKeyAction {
+    StartClaude,
     StartDeviceCode,
     StartBedrock,
     SubmitApiKey,
@@ -387,7 +399,7 @@ fn handle_select_key(key: KeyEvent, state: &mut LoginOnboardingState) -> LoginKe
             state.move_down();
             LoginKeyAction::Redraw
         }
-        KeyCode::Char(number @ ('1'..='4')) => {
+        KeyCode::Char(number @ ('1'..='9')) => {
             state.select_number(number);
             LoginKeyAction::Redraw
         }
@@ -400,6 +412,7 @@ fn handle_select_key(key: KeyEvent, state: &mut LoginOnboardingState) -> LoginKe
                 state.error = None;
                 LoginKeyAction::Redraw
             }
+            LoginSelection::ClaudeCode => LoginKeyAction::StartClaude,
             LoginSelection::Exit => LoginKeyAction::Exit,
         },
         KeyCode::Esc => LoginKeyAction::Exit,
@@ -469,6 +482,10 @@ async fn apply_login_action(
     bedrock: &mut Option<BedrockFlow>,
 ) -> Option<LoginOnboardingOutcome> {
     match action {
+        LoginKeyAction::StartClaude => match azel_claude_code::ClaudeCodeBinary::locate().await {
+            Ok(_) => return Some(LoginOnboardingOutcome::StartClaude),
+            Err(error) => state.error = Some(error.to_string()),
+        },
         LoginKeyAction::StartDeviceCode => start_device_code_login(app_server, state).await,
         LoginKeyAction::StartBedrock => {
             *bedrock = Some(BedrockFlow::new(app_server.request_handle()))

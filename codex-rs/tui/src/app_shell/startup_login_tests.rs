@@ -71,6 +71,18 @@ fn bedrock_login_selection_uses_the_native_wizard() {
 }
 
 #[test]
+fn local_onboarding_can_start_claude_without_codex_auth() {
+    let mut state =
+        LoginOnboardingState::new(LoginMethodAvailability::All, TuiAppTheme::TokyoNight);
+    state.bedrock_enabled = true;
+    state.claude_enabled = true;
+    press(KeyCode::Char('4'), &mut state);
+    assert_eq!(press(KeyCode::Enter, &mut state), LoginKeyAction::StartClaude);
+    press(KeyCode::Char('5'), &mut state);
+    assert_eq!(press(KeyCode::Enter, &mut state), LoginKeyAction::Exit);
+}
+
+#[test]
 fn login_keys_open_api_entry_and_capture_secret_text() {
     let mut state =
         LoginOnboardingState::new(LoginMethodAvailability::All, TuiAppTheme::TokyoNight);

@@ -112,6 +112,7 @@ impl SessionTarget {
 #[derive(Debug, Clone)]
 pub enum SessionSelection {
     StartFresh,
+    StartClaude,
     Resume(SessionTarget),
     Fork(SessionTarget),
     Exit,
