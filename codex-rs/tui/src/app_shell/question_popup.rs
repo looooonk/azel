@@ -58,10 +58,27 @@ impl QuestionPopup {
             );
         }
         lines.push(Line::default());
+        if pending.multi_select() {
+            lines.push(
+                "Space toggles a choice · Enter submits"
+                    .fg(palette::muted())
+                    .into(),
+            );
+        }
         let start = lines.len();
         for (index, option) in pending.options().iter().enumerate() {
             let selected = index == pending.draft().selected;
-            let marker = if selected { "● " } else { "○ " };
+            let marker = if pending.multi_select() {
+                if pending.draft().checked.contains(&index) {
+                    "☑ "
+                } else {
+                    "☐ "
+                }
+            } else if selected {
+                "● "
+            } else {
+                "○ "
+            };
             let label = format!("{marker}{}", option.label);
             let label = if selected {
                 label.fg(palette::focus()).bold()
@@ -100,7 +117,7 @@ impl QuestionPopup {
             0
         };
         let (current, total) = pending.question_position();
-        let show_forward = total > 1 || pending.editing();
+        let show_forward = total > 1 || pending.editing() || pending.multi_select();
         let panel = request_popup::area(
             transcript,
             segments.len() + editor_rows + usize::from(show_forward),

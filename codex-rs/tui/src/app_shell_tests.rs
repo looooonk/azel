@@ -12938,6 +12938,29 @@ fn user_input_serializes_option_selection() {
 }
 
 #[test]
+fn claude_multi_select_keeps_all_checked_answers() {
+    let mut request = tool_user_input_request();
+    let ServerRequest::ToolRequestUserInput { request_id, params } = &mut request else {
+        unreachable!()
+    };
+    let id = RequestId::String(format!("{}123", azel_claude_bridge::CLAUDE_REQUEST_PREFIX));
+    *request_id = id.clone();
+    params.questions[0].id = "claude-multi:q1".to_string();
+    let mut pending = PendingUserInput::from_request(&request).expect("multi-select request");
+    assert!(pending.answer_current().is_err());
+    pending.toggle_selected();
+    pending.select(1);
+    pending.toggle_selected();
+    assert_eq!(
+        pending.answer_current().expect("both options selected"),
+        UserInputAdvance::Complete {
+            request_id: id,
+            result: json!({"answers": {"claude-multi:q1": {"answers": ["Production", "Staging"]}}}),
+        }
+    );
+}
+
+#[test]
 fn user_input_serializes_other_answer() {
     let mut pending = PendingUserInput::from_request(&tool_user_input_request())
         .expect("request should be supported");

@@ -29,6 +29,7 @@ struct AutoResolution {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct QuestionDraft {
     pub(super) selected: usize,
+    pub(super) checked: std::collections::BTreeSet<usize>,
     pub(super) editor: ComposerState,
 }
 
@@ -172,6 +173,21 @@ impl PendingUserInput {
             .unwrap_or_default()
     }
 
+    pub(super) fn multi_select(&self) -> bool {
+        self.request_id()
+            .is_some_and(azel_claude_bridge::is_claude_request)
+            && self
+                .current_question()
+                .is_some_and(|q| q.id.starts_with("claude-multi:"))
+    }
+
+    pub(super) fn toggle_selected(&mut self) {
+        let index = self.draft().selected;
+        if index < self.options().len() && !self.draft_mut().checked.remove(&index) {
+            self.draft_mut().checked.insert(index);
+        }
+    }
+
     pub(super) fn allows_text(&self) -> bool {
         self.options().is_empty() || self.current_question().is_some_and(|q| q.is_other)
     }
@@ -194,7 +210,14 @@ impl PendingUserInput {
     }
 
     pub(super) fn answer_current(&mut self) -> Result<UserInputAdvance, String> {
+        if self.multi_select()
+            && self.draft().checked.is_empty()
+            && self.draft().editor.text().trim().is_empty()
+        {
+            return Err("Select an option or enter an answer".to_string());
+        }
         if self.current_question().is_some()
+            && !self.multi_select()
             && self.editing()
             && self.draft().editor.text().trim().is_empty()
         {
@@ -234,16 +257,30 @@ impl PendingUserInput {
             .zip(&self.drafts)
             .take(count)
             .map(|(question, draft)| {
-                let answer = draft.selected_option(question).map_or_else(
-                    || format!("user_note: {}", draft.editor.text()),
-                    str::to_owned,
-                );
-                (
-                    question.id.clone(),
-                    ToolRequestUserInputAnswer {
-                        answers: vec![answer],
-                    },
-                )
+                let answers = if self
+                    .request_id()
+                    .is_some_and(azel_claude_bridge::is_claude_request)
+                    && question.id.starts_with("claude-multi:")
+                {
+                    let options = question.options.as_deref().unwrap_or_default();
+                    let mut answers: Vec<_> = draft
+                        .checked
+                        .iter()
+                        .filter_map(|i| options.get(*i))
+                        .map(|option| option.label.clone())
+                        .collect();
+                    let text = draft.editor.text().trim();
+                    if !text.is_empty() {
+                        answers.push(text.to_owned());
+                    }
+                    answers
+                } else {
+                    vec![draft.selected_option(question).map_or_else(
+                        || format!("user_note: {}", draft.editor.text()),
+                        str::to_owned,
+                    )]
+                };
+                (question.id.clone(), ToolRequestUserInputAnswer { answers })
             })
             .collect();
         let result = serde_json::to_value(ToolRequestUserInputResponse { answers })

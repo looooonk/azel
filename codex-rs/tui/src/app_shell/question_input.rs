@@ -44,7 +44,11 @@ impl ShellState {
         match hit {
             QuestionHit::Option(index) => {
                 pending.select(index);
-                self.resolve_pending_user_input(backend).await?;
+                if pending.multi_select() {
+                    pending.toggle_selected();
+                } else {
+                    self.resolve_pending_user_input(backend).await?;
+                }
             }
             QuestionHit::Editor => pending.select(pending.options().len()),
             QuestionHit::Back => pending.previous(),
@@ -88,6 +92,9 @@ impl ShellState {
                 KeyCode::Up | KeyCode::BackTab => pending.select(selected.saturating_sub(1)),
                 KeyCode::Home => pending.select(0),
                 KeyCode::End => pending.select(last),
+                KeyCode::Char(' ') if key.modifiers.is_empty() && pending.multi_select() => {
+                    pending.toggle_selected()
+                }
                 KeyCode::Enter | KeyCode::Char(' ') if key.modifiers.is_empty() => {
                     self.resolve_pending_user_input(backend).await?
                 }
