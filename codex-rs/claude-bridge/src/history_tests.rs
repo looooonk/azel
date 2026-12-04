@@ -497,7 +497,11 @@ fn a_compacted_conversation_keeps_what_came_before_it() {
         json!({"type": "system", "uuid": "c1", "parentUuid": null, "logicalParentUuid": "p1",
                "subtype": "compact_boundary"}),
         json!({"type": "attachment", "uuid": "t1", "parentUuid": "c1"}),
-        reply("a2", "t1", "Continuing."),
+        // The summary Claude Code continues from is not something the user typed.
+        json!({"type": "user", "uuid": "s1", "parentUuid": "t1", "isCompactSummary": true,
+               "isVisibleInTranscriptOnly": true, "message": {"role": "user",
+               "content": "This session is being continued from a previous conversation."}}),
+        reply("a2", "s1", "Continuing."),
     ];
 
     assert_eq!(

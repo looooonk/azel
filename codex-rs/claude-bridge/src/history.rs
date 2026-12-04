@@ -177,7 +177,10 @@ impl HistoryBuilder {
         if prompt::is_interruption(content) {
             self.end_turn(TurnStatus::Interrupted, /*error*/ None, timestamp);
         }
-        if record.get("isMeta").and_then(Value::as_bool) == Some(true) {
+        // Claude Code stores the summary of a compacted conversation as a user
+        // record of its own. The compaction item stands for it.
+        let marked = |key: &str| record.get(key).and_then(Value::as_bool) == Some(true);
+        if marked("isMeta") || marked("isCompactSummary") {
             return;
         }
         let Some(text) = prompt::prompt_text(content) else {
