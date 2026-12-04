@@ -446,6 +446,77 @@ fn subagent_messages_belong_to_the_subagents_thread() {
 }
 
 #[test]
+fn only_the_latest_finished_subagents_stay_in_memory() {
+    let mut translator = Translator::new(THREAD.to_string(), cwd());
+    begin(&mut translator, &turn("t1", "delegate")).expect("starts");
+    let mut threads = Vec::new();
+    for index in 0..10 {
+        let call = format!("toolu_agent_{index}");
+        let spawned = translator
+            .translate(&message(json!({
+                "type": "assistant", "session_id": THREAD, "uuid": format!("a{index}"),
+                "message": {"id": format!("msg_{index}"), "model": "claude-haiku-5-5", "content": [
+                    {"type": "tool_use", "id": call, "name": "Agent",
+                     "input": {"description": "Look", "prompt": "Run ls", "subagent_type": "general-purpose"}}],
+                 "usage": {"input_tokens": 1, "output_tokens": 1}},
+            })))
+            .events;
+        threads.push(
+            spawned
+                .iter()
+                .find_map(|event| match event {
+                    ServerNotification::TurnStarted(started) if started.thread_id != THREAD => {
+                        Some(started.thread_id.clone())
+                    }
+                    _ => None,
+                })
+                .expect("the subagent gets a thread"),
+        );
+        translator.translate(&message(json!({
+            "type": "user", "session_id": THREAD,
+            "tool_use_result": {"status": "completed", "agentId": format!("agent{index}")},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": "done"}]},
+        })));
+    }
+
+    // The two that finished first are read from their transcripts from now
+    // on, as the same threads.
+    let ids = translator.subagent_ids();
+    assert_eq!(
+        (
+            translator.subagent_records().len(),
+            translator.subagent_record(&threads[0]).is_some(),
+            translator.subagent_record(&threads[2]).is_some(),
+            translator.released_subagent(&threads[0]),
+            translator.released_subagent(&threads[2]),
+            ids.len(),
+            ids.get("toolu_agent_0"),
+        ),
+        (8, false, true, true, false, 10, Some(&threads[0]))
+    );
+
+    // A session Claude Code stores no transcript of keeps them all.
+    let mut side = Translator::new(THREAD.to_string(), cwd()).with_history(Vec::new());
+    begin(&mut side, &turn("t1", "delegate")).expect("starts");
+    for index in 0..10 {
+        let call = format!("toolu_agent_{index}");
+        side.translate(&message(json!({
+            "type": "assistant", "session_id": THREAD, "uuid": format!("a{index}"),
+            "message": {"id": format!("msg_{index}"), "model": "claude-haiku-5-5", "content": [
+                {"type": "tool_use", "id": call, "name": "Agent",
+                 "input": {"description": "Look", "prompt": "Run ls", "subagent_type": "general-purpose"}}],
+             "usage": {"input_tokens": 1, "output_tokens": 1}},
+        })));
+        side.translate(&message(json!({
+            "type": "user", "session_id": THREAD,
+            "tool_use_result": {"status": "completed", "agentId": format!("agent{index}")},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": "done"}]},
+        })));
+    }
+    assert_eq!(side.subagent_records().len(), 10);
+}
+
+#[test]
 fn background_work_keeps_its_item_running_until_the_task_ends() {
     let output = tempfile::NamedTempFile::new().expect("temp file");
     std::fs::write(output.path(), "ci-finished\n").expect("write output");

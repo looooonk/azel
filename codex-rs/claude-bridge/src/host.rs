@@ -249,7 +249,18 @@ impl ClaudeHost {
         lock(&self.inner.sessions).contains_key(thread_id)
             || self.subagent(thread_id).is_some()
             || lock(&self.inner.stored_agents).contains_key(thread_id)
+            || self.released_subagent_owner(thread_id).is_some()
             || self.transcript(thread_id).is_some()
+    }
+
+    /// The open session that ran a subagent whose turns are no longer kept
+    /// in memory.
+    fn released_subagent_owner(&self, thread_id: &str) -> Option<String> {
+        let sessions = lock(&self.inner.sessions);
+        sessions
+            .values()
+            .find(|live| lock(&live.shared).translator.released_subagent(thread_id))
+            .map(|live| live.id.clone())
     }
 
     pub(crate) fn live(&self, thread_id: &str) -> Result<Arc<LiveSession>, BridgeError> {

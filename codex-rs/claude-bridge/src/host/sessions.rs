@@ -378,6 +378,14 @@ impl ClaudeHost {
         if let Some(stored) = self.read_stored_agent(thread_id).await {
             return stored;
         }
+        // A finished subagent that is no longer kept in memory is read from
+        // its transcript, which reading its session's history locates.
+        if let Some(owner) = self.released_subagent_owner(thread_id) {
+            Box::pin(self.read_thread(&owner, fallback_cwd.clone())).await?;
+            if let Some(stored) = self.read_stored_agent(thread_id).await {
+                return stored;
+            }
+        }
         let live = lock(&self.inner.sessions).get(thread_id).cloned();
         let Some(transcript) = self.transcript(thread_id) else {
             // A new session has no transcript until its first turn, and a

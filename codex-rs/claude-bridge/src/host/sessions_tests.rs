@@ -44,7 +44,7 @@ mod with_claude {
         // Another window, later: the roots come back with the session, and
         // one that has since been moved does not stop it from starting.
         std::fs::remove_dir(moved.as_path()).expect("remove folder");
-        let (later, _events) = crate::ClaudeHost::with_setup(
+        let (later, mut later_events) = crate::ClaudeHost::with_setup(
             &claude.azel_home(),
             super::super::super::Setup {
                 home: Some(azel_claude_code::ClaudeHome::at(
@@ -72,6 +72,26 @@ mod with_claude {
             .await
             .expect("turn starts");
         later.shutdown().await;
+        // The user is told which root the session went on without.
+        let mut warnings = Vec::new();
+        while let Ok(event) = later_events.try_recv() {
+            if let crate::HostEvent::Notification(notification) = event
+                && let codex_app_server_protocol::ServerNotification::Warning(warning) =
+                    *notification
+            {
+                warnings.push((warning.thread_id, warning.message));
+            }
+        }
+        assert_eq!(
+            warnings,
+            vec![(
+                Some(id.clone()),
+                format!(
+                    "Claude Code is starting without access to {}: not a directory anymore.",
+                    moved.as_path().display()
+                )
+            )]
+        );
 
         let add_dirs = |launch: &String| {
             let flags: Vec<&str> = launch.split(' ').collect();

@@ -61,6 +61,12 @@ pub(crate) struct Translator {
     /// Subagents by the ID of the `Agent` call that started them.
     subagents: HashMap<String, subagents::Subagent>,
     spawned: usize,
+    /// The session's finished subagents that are still kept, by the ID of
+    /// their `Agent` call, the one that finished first in front.
+    finished_subagents: VecDeque<String>,
+    /// The thread IDs of subagents that are no longer kept, by the ID of
+    /// their `Agent` call. Their turns are read from Claude Code's transcripts.
+    released_subagents: HashMap<String, String>,
     /// The thread's turns, kept when no transcript can supply them later: a
     /// subagent's for its agent view, and a session's that Claude Code does
     /// not store.
@@ -119,6 +125,8 @@ impl Translator {
             path: "/root".to_string(),
             subagents: HashMap::new(),
             spawned: 0,
+            finished_subagents: VecDeque::new(),
+            released_subagents: HashMap::new(),
             history: None,
             tasks: Vec::new(),
             tasks_revision: 0,

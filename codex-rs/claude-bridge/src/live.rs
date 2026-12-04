@@ -25,6 +25,7 @@ use codex_app_server_protocol::ServerRequest;
 use codex_app_server_protocol::ServerRequestResolvedNotification;
 use codex_app_server_protocol::Turn;
 use codex_app_server_protocol::UserInput;
+use codex_app_server_protocol::WarningNotification;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -322,6 +323,7 @@ impl LiveSession {
         };
         let desired = lock(&self.desired).clone();
         let launch = self.launch(&desired, self.persisted && has_transcript());
+        self.warn_of_missing_dirs();
         let mut guard = guard;
         let session = ClaudeCodeSession::start(binary, launch).await?;
         let started = {
@@ -392,6 +394,28 @@ impl LiveSession {
             launch = launch.permission_mode(mode.clone());
         }
         launch
+    }
+
+    /// Tells the user which project roots the next process starts without,
+    /// because they are no longer directories.
+    fn warn_of_missing_dirs(&self) {
+        let missing: Vec<String> = self
+            .additional_dirs
+            .iter()
+            .filter(|dir| !dir.as_path().is_dir())
+            .map(|dir| dir.as_path().display().to_string())
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let message = format!(
+            "Claude Code is starting without access to {}: not a directory anymore.",
+            missing.join(", ")
+        );
+        self.emit(vec![ServerNotification::Warning(WarningNotification {
+            thread_id: Some(self.id.clone()),
+            message,
+        })]);
     }
 
     /// The controller of the running process, without starting one.

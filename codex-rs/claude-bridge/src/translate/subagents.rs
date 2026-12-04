@@ -27,6 +27,11 @@ use codex_app_server_protocol::UserInput;
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// How many of a session's finished subagents keep their turns in memory. A
+/// long session can run hundreds, and Claude Code stores every one's
+/// transcript, so older ones are read from there when they are opened.
+const MAX_FINISHED_SUBAGENTS: usize = 8;
+
 /// Tools that start a subagent.
 pub(crate) fn is_agent_tool(name: &str) -> bool {
     matches!(name, "Agent" | "Task")
@@ -214,6 +219,7 @@ impl Translator {
                 model: resolved,
             },
         )));
+        self.release_old_subagents(&call.id);
         events
     }
 
@@ -228,10 +234,70 @@ impl Translator {
             _ => TurnStatus::Interrupted,
         };
         let summary = raw.get("summary").and_then(Value::as_str);
-        match self.subagent_parent_mut(tool_use_id) {
+        let events = match self.subagent_parent_mut(tool_use_id) {
             Some((parent, subagent)) => finish(subagent, &parent, status, summary),
             None => Vec::new(),
+        };
+        self.release_old_subagents(tool_use_id);
+        events
+    }
+
+    /// Notes that one of the session's subagents finished and stops keeping
+    /// the turns of those that finished longest ago. A released subagent's
+    /// thread ID stays known, so its stored transcript opens as the same
+    /// thread.
+    fn release_old_subagents(&mut self, finished_call: &str) {
+        // A thread that keeps its own turns has no transcript to read its
+        // subagents back from. That is a subagent, whose session decides for
+        // it, or a session Claude Code does not store.
+        if self.history.is_some() {
+            return;
         }
+        let newly_finished = self
+            .subagents
+            .get(finished_call)
+            .is_some_and(|subagent| subagent.finished)
+            && !self
+                .finished_subagents
+                .iter()
+                .any(|call| call == finished_call);
+        if !newly_finished {
+            return;
+        }
+        self.finished_subagents.push_back(finished_call.to_string());
+        while self.finished_subagents.len() > MAX_FINISHED_SUBAGENTS {
+            let Some(oldest) = self.finished_subagents.pop_front() else {
+                return;
+            };
+            let Some(subagent) = self.subagents.remove(&oldest) else {
+                continue;
+            };
+            if !subagent.translator.settled() {
+                // Its own subagents still report to it; keep it for now.
+                self.subagents.insert(oldest.clone(), subagent);
+                self.finished_subagents.push_back(oldest);
+                return;
+            }
+            self.released_subagents
+                .extend(subagent.translator.subagent_ids());
+            self.released_subagents
+                .insert(oldest, subagent.translator.thread_id);
+        }
+    }
+
+    /// Whether every subagent below this translator has finished.
+    fn settled(&self) -> bool {
+        self.subagents
+            .values()
+            .all(|subagent| subagent.finished && subagent.translator.settled())
+    }
+
+    /// Whether a thread is a finished subagent whose turns are no longer
+    /// kept in memory.
+    pub(crate) fn released_subagent(&self, thread_id: &str) -> bool {
+        self.released_subagents
+            .values()
+            .any(|released| released == thread_id)
     }
 
     /// A subagent anywhere below this translator and its parent's thread ID.
@@ -269,9 +335,9 @@ impl Translator {
     }
 
     /// The thread ID of every subagent below this translator, by the ID of
-    /// the `Agent` call that started it.
+    /// the `Agent` call that started it, including those no longer kept.
     pub(crate) fn subagent_ids(&self) -> HashMap<String, String> {
-        let mut ids = HashMap::new();
+        let mut ids = self.released_subagents.clone();
         for (call_id, subagent) in &self.subagents {
             ids.insert(call_id.clone(), subagent.translator.thread_id.clone());
             ids.extend(subagent.translator.subagent_ids());
