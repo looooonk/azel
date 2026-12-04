@@ -332,6 +332,26 @@ class InstallRootTest(InstallerTestCase):
         )
         self.assertEqual(list((decoy / "package-root").iterdir()), [])
 
+    def test_update_remembers_where_the_launcher_was_installed(self) -> None:
+        selected_bin = self.root / "user's tools"
+        self.install_ok(PREVIOUS, env={"AZEL_BIN_DIR": str(selected_bin)})
+        # Stand in for the CLI invoking its updater with the launcher's environment.
+        self.write_executable(
+            self.release(PREVIOUS) / "bin/codex", '#!/bin/sh\nexec sh "$@"\n'
+        )
+        launcher = selected_bin / "azel"
+        environment = self.environment({"AZEL_ARCHIVE_PATH": str(self.archive(LATEST))})
+        environment.pop("AZEL_BIN_DIR")
+        subprocess.run(
+            [str(launcher), str(INSTALLER), "--version", LATEST],
+            cwd=self.home,
+            env=environment,
+            check=True,
+            capture_output=True,
+        )
+        self.assertFalse((self.home / ".local/bin/azel").exists())
+        self.assertEqual(self.launch(launcher, cwd=self.home), f"azel {LATEST}\n")
+
     def test_symlinked_root_survives_moving_its_target(self) -> None:
         storage = self.root / "storage"
         storage.mkdir()
@@ -877,8 +897,7 @@ exec /usr/bin/lockf "$@"
         versions = (OLDEST, PREVIOUS, LATEST)
 
         for process in [
-            self.start_install(version, env=self.directory_lock)
-            for version in versions
+            self.start_install(version, env=self.directory_lock) for version in versions
         ]:
             self.finish(process)
 

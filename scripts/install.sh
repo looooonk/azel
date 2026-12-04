@@ -490,19 +490,26 @@ if [ "$daemon_only" = 1 ] || [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]
     exit 0
 fi
 mkdir -p "$bin_dir"
-escaped_root=$(printf '%s' "$install_root" | sed "s/'/'\\\\''/g")
+launcher_path() {
+    printf '%s' "$1" | sed "s/'/'\\\\''/g"
+}
 launcher="$bin_dir/.azel.$$"
 {
     printf '%s\n' '#!/bin/sh' 'set -eu'
-    printf "install_root='%s'\n" "$escaped_root"
+    printf "install_root='%s'\n" "$(launcher_path "$install_root")"
+    printf "bin_dir='%s'\n" "$(launcher_path "$bin_dir")"
     # shellcheck disable=SC2016
     printf '%s\n' \
         '# A relative override would name another directory from each working directory.' \
         'case ${AZEL_INSTALL_ROOT:-} in' \
         '    /*) install_root=$AZEL_INSTALL_ROOT ;;' \
         'esac' \
+        'case ${AZEL_BIN_DIR:-} in' \
+        '    /*) bin_dir=$AZEL_BIN_DIR ;;' \
+        'esac' \
         'export AZEL_MANAGED=1' \
         'export AZEL_INSTALL_ROOT="$install_root"' \
+        'export AZEL_BIN_DIR="$bin_dir"' \
         'export CODEX_CODE_MODE_HOST_PATH="$install_root/current/bin/codex-code-mode-host"' \
         'export PATH="$install_root/current/codex-path:$PATH"' \
         'exec "$install_root/current/bin/codex" "$@"'
