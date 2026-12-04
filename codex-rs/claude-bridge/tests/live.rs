@@ -324,12 +324,24 @@ async fn runs_queued_interrupted_side_and_reopened_turns() {
         .expect("resume");
     assert_eq!(
         (
-            reopened.turns.is_empty(),
+            reopened
+                .turns
+                .iter()
+                .map(|turn| turn.status.clone())
+                .collect::<Vec<_>>(),
             later
                 .thread_settings(&id)
                 .and_then(|settings| settings.permission_mode),
         ),
-        (false, Some(PermissionMode::AcceptEdits))
+        (
+            vec![
+                TurnStatus::Completed,
+                TurnStatus::Completed,
+                TurnStatus::Interrupted,
+                TurnStatus::Completed
+            ],
+            Some(PermissionMode::AcceptEdits),
+        )
     );
     let again = later
         .start_turn(
