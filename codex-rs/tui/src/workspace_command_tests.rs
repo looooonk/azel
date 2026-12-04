@@ -198,7 +198,7 @@ impl WorkspaceCommandExecutor for RecordingCancellableExecutor {
         let termination_behavior = self.termination_behavior;
         let should_fail = self
             .transient_terminate_failures
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                 remaining.checked_sub(1)
             })
             .is_ok();

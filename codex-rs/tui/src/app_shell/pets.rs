@@ -50,12 +50,14 @@ enum PetUpdate {
         thread_id: codex_protocol::ThreadId,
         choices: Vec<crate::pets::PetChoice>,
     },
-    Selected {
-        id: String,
-        pet: Option<AmbientPet>,
-        layers: ConfigLayerStack,
-        overridden: bool,
-    },
+    Selected(Box<PetSelection>),
+}
+
+struct PetSelection {
+    id: String,
+    pet: Option<AmbientPet>,
+    layers: ConfigLayerStack,
+    overridden: bool,
 }
 
 impl Drop for PetRuntime {
@@ -164,12 +166,12 @@ impl PetRuntime {
                 }
             }
             let overridden = effective_id != id;
-            Ok(PetUpdate::Selected {
+            Ok(PetUpdate::Selected(Box::new(PetSelection {
                 id: effective_id,
                 pet,
                 layers,
                 overridden,
-            })
+            })))
         }));
     }
 }
@@ -281,12 +283,13 @@ impl ShellState {
                         .collect(),
                 ));
             }
-            Ok(Ok(PetUpdate::Selected {
-                id,
-                pet,
-                layers,
-                overridden,
-            })) => {
+            Ok(Ok(PetUpdate::Selected(selection))) => {
+                let PetSelection {
+                    id,
+                    pet,
+                    layers,
+                    overridden,
+                } = *selection;
                 let mut state = self.pets.lock();
                 state.selected = Some(id.clone());
                 state.pet = pet;

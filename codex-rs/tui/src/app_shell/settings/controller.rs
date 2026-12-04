@@ -395,7 +395,10 @@ impl ShellState {
         mode: PermissionMode,
         app_server: &S,
     ) {
-        let preset = mode.preset();
+        let Some(preset) = mode.preset() else {
+            self.show_hint("Permission preset unavailable");
+            return;
+        };
         let params = ThreadSettingsUpdateParams {
             thread_id: self.thread_id.to_string(),
             permissions: Some(preset.active_permission_profile.id.clone()),

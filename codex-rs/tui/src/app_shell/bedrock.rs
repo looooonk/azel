@@ -42,7 +42,7 @@ pub(super) struct BedrockState {
 
 #[derive(Clone)]
 enum BedrockView {
-    Discovering(RequestId),
+    Discovering,
     Methods(BedrockMethodList),
     ProfileEntry(String),
     AccessKeyEntry {
@@ -55,8 +55,8 @@ enum BedrockView {
         value: String,
     },
     EnvironmentInstructions,
-    Configuring(RequestId),
-    CheckingGovCloud(RequestId),
+    Configuring,
+    CheckingGovCloud,
     // Render-clamped scroll offset shared with the auth widget's cloned state.
     GovCloudWarning(Arc<AtomicUsize>),
 }
@@ -97,9 +97,9 @@ enum BedrockAction {
 }
 
 impl BedrockState {
-    fn discovering(request_id: RequestId) -> Self {
+    fn discovering() -> Self {
         Self {
-            view: BedrockView::Discovering(request_id),
+            view: BedrockView::Discovering,
             highlighted: 0,
             profiles: Vec::new(),
             environment_credentials: Vec::new(),
@@ -221,7 +221,7 @@ impl BedrockState {
 
     fn handle_key_event(&mut self, key_event: &KeyEvent) -> Option<BedrockAction> {
         match &self.view {
-            BedrockView::CheckingGovCloud(_) => return None,
+            BedrockView::CheckingGovCloud => return None,
             BedrockView::GovCloudWarning(scroll) => {
                 let offset = scroll.load(Ordering::Relaxed);
                 if keys::MOVE_UP.is_pressed(*key_event) {
@@ -238,7 +238,7 @@ impl BedrockState {
         if keys::CANCEL.is_pressed(*key_event) {
             let leave_wizard = matches!(
                 self.view,
-                BedrockView::Discovering(_) | BedrockView::Methods(BedrockMethodList::Detected)
+                BedrockView::Discovering | BedrockView::Methods(BedrockMethodList::Detected)
             );
             if leave_wizard {
                 return Some(BedrockAction::BackToAuth);
@@ -247,7 +247,7 @@ impl BedrockState {
             self.highlighted = 0;
             return None;
         }
-        if matches!(self.view, BedrockView::Configuring(_)) {
+        if matches!(self.view, BedrockView::Configuring) {
             return None;
         }
 

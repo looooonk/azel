@@ -35,7 +35,7 @@ impl BedrockFlow {
     pub(crate) fn new(client: AppServerRequestHandle) -> Self {
         // An unanswered discovery keeps this slot, bounding canceled and timed-out retries.
         let request_id = RequestId::String("azel-bedrock-discover".to_string());
-        let state = BedrockState::discovering(request_id.clone());
+        let state = BedrockState::discovering();
         let request_client = client.clone();
         let pending = tokio::spawn(async move {
             Completion::Discovery(
@@ -77,7 +77,7 @@ impl BedrockFlow {
         // A submitted credential write must finish before another login can start.
         if matches!(
             self.state.view,
-            BedrockView::Configuring(_) | BedrockView::CheckingGovCloud(_)
+            BedrockView::Configuring | BedrockView::CheckingGovCloud
         ) {
             return None;
         }
@@ -89,7 +89,7 @@ impl BedrockFlow {
                 let mut fallback = self.state.clone();
                 fallback.enter_region(credential.clone(), region.clone());
                 let request_id = RequestId::String(uuid::Uuid::new_v4().to_string());
-                self.state.view = BedrockView::Configuring(request_id.clone());
+                self.state.view = BedrockView::Configuring;
                 let client = self.client.clone();
                 self.pending = Some(tokio::spawn(async move {
                     match tokio::time::timeout(
@@ -140,7 +140,7 @@ impl BedrockFlow {
             }
             Ok(Completion::Setup(Ok(()), _)) => {
                 let request_id = RequestId::String(uuid::Uuid::new_v4().to_string());
-                self.state.view = BedrockView::CheckingGovCloud(request_id.clone());
+                self.state.view = BedrockView::CheckingGovCloud;
                 let client = self.client.clone();
                 self.pending = Some(tokio::spawn(async move {
                     let result = tokio::time::timeout(

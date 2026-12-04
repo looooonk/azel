@@ -15,17 +15,11 @@ pub(crate) fn is_probably_wsl() -> bool {
     std::env::var_os("WSL_DISTRO_NAME").is_some() || std::env::var_os("WSL_INTEROP").is_some()
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn is_probably_wsl() -> bool {
-    false
-}
-
 #[derive(Debug, Clone)]
 pub enum PasteImageError {
     ClipboardUnavailable(String),
     NoImage(String),
     EncodeFailed(String),
-    IoError(String),
 }
 
 impl std::fmt::Display for PasteImageError {
@@ -34,39 +28,14 @@ impl std::fmt::Display for PasteImageError {
             PasteImageError::ClipboardUnavailable(msg) => write!(f, "clipboard unavailable: {msg}"),
             PasteImageError::NoImage(msg) => write!(f, "no image on clipboard: {msg}"),
             PasteImageError::EncodeFailed(msg) => write!(f, "could not encode image: {msg}"),
-            PasteImageError::IoError(msg) => write!(f, "io error: {msg}"),
         }
     }
 }
 impl std::error::Error for PasteImageError {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EncodedImageFormat {
-    Png,
-    Jpeg,
-    Other,
-}
-
-impl EncodedImageFormat {
-    pub fn label(self) -> &'static str {
-        match self {
-            EncodedImageFormat::Png => "PNG",
-            EncodedImageFormat::Jpeg => "JPEG",
-            EncodedImageFormat::Other => "IMG",
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct PastedImageInfo {
-    pub width: u32,
-    pub height: u32,
-    pub encoded_format: EncodedImageFormat, // Always PNG for now.
-}
-
-/// Capture image from system clipboard, encode to PNG, and return bytes + info.
+/// Capture image from system clipboard, encode to PNG, and return the encoded bytes.
 #[cfg(not(target_os = "android"))]
-pub fn paste_image_as_png() -> Result<(Vec<u8>, PastedImageInfo), PasteImageError> {
+pub fn paste_image_as_png() -> Result<Vec<u8>, PasteImageError> {
     let _span = tracing::debug_span!("paste_image_as_png").entered();
     tracing::debug!("attempting clipboard image read");
     let mut cb = arboard::Clipboard::new()
@@ -120,19 +89,12 @@ pub fn paste_image_as_png() -> Result<(Vec<u8>, PastedImageInfo), PasteImageErro
         span.record("byte_length", png.len());
     }
 
-    Ok((
-        png,
-        PastedImageInfo {
-            width: dyn_img.width(),
-            height: dyn_img.height(),
-            encoded_format: EncodedImageFormat::Png,
-        },
-    ))
+    Ok(png)
 }
 
 /// Android/Termux does not support arboard; return a clear error.
 #[cfg(target_os = "android")]
-pub fn paste_image_as_png() -> Result<(Vec<u8>, PastedImageInfo), PasteImageError> {
+pub fn paste_image_as_png() -> Result<Vec<u8>, PasteImageError> {
     Err(PasteImageError::ClipboardUnavailable(
         "clipboard image paste is unsupported on Android".into(),
     ))

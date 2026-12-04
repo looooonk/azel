@@ -11,7 +11,7 @@ impl BedrockState {
         ];
         let mut footer = Vec::new();
         match &self.view {
-            BedrockView::CheckingGovCloud(_) => {
+            BedrockView::CheckingGovCloud => {
                 lines = vec!["Checking for AWS GovCloud...".dim().into()];
             }
             BedrockView::GovCloudWarning(_) => {
@@ -26,10 +26,10 @@ impl BedrockState {
                 footer.push("".into());
                 footer.push("> Acknowledge".cyan().into());
             }
-            BedrockView::Discovering(_) => {
+            BedrockView::Discovering => {
                 lines.push("  Checking for existing AWS credentials...".dim().into());
             }
-            BedrockView::Configuring(_) => {
+            BedrockView::Configuring => {
                 lines.push("  Setting up Amazon Bedrock...".dim().into());
             }
             BedrockView::Methods(list) => {
@@ -134,17 +134,17 @@ impl BedrockState {
         }
         if !matches!(
             self.view,
-            BedrockView::Discovering(_) | BedrockView::CheckingGovCloud(_)
+            BedrockView::Discovering | BedrockView::CheckingGovCloud
         ) {
             footer.push("".into());
-            if !matches!(self.view, BedrockView::Configuring(_)) {
+            if !matches!(self.view, BedrockView::Configuring) {
                 footer.push(Line::from(vec![
                     "  Press ".dim(),
                     keys::CONFIRM[0].into(),
                     " to continue".dim(),
                 ]));
             }
-            if matches!(self.view, BedrockView::Configuring(_)) {
+            if matches!(self.view, BedrockView::Configuring) {
                 footer.push("  Ctrl+C to exit".dim().into());
             } else if !matches!(self.view, BedrockView::GovCloudWarning(_)) {
                 footer.push(Line::from(vec![

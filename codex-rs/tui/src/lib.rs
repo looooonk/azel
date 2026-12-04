@@ -350,8 +350,10 @@ mod tests {
         Ok(thread_id)
     }
 
+    type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync>;
+
     struct PanicHookReset {
-        original_hook: Option<Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>>,
+        original_hook: Option<PanicHook>,
     }
 
     impl PanicHookReset {

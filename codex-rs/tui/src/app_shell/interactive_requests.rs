@@ -79,7 +79,7 @@ impl ShellState {
     pub(super) fn receive_interactive_request(
         &mut self,
         pending: PendingInteractiveRequest,
-    ) -> Result<(), PendingInteractiveRequest> {
+    ) -> Result<(), Box<PendingInteractiveRequest>> {
         if !self.has_pending_interactive_request() {
             self.activate_interactive_request(pending);
         } else if self.queued_interactive_requests.len() < MAX_QUEUED_INTERACTIVE_REQUESTS {
@@ -89,7 +89,7 @@ impl ShellState {
             ));
             self.queued_interactive_requests.push_back(pending);
         } else {
-            return Err(pending);
+            return Err(Box::new(pending));
         }
         Ok(())
     }

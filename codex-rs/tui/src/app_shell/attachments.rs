@@ -124,7 +124,7 @@ impl ShellState {
             return;
         }
         let image = tokio::task::spawn_blocking(|| {
-            let (bytes, _) = crate::clipboard_paste::paste_image_as_png()?;
+            let bytes = crate::clipboard_paste::paste_image_as_png()?;
             load_image(Path::new("clipboard.png"), bytes)
         })
         .await;

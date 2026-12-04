@@ -29,11 +29,9 @@ impl EffortRail {
     fn stop_x(&self, stop: usize) -> u16 {
         let span = usize::from(self.area.width.saturating_sub(1));
         let intervals = self.stops.saturating_sub(1);
-        let offset = if intervals == 0 {
-            span / 2
-        } else {
-            ((stop - 1) * span + intervals / 2) / intervals
-        };
+        let offset = (stop.saturating_sub(1) * span + intervals / 2)
+            .checked_div(intervals)
+            .unwrap_or(span / 2);
         self.area.x + offset as u16
     }
 

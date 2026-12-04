@@ -31,16 +31,13 @@ impl PermissionMode {
         Self::FullAccess,
     ];
 
-    pub(super) fn preset(self) -> &'static ApprovalPreset {
+    pub(super) fn preset(self) -> Option<&'static ApprovalPreset> {
         let id = match self {
             Self::Ask | Self::AutoReview => "auto",
             Self::FullAccess => "full-access",
             Self::ReadOnly => "read-only",
         };
-        PRESETS
-            .iter()
-            .find(|preset| preset.id == id)
-            .expect("built-in approval preset")
+        PRESETS.iter().find(|preset| preset.id == id)
     }
 
     pub(super) fn reviewer(self) -> ApprovalsReviewer {
@@ -60,7 +57,9 @@ impl PermissionMode {
     }
 
     pub(super) fn available(self, config: &Config) -> bool {
-        let preset = self.preset();
+        let Some(preset) = self.preset() else {
+            return false;
+        };
         (self != Self::AutoReview || config.features.enabled(Feature::GuardianApproval))
             && config
                 .permissions
@@ -148,7 +147,9 @@ impl ConfiguredPermissions {
 
     fn preset(&self) -> Option<PermissionMode> {
         PermissionMode::ALL.into_iter().find(|mode| {
-            let preset = mode.preset();
+            let Some(preset) = mode.preset() else {
+                return false;
+            };
             self.approval == preset.approval.into()
                 && self.reviewer == mode.reviewer()
                 && self.sandbox.profile_id() == Some(preset.active_permission_profile.id.as_str())

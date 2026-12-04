@@ -16651,14 +16651,12 @@ impl backend::AppShellBackend for RecordingBackend {
     ) -> impl std::future::Future<Output = Result<super::workspace_requests::WorkspaceResponse>>
     + Send
     + 'static {
-        async move {
-            match request {
-                super::workspace_requests::WorkspaceRequest::Plan(mode) => {
-                    Ok(super::workspace_requests::WorkspaceResponse::Mode(mode))
-                }
-                _ => Err(color_eyre::eyre::eyre!("workspace request not configured")),
+        std::future::ready(match request {
+            super::workspace_requests::WorkspaceRequest::Plan(mode) => {
+                Ok(super::workspace_requests::WorkspaceResponse::Mode(mode))
             }
-        }
+            _ => Err(color_eyre::eyre::eyre!("workspace request not configured")),
+        })
     }
 
     async fn next_event(&mut self) -> Option<AppServerEvent> {
@@ -16758,7 +16756,9 @@ impl backend::AppShellBackend for RecordingBackend {
         _config: Config,
         _thread_id: ThreadId,
     ) -> impl std::future::Future<Output = Result<AppServerStartedThread>> + Send + 'static {
-        async { Err(color_eyre::eyre::eyre!("side fork fixture unavailable")) }
+        std::future::ready(Err(color_eyre::eyre::eyre!(
+            "side fork fixture unavailable"
+        )))
     }
 
     async fn fork_thread(
@@ -17862,11 +17862,9 @@ impl backend::AppShellBackend for RecordingBackend {
         Output = Result<codex_app_server_protocol::UserVerificationVerifyResponse>,
     > + Send
     + 'static {
-        async {
-            Err(color_eyre::eyre::eyre!(
-                "no device verifier configured in recording backend"
-            ))
-        }
+        std::future::ready(Err(color_eyre::eyre::eyre!(
+            "no device verifier configured in recording backend"
+        )))
     }
 
     async fn resolve_server_request(

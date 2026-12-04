@@ -128,14 +128,6 @@ pub(crate) fn render_ambient_pet_image(
     render_pet_image(writer, state, /*image_id*/ 0xC0DE, request)
 }
 
-pub(crate) fn render_pet_picker_preview_image(
-    writer: &mut impl Write,
-    state: &mut PetImageRenderState,
-    request: Option<AmbientPetDraw>,
-) -> std::result::Result<(), PetImageRenderError> {
-    render_pet_image(writer, state, /*image_id*/ 0xC0DF, request)
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct PetImageRenderState {
     last_sixel_clear_area: Option<SixelClearArea>,

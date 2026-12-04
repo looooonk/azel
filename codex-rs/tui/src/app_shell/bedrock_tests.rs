@@ -3,8 +3,8 @@ use pretty_assertions::assert_eq;
 
 #[test]
 fn gov_cloud_guidance_requires_acknowledgement() {
-    let mut state = BedrockState::discovering(RequestId::Integer(1));
-    state.view = BedrockView::CheckingGovCloud(RequestId::Integer(2));
+    let mut state = BedrockState::discovering();
+    state.view = BedrockView::CheckingGovCloud;
     insta::assert_snapshot!("gov_cloud_checking", render_visible(&state));
     assert!(
         state
@@ -41,7 +41,7 @@ fn gov_cloud_guidance_requires_acknowledgement() {
 
 #[test]
 fn gov_cloud_guidance_scrolls_in_short_panes() {
-    let mut state = BedrockState::discovering(RequestId::Integer(1));
+    let mut state = BedrockState::discovering();
     state.view = BedrockView::GovCloudWarning(Arc::default());
     let area = Rect::new(0, 0, 24, 6);
     let initial = render_visible_at(&state, area);
@@ -103,7 +103,7 @@ fn render_visible_at(state: &BedrockState, area: Rect) -> String {
 
 #[test]
 fn discovery_prioritizes_profiles_and_keeps_bedrock_api_key_last() {
-    let discovering = BedrockState::discovering(RequestId::Integer(1));
+    let discovering = BedrockState::discovering();
     insta::assert_snapshot!(render_visible(&discovering), @r###"
     > Set up Amazon Bedrock
 
@@ -111,7 +111,7 @@ fn discovery_prioritizes_profiles_and_keeps_bedrock_api_key_last() {
     "###);
 
     let mut configuring = discovering;
-    configuring.view = BedrockView::Configuring(RequestId::Integer(2));
+    configuring.view = BedrockView::Configuring;
     insta::assert_snapshot!(render_visible(&configuring), @r###"
     > Set up Amazon Bedrock
 

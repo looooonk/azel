@@ -32,6 +32,11 @@ pub(super) enum VoiceEvent {
     StopDelayed,
 }
 
+struct VoiceSignaling {
+    answers: mpsc::Receiver<String>,
+    events: mpsc::Sender<VoiceEvent>,
+}
+
 pub(super) struct VoiceSession {
     pub(super) thread_id: String,
     pub(super) transport: Option<RealtimeWebrtcSessionHandle>,
@@ -67,8 +72,10 @@ impl VoiceSession {
                     cwd,
                     devices,
                     native_registration,
-                    answer_rx,
-                    events_tx,
+                    VoiceSignaling {
+                        answers: answer_rx,
+                        events: events_tx,
+                    },
                     &mut requested,
                 ),
                 registration,
@@ -140,8 +147,7 @@ async fn run(
     cwd: String,
     devices: AudioDeviceSelection,
     native_abort: AbortRegistration,
-    mut answers: mpsc::Receiver<String>,
-    events: mpsc::Sender<VoiceEvent>,
+    mut signaling: VoiceSignaling,
     requested: &mut bool,
 ) -> Result<()> {
     let voice = tokio::time::timeout(REQUEST_TIMEOUT, async {
@@ -175,7 +181,8 @@ async fn run(
     let native =
         tokio::task::spawn_blocking(move || RealtimeWebrtcSession::start(native_abort, devices))
             .await??;
-    events
+    signaling
+        .events
         .send(VoiceEvent::Transport(native.handle.clone()))
         .await?;
     *requested = true;
@@ -187,12 +194,12 @@ async fn run(
         }),
     )
     .await??;
-    let answer = tokio::time::timeout(REQUEST_TIMEOUT, answers.recv())
+    let answer = tokio::time::timeout(REQUEST_TIMEOUT, signaling.answers.recv())
         .await?
         .ok_or_else(|| anyhow::anyhow!("voice signalling disconnected"))?;
     let transport = native.handle.clone();
     tokio::task::spawn_blocking(move || transport.apply_answer_sdp(answer)).await??;
-    events.send(VoiceEvent::Connected).await?;
+    signaling.events.send(VoiceEvent::Connected).await?;
     let mut health = tokio::time::interval(Duration::from_millis(/*millis*/ 100));
     loop {
         health.tick().await;
