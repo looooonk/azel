@@ -179,27 +179,28 @@ impl ComposerToolbar {
             (false, _) => " ▾ ",
         };
         let decoration = suffix.chars().count() + usize::from(!compact);
-        let group = if stacked { &buttons[1..] } else { &buttons[..] };
-        let reserved = group
-            .iter()
-            .filter(|b| b.control != ComposerControl::Model)
-            .map(|b| b.label.width())
-            .sum::<usize>()
-            + group.len() * decoration
-            + group.len()
-            - 1;
-        let mut model_width = usize::from(row.width).saturating_sub(reserved);
-        // The model matters more than the harness name; keep only the icon if needed.
-        let model_wanted = buttons[2].label.width().min(MIN_MODEL_WIDTH);
-        if !compact && model_width < model_wanted {
-            let full = buttons[1].label.width();
+        let first = usize::from(stacked);
+        let count = buttons.len() - first;
+        let budget = usize::from(row.width).saturating_sub(count * decoration + count - 1);
+        let mut widths = buttons.each_ref().map(|button| button.label.width());
+        let wanted = widths[2].min(MIN_MODEL_WIDTH);
+        let other_width = widths[first..].iter().sum::<usize>() - widths[2];
+        if !compact && other_width + wanted > budget {
             buttons[1].label = Line::from(harness.icon());
-            model_width += full.saturating_sub(buttons[1].label.width());
+            widths[1] = buttons[1].label.width();
         }
-        buttons[2].label = truncate_line_with_ellipsis_if_overflow(
-            std::mem::take(&mut buttons[2].label),
-            model_width,
-        );
+        let other_width = widths[first..].iter().sum::<usize>() - widths[2];
+        widths[2] = widths[2].min(budget.saturating_sub(other_width).max(wanted));
+        // Shorten the widest captions until every painted and clickable rectangle fits.
+        while widths[first..].iter().sum::<usize>() > budget {
+            let Some(width) = widths[first..].iter_mut().max() else { break };
+            *width -= 1;
+        }
+        for (button, width) in buttons.iter_mut().zip(widths) {
+            button.label = truncate_line_with_ellipsis_if_overflow(
+                std::mem::take(&mut button.label), width,
+            );
+        }
         let mut right = row.right();
         for button in buttons.iter_mut().rev() {
             if !compact {

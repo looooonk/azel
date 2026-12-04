@@ -10,6 +10,7 @@ use super::ShellState;
 use super::TranscriptKind;
 use super::backend::AppShellBackend;
 use super::backend_actions::ActionGroup;
+use super::composer::ComposerState;
 use super::composer_toolbar::ComposerControl;
 use super::selector::SelectorOption;
 use super::selector::SelectorState;
@@ -28,7 +29,7 @@ pub(super) struct HarnessSwitch {
     /// Picked from the menu; applied where the config is at hand.
     pub(super) picked: Option<Harness>,
     /// The empty session being replaced, and the draft typed into it.
-    pub(super) replacing: Option<(ThreadId, String)>,
+    pub(super) replacing: Option<(ThreadId, ComposerState)>,
 }
 
 impl ShellState {
@@ -117,7 +118,7 @@ impl ShellState {
         }
         self.next_model_provider = Some(provider);
         self.next_provider_model = model;
-        self.harness_switch.replacing = Some((self.thread_id, self.composer.submission_text()));
+        self.harness_switch.replacing = Some((self.thread_id, self.composer.clone_without_queue()));
         let started = self
             .new_session_in(config, app_server, project.as_ref())
             .await;
@@ -136,14 +137,14 @@ impl ShellState {
 
     /// Takes the session a harness switch is replacing, before the new
     /// session takes focus.
-    pub(super) fn take_harness_replacement(&mut self) -> Option<(ThreadId, String)> {
+    pub(super) fn take_harness_replacement(&mut self) -> Option<(ThreadId, ComposerState)> {
         self.harness_switch.replacing.take()
     }
 
     /// Drops the empty session a harness switch replaced and carries its draft over.
     pub(super) async fn finish_harness_switch<S: AppShellBackend>(
         &mut self,
-        replaced: (ThreadId, String),
+        replaced: (ThreadId, ComposerState),
         app_server: &S,
     ) {
         let (thread_id, draft) = replaced;
@@ -151,7 +152,7 @@ impl ShellState {
             self.release_background_session(thread_id, app_server).await;
         }
         if !draft.is_empty() && self.composer.is_empty() {
-            self.composer.set_text(draft);
+            self.composer = draft;
         }
     }
 

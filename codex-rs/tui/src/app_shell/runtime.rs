@@ -298,15 +298,17 @@ pub(crate) async fn run(
             if permission_defaults.refresh(&mut shell, &config, &worktree_runtime.loader, app_server.codex()).await {
                 tui.frame_requester().schedule_frame();
             }
-            let animate_ultra = shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
-            let animate_activity = shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
-            let animate_logo = tui.is_focused() && shell.start_logo_animates();
+            let terminal_size = tui.terminal.size()?;
+            let show_shell = terminal_size_supported(terminal_size.width, terminal_size.height);
+            let animate_ultra = show_shell && shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
+            let animate_activity = show_shell && shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
+            let animate_logo = show_shell && tui.is_focused() && shell.start_logo_animates();
             shell.refresh_status_metadata(&app_server);
             if shell.poll_claude_state(&app_server) {
                 tui.frame_requester().schedule_frame();
             }
             shell.poll_automatic_recap(tui.is_focused(), &config, &app_server);
-            let terminal_size = tui.terminal.size()?;
+
             if !crate::terminal_size_telemetry::enabled(&config) || terminal_size_tags.is_empty() {
                 pending_resize = None;
                 settled_size_tags = crate::terminal_size_telemetry::tags(terminal_size);

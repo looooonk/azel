@@ -12,7 +12,6 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
 
 const QUERY_MAX_BYTES: usize = 256;
-const SEARCH_ITEM_MAX_BYTES: usize = 8_192;
 const MAX_RESULTS: usize = 50;
 
 impl ShellState {
@@ -29,10 +28,8 @@ impl ShellState {
             .iter()
             .rev()
             .filter_map(|line| {
-                let text = &line.text[..line
-                    .text
-                    .floor_char_boundary(SEARCH_ITEM_MAX_BYTES.min(line.text.len()))];
-                if !text.to_lowercase().contains(&needle) {
+                let text = &line.text;
+                if !needle.is_empty() && !text.to_lowercase().contains(&needle) {
                     return None;
                 }
                 let role = match line.kind {
@@ -45,11 +42,13 @@ impl ShellState {
                     TranscriptKind::Separator => return None,
                     TranscriptKind::Error => "Error",
                 };
-                let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let preview: String = text.split_whitespace()
+                    .flat_map(|word| word.chars().chain(std::iter::once(' ')))
+                    .take(174).collect();
                 Some(SelectorOption::new(
                     SelectorValue::TranscriptMatch(line.render_revision),
-                    format!("{role}: {}", preview.chars().take(64).collect::<String>()),
-                    preview.chars().skip(64).take(110).collect::<String>(),
+                    format!("{role}: {}", preview.trim_end().chars().take(64).collect::<String>()),
+                    preview.trim_end().chars().skip(64).take(110).collect::<String>(),
                 ))
             })
             .take(MAX_RESULTS)

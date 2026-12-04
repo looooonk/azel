@@ -92,7 +92,7 @@ impl ShellState {
             self.show_hint("finish editing the queued message before attaching images");
             return Ok(());
         }
-        let paths = paths.into_iter().map(PathBuf::from).collect();
+        let paths = paths.into_iter().map(|path| Path::new(&self.cwd).join(path)).collect();
         match self.attach_image_paths(paths).await {
             Ok(()) => self.show_hint("Images attached"),
             Err(error) => self.command_feedback("Image attachment failed", error.to_string()),
