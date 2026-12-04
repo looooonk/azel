@@ -342,11 +342,22 @@ esac
 if ! command -v "$lock_command" >/dev/null 2>&1; then
     lock_command=flock
 fi
+# Locks descriptor 9 for as long as it stays open. Older macOS releases ship a
+# lockf that can only wrap a command; perl, which they include, takes the same
+# lock on the descriptor.
+lock_descriptor() {
+    "$lock_command" 9 2>/dev/null ||
+        perl -e 'open(my $lock, ">&=", 9) or exit 1; flock($lock, 2) or exit 1' 2>/dev/null
+}
 if command -v "$lock_command" >/dev/null 2>&1; then
     exec 9>"$install_root/install.lock"
-    "$lock_command" 9
-    lock_kind="file"
-else
+    if lock_descriptor; then
+        lock_kind="file"
+    else
+        exec 9>&-
+    fi
+fi
+if [ "$lock_kind" != file ]; then
     # Take the lock the way the daemon does: a symlink to a private directory
     # that already names its owner. The lock and its metadata then appear in
     # one step, and an interruption cannot leave a lock that nobody owns.
@@ -515,7 +526,7 @@ release_is_prunable() {
 # binary, so a release with running processes is kept until a later install.
 # A release whose state cannot be determined counts as busy.
 release_is_busy() {
-    release_path=$(CDPATH= cd -P -- "$1" && pwd -P) || return 0
+    release_path=$(cd -P -- "$1" && pwd -P) || return 0
     set -- "$1"/bin/* "$1"/codex-path/* "$1"/codex-resources/*
     if [ -d /proc/self ]; then
         for exe in /proc/[0-9]*/exe; do

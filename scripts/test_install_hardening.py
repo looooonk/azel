@@ -6,6 +6,7 @@ outside that directory is read or changed.
 """
 
 import contextlib
+import fcntl
 import json
 import os
 import platform
@@ -251,7 +252,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def tools_without(self, *names: str) -> str:
         """Returns a PATH that offers the system's tools except `names`."""
-        tools = self.root / "tools"
+        tools = self.root / f"tools-without-{'-'.join(names)}"
         tools.mkdir()
         for directory in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"):
             for tool in Path(directory).iterdir():
@@ -662,6 +663,32 @@ class LockTest(InstallerTestCase):
         """Returns the metadata directories of installers at the lock."""
         return sorted(self.install_root.glob(".install-lock.*"))
 
+    def daemon_is_locked_out(self) -> bool:
+        """Reports whether the daemon's own lock call would have to wait."""
+        # The daemon locks the same file with lockf on macOS and flock on Linux.
+        lock = fcntl.lockf if platform.system() == "Darwin" else fcntl.flock
+        with (self.install_root / "install.lock").open("a") as file:
+            try:
+                lock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            lock(file, fcntl.LOCK_UN)
+            return False
+
+    def older_lockf(self) -> str:
+        """Returns a PATH whose lockf cannot lock an open descriptor."""
+        self.write_executable(
+            self.root / "mock/lockf",
+            """#!/bin/sh
+if [ "$#" -lt 2 ]; then
+    echo "usage: lockf [-kns] [-t seconds] file command [arguments]" >&2
+    exit 64
+fi
+exec /usr/bin/lockf "$@"
+""",
+        )
+        return str(self.root / "mock")
+
     def abandon_lock(self, *, pid: int, process_start: Optional[str]) -> None:
         """Leaves a lock that `pid` appears to have held for twenty minutes."""
         owner = self.install_root / ".install-lock.abcdef"
@@ -722,6 +749,35 @@ class LockTest(InstallerTestCase):
 
     def test_overlapping_install_waits_for_the_file_lock(self) -> None:
         self.assert_overlapping_install_waits({})
+
+    def test_file_lock_holds_off_the_daemon(self) -> None:
+        process, hold = self.start_held_install(LATEST)
+
+        self.assertTrue(self.daemon_is_locked_out())
+        hold.unlink()
+        self.finish(process)
+        self.assertFalse(self.daemon_is_locked_out())
+
+    @unittest.skipUnless(platform.system() == "Darwin", "lockf is the macOS tool")
+    def test_older_lockf_still_takes_the_file_lock(self) -> None:
+        path = f"{self.older_lockf()}{os.pathsep}{os.environ['PATH']}"
+        self.assert_overlapping_install_waits({"PATH": path})
+        process, hold = self.start_held_install(LATEST, env={"PATH": path})
+
+        self.assertTrue(self.daemon_is_locked_out())
+        self.assertFalse(self.lock.exists())
+        hold.unlink()
+        self.finish(process)
+
+    @unittest.skipUnless(platform.system() == "Darwin", "lockf is the macOS tool")
+    def test_older_lockf_without_perl_uses_the_directory_lock(self) -> None:
+        path = f"{self.older_lockf()}{os.pathsep}{self.tools_without('perl')}"
+        process, hold = self.start_held_install(LATEST, env={"PATH": path})
+
+        self.assertTrue(self.lock.is_symlink())
+        hold.unlink()
+        self.finish(process)
+        self.assertEqual(self.leftovers(), [])
 
     def test_overlapping_install_waits_for_the_directory_lock(self) -> None:
         self.assert_overlapping_install_waits(self.directory_lock)
