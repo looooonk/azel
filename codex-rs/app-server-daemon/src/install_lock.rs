@@ -8,6 +8,9 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::time::sleep;
 
+#[cfg(unix)]
+pub(crate) mod directory;
+
 pub(crate) struct InstallLock {
     _file: Option<tokio::fs::File>,
     directory: Option<std::path::PathBuf>,
@@ -50,6 +53,10 @@ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
                     .duration_since(std::time::UNIX_EPOCH)?
                     .as_secs();
                 std::fs::write(owner.path().join("started_at"), now.to_string())?;
+                // Lets waiters tell this daemon from a later process with its PID.
+                if let Some(start) = directory::process_start(std::process::id()).await {
+                    std::fs::write(owner.path().join("process_start"), start)?;
+                }
                 loop {
                     match std::os::unix::fs::symlink(owner.path(), &directory) {
                         Ok(()) => {
@@ -65,21 +72,10 @@ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
                                 .context("failed to acquire daemon installer directory lock");
                         }
                     }
-                    let pid = std::fs::read_to_string(directory.join("pid"))
-                        .ok()
-                        .and_then(|pid| pid.trim().parse::<i32>().ok())
-                        .filter(|pid| *pid > 0);
-                    let dead = pid.is_none_or(|pid| unsafe { libc::kill(pid, 0) } != 0
-                        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH));
-                    let age = std::fs::metadata(&directory)
-                        .and_then(|metadata| metadata.modified())
-                        .ok()
-                        .and_then(|modified| modified.elapsed().ok())
-                        .unwrap_or_default();
-                    // Allow the creator time to publish its PID; match the installer's
-                    // ten-minute stale-lock grace instead of stealing an active lock.
-                    if dead && age >= Duration::from_secs(600) {
-                        std::fs::remove_dir_all(&directory)?;
+                    if directory::reclaim_abandoned(root, &directory)
+                        .await
+                        .context("failed to reclaim abandoned daemon installer directory lock")?
+                    {
                         continue;
                     }
                     anyhow::ensure!(
