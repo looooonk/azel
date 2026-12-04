@@ -418,6 +418,51 @@ async fn cancelling_installer_stops_children_and_releases_fallback_lock() {
 }
 
 #[cfg(unix)]
+#[tokio::test]
+async fn cancelling_installer_removes_its_linked_fallback_lock() {
+    let home = tempfile::TempDir::new().expect("home");
+    let root = home.path().join("packages/azel");
+    let ready = home.path().join("ready");
+    let owner = root.join(".install-lock.abc123");
+    let lock = root.join("install.lock.d");
+    // The installer publishes its lock as a link to a private owner directory.
+    let script = format!(
+        "mkdir -p '{owner}'\necho $$ > '{owner}/pid'\nln -s '{owner}' '{lock}'\necho ready > '{ready}'\nsleep 30 &\nwait\n",
+        owner = owner.display(),
+        lock = lock.display(),
+        ready = ready.display(),
+    );
+    let (cancel, cancelled) = tokio::sync::oneshot::channel();
+    let signal_sender = tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !ready.exists() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "installer did not start"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        cancel.send(()).expect("cancel installer");
+    });
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::run_installer_script(
+            script.as_bytes(),
+            super::InstallerMode::Update("0.150.0-test"),
+            &root,
+            async { cancelled.await.ok() },
+        ),
+    )
+    .await
+    .expect("installer cancellation timed out")
+    .expect("installer cancellation failed");
+    signal_sender.await.expect("signal sender");
+    assert!(matches!(result, super::UpdateLoopControl::Stop));
+    assert!(lock.symlink_metadata().is_err());
+    assert!(!owner.exists());
+}
+
+#[cfg(unix)]
 fn manual_update_daemon(home: &TempDir) -> (Daemon, String) {
     let target = if cfg!(target_os = "macos") {
         format!("{}-apple-darwin", std::env::consts::ARCH)

@@ -753,7 +753,7 @@ async fn cancel_installer(child: &mut tokio::process::Child, package_root: &Path
     let lock = package_root.join("install.lock.d");
     if std::fs::read_to_string(lock.join("pid")).is_ok_and(|owner| owner.trim() == pid.to_string())
     {
-        let _ = std::fs::remove_dir_all(lock);
+        let _ = crate::install_lock::directory::remove(package_root, &lock);
     }
     let _ = child.wait().await;
 }
