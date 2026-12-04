@@ -1,14 +1,15 @@
 //! Rebuilds the turns of a stored Claude Code session from its transcript, so a
 //! resumed session shows the same history in Azel as in Claude Code.
+//!
+//! A transcript holds every branch the conversation ever took. [`chain`]
+//! decides which records the user ended up with, and only those become turns.
 
-use crate::items::AgentCall;
 use crate::items::Progress;
 use crate::items::ToolCall;
 use crate::items::ToolOutcome;
-use crate::items::agent_call_item;
 use crate::items::tool_item;
-use codex_app_server_protocol::CollabAgentStatus;
-use codex_app_server_protocol::CollabAgentTool;
+use chain::Links;
+use chain::Side;
 use codex_app_server_protocol::CollabAgentToolCallStatus;
 use codex_app_server_protocol::SubAgentActivityKind;
 use codex_app_server_protocol::ThreadItem;
@@ -19,121 +20,190 @@ use codex_app_server_protocol::TurnStatus;
 use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde_json::Value;
-use std::borrow::Cow;
 use std::collections::HashMap;
 
+mod agents;
+mod chain;
+mod prompt;
+
+pub(crate) use agents::AgentThreads;
+pub(crate) use agents::StoredAgent;
+
 /// Which transcript is being read.
-pub(crate) enum Transcript<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Transcript {
     /// A session's own transcript, whose `Agent` calls start the subagents
-    /// `agents` names.
-    Session(&'a AgentThreads),
+    /// the threads name.
+    Session(AgentThreads),
     /// A subagent's transcript, whose records are all sidechain records.
     Subagent,
 }
 
-/// The thread IDs of the subagents a session started.
-pub(crate) struct AgentThreads {
-    session_id: String,
-    /// Subagents of the running process, by the ID of their `Agent` call.
-    live: HashMap<String, String>,
-}
-
-/// A subagent found in a stored session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StoredAgent {
-    pub(crate) thread_id: String,
-    pub(crate) agent_id: String,
-    pub(crate) kind: String,
-    pub(crate) name: String,
-}
-
 /// A transcript's turns, and the subagents it started.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct History {
     pub(crate) turns: Vec<Turn>,
     pub(crate) agents: Vec<StoredAgent>,
 }
 
-impl AgentThreads {
-    pub(crate) fn new(session_id: &str, live: HashMap<String, String>) -> Self {
-        Self {
-            session_id: session_id.to_string(),
-            live,
-        }
-    }
-
-    fn thread_for(&self, call_id: &str, structured: Option<&Value>) -> Option<String> {
-        self.live.get(call_id).cloned().or_else(|| {
-            let agent_id = structured?.get("agentId")?.as_str()?;
-            Some(stored_agent_thread_id(&self.session_id, agent_id))
-        })
-    }
-}
-
-/// A stable thread ID for a stored subagent, so its view opens the same way
-/// every time. The session ID and agent ID are mixed into a version 8 UUID.
-pub(crate) fn stored_agent_thread_id(session_id: &str, agent_id: &str) -> String {
-    let session = uuid::Uuid::parse_str(session_id).map_or(0, |id| id.as_u128());
-    let agent = agent_id.bytes().fold(0u128, |hash, byte| {
-        hash.rotate_left(7) ^ u128::from(byte).wrapping_mul(0x9E37_79B9)
-    });
-    let mixed = session ^ agent.rotate_left(64) ^ agent;
-    let versioned = (mixed & !(0xF << 76)) | (0x8 << 76);
-    let varianted = (versioned & !(0x3 << 62)) | (0x2 << 62);
-    uuid::Uuid::from_u128(varianted).to_string()
-}
-
 /// Converts transcript records into turns, oldest first.
 ///
 /// Each prompt the user typed starts a turn. Metadata and tool results that
-/// belong to earlier calls fold into the turn they extend.
+/// belong to earlier calls fold into the turn they extend. Records on a
+/// branch the user rewound past or retried are left out.
 pub(crate) fn turns_from_transcript(
     records: &[Value],
     cwd: &AbsolutePathBuf,
-    transcript: Transcript<'_>,
+    transcript: Transcript,
 ) -> History {
-    let mut builder = HistoryBuilder::default();
-    let sidechain = matches!(transcript, Transcript::Subagent);
-    if let Transcript::Session(agents) = transcript {
-        builder.agents = Some(agents);
+    let mut reader = HistoryReader::new(transcript, cwd.clone());
+    // A new reader has no earlier turns for these records to change.
+    reader.take(records);
+    reader.history()
+}
+
+/// Builds a transcript's turns as Claude Code appends to it, so a transcript
+/// that grew is not read again from its start.
+#[derive(Debug, Clone)]
+pub(crate) struct HistoryReader {
+    links: Links,
+    /// Whether each record that turns are built from belonged to the
+    /// conversation when it was read, by its row in `links`.
+    shown: Vec<(usize, bool)>,
+    builder: HistoryBuilder,
+}
+
+impl HistoryReader {
+    pub(crate) fn new(transcript: Transcript, cwd: AbsolutePathBuf) -> Self {
+        let (side, agents) = match transcript {
+            Transcript::Session(agents) => (Side::Session, Some(agents)),
+            Transcript::Subagent => (Side::Subagent, None),
+        };
+        Self {
+            links: Links::new(side),
+            shown: Vec::new(),
+            builder: HistoryBuilder {
+                cwd,
+                agents,
+                turns: Vec::new(),
+                pending: HashMap::new(),
+                found: Vec::new(),
+                spawned: 0,
+            },
+        }
     }
-    for record in records {
-        if !sidechain && record.get("isSidechain").and_then(Value::as_bool) == Some(true) {
-            continue;
+
+    /// Takes the records appended to the transcript since the last call, in
+    /// order.
+    ///
+    /// Returns `None` when they change which earlier records belong to the
+    /// conversation, as after the user rewinds. The turns built so far no
+    /// longer stand then, and the whole transcript must be read into a new
+    /// reader.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the parsed-history cache is its caller")
+    )]
+    pub(crate) fn extend(mut self, records: &[Value]) -> Option<Self> {
+        self.take(records).then_some(self)
+    }
+
+    /// The turns of the records read so far.
+    pub(crate) fn history(&self) -> History {
+        self.builder.history()
+    }
+
+    /// Reads `records` and reports whether the turns built before still stand.
+    fn take(&mut self, records: &[Value]) -> bool {
+        let rows: Vec<Option<usize>> = records
+            .iter()
+            .map(|record| self.links.push(record))
+            .collect();
+        let kept = self.links.kept();
+        if self.shown.iter().any(|(row, shown)| kept[*row] != *shown) {
+            return false;
+        }
+        for (record, row) in records.iter().zip(rows) {
+            let Some(content) = Content::of(record) else {
+                continue;
+            };
+            let keep = row.is_none_or(|row| kept[row]);
+            if let Some(row) = row {
+                self.shown.push((row, keep));
+            }
+            if keep {
+                self.builder.record(content, record);
+            }
+        }
+        true
+    }
+}
+
+/// The records turns are built from.
+#[derive(Debug, Clone, Copy)]
+enum Content {
+    User,
+    Assistant,
+    Compaction,
+}
+
+impl Content {
+    fn of(record: &Value) -> Option<Self> {
+        let field = |key: &str| record.get(key).and_then(Value::as_str);
+        match field("type")? {
+            "user" => Some(Self::User),
+            "assistant" => Some(Self::Assistant),
+            "system" if field("subtype") == Some("compact_boundary") => Some(Self::Compaction),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct HistoryBuilder {
+    cwd: AbsolutePathBuf,
+    /// The session's subagent threads. A subagent's own transcript has none.
+    agents: Option<AgentThreads>,
+    /// The turns so far. Records extend the last one.
+    turns: Vec<Turn>,
+    /// Tool calls waiting for their results, by tool-use ID.
+    pending: HashMap<String, PendingCall>,
+    found: Vec<StoredAgent>,
+    /// Subagents started so far, for their agent-path names.
+    spawned: usize,
+}
+
+/// A tool call without a result yet, and where its item is.
+#[derive(Debug, Clone)]
+struct PendingCall {
+    call: ToolCall,
+    turn: usize,
+    item: usize,
+}
+
+impl HistoryBuilder {
+    fn record(&mut self, content: Content, record: &Value) {
+        // A session's sidechain records belong to its subagents' transcripts.
+        if self.agents.is_some() && record.get("isSidechain").and_then(Value::as_bool) == Some(true)
+        {
+            return;
         }
         let timestamp = record
             .get("timestamp")
             .and_then(Value::as_str)
             .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
             .map(|stamp| stamp.timestamp_millis());
-        match record.get("type").and_then(Value::as_str) {
-            Some("user") => builder.user(record, timestamp, cwd),
-            Some("assistant") => builder.assistant(record, timestamp, cwd),
-            Some("system")
-                if record.get("subtype").and_then(Value::as_str) == Some("compact_boundary") =>
-            {
+        match content {
+            Content::User => self.user(record, timestamp),
+            Content::Assistant => self.assistant(record, timestamp),
+            Content::Compaction => {
                 let id = record_id(record);
-                builder.push(ThreadItemPayload::ContextCompaction { id }, timestamp);
+                self.push(ThreadItemPayload::ContextCompaction { id }, timestamp);
             }
-            _ => {}
         }
     }
-    builder.finish(cwd)
-}
 
-#[derive(Default)]
-struct HistoryBuilder<'a> {
-    turns: Vec<Turn>,
-    current: Option<Turn>,
-    /// Tool calls waiting for their results, by tool-use ID.
-    pending: HashMap<String, (ToolCall, usize, usize)>,
-    agents: Option<&'a AgentThreads>,
-    found: Vec<StoredAgent>,
-    /// Subagents started so far, for their agent-path names.
-    spawned: usize,
-}
-
-impl HistoryBuilder<'_> {
-    fn user(&mut self, record: &Value, timestamp: Option<i64>, cwd: &AbsolutePathBuf) {
+    fn user(&mut self, record: &Value, timestamp: Option<i64>) {
         let Some(content) = record
             .get("message")
             .and_then(|message| message.get("content"))
@@ -146,14 +216,14 @@ impl HistoryBuilder<'_> {
                 .any(|block| block.get("type").and_then(Value::as_str) == Some("tool_result"))
         {
             for block in blocks {
-                self.tool_result(block, record.get("toolUseResult"), cwd);
+                self.tool_result(block, record.get("toolUseResult"));
             }
             return;
         }
         if record.get("isMeta").and_then(Value::as_bool) == Some(true) {
             return;
         }
-        let Some(text) = prompt_text(content) else {
+        let Some(text) = prompt::prompt_text(content) else {
             return;
         };
         self.start_turn(record_id(record), timestamp);
@@ -171,7 +241,7 @@ impl HistoryBuilder<'_> {
         );
     }
 
-    fn assistant(&mut self, record: &Value, timestamp: Option<i64>, cwd: &AbsolutePathBuf) {
+    fn assistant(&mut self, record: &Value, timestamp: Option<i64>) {
         let Some(blocks) = record
             .get("message")
             .and_then(|message| message.get("content"))
@@ -222,24 +292,27 @@ impl HistoryBuilder<'_> {
                             .to_string(),
                         input: block.get("input").cloned().unwrap_or(Value::Null),
                     };
-                    let turn_index = self.ensure_turn(timestamp);
-                    let item_index = self.current.as_ref().map_or(0, |turn| turn.items.len());
                     // The item is completed once its result arrives.
-                    let item = self.call_item(&call, cwd, Progress::Running);
+                    let (item, _) = self.call_item(&call, Progress::Running);
+                    let turn = self.ensure_turn(timestamp);
+                    let pending = PendingCall {
+                        turn,
+                        item: self.turns[turn].items.len(),
+                        call,
+                    };
                     self.push(item, timestamp);
-                    self.pending
-                        .insert(call.id.clone(), (call, turn_index, item_index));
+                    self.pending.insert(pending.call.id.clone(), pending);
                 }
                 _ => {}
             }
         }
     }
 
-    fn tool_result(&mut self, block: &Value, structured: Option<&Value>, cwd: &AbsolutePathBuf) {
+    fn tool_result(&mut self, block: &Value, structured: Option<&Value>) {
         let Some(id) = block.get("tool_use_id").and_then(Value::as_str) else {
             return;
         };
-        let Some((call, turn_index, item_index)) = self.pending.remove(id) else {
+        let Some(PendingCall { call, turn, item }) = self.pending.remove(id) else {
             return;
         };
         let null = Value::Null;
@@ -248,7 +321,8 @@ impl HistoryBuilder<'_> {
             is_error: block.get("is_error").and_then(Value::as_bool) == Some(true),
             structured,
         };
-        let payload = self.call_item(&call, cwd, Progress::Finished(outcome));
+        let (payload, found) = self.call_item(&call, Progress::Finished(outcome));
+        self.found.extend(found);
         let finished_agent = match &payload {
             ThreadItemPayload::CollabAgentToolCall {
                 receiver_thread_ids,
@@ -262,7 +336,11 @@ impl HistoryBuilder<'_> {
             )),
             _ => None,
         };
-        if let Some(item) = self.item_mut(turn_index, item_index) {
+        if let Some(item) = self
+            .turns
+            .get_mut(turn)
+            .and_then(|turn| turn.items.get_mut(item))
+        {
             item.payload = payload;
         }
         if let Some((agent_thread_id, status, model)) = finished_agent {
@@ -292,95 +370,23 @@ impl HistoryBuilder<'_> {
     }
 
     /// The item for a tool call: a subagent spawn for `Agent` calls in a
-    /// session's transcript, otherwise the tool's own item.
+    /// session's transcript, otherwise the tool's own item. A finished
+    /// `Agent` call also names the stored subagent it ran.
     fn call_item(
-        &mut self,
+        &self,
         call: &ToolCall,
-        cwd: &AbsolutePathBuf,
         progress: Progress<'_>,
-    ) -> ThreadItemPayload {
-        let Some(agents) = self
-            .agents
-            .filter(|_| crate::translate::is_agent_tool(&call.name))
-        else {
-            return tool_item(call, cwd, progress);
-        };
-        let structured = match progress {
-            Progress::Finished(outcome) => outcome.structured,
-            Progress::Running => None,
-        };
-        let receiver = agents.thread_for(&call.id, structured).unwrap_or_default();
-        let (status, agent_status, message) = match progress {
-            Progress::Running => (
-                CollabAgentToolCallStatus::InProgress,
-                CollabAgentStatus::Running,
-                None,
-            ),
-            Progress::Finished(outcome) if outcome.is_error => (
-                CollabAgentToolCallStatus::Failed,
-                CollabAgentStatus::Errored,
-                Some(crate::items::result_text(outcome.content)),
-            ),
-            Progress::Finished(outcome) => (
-                CollabAgentToolCallStatus::Completed,
-                CollabAgentStatus::Completed,
-                Some(crate::items::result_text(outcome.content)),
-            ),
-        };
-        if let Some(agent_id) = structured
-            .and_then(|result| result.get("agentId"))
-            .and_then(Value::as_str)
-            && !receiver.is_empty()
-        {
-            let field = |key: &str| {
-                call.input
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string()
-            };
-            self.found.push(StoredAgent {
-                thread_id: receiver.clone(),
-                agent_id: agent_id.to_string(),
-                kind: Some(field("subagent_type"))
-                    .filter(|kind| !kind.is_empty())
-                    .unwrap_or_else(|| "agent".to_string()),
-                name: field("description"),
-            });
+    ) -> (ThreadItemPayload, Option<StoredAgent>) {
+        match &self.agents {
+            Some(agents) if crate::translate::is_agent_tool(&call.name) => {
+                agents.call_item(call, progress)
+            }
+            _ => (tool_item(call, &self.cwd, progress), None),
         }
-        let model = structured
-            .and_then(|result| result.get("resolvedModel"))
-            .or_else(|| call.input.get("model"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        agent_call_item(
-            call,
-            AgentCall {
-                tool: CollabAgentTool::SpawnAgent,
-                sender: &agents.session_id,
-                receiver: &receiver,
-                status,
-                agent_status,
-                message,
-                model,
-            },
-        )
-    }
-
-    fn item_mut(&mut self, turn_index: usize, item_index: usize) -> Option<&mut ThreadItem> {
-        let turn = if turn_index == self.turns.len() {
-            self.current.as_mut()?
-        } else {
-            self.turns.get_mut(turn_index)?
-        };
-        turn.items.get_mut(item_index)
     }
 
     fn start_turn(&mut self, id: String, timestamp: Option<i64>) {
-        if let Some(turn) = self.current.take() {
-            self.turns.push(turn);
-        }
-        self.current = Some(Turn {
+        self.turns.push(Turn {
             id,
             root_turn_id: None,
             items: Vec::new(),
@@ -393,50 +399,50 @@ impl HistoryBuilder<'_> {
         });
     }
 
-    /// Returns the index the current turn will have once finished.
+    /// The index of the turn records extend, which is started when a
+    /// transcript opens without a prompt.
     fn ensure_turn(&mut self, timestamp: Option<i64>) -> usize {
-        if self.current.is_none() {
-            self.start_turn(format!("turn-{}", self.turns.len()), timestamp);
+        if self.turns.is_empty() {
+            self.start_turn("turn-0".to_string(), timestamp);
         }
-        self.turns.len()
+        self.turns.len() - 1
     }
 
     fn push(&mut self, payload: ThreadItemPayload, timestamp: Option<i64>) {
-        self.ensure_turn(timestamp);
-        if let Some(turn) = self.current.as_mut() {
-            if let Some(millis) = timestamp {
-                turn.completed_at = Some(millis / 1000);
-                turn.duration_ms = turn.started_at.map(|start| (millis - start * 1000).max(0));
-            }
-            turn.items.push(ThreadItem {
-                payload,
-                started_at_ms: timestamp,
-                completed_at_ms: timestamp,
-            });
+        let turn = self.ensure_turn(timestamp);
+        let turn = &mut self.turns[turn];
+        if let Some(millis) = timestamp {
+            turn.completed_at = Some(millis / 1000);
+            turn.duration_ms = turn.started_at.map(|start| (millis - start * 1000).max(0));
         }
+        turn.items.push(ThreadItem {
+            payload,
+            started_at_ms: timestamp,
+            completed_at_ms: timestamp,
+        });
     }
 
-    fn finish(mut self, cwd: &AbsolutePathBuf) -> History {
+    fn history(&self) -> History {
+        let mut turns = self.turns.clone();
         // Calls that never got a result were interrupted.
         let interrupted = Value::String("Interrupted".to_string());
-        let unresolved: Vec<_> = self.pending.drain().collect();
-        for (_, (call, turn_index, item_index)) in unresolved {
+        for PendingCall { call, turn, item } in self.pending.values() {
             let outcome = ToolOutcome {
                 content: &interrupted,
                 is_error: true,
                 structured: None,
             };
-            let payload = self.call_item(&call, cwd, Progress::Finished(outcome));
-            if let Some(item) = self.item_mut(turn_index, item_index) {
+            let (payload, _) = self.call_item(call, Progress::Finished(outcome));
+            if let Some(item) = turns
+                .get_mut(*turn)
+                .and_then(|turn| turn.items.get_mut(*item))
+            {
                 item.payload = payload;
             }
         }
-        if let Some(turn) = self.current.take() {
-            self.turns.push(turn);
-        }
         History {
-            turns: self.turns,
-            agents: self.found,
+            turns,
+            agents: self.found.clone(),
         }
     }
 }
@@ -459,48 +465,6 @@ fn record_id(record: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string()
-}
-
-/// The text the user typed, with `/command args` for a slash command.
-///
-/// Each text block is judged on its own, because a typed prompt can follow
-/// blocks Claude Code generated, such as the file an IDE has open.
-pub(crate) fn prompt_text(content: &Value) -> Option<String> {
-    let typed: Vec<Cow<'_, str>> = match content {
-        Value::String(text) => typed_part(text).into_iter().collect(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
-            .filter_map(|block| block.get("text").and_then(Value::as_str))
-            .filter_map(typed_part)
-            .collect(),
-        _ => return None,
-    };
-    (!typed.is_empty()).then(|| typed.join("\n"))
-}
-
-/// One piece of user-role text as the user typed it. Local command output,
-/// caveats, IDE context, and reminders are not prompts, but markup the user
-/// typed or pasted is.
-fn typed_part(text: &str) -> Option<Cow<'_, str>> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if !azel_claude_code::is_generated_prompt(trimmed) {
-        return Some(Cow::Borrowed(text));
-    }
-    let name = tag_value(trimmed, "command-name")?;
-    let args = tag_value(trimmed, "command-args").unwrap_or_default();
-    Some(Cow::Owned(format!("{name} {args}").trim().to_string()))
-}
-
-fn tag_value(text: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let start = text.find(&open)? + open.len();
-    let end = text[start..].find(&close)? + start;
-    Some(text[start..end].trim().to_string())
 }
 
 #[cfg(test)]

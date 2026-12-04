@@ -1,3 +1,4 @@
+use super::agents::stored_agent_thread_id;
 use super::*;
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -6,9 +7,50 @@ fn cwd() -> AbsolutePathBuf {
     AbsolutePathBuf::try_from(std::path::PathBuf::from("/work")).expect("absolute path")
 }
 
+fn session() -> Transcript {
+    Transcript::Session(AgentThreads::new(
+        "7f48aad0-b99f-409d-acf8-023c80ad56c4",
+        HashMap::new(),
+    ))
+}
+
 fn session_history(records: &[Value]) -> History {
-    let agents = AgentThreads::new("7f48aad0-b99f-409d-acf8-023c80ad56c4", HashMap::new());
-    turns_from_transcript(records, &cwd(), Transcript::Session(&agents))
+    turns_from_transcript(records, &cwd(), session())
+}
+
+/// What each turn shows: its prompt, replies, and tool output, as text.
+fn shown(history: &History) -> Vec<Vec<String>> {
+    let text = |item: &ThreadItem| match &item.payload {
+        ThreadItemPayload::UserMessage { content, .. } => match content.as_slice() {
+            [UserInput::Text { text, .. }] => format!("user: {text}"),
+            other => format!("user: {other:?}"),
+        },
+        ThreadItemPayload::AgentMessage { text, .. } => format!("reply: {text}"),
+        ThreadItemPayload::CommandExecution {
+            command,
+            aggregated_output,
+            ..
+        } => format!(
+            "command: {command} -> {}",
+            aggregated_output.as_deref().unwrap_or("?")
+        ),
+        ThreadItemPayload::ContextCompaction { .. } => "compacted".to_string(),
+        other => format!("{other:?}"),
+    };
+    history
+        .turns
+        .iter()
+        .map(|turn| turn.items.iter().map(text).collect())
+        .collect()
+}
+
+fn prompt(uuid: &str, parent: Option<&str>, text: &str) -> Value {
+    json!({"type": "user", "uuid": uuid, "parentUuid": parent, "message": {"content": text}})
+}
+
+fn reply(uuid: &str, parent: &str, text: &str) -> Value {
+    json!({"type": "assistant", "uuid": uuid, "parentUuid": parent,
+           "message": {"id": format!("msg_{uuid}"), "content": [{"type": "text", "text": text}]}})
 }
 
 fn payloads(turn: &Turn) -> Vec<ThreadItemPayload> {
@@ -261,4 +303,178 @@ fn a_typed_prompt_is_kept_when_generated_blocks_surround_it() {
             ),
         ]
     );
+}
+
+#[test]
+fn a_reopened_chat_follows_the_branch_the_user_kept() {
+    // The user rewound to the first prompt's reply and asked something else,
+    // then had the second answer regenerated.
+    let records = [
+        prompt("u1", None, "Pick a name"),
+        reply("a1", "u1", "Call it Azel."),
+        prompt("u2", Some("a1"), "Shorter"),
+        reply("a2", "u2", "Az."),
+        prompt("u3", Some("a1"), "Why that name?"),
+        reply("a3", "u3", "It is short."),
+        reply("a4", "u3", "It is easy to say."),
+    ];
+
+    assert_eq!(
+        shown(&session_history(&records)),
+        vec![
+            vec!["user: Pick a name", "reply: Call it Azel."],
+            vec!["user: Why that name?", "reply: It is easy to say."],
+        ]
+    );
+}
+
+#[test]
+fn parallel_tool_calls_keep_every_call_and_result() {
+    // One reply with two calls is stored as sibling records that share a
+    // message ID, and each result hangs from its own call.
+    let call = |uuid: &str, parent: &str, tool: &str, command: &str| {
+        json!({"type": "assistant", "uuid": uuid, "parentUuid": parent,
+               "message": {"id": "msg_1", "content": [
+                   {"type": "tool_use", "id": tool, "name": "Bash", "input": {"command": command}}]}})
+    };
+    let result = |uuid: &str, parent: &str, tool: &str, output: &str| {
+        json!({"type": "user", "uuid": uuid, "parentUuid": parent,
+               "message": {"content": [{"type": "tool_result", "tool_use_id": tool, "content": output}]}})
+    };
+    let records = [
+        prompt("u1", None, "Check both"),
+        call("a1", "u1", "toolu_1", "ls"),
+        call("a2", "a1", "toolu_2", "pwd"),
+        result("r1", "a1", "toolu_1", "a.rs"),
+        result("r2", "a2", "toolu_2", "/work"),
+        reply("a3", "r2", "Both ran."),
+    ];
+
+    assert_eq!(
+        shown(&session_history(&records)),
+        vec![vec![
+            "user: Check both",
+            "command: ls -> a.rs",
+            "command: pwd -> /work",
+            "reply: Both ran.",
+        ]]
+    );
+}
+
+#[test]
+fn records_without_parent_links_are_read_in_file_order() {
+    let unlinked = [
+        json!({"type": "user", "uuid": "u1", "message": {"content": "First"}}),
+        json!({"type": "assistant", "uuid": "a1",
+               "message": {"content": [{"type": "text", "text": "One."}]}}),
+        json!({"type": "user", "message": {"content": "Second"}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Two."}]}}),
+    ];
+    // The record `u2` continues from was lost, and a local command was
+    // recorded on its own.
+    let broken = [
+        prompt("u1", None, "First"),
+        reply("a1", "u1", "One."),
+        prompt("u2", Some("gone"), "Second"),
+        reply("a2", "u2", "Two."),
+        json!({"type": "system", "uuid": "s1", "parentUuid": null, "subtype": "informational"}),
+        prompt("u3", Some("s1"), "<command-name>/model</command-name>"),
+    ];
+
+    assert_eq!(
+        (
+            shown(&session_history(&unlinked)),
+            shown(&session_history(&broken))
+        ),
+        (
+            vec![
+                vec!["user: First".to_string(), "reply: One.".to_string()],
+                vec!["user: Second".to_string(), "reply: Two.".to_string()],
+            ],
+            vec![
+                vec!["user: First".to_string(), "reply: One.".to_string()],
+                vec!["user: Second".to_string(), "reply: Two.".to_string()],
+                vec!["user: /model".to_string()],
+            ],
+        )
+    );
+}
+
+#[test]
+fn a_rewind_holds_until_the_conversation_continues_from_it() {
+    let rewound = |leaf: Value| json!({"type": "last-prompt", "leafUuid": leaf, "explicit": true});
+    let mut records = vec![
+        prompt("u1", None, "First"),
+        reply("a1", "u1", "One."),
+        prompt("u2", Some("a1"), "Second"),
+        reply("a2", "u2", "Two."),
+        // Claude Code notes the newest record after each turn.
+        json!({"type": "last-prompt", "leafUuid": "a2"}),
+        rewound(json!("a1")),
+        // A late record of the turn the user rewound past.
+        json!({"type": "system", "uuid": "s1", "parentUuid": "a2", "subtype": "turn_duration"}),
+    ];
+    let after_rewind = shown(&session_history(&records));
+
+    records.push(prompt("u3", Some("a1"), "Third"));
+    let continued = shown(&session_history(&records));
+
+    records.push(rewound(Value::Null));
+    let emptied = shown(&session_history(&records));
+
+    records.push(prompt("u4", None, "Start over"));
+    let restarted = shown(&session_history(&records));
+
+    assert_eq!(
+        (after_rewind, continued, emptied, restarted),
+        (
+            vec![vec!["user: First".to_string(), "reply: One.".to_string()]],
+            vec![
+                vec!["user: First".to_string(), "reply: One.".to_string()],
+                vec!["user: Third".to_string()],
+            ],
+            Vec::new(),
+            vec![vec!["user: Start over".to_string()]],
+        )
+    );
+}
+
+#[test]
+fn a_compacted_conversation_keeps_what_came_before_it() {
+    let records = [
+        prompt("u1", None, "First"),
+        reply("a1", "u1", "One."),
+        reply("a0", "u1", "A reply the user had regenerated."),
+        json!({"type": "progress", "uuid": "p1", "parentUuid": "a1"}),
+        json!({"type": "system", "uuid": "c1", "parentUuid": null, "logicalParentUuid": "p1",
+               "subtype": "compact_boundary"}),
+        json!({"type": "attachment", "uuid": "t1", "parentUuid": "c1"}),
+        reply("a2", "t1", "Continuing."),
+    ];
+
+    assert_eq!(
+        shown(&session_history(&records)),
+        vec![vec![
+            "user: First",
+            "reply: One.",
+            "compacted",
+            "reply: Continuing."
+        ]]
+    );
+}
+
+#[test]
+fn appended_records_extend_the_turns_until_the_user_rewinds() {
+    let first = [prompt("u1", None, "First"), reply("a1", "u1", "One.")];
+    let second = [prompt("u2", Some("a1"), "Second")];
+    let rewind = [prompt("u3", Some("a1"), "Second, reworded")];
+    let whole: Vec<Value> = first.iter().chain(&second).cloned().collect();
+
+    let reader = HistoryReader::new(session(), cwd())
+        .extend(&first)
+        .and_then(|reader| reader.extend(&second))
+        .expect("appended records extend the conversation");
+
+    assert_eq!(reader.history(), session_history(&whole));
+    assert!(reader.extend(&rewind).is_none());
 }

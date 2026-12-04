@@ -427,7 +427,7 @@ impl ClaudeHost {
         let agents = crate::history::AgentThreads::new(thread_id, self.live_agent_ids(thread_id));
         let cwd = AbsolutePathBuf::from_absolute_path_checked(thread.cwd.as_path())?;
         let history =
-            turns_from_transcript(&records, &cwd, crate::history::Transcript::Session(&agents));
+            turns_from_transcript(&records, &cwd, crate::history::Transcript::Session(agents));
         if let Some(path) = &thread.path {
             self.register_stored_agents(thread_id, path, &cwd, history.agents);
         }
