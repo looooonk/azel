@@ -41,6 +41,9 @@ pub(crate) struct LocalStore {
     /// What the user chose for individual sessions, by session ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sessions: BTreeMap<String, SessionChoices>,
+    // A window on a newer version can write additional records to this store.
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -171,15 +174,15 @@ impl LocalStore {
             .write(true)
             .open(path.with_extension("json.lock"))?;
         lock.lock()?;
+        let mut needs_repair = false;
         let mut latest: Self = match std::fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(latest) => latest,
                 Err(error) => {
-                    let damaged = path.with_extension(format!(
-                        "json.damaged-{}",
-                        chrono::Utc::now().timestamp_millis()
-                    ));
-                    std::fs::rename(&path, &damaged)?;
+                    let damaged =
+                        path.with_extension(format!("json.damaged-{}", uuid::Uuid::new_v4()));
+                    std::fs::copy(&path, &damaged)?;
+                    needs_repair = true;
                     tracing::warn!(
                         "the Claude session store was damaged ({error}); kept it as {}",
                         damaged.display()
@@ -193,7 +196,7 @@ impl LocalStore {
         latest.path = Some(path.clone());
         let previous = latest.clone();
         update(&mut latest);
-        if latest != previous {
+        if needs_repair || latest != previous {
             let staging = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
             std::fs::write(&staging, serde_json::to_vec_pretty(&latest)?)?;
             if let Err(err) = std::fs::rename(&staging, &path) {

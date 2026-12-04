@@ -69,6 +69,19 @@ fn a_damaged_store_starts_empty_and_is_set_aside_on_the_next_edit() {
 }
 
 #[test]
+fn an_unchanged_edit_recovers_the_last_read_store_without_losing_newer_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("claude-sessions.json");
+    std::fs::write(&path, r#"{"archived":["s1"],"future":{"value":2}}"#).unwrap();
+    let mut store = LocalStore::load(path.clone());
+    std::fs::write(&path, "damaged").unwrap();
+    store.set_archived("s1", true).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["archived"], serde_json::json!(["s1"]));
+    assert_eq!(saved["future"]["value"], 2);
+}
+
+#[test]
 fn windows_see_and_keep_each_others_edits() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("claude-sessions.json");
