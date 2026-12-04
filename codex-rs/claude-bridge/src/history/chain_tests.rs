@@ -10,8 +10,8 @@ fn kept(side: Side, records: &[Value]) -> Vec<String> {
     records
         .iter()
         .zip(rows)
-        .filter_map(|(record, row)| kept[row?].then(|| record["uuid"].as_str()))
-        .flatten()
+        .filter(|(_, row)| row.is_some_and(|row| kept[row]))
+        .filter_map(|(record, _)| record["uuid"].as_str())
         .map(str::to_string)
         .collect()
 }
