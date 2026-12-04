@@ -24,6 +24,7 @@ pub use approvals::TOOL_APPROVAL_PREFIX;
 pub use approvals::is_claude_request;
 pub use azel_claude_code::ClaudeCodeBinary;
 pub use azel_claude_code::ClaudeHome;
+pub use azel_claude_code::REQUIRED_FLAGS;
 pub use azel_claude_code::protocol::AgentInfo;
 pub use azel_claude_code::protocol::ClaudeRequest;
 pub use azel_claude_code::protocol::ModelInfo;

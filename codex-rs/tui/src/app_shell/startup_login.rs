@@ -252,7 +252,9 @@ pub(crate) async fn run_login_onboarding(
         crate::should_show_bedrock_setup_wizard(login_status, config, app_server_target);
     if state.allows_remembered_claude()
         && choice::starts_with_claude(&config.codex_home).await
-        && azel_claude_bridge::ClaudeCodeBinary::locate().await.is_ok()
+        && azel_claude_bridge::ClaudeHost::check_installation()
+            .await
+            .is_ok()
     {
         return Ok(LoginOnboardingOutcome::StartClaude);
     }
@@ -518,10 +520,12 @@ async fn apply_login_action(
     bedrock: &mut Option<BedrockFlow>,
 ) -> Option<LoginOnboardingOutcome> {
     match action {
-        LoginKeyAction::StartClaude => match azel_claude_bridge::ClaudeCodeBinary::locate().await {
-            Ok(_) => return Some(LoginOnboardingOutcome::StartClaude),
-            Err(error) => state.error = Some(error.to_string()),
-        },
+        LoginKeyAction::StartClaude => {
+            match azel_claude_bridge::ClaudeHost::check_installation().await {
+                Ok(()) => return Some(LoginOnboardingOutcome::StartClaude),
+                Err(error) => state.error = Some(error.to_string()),
+            }
+        }
         LoginKeyAction::StartDeviceCode => start_device_code_login(app_server, state).await,
         LoginKeyAction::StartBedrock => {
             *bedrock = Some(BedrockFlow::new(app_server.request_handle()))

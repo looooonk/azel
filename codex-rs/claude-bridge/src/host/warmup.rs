@@ -157,18 +157,32 @@ impl ClaudeHost {
                 if let Some(message) = recent {
                     return Err(BridgeError::Unavailable(message));
                 }
-                self.locate().await.map_err(|message| {
-                    *lock(&warmup.failure) = Some((Instant::now(), message.clone()));
-                    BridgeError::Unavailable(message)
-                })
+                Self::locate(self.inner.claude_path.as_deref())
+                    .await
+                    .map_err(|message| {
+                        *lock(&warmup.failure) = Some((Instant::now(), message.clone()));
+                        BridgeError::Unavailable(message)
+                    })
             })
             .await?;
         self.warn_if_untested();
         Ok(&located.binary)
     }
 
-    async fn locate(&self) -> Result<Located, String> {
-        let found = match &self.inner.claude_path {
+    /// Checks that the installed Claude Code can start a local Azel session.
+    ///
+    /// # Errors
+    ///
+    /// Reports a missing executable, unsupported version or missing CLI flag.
+    pub async fn check_installation() -> Result<(), BridgeError> {
+        Self::locate(None)
+            .await
+            .map(|_| ())
+            .map_err(BridgeError::Unavailable)
+    }
+
+    async fn locate(path: Option<&std::path::Path>) -> Result<Located, String> {
+        let found = match path {
             Some(path) => ClaudeCodeBinary::at_path(path).await,
             None => ClaudeCodeBinary::locate().await,
         };

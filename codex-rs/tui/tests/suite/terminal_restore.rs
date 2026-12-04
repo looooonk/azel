@@ -308,7 +308,7 @@ fn choosing_claude_skips_codex_login_on_the_next_launch() {
     let claude = fixture.path().join("claude");
     std::fs::write(
         &claude,
-        "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.334 (Claude Code)'\n",
+        format!("#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.334 (Claude Code)' ;;\n--help) echo '{}' ;;\nesac\n", azel_claude_bridge::REQUIRED_FLAGS.join(" ")),
     )
     .expect("write claude probe");
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -318,7 +318,12 @@ fn choosing_claude_skips_codex_login_on_the_next_launch() {
     )
     .unwrap();
     let binary = codex_utils_cargo_bin::cargo_bin("codex-tui").expect("TUI binary");
-    for first_launch in [true, false] {
+    for (first_launch, supported) in [(true, true), (false, true), (false, false)] {
+        if !supported {
+            // A downgraded CLI can still answer --version. Offer the other
+            // sign-in methods again rather than reopening an unusable harness.
+            std::fs::write(&claude, "#!/bin/sh\necho '1.0.0 (Claude Code)'\n").unwrap();
+        }
         let pty = open_pty();
         let mut child = ProcessCommand::new(&binary)
             .current_dir(&project)
@@ -344,8 +349,13 @@ fn choosing_claude_skips_codex_login_on_the_next_launch() {
             writer.write_all(b"\x1b[A\r").unwrap();
             writer.flush().unwrap();
         }
-        wait_for_pty_text(&mut child, &mut reader, &mut output, "Trust workspace");
-        if !first_launch {
+        let screen = if supported {
+            "Trust workspace"
+        } else {
+            "Use Claude Code"
+        };
+        wait_for_pty_text(&mut child, &mut reader, &mut output, screen);
+        if !first_launch && supported {
             assert!(!String::from_utf8_lossy(&output).contains("ACCOUNT LOGIN"));
         }
         writer.write_all(b"\x1b").unwrap();
