@@ -8,6 +8,7 @@ outside that directory is read or changed.
 import json
 import os
 import platform
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -133,6 +134,22 @@ class InstallerTestCase(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
 
+    def leftovers(self, root: Optional[Path] = None) -> list[str]:
+        """Returns the names of unfinished stages and locks under `root`."""
+        root = root or self.install_root
+        return sorted(
+            path.name
+            for pattern in ("releases/.install.*", "install.lock.d", ".install-lock*")
+            for path in root.glob(pattern)
+        )
+
+    def write_executable(self, path: Path, contents: str) -> Path:
+        """Writes an executable script and returns its path."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents)
+        path.chmod(0o755)
+        return path
+
     def launch(
         self, launcher: Path, *, env: Optional[dict[str, str]] = None, cwd: Path
     ) -> str:
@@ -215,6 +232,97 @@ class InstallRootTest(InstallerTestCase):
             ),
             f"azel {PREVIOUS}\n",
         )
+
+
+class RepairTest(InstallerTestCase):
+    def reinstall_after(self, damage) -> Path:
+        """Installs LATEST, applies `damage` to it, and installs it again."""
+        self.install_ok(LATEST)
+        release = self.release(LATEST)
+        damage(release)
+        self.install_ok(LATEST)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(
+            self.launch(self.bin_dir / "azel", cwd=self.root), f"azel {LATEST}\n"
+        )
+        return release
+
+    def test_reinstall_restores_a_missing_helper(self) -> None:
+        release = self.reinstall_after(
+            lambda release: (release / "bin/codex-exec-server").unlink()
+        )
+
+        self.assertTrue(os.access(release / "bin/codex-exec-server", os.X_OK))
+
+    def test_reinstall_replaces_a_release_without_its_binaries(self) -> None:
+        def damage(release: Path) -> None:
+            shutil.rmtree(release / "bin")
+            (release / "codex-path/rg").unlink()
+
+        release = self.reinstall_after(damage)
+
+        for name in ("bin/codex-code-mode-host", "codex-path/rg"):
+            self.assertTrue(os.access(release / name, os.X_OK), name)
+
+    def test_reinstall_replaces_a_corrupted_file(self) -> None:
+        release = self.reinstall_after(
+            lambda release: (release / "bin/codex-code-mode-host").write_text("")
+        )
+
+        self.assertEqual(
+            (release / "bin/codex-code-mode-host").read_text(), "#!/bin/sh\nexit 0\n"
+        )
+
+    def test_reinstall_leaves_a_healthy_release_in_place(self) -> None:
+        self.install_ok(LATEST)
+        binary = self.release(LATEST) / "bin/codex"
+        installed = binary.stat().st_ino
+
+        self.install_ok(LATEST)
+
+        self.assertEqual(binary.stat().st_ino, installed)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_incomplete_archive_does_not_touch_the_install(self) -> None:
+        self.install_ok(PREVIOUS)
+        incomplete = {"omit": ("bin/codex-exec-server",)}
+
+        for version in (PREVIOUS, LATEST):
+            result = self.install(version, archive=self.archive(version, **incomplete))
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("does not contain bin/codex-exec-server", result.stderr)
+        self.assertEqual(self.selected(), self.release_name(PREVIOUS))
+        self.assertTrue((self.release(PREVIOUS) / "bin/codex-exec-server").exists())
+        self.assertFalse(self.release(LATEST).exists())
+        self.assertEqual(self.leftovers(), [])
+
+    def test_failed_repair_puts_the_release_back(self) -> None:
+        self.install_ok(LATEST)
+        release = self.release(LATEST)
+        (release / "bin/codex-exec-server").unlink()
+        # Fail the move that puts the verified copy in place, but not the one
+        # that brings the displaced release back.
+        self.write_executable(
+            self.root / "mock/mv",
+            f"""#!/bin/sh
+for last; do :; done
+case "$1" in
+    */release) ;;
+    *) [ "$last" != "{release}" ] || exit 1 ;;
+esac
+exec {shutil.which("mv")} "$@"
+""",
+        )
+        path = f"{self.root / 'mock'}{os.pathsep}{os.environ['PATH']}"
+
+        result = self.install(LATEST, env={"PATH": path})
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            self.launch(self.bin_dir / "azel", cwd=self.root), f"azel {LATEST}\n"
+        )
+        self.assertEqual(self.leftovers(), [])
 
 
 if __name__ == "__main__":

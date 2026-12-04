@@ -219,24 +219,36 @@ if [ "$defer_selection" = 1 ]; then
     selection=.migration-current
 fi
 asset="azel-package-$target.tar.gz"
+release_dir="$install_root/releases/$version-$target"
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/azel.XXXXXX")
 stage=
+displaced=
 lock_kind=
 current_link=
 ticket_file=
 choosing_file=
 cleanup() {
+    # The installer's own status is the result, whatever these commands return.
+    set +e
     rm -rf "$temporary_dir"
-    [ -z "$choosing_file" ] || rm -f "$choosing_file"
-    [ -z "$ticket_file" ] || rm -f "$ticket_file"
-    if [ "$lock_kind" = file ]; then
-        exec 9>&-
-    fi
     if [ -n "$current_link" ]; then
         rm -f "$current_link"
     fi
     if [ -n "$stage" ] && [ -d "$stage" ]; then
         rm -rf "$stage"
+    fi
+    if [ -n "$displaced" ]; then
+        # An interrupted repair must not leave the release missing.
+        if [ ! -e "$release_dir" ] && [ -e "$displaced/release" ]; then
+            mv "$displaced/release" "$release_dir"
+        fi
+        rm -rf "$displaced"
+    fi
+    # Release the lock last: the paths above are only ours while it is held.
+    [ -z "$choosing_file" ] || rm -f "$choosing_file"
+    [ -z "$ticket_file" ] || rm -f "$ticket_file"
+    if [ "$lock_kind" = file ]; then
+        exec 9>&-
     fi
 }
 trap cleanup EXIT
@@ -348,36 +360,51 @@ if [ "$guard_latest" = 1 ] || [ "$guard_current" = 1 ]; then
         [ "$marker" = "$previous" ] || exit 0
     fi
 fi
-validate_package() {
-    package=$1
-    [ -r "$package/codex-package.json" ] || fail "package manifest is missing"
-    [ -x "$package/bin/codex" ] || fail "package does not contain bin/codex"
-    [ -x "$package/bin/codex-exec-server" ] || fail "package does not contain exec-server"
-    [ -x "$package/bin/codex-code-mode-host" ] || fail "package does not contain code-mode host"
-    [ -x "$package/codex-path/rg" ] || fail "package does not contain ripgrep"
-    case "$target" in
-        *linux*) [ -x "$package/codex-resources/bwrap" ] || fail "package does not contain bubblewrap" ;;
-    esac
+package_executables="bin/codex bin/codex-exec-server bin/codex-code-mode-host codex-path/rg"
+case "$target" in
+    *linux*) package_executables="$package_executables codex-resources/bwrap" ;;
+esac
+# Names the first required file a package lacks; prints nothing when complete.
+missing_package_file() {
+    if [ ! -f "$1/codex-package.json" ] || [ ! -r "$1/codex-package.json" ]; then
+        printf '%s\n' codex-package.json
+        return
+    fi
+    for file in $package_executables; do
+        if [ ! -f "$1/$file" ] || [ ! -x "$1/$file" ]; then
+            printf '%s\n' "$file"
+            return
+        fi
+    done
+}
+# An installed release is reused only while its required files are those of the
+# verified archive. Leaving such a release alone keeps a running daemon's
+# executable identity; anything else is replaced below rather than patched.
+release_matches_stage() {
+    [ -z "$(missing_package_file "$release_dir")" ] || return 1
+    for file in codex-package.json $package_executables; do
+        cmp -s "$stage/$file" "$release_dir/$file" || return 1
+    done
 }
 stage=$(mktemp -d "$install_root/releases/.install.XXXXXX")
 tar -xzf "$archive" -C "$stage" --strip-components 1
-validate_package "$stage"
+missing=$(missing_package_file "$stage")
+[ -z "$missing" ] || fail "package does not contain $missing"
 installed_version=$("$stage/bin/codex" --version)
 case "$installed_version" in
     *" $version") ;;
     *) fail "archive contains version '$installed_version', expected $version" ;;
 esac
 
-release_dir="$install_root/releases/$version-$target"
-if [ -e "$release_dir" ]; then
-    if [ ! -x "$release_dir/bin/codex-exec-server" ]; then
-        mv -f "$stage/bin/codex-exec-server" "$release_dir/bin/codex-exec-server"
-    fi
-    validate_package "$release_dir"
-    [ "$("$release_dir/bin/codex" --version)" = "$installed_version" ] || \
-        fail "existing release version does not match: $release_dir"
+if release_matches_stage; then
     rm -rf "$stage"
 else
+    if [ -e "$release_dir" ] || [ -L "$release_dir" ]; then
+        # Processes started from the old copy keep their open files, and find
+        # the complete release under the same path afterwards.
+        displaced=$(mktemp -d "$install_root/releases/.install.XXXXXX")
+        mv "$release_dir" "$displaced/release"
+    fi
     mv "$stage" "$release_dir"
 fi
 stage=
