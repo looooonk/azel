@@ -225,9 +225,10 @@ temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/azel.XXXXXX")
 stage=
 displaced=
 lock_kind=
+lock_dir="$install_root/install.lock.d"
+lock_owner=
+reclaimed="$install_root/.install-lock-reclaimed.$$"
 current_link=
-ticket_file=
-choosing_file=
 cleanup() {
     # The installer's own status is the result, whatever these commands return.
     set +e
@@ -246,10 +247,13 @@ cleanup() {
         rm -rf "$displaced"
     fi
     # Release the lock last: the paths above are only ours while it is held.
-    [ -z "$choosing_file" ] || rm -f "$choosing_file"
-    [ -z "$ticket_file" ] || rm -f "$ticket_file"
     if [ "$lock_kind" = file ]; then
         exec 9>&-
+    elif [ -n "$lock_owner" ]; then
+        if [ "$lock_dir/pid" -ef "$lock_owner/pid" ]; then
+            rm -f "$lock_dir"
+        fi
+        rm -rf "$lock_owner" "$reclaimed"
     fi
 }
 trap cleanup EXIT
@@ -280,6 +284,56 @@ tar -tzf "$archive" | while IFS= read -r entry; do
     esac
 done
 
+# Identifies one run of a PID, so that a recycled PID is not mistaken for the
+# installer that took a lock. Prints nothing where no such record exists.
+process_start() {
+    if [ -r "/proc/$1/stat" ]; then
+        # The start time is field 22. Count from the parenthesis that closes
+        # the command name, which may itself contain spaces.
+        sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d ' ' -f 20
+    else
+        LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null || true
+    fi
+}
+take_directory_lock() {
+    # ln would place the link inside a directory that is already there.
+    [ ! -d "$lock_dir" ] || return 1
+    ln -sn "$lock_owner" "$lock_dir" 2>/dev/null || return 1
+    [ "$lock_dir/pid" -ef "$lock_owner/pid" ]
+}
+# The daemon and earlier installers treat this lock as abandoned once it is ten
+# minutes old and its owner is gone. A live owner keeps a lock of any age,
+# unless the start time recorded with the lock shows that its PID now belongs
+# to another process.
+directory_lock_is_stale() {
+    [ -n "$(find "$lock_dir" -prune -mmin +10 2>/dev/null)" ] || return 1
+    lock_pid=$(cat "$lock_dir/pid" 2>/dev/null) || lock_pid=
+    lock_started=$(cat "$lock_dir/started_at" 2>/dev/null) || lock_started=
+    case "$lock_pid" in
+        ''|0*|*[!0-9]*) return 0 ;;
+    esac
+    # kill also fails for a live process of another user; ps still lists it.
+    kill -0 "$lock_pid" 2>/dev/null || ps -p "$lock_pid" >/dev/null 2>&1 || return 0
+    recorded=$(cat "$lock_dir/process_start" 2>/dev/null) || recorded=
+    running=$(process_start "$lock_pid")
+    [ -n "$recorded" ] && [ -n "$running" ] && [ "$recorded" != "$running" ]
+}
+# Renaming first lets exactly one waiter remove a stale lock. A waiter that
+# instead catches a lock taken in the meantime puts it back.
+reclaim_directory_lock() {
+    rm -rf "$reclaimed"
+    mv "$lock_dir" "$reclaimed" 2>/dev/null || return 1
+    if [ "$(cat "$reclaimed/pid" 2>/dev/null)" != "$lock_pid" ] ||
+        [ "$(cat "$reclaimed/started_at" 2>/dev/null)" != "$lock_started" ]; then
+        mv "$reclaimed" "$lock_dir" 2>/dev/null || rm -rf "$reclaimed"
+        return 1
+    fi
+    for abandoned in "$install_root"/.install-lock.??????; do
+        [ ! "$abandoned/pid" -ef "$reclaimed/pid" ] || rm -rf "$abandoned"
+    done
+    rm -rf "$reclaimed"
+}
+
 mkdir -p "$install_root/releases"
 case "$target" in
     *apple-darwin) lock_command=lockf ;;
@@ -293,51 +347,20 @@ if command -v "$lock_command" >/dev/null 2>&1; then
     "$lock_command" 9
     lock_kind="file"
 else
-    # Publish the PID in the filename, so even an interruption during lock
-    # acquisition leaves a recognizable owner. Numbered tickets break ties
-    # between installers choosing concurrently.
-    locks="$install_root/install-locks"
-    mkdir -p "$locks"
-    choosing_file="$locks/choosing-$$"
-    : >"$choosing_file"
-    ticket=1
-    for entry in "$locks"/[0-9]*-*; do
-        [ -f "$entry" ] || continue
-        owner=${entry##*-}
-        if ! kill -0 "$owner" 2>/dev/null; then
-            rm -f "$entry"
-            continue
-        fi
-        number=${entry##*/}
-        number=${number%-*}
-        [ "$ticket" -gt "$number" ] || ticket=$((number + 1))
-    done
-    ticket_file="$locks/$ticket-$$"
-    : >"$ticket_file"
-    rm -f "$choosing_file"
-    choosing_file=
+    # Take the lock the way the daemon does: a symlink to a private directory
+    # that already names its owner. The lock and its metadata then appear in
+    # one step, and an interruption cannot leave a lock that nobody owns.
+    lock_owner=$(mktemp -d "$install_root/.install-lock.XXXXXX")
+    printf '%s\n' "$$" >"$lock_owner/pid"
+    date +%s >"$lock_owner/started_at"
+    process_start "$$" >"$lock_owner/process_start"
     deadline=$(($(date +%s) + 30))
-    while :; do
-        waiting=0
-        for entry in "$locks"/choosing-* "$locks"/[0-9]*-*; do
-            [ -f "$entry" ] || continue
-            owner=${entry##*-}
-            [ "$owner" != "$$" ] || continue
-            if ! kill -0 "$owner" 2>/dev/null; then
-                rm -f "$entry"
-                continue
-            fi
-            number=${entry##*/}
-            number=${number%-*}
-            if [ "$number" = choosing ] || [ "$number" -lt "$ticket" ] ||
-                { [ "$number" -eq "$ticket" ] && [ "$owner" -lt "$$" ]; }; then
-                waiting=1
-                break
-            fi
-        done
-        [ "$waiting" = 1 ] || break
-        [ "$(date +%s)" -lt "$deadline" ] || fail "timed out waiting for installer lock"
-        sleep 1
+    until take_directory_lock; do
+        [ "$(date +%s)" -lt "$deadline" ] ||
+            fail "timed out waiting for installer lock $lock_dir"
+        if ! { directory_lock_is_stale && reclaim_directory_lock; }; then
+            sleep 1
+        fi
     done
 fi
 if [ "$defer_selection" = 1 ]; then

@@ -10,9 +10,11 @@ import json
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
@@ -31,6 +33,16 @@ EXECUTABLES = (
     "codex-path/rg",
     "codex-resources/bwrap",
 )
+# The installer runs this from the staged package while it holds the lock, so
+# a test can keep it there by creating the file named by MOCK_CODEX_HOLD.
+CODEX = """#!/bin/sh
+if [ "${{1:-}}" = --version ] && [ -e "${{MOCK_CODEX_HOLD:-}}" ]; then
+    : >"$MOCK_CODEX_HOLD.entered"
+    while [ -e "$MOCK_CODEX_HOLD" ]; do sleep 0.1; done
+fi
+printf 'azel {version}\\n'
+"""
+TEN_MINUTE_GRACE = 20 * 60
 # Settings of the developer's own shell that would redirect an install.
 INHERITED_SETTINGS = ("AZEL_", "CODEX_", "XDG_", "CDPATH", "GH_TOKEN", "GITHUB_TOKEN")
 
@@ -58,6 +70,8 @@ class InstallerTestCase(unittest.TestCase):
         self.home.mkdir()
         self.install_root = self.root / "install"
         self.bin_dir = self.root / "bin"
+        self.temporary = self.root / "tmp"
+        self.temporary.mkdir()
         self.archives = 0
 
     def release_name(self, version: str) -> str:
@@ -86,7 +100,7 @@ class InstallerTestCase(unittest.TestCase):
                 continue
             contents = "#!/bin/sh\nexit 0\n"
             if name == "bin/codex":
-                contents = f"#!/bin/sh\nprintf 'azel {version}\\n'\n"
+                contents = CODEX.format(version=version)
             self.write_executable(package / name, contents)
         manifest = {
             "name": "azel",
@@ -132,6 +146,7 @@ class InstallerTestCase(unittest.TestCase):
             "CODEX_HOME": str(self.home / ".codex"),
             "AZEL_INSTALL_ROOT": str(self.install_root),
             "AZEL_BIN_DIR": str(self.bin_dir),
+            "TMPDIR": str(self.temporary),
         }
         return environment | (overrides or {})
 
@@ -159,6 +174,62 @@ class InstallerTestCase(unittest.TestCase):
         result = self.install(version, **options)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
+
+    def start_install(
+        self, version: str, *, env: Optional[dict[str, str]] = None
+    ) -> subprocess.Popen[str]:
+        """Starts installing `version` in a process group of its own."""
+        environment = self.environment(env)
+        environment["AZEL_ARCHIVE_PATH"] = str(self.archive(version))
+        process = subprocess.Popen(
+            ["sh", str(INSTALLER), "--version", version],
+            env=environment,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(self.stop, process)
+        return process
+
+    def start_held_install(
+        self, version: str, *, env: Optional[dict[str, str]] = None
+    ) -> tuple[subprocess.Popen[str], Path]:
+        """Starts an install and waits until it holds the lock.
+
+        Returns the process and the hold file whose removal lets it finish.
+        """
+        self.archives += 1
+        hold = self.root / f"hold-{self.archives}"
+        hold.write_text("")
+        process = self.start_install(
+            version, env=(env or {}) | {"MOCK_CODEX_HOLD": str(hold)}
+        )
+        self.wait_until(Path(f"{hold}.entered").exists, process)
+        return process, hold
+
+    def finish(self, process: subprocess.Popen[str]) -> None:
+        """Fails the test unless the installer ends successfully."""
+        _, stderr = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, stderr)
+
+    def wait_until(self, condition, process: subprocess.Popen[str]) -> None:
+        """Waits for `condition` while the installer `process` keeps running."""
+        deadline = time.monotonic() + 30
+        while not condition():
+            self.assertIsNone(process.poll(), "the installer ended early")
+            self.assertLess(time.monotonic(), deadline, "the installer stalled")
+            time.sleep(0.05)
+
+    @staticmethod
+    def stop(process: subprocess.Popen[str]) -> None:
+        """Ends an installer that is still running, and everything it started."""
+        # Once the installer has been reaped, its PID may belong to another group.
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        if process.stderr is not None:
+            process.stderr.close()
 
     def leftovers(self, root: Optional[Path] = None) -> list[str]:
         """Returns the names of unfinished stages and locks under `root`."""
@@ -543,6 +614,188 @@ exec {shutil.which("rm")} "$@"
         )
         self.assertFalse((root / "previous-release").exists())
         self.assertFalse(self.install_root.exists())
+
+
+class LockTest(InstallerTestCase):
+    """Covers installers that overlap, are interrupted, or find a stale lock."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.lock = self.install_root / "install.lock.d"
+        # Without flock and lockf the installer shares a directory lock with
+        # the daemon.
+        self.directory_lock = {"PATH": self.tools_without("flock", "lockf")}
+
+    def owners(self) -> list[Path]:
+        """Returns the metadata directories of installers at the lock."""
+        return sorted(self.install_root.glob(".install-lock.*"))
+
+    def abandon_lock(self, *, pid: int, process_start: Optional[str]) -> None:
+        """Leaves a lock that `pid` appears to have held for twenty minutes."""
+        owner = self.install_root / ".install-lock.abcdef"
+        owner.mkdir(parents=True)
+        (owner / "pid").write_text(f"{pid}\n")
+        (owner / "started_at").write_text(f"{int(time.time()) - TEN_MINUTE_GRACE}\n")
+        if process_start is not None:
+            (owner / "process_start").write_text(f"{process_start}\n")
+        self.lock.symlink_to(owner)
+        self.expire_lock()
+
+    def expire_lock(self) -> None:
+        """Ages the lock past the ten minutes after which it may be reclaimed."""
+        expired = time.time() - TEN_MINUTE_GRACE
+        os.utime(self.lock, (expired, expired), follow_symlinks=False)
+
+    def assert_overlapping_install_waits(self, env: dict[str, str]) -> None:
+        holder, hold = self.start_held_install(PREVIOUS, env=env)
+        waiter = self.start_install(LATEST, env=env)
+
+        time.sleep(2)
+
+        self.assertIsNone(waiter.poll())
+        self.assertFalse((self.install_root / "current").exists())
+        hold.unlink()
+        self.finish(holder)
+        self.finish(waiter)
+        self.assertEqual(self.selected(), self.release_name(LATEST))
+        self.assertEqual(self.leftovers(), [])
+
+    def assert_interrupted_install_cleans_up(self, env: dict[str, str]) -> None:
+        self.install_ok(PREVIOUS, env=env)
+        process, _ = self.start_held_install(LATEST, env=env)
+
+        # A terminal and the daemon both signal the installer's whole group.
+        os.killpg(process.pid, signal.SIGTERM)
+
+        process.communicate(timeout=60)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(self.selected(), self.release_name(PREVIOUS))
+        self.assertEqual(self.releases(), [self.release_name(PREVIOUS)])
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(list(self.temporary.iterdir()), [])
+        self.install_ok(LATEST, env=env)
+
+    def assert_concurrent_installs_succeed(self, env: dict[str, str]) -> None:
+        versions = (OLDEST, PREVIOUS, LATEST, LATEST)
+
+        for process in [self.start_install(version, env=env) for version in versions]:
+            self.finish(process)
+
+        self.assertIn(self.selected(), map(self.release_name, versions))
+        self.assertEqual(
+            self.launch(self.bin_dir / "azel", cwd=self.root),
+            f"azel {self.selected().removesuffix('-' + self.target)}\n",
+        )
+        self.assertEqual(self.leftovers(), [])
+
+    def test_overlapping_install_waits_for_the_file_lock(self) -> None:
+        self.assert_overlapping_install_waits({})
+
+    def test_overlapping_install_waits_for_the_directory_lock(self) -> None:
+        self.assert_overlapping_install_waits(self.directory_lock)
+
+    def test_interrupted_install_cleans_up_under_the_file_lock(self) -> None:
+        self.assert_interrupted_install_cleans_up({})
+
+    def test_interrupted_install_cleans_up_under_the_directory_lock(self) -> None:
+        self.assert_interrupted_install_cleans_up(self.directory_lock)
+
+    def test_concurrent_installs_succeed_with_the_file_lock(self) -> None:
+        self.assert_concurrent_installs_succeed({})
+
+    def test_concurrent_installs_succeed_with_the_directory_lock(self) -> None:
+        self.assert_concurrent_installs_succeed(self.directory_lock)
+
+    def test_directory_lock_names_the_installer_for_the_daemon(self) -> None:
+        self.install_root = self.home / ".codex/packages/azel-daemon"
+        self.lock = self.install_root / "install.lock.d"
+        daemon = self.directory_lock | {"CODEX_INSTALL_DAEMON_ONLY": "1"}
+
+        process, hold = self.start_held_install(LATEST, env=daemon)
+
+        self.assertTrue(self.lock.is_symlink())
+        self.assertEqual((self.lock / "pid").read_text(), f"{process.pid}\n")
+        self.assertTrue((self.lock / "started_at").read_text().strip().isdigit())
+        hold.unlink()
+        self.finish(process)
+        self.assertEqual(self.selected(), self.release_name(LATEST))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_killed_installer_lock_is_reclaimed_once_it_expires(self) -> None:
+        killed, _ = self.start_held_install(PREVIOUS, env=self.directory_lock)
+        os.killpg(killed.pid, signal.SIGKILL)
+        killed.communicate()
+        self.assertNotEqual(self.leftovers(), [])
+        process = self.start_install(LATEST, env=self.directory_lock)
+        self.wait_until(lambda: len(self.owners()) == 2, process)
+
+        # The daemon and earlier installers give a lock ten minutes of grace.
+        time.sleep(2)
+        self.assertIsNone(process.poll())
+        self.expire_lock()
+
+        self.finish(process)
+        self.assertEqual(self.selected(), self.release_name(LATEST))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_lock_left_without_an_owner_is_reclaimed(self) -> None:
+        # Earlier installers created the directory before writing its owner.
+        self.lock.mkdir(parents=True)
+        self.expire_lock()
+
+        self.install_ok(LATEST, env=self.directory_lock)
+
+        self.assertEqual(self.leftovers(), [])
+
+    def test_expired_lock_with_a_recycled_pid_is_reclaimed(self) -> None:
+        self.abandon_lock(pid=os.getpid(), process_start="another process")
+
+        self.install_ok(LATEST, env=self.directory_lock)
+
+        self.assertEqual(self.leftovers(), [])
+
+    def test_expired_lock_of_a_live_installer_is_kept(self) -> None:
+        holder, hold = self.start_held_install(PREVIOUS, env=self.directory_lock)
+        self.expire_lock()
+        waiter = self.start_install(LATEST, env=self.directory_lock)
+        self.wait_until(lambda: len(self.owners()) == 2, waiter)
+
+        time.sleep(2)
+
+        self.assertIsNone(waiter.poll())
+        self.assertEqual((self.lock / "pid").read_text(), f"{holder.pid}\n")
+        hold.unlink()
+        self.finish(holder)
+        self.finish(waiter)
+        self.assertEqual(self.selected(), self.release_name(LATEST))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_expired_lock_of_a_live_daemon_is_kept(self) -> None:
+        # The daemon records no start time, so its live PID must be trusted.
+        self.abandon_lock(pid=os.getpid(), process_start=None)
+        waiter = self.start_install(LATEST, env=self.directory_lock)
+        self.wait_until(lambda: len(self.owners()) == 2, waiter)
+
+        time.sleep(2)
+
+        self.assertIsNone(waiter.poll())
+        self.assertTrue(self.lock.is_symlink())
+        self.lock.unlink()
+        self.finish(waiter)
+        self.assertEqual(self.selected(), self.release_name(LATEST))
+
+    def test_installers_reclaiming_one_stale_lock_all_succeed(self) -> None:
+        self.abandon_lock(pid=os.getpid(), process_start="another process")
+        versions = (OLDEST, PREVIOUS, LATEST)
+
+        for process in [
+            self.start_install(version, env=self.directory_lock)
+            for version in versions
+        ]:
+            self.finish(process)
+
+        self.assertIn(self.selected(), map(self.release_name, versions))
+        self.assertEqual(self.leftovers(), [])
 
 
 if __name__ == "__main__":
