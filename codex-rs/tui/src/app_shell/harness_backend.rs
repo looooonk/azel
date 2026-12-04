@@ -372,6 +372,10 @@ impl AppShellBackend for HarnessBackend {
             .map(|cursor| {
                 let mut codex_params = params.clone();
                 codex_params.cursor = cursor.codex.clone();
+                // Only a merged listing can leave a Codex page partly shown.
+                if claude.is_some() {
+                    codex_params.limit = Some(cursor.codex_request_limit(&params));
+                }
                 AppShellBackend::thread_list_in_background(&self.codex, codex_params)
             });
         async move {

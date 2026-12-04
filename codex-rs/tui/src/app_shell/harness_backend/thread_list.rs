@@ -20,6 +20,10 @@ pub(super) struct MergedCursor {
     codex_after: Option<(i64, String)>,
     pub(super) codex: Option<String>,
     pub(super) codex_done: bool,
+    /// The size the Codex page at `codex` was asked for, while part of it is
+    /// still to be shown. Cursors issued before sizes were recorded lack it.
+    #[serde(default)]
+    codex_limit: Option<u32>,
 }
 
 impl MergedCursor {
@@ -31,6 +35,16 @@ impl MergedCursor {
             codex: cursor.map(str::to_owned),
             ..Self::default()
         })
+    }
+
+    /// The page size to ask Codex for when following this cursor with `params`.
+    ///
+    /// A Codex page that was only partly shown is asked for again at its first
+    /// size, whatever page size the caller asks for now. The rows already shown
+    /// are told apart by sort key and ID, which is only right when the same rows
+    /// come back.
+    pub(super) fn codex_request_limit(&self, params: &ThreadListParams) -> u32 {
+        self.codex_limit.unwrap_or_else(|| requested_limit(params))
     }
 
     fn encode(&self) -> String {
@@ -99,22 +113,22 @@ pub(super) async fn claude_threads(
 
 /// Combines one Codex page with the Claude Code sessions that belong on it.
 ///
-/// `claude` holds every matching Claude Code session, newest first.
+/// `claude` holds every matching Claude Code session, in any order. `codex` is
+/// the page at the cursor, asked for with [`MergedCursor::codex_request_limit`],
+/// or `None` when Codex is finished or its lookup failed.
 ///
-/// Follow a cursor with the `limit` it was issued for. A Codex page that was
-/// only partly shown is fetched again, and the rows already shown are told
-/// apart by sort key and ID. Codex orders by milliseconds, so that split is
-/// only right when the same rows come back.
+/// At most `params.limit` sessions come back, and the limit may differ from one
+/// request to the next. As long as the stored sessions stay the same, following
+/// the cursors shows each of them exactly once. That holds when times tie, when
+/// a lookup fails on the way, and when Codex returns rows out of time order. In
+/// the last two cases a session can come after an older one.
 pub(super) fn merge_page(
     params: &ThreadListParams,
     cursor: &MergedCursor,
     codex: Option<ThreadListResponse>,
     claude: Option<&[Thread]>,
 ) -> ThreadListResponse {
-    let limit = params
-        .limit
-        .unwrap_or(super::super::sessions::SESSION_LIST_LIMIT)
-        .max(1) as usize;
+    let limit = requested_limit(params) as usize;
     let key = params.sort_key.unwrap_or(ThreadSortKey::CreatedAt);
     let ascending = params.sort_direction == Some(codex_app_server_protocol::SortDirection::Asc);
     let order = |t: &Thread, time: i64, id: &str| {
@@ -134,10 +148,12 @@ pub(super) fn merge_page(
     let (page, mut read_states, codex_next) = codex
         .map(|p| (p.data, p.read_states, p.next_cursor))
         .unwrap_or_default();
-    let end = codex_next
-        .as_ref()
-        .and_then(|_| page.last())
-        .map(|t| sort_value(t, key));
+    // Claude sessions beyond the page's furthest row wait for a later page. That
+    // row is not always the last one: Codex lists rollout files by file time,
+    // while each row carries the time recorded in its session.
+    let times = page.iter().map(|t| sort_value(t, key));
+    let furthest = if ascending { times.max() } else { times.min() };
+    let end = furthest.filter(|_| codex_next.is_some());
     let mut candidates: Vec<_> = page
         .iter()
         .filter(|t| past(t, &cursor.codex_after))
@@ -198,6 +214,11 @@ pub(super) fn merge_page(
         } else {
             codex_next
         },
+        codex_limit: if repeat_codex {
+            Some(cursor.codex_request_limit(params))
+        } else {
+            cursor.codex_limit.filter(|_| codex_failed)
+        },
     };
     if let Some(states) = &mut read_states {
         states.retain(|id, _| candidates.iter().any(|(t, _)| &t.id == id));
@@ -210,6 +231,14 @@ pub(super) fn merge_page(
             .then(|| next.encode()),
         backwards_cursor: None,
     }
+}
+
+/// The number of sessions a listing asks for.
+fn requested_limit(params: &ThreadListParams) -> u32 {
+    params
+        .limit
+        .unwrap_or(super::super::sessions::SESSION_LIST_LIMIT)
+        .max(1)
 }
 
 fn sort_value(thread: &Thread, key: ThreadSortKey) -> i64 {
