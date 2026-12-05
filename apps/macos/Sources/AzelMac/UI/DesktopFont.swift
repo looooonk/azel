@@ -3,7 +3,7 @@ import CoreText
 import SwiftUI
 
 enum DesktopFont {
-    private static let family = register(directory: "OpenSans", family: "Open Sans")
+    fileprivate static let family = register(directory: "OpenSans", family: "Open Sans")
     fileprivate static let satoshiFamily = register(directory: "Satoshi", family: "Satoshi Variable")
 
     private static func register(directory: String, family: String) -> String {
@@ -36,6 +36,19 @@ enum ConversationTypeface: String, CaseIterable {
     case rounded = "Rounded"
     case serif = "Serif"
     case monospaced = "Monospaced"
+
+    func appKitFont(size: CGFloat) -> NSFont {
+        let system = NSFont.systemFont(ofSize: size)
+        switch self {
+        case .openSans: return NSFont(name: DesktopFont.family, size: size) ?? system
+        case .satoshi: return NSFont(name: DesktopFont.satoshiFamily, size: size) ?? system
+        case .system: return system
+        case .monospaced: return .monospacedSystemFont(ofSize: size, weight: .regular)
+        case .rounded, .serif:
+            let design: NSFontDescriptor.SystemDesign = self == .rounded ? .rounded : .serif
+            return system.fontDescriptor.withDesign(design).flatMap { NSFont(descriptor: $0, size: size) } ?? system
+        }
+    }
 
     func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         switch self {

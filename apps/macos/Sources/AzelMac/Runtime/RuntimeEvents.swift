@@ -1,50 +1,5 @@
 import Foundation
 
-extension ChatMessage {
-    static func fromItem(_ raw: JSONObject) -> ChatMessage? {
-        guard let id = raw["id"] as? String, let type = raw["type"] as? String else { return nil }
-        let role: MessageRole
-        let title: String
-        let text: String
-        switch type {
-        case "userMessage":
-            role = .user; title = "You"
-            text = (raw["content"] as? [JSONObject] ?? []).compactMap {
-                ($0["text"] as? String) ?? ($0["path"] as? String) ?? ($0["name"] as? String)
-            }.joined(separator: "\n")
-        case "agentMessage":
-            role = .assistant; title = "Azel"; text = raw["text"] as? String ?? ""
-        case "reasoning":
-            role = .reasoning; title = "Thinking"
-            let summary = raw["summary"] as? [String] ?? []
-            text = (summary.isEmpty ? raw["content"] as? [String] ?? [] : summary).joined(separator: "\n")
-        case "commandExecution":
-            role = .tool; title = raw["command"] as? String ?? "Command"
-            text = raw["aggregatedOutput"] as? String ?? ""
-        case "fileChange":
-            role = .tool; title = "File changes"
-            text = (raw["changes"] as? [JSONObject] ?? []).map {
-                [$0["path"], $0["diff"]].compactMap { $0 as? String }.joined(separator: "\n")
-            }.joined(separator: "\n\n")
-        case "subAgentActivity", "collabAgentToolCall":
-            role = .tool; title = "Agent activity"
-            text = [raw["agentPath"], raw["kind"], raw["tool"], raw["prompt"]].compactMap { $0 as? String }.joined(separator: " · ")
-        case "plan":
-            role = .assistant; title = "Plan"; text = raw["text"] as? String ?? ""
-        case "mcpToolCall", "dynamicToolCall":
-            role = .tool; title = [raw["server"], raw["namespace"], raw["tool"]].compactMap { $0 as? String }.joined(separator: " · ")
-            let result = raw["result"] as? JSONObject
-            let content = result?["content"] as? [JSONObject] ?? raw["contentItems"] as? [JSONObject] ?? []
-            text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
-        default:
-            role = .tool
-            title = type.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
-            text = (raw["query"] ?? raw["text"] ?? raw["status"]) as? String ?? ""
-        }
-        return ChatMessage(id: id, role: role, text: text, title: title)
-    }
-}
-
 @MainActor
 extension DesktopStore {
     func receive(_ event: JSONObject, from source: Harness) {
@@ -87,6 +42,7 @@ extension DesktopStore {
             state.resumed = false
         case "turn/started":
             state.turnID = turn["id"] as? String
+            state.liveTurnStarted = Date()
             sessionIndex[key]?.updatedAt = Date()
             rebuildSessions()
         case "turn/completed":
@@ -96,22 +52,21 @@ extension DesktopStore {
                 state.activity.record(raw)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
-            if let error = turn["error"] as? JSONObject, let msg = error["message"] as? String {
-                state.put(ChatMessage(id: "\(turn["id"] ?? "")-error", role: .system, text: msg, title: "Turn failed"))
-            }
+            for message in ChatMessage.turnEnding(turn, observedStart: state.liveTurnStarted) { state.put(message) }
+            state.liveTurnStarted = nil
         case "item/started", "item/completed":
             if let raw = params["item"] as? JSONObject {
                 state.activity.record(raw)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
         case "item/agentMessage/delta", "item/commandExecution/outputDelta", "item/fileChange/outputDelta",
-             "item/reasoning/summaryTextDelta", "item/plan/delta":
+             "item/plan/delta":
             guard let id = params["itemId"] as? String, let delta = params["delta"] as? String else { return }
             if let index = state.items.lastIndex(where: { $0.id == id }) {
                 state.items[index].text.append(delta)
             } else {
-                let role: MessageRole = method.contains("reasoning") ? .reasoning : method.contains("outputDelta") ? .tool : .assistant
-                state.put(ChatMessage(id: id, role: role, text: delta, title: role == .assistant ? "Azel" : role == .tool ? "Output" : "Thinking"))
+                let role: MessageRole = method.contains("outputDelta") ? .tool : .assistant
+                state.put(ChatMessage(id: id, role: role, text: delta, title: role == .assistant ? "Azel" : "Output"))
             }
             if key == selected?.id { scheduleRender() }
             return

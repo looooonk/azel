@@ -1,0 +1,163 @@
+import Foundation
+
+extension ChatMessage {
+    static func fromItem(_ raw: JSONObject) -> ChatMessage? {
+        guard let id = raw["id"] as? String, let type = raw["type"] as? String else { return nil }
+        let role: MessageRole
+        let title: String
+        let text: String
+        let kind = ToolKind(item: raw)
+        switch type {
+        case "userMessage":
+            role = .user; title = "You"
+            text = (raw["content"] as? [JSONObject] ?? []).compactMap {
+                ($0["text"] as? String) ?? ($0["path"] as? String) ?? ($0["name"] as? String)
+            }.joined(separator: "\n")
+        case "agentMessage":
+            role = .assistant; title = "Azel"; text = raw["text"] as? String ?? ""
+        case "reasoning":
+            return nil
+        case "commandExecution":
+            role = .tool; title = kind.commandTitle(raw)
+            text = raw["aggregatedOutput"] as? String ?? ""
+        case "fileChange":
+            role = .tool
+            let paths = (raw["changes"] as? [JSONObject] ?? []).compactMap { $0["path"] as? String }
+            title = paths.isEmpty ? "File changes" : "Edit " + paths.joined(separator: ", ")
+            text = (raw["changes"] as? [JSONObject] ?? []).map {
+                [$0["path"], $0["diff"]].compactMap { $0 as? String }.joined(separator: "\n")
+            }.joined(separator: "\n\n")
+        case "subAgentActivity", "collabAgentToolCall":
+            role = .tool; title = "Agent activity"
+            text = [raw["agentPath"], raw["kind"], raw["tool"], raw["prompt"]].compactMap { $0 as? String }.joined(separator: " · ")
+        case "plan":
+            role = .assistant; title = "Plan"; text = raw["text"] as? String ?? ""
+        case "mcpToolCall", "dynamicToolCall":
+            role = .tool; title = [raw["server"], raw["namespace"], raw["tool"]].compactMap { $0 as? String }.joined(separator: " · ")
+            let result = raw["result"] as? JSONObject
+            let content = result?["content"] as? [JSONObject] ?? raw["contentItems"] as? [JSONObject] ?? []
+            text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        case "functionCallOutput":
+            role = .tool
+            title = [raw["namespace"], raw["name"]].compactMap { $0 as? String }.joined(separator: " · ")
+            let content = raw["output"] as? [JSONObject] ?? []
+            text = raw["output"] as? String ?? content.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        case "webSearch":
+            role = .tool; title = "Web search"
+            text = raw["query"] as? String ?? ""
+        case "imageView":
+            role = .tool; title = "View image"
+            text = raw["path"] as? String ?? ""
+        default:
+            role = .tool
+            title = type.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
+            text = (raw["query"] ?? raw["text"] ?? raw["status"]) as? String ?? ""
+        }
+        return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind)
+    }
+
+    /// Older histories can omit both precise duration and timestamps.
+    static func turnEnding(_ turn: JSONObject, observedStart: Date? = nil) -> [ChatMessage] {
+        guard let id = turn["id"] as? String, let status = turn["status"] as? String,
+              ["completed", "interrupted", "failed"].contains(status) else { return [] }
+        var ending: [ChatMessage] = []
+        if let error = turn["error"] as? JSONObject, let message = error["message"] as? String {
+            ending.append(ChatMessage(id: "\(id)-error", role: .system, text: message, title: "Turn failed"))
+        }
+        let duration: Int?
+        if let milliseconds = turn["durationMs"] as? Int, milliseconds >= 0 {
+            duration = milliseconds
+        } else if let start = turn["startedAt"] as? Int, let end = turn["completedAt"] as? Int, end >= start {
+            duration = (end - start) * 1000
+        } else {
+            duration = observedStart.map { max(0, Int(Date().timeIntervalSince($0) * 1000)) }
+        }
+        var labels: [String] = status == "interrupted" ? ["Interrupted"] : []
+        if let duration {
+            let time: String
+            switch duration {
+            case ..<1000: time = "\(duration)ms"
+            case ..<60_000: time = String(format: "%.2fs", Double(duration) / 1000)
+            default: time = String(format: "%dm %02ds", duration / 60_000, duration % 60_000 / 1000)
+            }
+            labels.append("Took " + time)
+        }
+        ending.append(ChatMessage(id: "\(id)-separator", role: .separator, text: labels.joined(separator: " · "), title: ""))
+        return ending
+    }
+}
+
+enum ToolKind: Equatable {
+    case command, read, search, list, edit, image, web, agent, wait, other
+
+    init(item: JSONObject) {
+        switch item["type"] as? String {
+        case "commandExecution":
+            let actions = (item["commandActions"] as? [JSONObject] ?? []).compactMap { $0["type"] as? String }
+            switch Set(actions) {
+            case ["read"]: self = .read
+            case ["search"]: self = .search
+            case ["listFiles"]: self = .list
+            default: self = .command
+            }
+        case "fileChange": self = .edit
+        case "imageView", "imageGeneration": self = .image
+        case "webSearch": self = .web
+        case "collabAgentToolCall", "subAgentActivity": self = .agent
+        case "sleep": self = .wait
+        case "functionCallOutput", "mcpToolCall", "dynamicToolCall":
+            switch (item["name"] ?? item["tool"]) as? String {
+            case "exec", "exec_command", "write_stdin": self = .command
+            case "view_image", "imagegen": self = .image
+            case "apply_patch": self = .edit
+            case "wait", "wait_agent": self = .wait
+            case "spawn_agent", "send_message", "list_agents": self = .agent
+            default: self = .other
+            }
+        default: self = .other
+        }
+    }
+
+    func commandTitle(_ item: JSONObject) -> String {
+        let command = item["command"] as? String ?? "Command"
+        if item["status"] as? String == "failed" { return "Command failed (\(command))" }
+        guard let actions = item["commandActions"] as? [JSONObject], actions.count == 1,
+              let action = actions.first else { return command }
+        switch self {
+        case .read: return "Read " + (action["name"] as? String ?? command)
+        case .search: return "Searched for " + (action["query"] as? String ?? command)
+        case .list: return "Listed " + (action["path"] as? String ?? "files")
+        default: return command
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .command: "terminal"
+        case .read: "book"
+        case .search: "magnifyingglass"
+        case .list: "folder"
+        case .edit: "pencil.line"
+        case .image: "photo.on.rectangle"
+        case .web: "globe"
+        case .agent: "person.2"
+        case .wait: "clock"
+        case .other: "wrench.and.screwdriver"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .command: "Ran commands"
+        case .read: "Read files"
+        case .search: "Searched files"
+        case .list: "Listed files"
+        case .edit: "Edited files"
+        case .image: "Image activity"
+        case .web: "Searched the web"
+        case .agent: "Agent activity"
+        case .wait: "Waited"
+        case .other: "Called tools"
+        }
+    }
+}

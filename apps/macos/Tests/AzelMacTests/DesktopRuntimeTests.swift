@@ -58,8 +58,8 @@ final class DesktopRuntimeTests: XCTestCase {
         notify("item/agentMessage/delta", ["itemId": "m", "delta": "wrong client"], from: .claude)
         notify("item/agentMessage/delta", ["itemId": "m", "delta": "part"])
         notify("item/completed", ["item": ["type": "agentMessage", "id": "m", "text": "complete"]])
-        notify("turn/completed", ["turn": ["id": "turn", "status": "completed"]])
-        XCTAssertEqual(store.messages.map(\.text), ["complete"])
+        notify("turn/completed", ["turn": ["id": "turn", "status": "completed", "durationMs": 780]])
+        XCTAssertEqual(store.messages.map(\.text), ["complete", "Took 780ms"])
         XCTAssertFalse(store.busy)
     }
 

@@ -41,6 +41,7 @@ struct DesktopProject: Identifiable, Equatable {
     let name: String
     let roots: [String]
     let color: String
+    let icon: String?
     let members: Set<String>
 
     init?(_ data: JSONObject) {
@@ -49,6 +50,7 @@ struct DesktopProject: Identifiable, Equatable {
         self.name = name
         roots = data["roots"] as? [String] ?? []
         color = data["color"] as? String ?? ""
+        icon = data["icon"] as? String
         members = Set((data["members"] as? [JSONObject] ?? []).compactMap {
             guard let harness = $0["harness"] as? String, let thread = $0["threadId"] as? String else { return nil }
             return "\(harness)/\(thread)"
@@ -56,13 +58,14 @@ struct DesktopProject: Identifiable, Equatable {
     }
 }
 
-enum MessageRole: String { case user, assistant, tool, reasoning, system }
+enum MessageRole: String { case user, assistant, tool, system, separator }
 
 struct ChatMessage: Identifiable, Equatable {
     let id: String
     let role: MessageRole
     var text: String
     let title: String
+    var toolKind: ToolKind = .other
 }
 
 struct ApprovalQuestion: Identifiable {

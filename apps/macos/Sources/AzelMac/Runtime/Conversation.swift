@@ -5,12 +5,14 @@ final class ThreadViewState {
     var activity = ConversationActivity()
     var turnID: String?
     var lastFinishedTurnID: String?
+    var liveTurnStarted: Date?
     var resumed = false
     var release: Task<Void, Never>?
     var draft = ""
     var model = ""
     var effort = ""
     var fastMode = false
+    var planMode = false
     var permission = "Ask for approval"
 
     func put(_ item: ChatMessage) {
@@ -25,7 +27,7 @@ final class ThreadViewState {
             for item in turn["items"] as? [JSONObject] ?? [] { activity.record(item) }
         }
         items = turns.flatMap { turn in
-            (turn["items"] as? [JSONObject] ?? []).compactMap(ChatMessage.fromItem)
+            (turn["items"] as? [JSONObject] ?? []).compactMap(ChatMessage.fromItem) + ChatMessage.turnEnding(turn)
         }
         if subscribed {
             let latest = turns.last

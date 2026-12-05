@@ -1,0 +1,114 @@
+import AppKit
+import SwiftMath
+import SwiftUI
+import XCTest
+@testable import AzelMac
+
+final class TranscriptTests: XCTestCase {
+    @MainActor func testToolGroupsAndTurnEndMatchAfterReopening() throws {
+        let calls: [JSONObject] = [
+            ["id": "read", "type": "commandExecution", "command": "cat App.swift",
+             "commandActions": [["type": "read", "name": "App.swift"]]],
+            ["id": "reason", "type": "reasoning", "summary": ["thinking"]],
+            ["id": "search", "type": "commandExecution", "command": "rg foo",
+             "commandActions": [["type": "search", "query": "foo"]]],
+            ["id": "reply", "type": "agentMessage", "text": "Done"],
+            ["id": "image", "type": "imageView", "path": "/tmp/demo.png"],
+        ]
+        let turn: JSONObject = ["id": "t", "items": calls, "status": "completed", "durationMs": 63_000]
+        let restored = ThreadViewState()
+        restored.applyHistory(["turns": [turn]])
+        let expectedRead = ChatMessage(id: "read", role: .tool, text: "", title: "Read App.swift", toolKind: .read)
+        let expectedSearch = ChatMessage(id: "search", role: .tool, text: "", title: "Searched for foo", toolKind: .search)
+        let expectedImage = ChatMessage(id: "image", role: .tool, text: "/tmp/demo.png", title: "View image", toolKind: .image)
+        let expectedRows: [TranscriptRow] = [
+            .activity([expectedRead, expectedSearch]),
+            .message(ChatMessage(id: "reply", role: .assistant, text: "Done", title: "Azel")),
+            .activity([expectedImage]),
+            .message(ChatMessage(id: "t-separator", role: .separator, text: "Took 1m 03s", title: "")),
+        ]
+        XCTAssertEqual(TranscriptRow.group(restored.items), expectedRows)
+        for harness in [Harness.codex, .claude] {
+            let store = DesktopStore()
+            let session = try XCTUnwrap(DesktopSession(["id": "thread"], harness: harness))
+            store.selected = session
+            store.threadStates[session.id] = ThreadViewState()
+            func deliver(_ method: String, _ fields: JSONObject) {
+                store.receive(["method": method, "params": fields.merging(["threadId": "thread"]) { $1 }], from: harness)
+            }
+            deliver("turn/started", ["turn": ["id": "t"]])
+            for call in calls { deliver("item/completed", ["item": call]) }
+            deliver("item/reasoning/summaryTextDelta", ["itemId": "reason", "delta": "still thinking"])
+            deliver("turn/completed", ["turn": turn])
+            XCTAssertEqual(TranscriptRow.group(store.messages), expectedRows)
+        }
+    }
+
+    @MainActor func testUserAndAssistantTypesetAllMathDelimitersAlongsideMarkdown() async throws {
+        let source = #"""
+        ## Result
+        - First **bold** entry
+        - Second entry with `inline code`, a [local link](Model.swift), $x^2$, and \(\sqrt{x}\).
+
+        | Sample | Value |
+        | --- | --- |
+        | **A** | 2 |
+
+        $$
+        \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+        $$
+
+        \[
+        \frac{\sum_{i=1}^{n} x_i}{\left\lVert\mathbf{x}\right\rVert_2}
+        \]
+
+        ```tex
+        $literal$
+        ```
+        """#
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let items = [MessageRole.user, .assistant].map { ChatMessage(id: $0.rawValue, role: $0, text: source, title: "") }
+        let root = VStack { TranscriptRows(messages: items, cwd: "/tmp") }.padding(12)
+            .frame(width: 740, height: 800, alignment: .topLeading).background(PanelColor.canvas)
+            .environmentObject(prefs).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: root)
+        let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: 740, height: 800),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        func mathLabels(_ view: NSView) -> [MTMathUILabel] {
+            (view as? MTMathUILabel).map { [$0] } ?? view.subviews.flatMap { mathLabels($0) }
+        }
+        var labels: [MTMathUILabel] = []
+        repeat {
+            try await Task.sleep(for: .milliseconds(50))
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            labels = mathLabels(host)
+        } while labels.count < 8 && ContinuousClock.now < deadline
+        let expected = ["x^2", #"\sqrt{x}"#, #"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#,
+                        #"\frac{\sum_{i=1}^{n} x_i}{\left\lVert\mathbf{x}\right\rVert_2}"#]
+        let rendered = labels.map { $0.latex.trimmingCharacters(in: .whitespacesAndNewlines) }
+        XCTAssertEqual(rendered.sorted(), (expected + expected).sorted())
+        for label in labels {
+            XCTAssertNil(label.error, label.latex)
+            XCTAssertGreaterThan(label.fittingSize.height, 0)
+        }
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "transcript-math-markdown"
+        add(attachment)
+        if let out = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
+            let directory = URL(fileURLWithPath: out, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try png.write(to: directory.appendingPathComponent("transcript-math-markdown.png"))
+        }
+    }
+}
