@@ -1,11 +1,9 @@
 ---
 source: "../apps/macos/Tests/AzelMacTests/DesktopUITests.swift"
-expression: dark workspace surface bounds
+expression: dark workspace surface bounds and palette
 ---
-Window 1180 × 775 pt
-Bounds rounded to 10 pt, measured from the top left
-Sidebar              x 0..290
-Navigation dividers  x 50, 290
-Canvas               x 290..1180
-Context strip        x 380..1090, y 630..660
-Composer             x 370..1100, y 660..760
+Window width, height (pt): 1180, 775
+Rail, sidebar trailing edges (pt): 50, 288
+Context strip left, top, right, bottom (pt): 379, 629, 1091, 662
+Composer left, top, right, bottom (pt): 368, 663, 1102, 758
+Canvas, sidebar, strip, composer grayscale (0–255): 2, 6, 21, 39
