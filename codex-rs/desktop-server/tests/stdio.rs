@@ -113,7 +113,10 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
         ])
     );
     rpc("project/update", json!({"projectId":id,"icon":"emoji:🌿"}));
-    assert_eq!(rpc("project/list", json!({}))["result"]["data"][0]["icon"], json!("emoji:🌿"));
+    assert_eq!(
+        rpc("project/list", json!({}))["result"]["data"][0]["icon"],
+        json!("emoji:🌿")
+    );
     rpc("project/delete", json!({"projectId":id}));
     assert_eq!(catalog.membership(&codex_key, thread).await.unwrap(), None);
 
@@ -209,13 +212,30 @@ fn a_child_transcript_opens_directly_after_restart() {
     let mut output = BufReader::new(helper.stdout.take().unwrap());
     for (method, archived) in [("thread/archive", true), ("thread/unarchive", false)] {
         assert_eq!(
-            call(&mut input, &mut output, method, json!({"threadId": parent_id})).unwrap()["result"],
+            call(
+                &mut input,
+                &mut output,
+                method,
+                json!({"threadId": parent_id})
+            )
+            .unwrap()["result"],
             json!({})
         );
-        let items = call(&mut input, &mut output, "thread/list", json!({"archived": archived})).unwrap();
-        assert!(items["result"]["data"].as_array().unwrap().iter().any(|item| item["id"] == parent_id));
+        let items = call(
+            &mut input,
+            &mut output,
+            "thread/list",
+            json!({"archived": archived}),
+        )
+        .unwrap();
+        assert!(
+            items["result"]["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["id"] == parent_id)
+        );
     }
     drop(input);
     assert!(helper.wait().unwrap().success());
-
 }

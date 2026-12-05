@@ -20,6 +20,7 @@ struct SettingsSidebar: View {
             .overlay { Capsule().strokeBorder(PanelColor.line) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    section("Account", [.usage])
                     section("App", [.general, .appearance, .configuration, .personalization, .shortcuts])
                     section("Coding", [.connections])
                 }
@@ -46,12 +47,14 @@ struct SettingsSidebar: View {
 
 struct SettingsDetail: View {
     @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(\.colorScheme) private var colorScheme
     let page: SettingsPage
     @EnvironmentObject private var prefs: DesktopPreferences
     @EnvironmentObject private var store: DesktopStore
 
     private var description: String {
         switch page {
+        case .usage: "Track your usage and check your limits."
         case .general: "Set up your workspace and message preferences."
         case .appearance: "Choose the colors and fonts you see in the app."
         case .configuration: "Configure the harness for this chat."
@@ -66,6 +69,7 @@ struct SettingsDetail: View {
                 Text(page.rawValue).font(DesktopFont.font(size: 25, weight: .semibold))
                 Text(description).foregroundStyle(.secondary).padding(.top, 5).padding(.bottom, 27)
                 switch page {
+                case .usage: UsageSettings()
                 case .general: general
                 case .appearance: appearance
                 case .personalization: personalization
