@@ -18,6 +18,8 @@ struct DesktopSession: Identifiable, Equatable {
     var id: String { "\(harness.rawValue)/\(threadID)" }
     let threadID: String
     var title: String
+    let preview: String
+    var active: Bool
     let cwd: String
     let harness: Harness
     var updatedAt: Date
@@ -28,6 +30,8 @@ struct DesktopSession: Identifiable, Equatable {
         self.threadID = threadID
         self.harness = harness
         cwd = data["cwd"] as? String ?? ""
+        preview = data["preview"] as? String ?? ""
+        active = (data["status"] as? JSONObject)?["type"] as? String == "active"
         let name = [data["name"], data["preview"]].compactMap { $0 as? String }
             .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         title = name?.components(separatedBy: .newlines).first ?? "New chat"

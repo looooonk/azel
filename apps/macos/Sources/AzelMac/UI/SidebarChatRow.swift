@@ -1,0 +1,87 @@
+import AppKit
+import SwiftUI
+
+struct ChatRow: View {
+    @EnvironmentObject private var store: DesktopStore
+    @EnvironmentObject private var navigation: DesktopNavigation
+    @EnvironmentObject private var prefs: DesktopPreferences
+    let session: DesktopSession
+    var preview = false
+    @State private var actions = false
+    @State private var moving = false
+    @State private var hover = false
+
+    private var project: DesktopProject? { store.projects.first { $0.id == session.projectID } }
+
+    var body: some View {
+        Button { navigation.visit(session, store: store) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(session.title).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(0.7) }
+                    else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
+                }
+                if preview, !session.preview.isEmpty {
+                    Text(session.preview).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 9).padding(.trailing, hover ? 48 : 9).frame(minHeight: preview ? 45 : 29)
+        }
+        .buttonStyle(HoverButtonStyle(active: store.selected?.id == session.id))
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 0) {
+                SymbolButton(title: prefs.isPinned(session.id) ? "Unpin chat" : "Pin chat", symbol: "pin", side: 22, glyphVisible: hover) {
+                    prefs.togglePin(session.id)
+                }
+                SymbolButton(title: "Archive chat", symbol: "archivebox", side: 22, glyphVisible: hover) { store.archive([session.id]) }.disabled(session.active)
+            }.allowsHitTesting(hover).accessibilityHidden(!hover)
+        }
+        .disabled(store.sending)
+        .onHover { hover = $0 }
+        .azelHoverPanel(edge: .beside) {
+            if !actions {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack { Text(session.title).lineLimit(2); Spacer(); Text(session.updatedAt, style: .relative).foregroundStyle(.secondary) }
+                    if let project { HStack { ProjectGlyph(project: project); Text(project.name) }.foregroundStyle(.secondary) }
+                    if !session.cwd.isEmpty { Label(shortPath(session.cwd), systemImage: "folder").foregroundStyle(.secondary).lineLimit(1) }
+                }.font(DesktopFont.font(size: 12)).padding(10).frame(width: 300).panelSurface()
+            }
+        }
+        .onSecondaryClick { moving = false; actions = true }
+        .accessibilityAction(named: prefs.isPinned(session.id) ? "Unpin chat" : "Pin chat") { prefs.togglePin(session.id) }
+        .accessibilityAction(named: "Archive chat") { if !session.active { store.archive([session.id]) } }
+        .accessibilityAction(named: "Chat actions") { moving = false; actions = true }
+        .azelPopup(isPresented: $actions, edge: .beside) {
+            VStack(spacing: 1) {
+                if moving {
+                    SelectRow(title: "No project", selected: session.projectID == nil) { store.assign(session, to: nil); actions = false }
+                    ScrollView {
+                        VStack(spacing: 1) {
+                            ForEach(store.projects) { project in
+                                SelectRow(title: project.name, selected: session.projectID == project.id) {
+                                    store.assign(session, to: project); actions = false
+                                }
+                            }
+                        }
+                    }.scrollIndicators(.hidden).frame(height: min(CGFloat(store.projects.count) * 28, 250))
+                } else {
+                    SelectRow(title: prefs.isPinned(session.id) ? "Unpin" : "Pin", symbol: "pin") { prefs.togglePin(session.id); actions = false }
+                    SelectRow(title: "Move to project", symbol: "folder") { moving = true }
+                    SelectRow(title: "Copy chat title", symbol: "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(session.title, forType: .string)
+                        actions = false
+                    }
+                    SelectRow(title: "Archive chat", symbol: "archivebox") { store.archive([session.id]); actions = false }.disabled(session.active)
+                }
+            }.padding(5).frame(width: 200)
+        }
+        .draggable(session.id)
+        .dropDestination(for: String.self) { ids, point in
+            guard let first = ids.first, store.sessions.contains(where: { $0.id == first }) else { return false }
+            prefs.sidebarOptions.move(first, relativeTo: session.id, placement: point.y < (preview ? 22 : 14) ? .before : .after, among: store.sessions)
+            return true
+        }
+    }
+}

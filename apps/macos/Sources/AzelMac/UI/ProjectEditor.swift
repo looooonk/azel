@@ -10,11 +10,15 @@ struct ProjectEditor: View {
     @State private var roots: [String]
     @State private var remove = false
     @State private var glyph = "folder"
+    @State private var color: String
     @State private var pickingGlyph = false
+    @State private var saving = false
+    @State private var saveError: String?
     @FocusState private var focusName: Bool
 
     init(project: DesktopProject?) {
         self.project = project
+        _color = State(initialValue: project.map { $0.color.isEmpty ? "indigo" : $0.color } ?? "gray")
         _name = State(initialValue: project?.name ?? "")
         _roots = State(initialValue: project?.roots ?? [])
     }
@@ -22,26 +26,17 @@ struct ProjectEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Text(project == nil ? "New project" : "Edit project").font(DesktopFont.font(size: 20, weight: .semibold))
+                Text(project == nil ? "Create project" : "Edit project").font(DesktopFont.font(size: 18, weight: .semibold))
                 Spacer()
                 SymbolButton(title: "Close project editor", symbol: "xmark", side: 23) { navigation.sheet = nil }
             }
             HStack(spacing: 9) {
-                if let project {
-                    SymbolButton(title: "Choose project icon", symbol: glyph, side: 23) { pickingGlyph = true }
-                        .foregroundStyle(PanelColor.tint(project.color))
-                        .azelPopup(isPresented: $pickingGlyph) {
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(30)), count: 4), spacing: 5) {
-                                ForEach(["folder", "curlybraces", "flask", "globe", "graduationcap", "terminal", "book", "leaf",
-                                         "lightbulb", "point.3.connected.trianglepath.dotted", "pencil.and.ruler", "star"], id: \.self) { item in
-                                    SymbolButton(title: item, symbol: item, active: glyph == item, side: 28) {
-                                        glyph = item
-                                        pickingGlyph = false
-                                    }
-                                }
-                            }.padding(8)
-                        }
-                } else { Image(systemName: "folder").foregroundStyle(.purple) }
+                Button { pickingGlyph.toggle() } label: {
+                    ProjectIconMark(icon: glyph).foregroundStyle(ProjectPalette.color(color)).frame(width: 26, height: 26)
+                }
+                .buttonStyle(HoverButtonStyle(active: pickingGlyph))
+                .accessibilityLabel("Choose project icon and color").azelHelp("Choose project icon and color")
+                .azelPopup(isPresented: $pickingGlyph) { ProjectAppearancePicker(icon: $glyph, color: $color) }
                 Divider().frame(height: 21)
                 TextField("Project name", text: $name).textFieldStyle(.plain).focused($focusName)
                     .onSubmit(save)
@@ -54,7 +49,7 @@ struct ProjectEditor: View {
                     ForEach(roots, id: \.self) { path in
                         HStack {
                             Image(systemName: "folder").foregroundStyle(.secondary)
-                            Text(shortPath(path)).lineLimit(1).truncationMode(.middle).azelHelp(path)
+                            Text(URL(fileURLWithPath: path).lastPathComponent).lineLimit(1).truncationMode(.middle).azelHelp(path)
                             Spacer()
                             SymbolButton(title: "Remove \(shortPath(path)) from project", symbol: "xmark", side: 22) {
                                 roots.removeAll { $0 == path }
@@ -62,18 +57,17 @@ struct ProjectEditor: View {
                         }.padding(8)
                         Divider()
                     }
-                    SelectRow(title: "Add folder", symbol: "folder.badge.plus") {
-                        navigation.filePicker = FileSelection(folder: roots.first ?? FileManager.default.homeDirectoryForCurrentUser.path) { urls in
-                            guard let folder = urls.first, !roots.contains(folder.path) else { return }
-                            roots.append(folder.path)
-                            if name.isEmpty { name = folder.lastPathComponent }
-                        }
-                    }.padding(3)
+                    if roots.isEmpty {
+                        ProjectFolderSource { chooseFolder(starting: $0) }
+                    } else {
+                        SelectRow(title: "Add folder", symbol: "folder.badge.plus") { chooseFolder(starting: roots.first) }.padding(3)
+                    }
                 }
             }
-            .frame(height: min(185, CGFloat(roots.count + 1) * 39))
+            .frame(height: roots.isEmpty ? 96 : min(185, CGFloat(roots.count + 1) * 39))
             .background(PanelColor.panel, in: RoundedRectangle(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(PanelColor.line) }
+            if let saveError { Text(saveError).foregroundStyle(.red).font(DesktopFont.callout) }
             HStack {
                 if project != nil {
                     Button("Remove local project", role: .destructive) { remove = true }
@@ -93,22 +87,73 @@ struct ProjectEditor: View {
                 }
                 Spacer()
                 Button("Cancel") { navigation.sheet = nil }.keyboardShortcut(.cancelAction)
-                Button("Save", action: save).keyboardShortcut(.defaultAction)
+                Button(action: save) {
+                    Text(project == nil ? "Create project" : "Save").fontWeight(.medium).padding(.horizontal, 13).frame(height: 29)
+                        .foregroundStyle(PanelColor.canvas).background(Color.primary, in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(20).frame(width: 480)
-        .onAppear { focusName = true; if let project { glyph = prefs.glyph(project.id) } }
+        .padding(20).frame(width: 510)
+        .disabled(saving)
+        .onAppear {
+            focusName = true
+            if let project { glyph = prefs.projectIcon(project) }
+        }
+    }
+
+    private func chooseFolder(starting path: String?) {
+        navigation.filePicker = FileSelection(folder: path ?? FileManager.default.homeDirectoryForCurrentUser.path) { urls in
+            guard let folder = urls.first, !roots.contains(folder.path) else { return }
+            roots.append(folder.path)
+            if name.isEmpty { name = folder.lastPathComponent }
+        }
     }
 
     private func save() {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return }
-        if let project {
-            if glyph != prefs.glyph(project.id) { prefs.setGlyph(glyph, for: project.id) }
-            if cleaned != project.name { store.renameProject(project, to: cleaned) }
-            if roots != project.roots { store.updateProjectRoots(project, roots: roots) }
-        } else { store.createProject(name: cleaned, roots: roots) }
-        navigation.sheet = nil
+        guard !saving, !cleaned.isEmpty else { return }
+        saving = true
+        let sheetID = navigation.sheet?.id
+        Task {
+            do {
+                try await store.saveProject(project, name: cleaned, roots: roots, icon: glyph, color: color)
+                if let project { prefs.clearLegacyGlyph(project.id) }
+                if navigation.sheet?.id == sheetID { navigation.sheet = nil }
+            } catch {
+                saveError = error.localizedDescription
+            }
+            saving = false
+        }
+    }
+}
+
+private struct ProjectFolderSource: View {
+    let choose: (String?) -> Void
+    @State private var volume: URL?
+    @State private var volumes: [URL] = []
+
+    var body: some View {
+        VStack(spacing: 7) {
+            PopupButton(title: "Choose source computer", width: 215) {
+                HStack(spacing: 5) {
+                    Text("Add a folder on \(volume?.lastPathComponent ?? "this computer")")
+                    Image(systemName: "chevron.down").font(.system(size: 8))
+                }.padding(5)
+            } rows: { dismiss in
+                SelectRow(title: "This computer", symbol: "laptopcomputer", selected: volume == nil) { volume = nil; dismiss() }
+                ForEach(volumes, id: \.self) { url in
+                    SelectRow(title: url.lastPathComponent, symbol: "network", selected: volume == url) { volume = url; dismiss() }
+                }
+                SelectRow(title: "Browse network", symbol: "network") { dismiss(); choose(FileManager.default.fileExists(atPath: "/Network") ? "/Network" : "/Volumes") }
+            }
+            Button { choose(volume?.path) } label: {
+                Label("Add", systemImage: "folder.badge.plus").padding(.horizontal, 7).frame(height: 24)
+            }.buttonStyle(HoverButtonStyle(active: true))
+        }.frame(maxWidth: .infinity, minHeight: 94)
+            .onAppear {
+                volumes = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeIsLocalKey], options: [.skipHiddenVolumes]) ?? [])
+                    .filter { (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == false }
+            }
     }
 }

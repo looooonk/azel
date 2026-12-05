@@ -68,10 +68,12 @@ struct SymbolButton: View {
     let symbol: String
     var active = false
     var side: CGFloat = 28
+    var glyphVisible = true
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 14, weight: .regular))
+                .opacity(glyphVisible ? 1 : 0)
                 .frame(width: side, height: side)
         }
         .buttonStyle(HoverButtonStyle(active: active, radius: side / 3))
@@ -106,8 +108,8 @@ struct ProjectGlyph: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     let project: DesktopProject
     var body: some View {
-        Image(systemName: prefs.glyph(project.id))
-            .foregroundStyle(PanelColor.tint(project.color))
+        ProjectIconMark(icon: prefs.projectIcon(project))
+            .foregroundStyle(ProjectPalette.color(project.color))
             .frame(width: 16)
     }
 }

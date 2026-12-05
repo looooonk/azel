@@ -22,6 +22,7 @@ final class DesktopStore: ObservableObject {
     @Published var notice: String?
     @Published var approval: ApprovalPrompt?
     @Published var draftProjectID: String?
+    @Published var usage: [Harness: AccountUsage] = [:]
 
     static var defaultWorkspace: URL {
         let override = ProcessInfo.processInfo.environment["AZEL_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil }
@@ -44,12 +45,17 @@ final class DesktopStore: ObservableObject {
     var nextPage: [Harness: String] = [:]
     var threadStates: [String: ThreadViewState] = [:]
     var approvals: [ApprovalPrompt] = []
+    var parentThreads: [String: String] = [:]
     var pendingProjects: [String: String] = [:]
     var loginID: String?
     var loginStarting = false
     var selectionVersion = 0
     var refreshVersion = 0
+    private var projectListVersion = 0
+    var usageReadAt: [Harness: Date] = [:]
     var sending = false
+    var startingTurn = false
+    var cancelStartingTurn = false
     var renderTask: Task<Void, Never>?
     var paging = false
     var started = false
@@ -221,15 +227,22 @@ final class DesktopStore: ObservableObject {
         }
     }
 
-    func createProject(name: String, roots: [String]) {
-        projectEdit("project/create", ["name": name, "roots": roots])
+    func saveProject(_ project: DesktopProject?, name: String, roots: [String], icon: String, color: String) async throws {
+        let peer = try await connect(.claude)
+        var fields: JSONObject = [:]
+        if name != project?.name { fields["name"] = name }
+        if roots != project?.roots { fields["roots"] = roots }
+        if icon != (project?.icon ?? "folder") || project == nil { fields["icon"] = icon }
+        if color != project.map({ $0.color.isEmpty ? "indigo" : $0.color }) { fields["color"] = color }
+        if let project {
+            guard !fields.isEmpty else { return }
+            fields["projectId"] = project.id
+        }
+        _ = try await peer.request(project == nil ? "project/create" : "project/update", fields)
+        // A refresh failure after a successful creation must not invite creating it twice.
+        do { try await fetchProjects(peer) } catch { notice = error.localizedDescription }
     }
-    func renameProject(_ project: DesktopProject, to name: String) {
-        projectEdit("project/rename", ["projectId": project.id, "name": name])
-    }
-    func updateProjectRoots(_ project: DesktopProject, roots: [String]) {
-        projectEdit("project/setRoots", ["projectId": project.id, "roots": roots])
-    }
+
     func removeProject(_ project: DesktopProject) { projectEdit("project/delete", ["projectId": project.id]) }
     func assign(_ session: DesktopSession, to project: DesktopProject?) {
         projectEdit("project/assign", ["harness": session.harness.rawValue, "threadId": session.threadID, "projectId": project?.id as Any? ?? NSNull()])

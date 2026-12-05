@@ -18,6 +18,8 @@ private struct WorkspaceDialogs: ViewModifier {
                     dialog(close: { navigation.sheet = nil }) {
                         switch sheet {
                         case .search: ChatSearch()
+                        case .projects: ChatSearch(initial: .projects)
+                        case .archive: ChatSearch(initial: .archive)
                         case .createProject: ProjectEditor(project: nil)
                         case .editProject(let project): ProjectEditor(project: project)
                         }

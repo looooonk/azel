@@ -2,12 +2,13 @@ import AppKit
 import SwiftUI
 
 enum DesktopAction: String, CaseIterable, Identifiable {
-    case newChat, search, sidebar, composer, refresh, settings
+    case newChat, openFolder, search, sidebar, composer, refresh, settings
     var id: Self { self }
 
     var title: String {
         switch self {
         case .newChat: "New chat"
+        case .openFolder: "Open folder"
         case .search: "Search chats"
         case .sidebar: "Toggle sidebar"
         case .composer: "Focus message"
@@ -19,6 +20,7 @@ enum DesktopAction: String, CaseIterable, Identifiable {
     var defaultBinding: String {
         switch self {
         case .newChat: "cmd+n"
+        case .openFolder: "cmd+o"
         case .search: "cmd+k"
         case .sidebar: "cmd+shift+s"
         case .composer: "cmd+l"
@@ -149,8 +151,23 @@ final class DesktopPreferences: ObservableObject {
         set { write("reduceMotion", newValue ? "on" : "off") }
     }
 
-    func glyph(_ id: String) -> String { values["glyph.\(id)"] ?? "folder" }
-    func setGlyph(_ glyph: String, for id: String) { write("glyph.\(id)", glyph == "folder" ? nil : glyph) }
+    var sidebarOptions: SidebarOptions {
+        get {
+            guard let stored = values["sidebarOptions"]?.data(using: .utf8),
+                  let options = try? JSONDecoder().decode(SidebarOptions.self, from: stored) else { return SidebarOptions() }
+            return options
+        }
+        set {
+            if let encoded = try? JSONEncoder().encode(newValue) { write("sidebarOptions", String(decoding: encoded, as: UTF8.self)) }
+        }
+    }
+
+    func projectIcon(_ project: DesktopProject) -> String {
+        ProjectIcon.canonicalID(values["glyph.\(project.id)"] ?? project.icon ?? "folder")
+    }
+    func clearLegacyGlyph(_ id: String) {
+        if values["glyph.\(id)"] != nil { write("glyph.\(id)", nil) }
+    }
     func isPinned(_ id: String) -> Bool { values["pinned.\(id)"] == "on" }
     func togglePin(_ id: String) { write("pinned.\(id)", isPinned(id) ? nil : "on") }
     func shortcut(_ action: DesktopAction) -> Shortcut {
