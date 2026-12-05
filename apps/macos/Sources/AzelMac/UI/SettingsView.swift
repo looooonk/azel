@@ -7,7 +7,7 @@ struct SettingsSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Settings").font(.system(size: 16, weight: .semibold))
+                Text("Settings").font(Satoshi.font(size: 16, weight: .semibold))
                 Spacer()
                 SymbolButton(title: "Back to chats", symbol: "xmark", side: 23) { navigation.settings = nil }
             }
@@ -30,7 +30,7 @@ struct SettingsSidebar: View {
     @ViewBuilder private func section(_ title: String, _ pages: [SettingsPage]) -> some View {
         let filtered = pages.filter { navigation.settingsFilter.isEmpty || $0.rawValue.localizedCaseInsensitiveContains(navigation.settingsFilter) }
         if !filtered.isEmpty {
-            Text(title).font(.caption).foregroundStyle(.secondary).padding(.leading, 6).padding(.top, 15).padding(.bottom, 3)
+            Text(title).font(Satoshi.caption).foregroundStyle(.secondary).padding(.leading, 6).padding(.top, 15).padding(.bottom, 3)
             ForEach(filtered) { page in
                 Button { navigation.settings = page } label: {
                     HStack(spacing: 7) {
@@ -63,7 +63,7 @@ struct SettingsDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(page.rawValue).font(.system(size: 25, weight: .semibold))
+                Text(page.rawValue).font(Satoshi.font(size: 25, weight: .semibold))
                 Text(description).foregroundStyle(.secondary).padding(.top, 5).padding(.bottom, 27)
                 switch page {
                 case .general: general
@@ -130,7 +130,7 @@ struct SettingsDetail: View {
                                         .strokeBorder(prefs.appearance == mode ? prefs.accent : PanelColor.line,
                                                       lineWidth: prefs.appearance == mode ? 2 : 1)
                                 }
-                            Text(mode).font(.system(size: 10)).foregroundStyle(.secondary)
+                            Text(mode).font(Satoshi.font(size: 10)).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain).azelHelp(mode).accessibilityLabel(mode)
                         .accessibilityAddTraits(prefs.appearance == mode ? .isSelected : [])
@@ -141,7 +141,9 @@ struct SettingsDetail: View {
             ChoiceMenu(value: $prefs.accentName, choices: PanelColor.choices)
         }
         SettingsRow("Conversation font", "The typeface used for chat messages.") {
-            ChoiceMenu(value: $prefs.fontName, choices: ["System", "Rounded", "Serif", "Monospaced"])
+            ChoiceMenu(value: Binding(get: { prefs.conversationTypeface.rawValue }, set: { name in
+                if let face = ConversationTypeface(rawValue: name) { prefs.conversationTypeface = face }
+            }), choices: ConversationTypeface.allCases.map(\.rawValue))
         }
         SettingsRow("Text size", "The size of conversation text.") {
             Stepper("\(Int(prefs.textSize)) pt", value: $prefs.textSize, in: 12...20, step: 1).fixedSize()
@@ -151,7 +153,7 @@ struct SettingsDetail: View {
         }
         HStack { Spacer(); Button("Reset appearance") {
             prefs.appearance = "System"; prefs.accentName = "Coral"; prefs.textSize = 15
-            prefs.fontName = "System"; prefs.reduceMotion = false
+            prefs.conversationTypeface = .satoshi; prefs.reduceMotion = false
         }.buttonStyle(.plain).foregroundStyle(prefs.accent) }.padding(.top, 18)
     }
 
@@ -199,7 +201,7 @@ struct SettingsHeading: View {
     let title: String
     init(_ title: String) { self.title = title }
     var body: some View {
-        Text(title).font(.system(size: 13, weight: .semibold)).padding(.top, 19).padding(.bottom, 10)
+        Text(title).font(Satoshi.font(size: 13, weight: .semibold)).padding(.top, 19).padding(.bottom, 10)
         Divider()
     }
 }
@@ -215,7 +217,7 @@ struct SettingsRow<Control: View>: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).fontWeight(.medium)
-                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                if !detail.isEmpty { Text(detail).font(Satoshi.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             Spacer(minLength: 8)
             control().toggleStyle(.switch).controlSize(.small)

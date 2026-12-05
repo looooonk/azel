@@ -14,6 +14,7 @@ import tomllib
 from pathlib import Path
 
 from build_release_package import file_sha256, read_ripgrep_release
+from macos.prepare_fonts import prepare_fonts
 from rusty_v8 import prepare
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,11 +69,13 @@ def stage_app(app, args, version, arch):
     for directory in (gui, helpers, licenses):
         directory.mkdir(parents=True)
 
+    prepare_fonts()
     swift = ["swift", "build", "--package-path", str(MAC), "-c", "release"]
     subprocess.run([*swift, "--product", "AzelMac"], check=True)
     swift_output = Path(
         subprocess.check_output([*swift, "--show-bin-path"], text=True).strip()
     )
+    shutil.copytree(MAC / "Sources/AzelMac/Resources/Satoshi", resources / "Satoshi")
     shutil.copyfile(swift_output / "AzelMac", gui / "AzelMac")
     (gui / "AzelMac").chmod(0o755)
 

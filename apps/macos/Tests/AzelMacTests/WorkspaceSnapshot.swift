@@ -25,7 +25,7 @@ private struct Measurement {
 
 /// Measure flat fills, away from text, in point coordinates. Sample the actual colors
 /// because AppKit's grayscale conversion and bundled controls vary across macOS versions.
-func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize,
+func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, composerFont: NSFont,
                                  file: StaticString = #filePath, line: UInt = #line) throws {
     let width = Int(size.width), height = Int(size.height)
     func gray(_ x: Int, _ y: Int) -> Int {
@@ -72,19 +72,21 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize,
                     values: palette, tolerance: 12),
     ]
     let ordered = zip(palette, palette.dropFirst()).allSatisfy(<)
-    let projection = measurements.map(\.description).joined(separator: "\n") + "\n"
+    let typeface = "Composer font: \(composerFont.familyName ?? "unknown"), \(Int(composerFont.pointSize)) pt"
+    let projection = ([typeface] + measurements.map(\.description)).joined(separator: "\n") + "\n"
     let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("Snapshots")
     let baseline = directory.appendingPathComponent("desktop_ui__workspace_dark.snap")
     let stored = try? String(contentsOf: baseline, encoding: .utf8)
     let expected = stored.flatMap { text in text.range(of: "\n---\n").map { String(text[$0.upperBound...]) } } ?? ""
     let rows = expected.split(separator: "\n")
-    if ordered && rows.count == measurements.count && zip(measurements, rows).allSatisfy({ $0.matches($1) }) { return }
+    if ordered && rows.first == Substring(typeface) && rows.count == measurements.count + 1
+        && zip(measurements, rows.dropFirst()).allSatisfy({ $0.matches($1) }) { return }
 
     let snapshot = """
     ---
     source: "../apps/macos/Tests/AzelMacTests/DesktopUITests.swift"
-    expression: dark workspace surface bounds and palette
+    expression: dark workspace typeface, surface bounds and palette
     ---
     \(projection)
     """

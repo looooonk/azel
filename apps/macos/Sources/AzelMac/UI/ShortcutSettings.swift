@@ -23,7 +23,7 @@ struct ShortcutSettings: View {
                     recording = active ? nil : action
                 } label: {
                     HStack(spacing: 7) {
-                        Text(active ? "Recording…" : prefs.shortcut(action).label).monospaced()
+                        Text(active ? "Recording…" : prefs.shortcut(action).label)
                         Image(systemName: active ? "xmark" : "pencil").font(.caption)
                     }
                     .padding(.horizontal, 8).frame(height: 24)

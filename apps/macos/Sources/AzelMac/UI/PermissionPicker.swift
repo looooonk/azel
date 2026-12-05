@@ -11,12 +11,12 @@ struct PermissionPicker: View {
                 PermissionIcon(mode: store.permission)
                 Text(store.permission).lineLimit(1)
             }
-            .font(.system(size: 12)).padding(.horizontal, 5).frame(height: 25)
+            .font(Satoshi.font(size: 12)).padding(.horizontal, 5).frame(height: 25)
             .foregroundStyle(store.permission == "Full Access" ? Color.orange :
                                 store.permission == "Accept edits" ? prefs.accent : Color.secondary)
         } rows: { dismiss in
             Text("How should \(store.harness.title) actions be approved?")
-                .font(.caption).foregroundStyle(.secondary).padding(8)
+                .font(Satoshi.caption).foregroundStyle(.secondary).padding(8)
             ForEach(store.permissions, id: \.self) { mode in
                 Button {
                     store.permission = mode
@@ -26,7 +26,7 @@ struct PermissionPicker: View {
                         PermissionIcon(mode: mode)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(mode)
-                            Text(detail(mode)).font(.caption)
+                            Text(detail(mode)).font(Satoshi.caption)
                                 .foregroundStyle(mode == "Full Access" ? Color.orange : Color.secondary)
                         }
                         Spacer(minLength: 10)

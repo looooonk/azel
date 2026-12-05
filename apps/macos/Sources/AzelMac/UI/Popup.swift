@@ -83,7 +83,7 @@ extension View {
                     Color.clear.contentShape(Rectangle()).onTapGesture { popup.dismiss() }
                     PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
                         popup.panel
-                            .font(.system(size: 12))
+                            .font(Satoshi.font(size: 12))
                             .panelSurface()
                             .onExitCommand(perform: popup.dismiss)
                             .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }

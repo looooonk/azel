@@ -15,7 +15,7 @@ struct ModelPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if list || selected == nil {
-                Text("Select model").font(.caption).foregroundStyle(.secondary).padding(7)
+                Text("Select model").font(Satoshi.caption).foregroundStyle(.secondary).padding(7)
                 ModelList(models: store.models, selected: store.model) { id in
                     store.chooseModel(id)
                     list = false
@@ -33,7 +33,7 @@ struct ModelPopover: View {
                     Spacer()
                     VStack(spacing: 1) {
                         Text(store.effort.isEmpty ? "Model" : effortName(store.effort))
-                            .font(.system(size: 14, weight: .semibold)).ultraColor(effort: store.effort)
+                            .font(Satoshi.font(size: 14, weight: .semibold)).ultraColor(effort: store.effort)
                         Button { list = true } label: {
                             HStack(spacing: 3) { Text(selected.name); Image(systemName: "chevron.right").font(.caption2) }
                                 .padding(3)

@@ -1,7 +1,8 @@
 ---
 source: "../apps/macos/Tests/AzelMacTests/DesktopUITests.swift"
-expression: dark workspace surface bounds and palette
+expression: dark workspace typeface, surface bounds and palette
 ---
+Composer font: Satoshi Variable, 14 pt
 Window width, height (pt): 1180, 775
 Rail, sidebar trailing edges (pt): 50, 288
 Context strip left, top, right, bottom (pt): 379, 629, 1091, 662

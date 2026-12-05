@@ -32,11 +32,11 @@ struct ComposerView: View {
                     HStack(spacing: 5) {
                         BrandMark.harness(store.harness)
                         Text(store.harness.title)
-                    }.font(.system(size: 12)).padding(.horizontal, 6).frame(height: 25)
+                    }.font(Satoshi.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
                 }.buttonStyle(HoverButtonStyle(active: open == .harness))
                     .azelPopup(isPresented: showing(.harness), edge: .above, trailing: true) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Harness").font(.caption).foregroundStyle(.secondary).padding(7)
+                            Text("Harness").font(Satoshi.caption).foregroundStyle(.secondary).padding(7)
                             ForEach(Harness.allCases) { harness in
                                 Button {
                                     store.setHarness(harness); open = nil
@@ -60,7 +60,7 @@ struct ComposerView: View {
                 ZStack(alignment: .topLeading) {
                     if store.draft.isEmpty {
                         Text("Do anything").foregroundStyle(.tertiary)
-                            .font(.system(size: 14)).allowsHitTesting(false).accessibilityHidden(true)
+                            .font(Satoshi.font(size: 14)).allowsHitTesting(false).accessibilityHidden(true)
                     }
                     MessageEditor(text: $store.draft, height: $editorHeight, focusRequest: navigation.composerFocus,
                                   sendKey: prefs.sendKey) { if canSend { store.send() } }
@@ -77,7 +77,7 @@ struct ComposerView: View {
                             Text(model?.name ?? "Model").lineLimit(1)
                             if !store.effort.isEmpty { Text(effortName(store.effort)).lineLimit(1).foregroundStyle(.secondary) }
                             Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
-                        }.font(.system(size: 12)).padding(.horizontal, 6).frame(height: 25)
+                        }.font(Satoshi.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
                     }.buttonStyle(HoverButtonStyle(active: open == .model))
                         .accessibilityLabel("Model and effort, \(model?.name ?? "Loading models"), \(effortName(store.effort))")
                         .disabled(store.models.isEmpty || store.busy || store.loading)
@@ -107,7 +107,7 @@ struct ComposerView: View {
         Button { open = popover } label: {
             HStack(spacing: 5) {
                 Image(systemName: symbol); Text(text).lineLimit(1)
-            }.font(.system(size: 12)).padding(.horizontal, 6).frame(height: 25)
+            }.font(Satoshi.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
         }.buttonStyle(HoverButtonStyle(active: open == popover))
     }
 
@@ -131,7 +131,7 @@ struct ComposerView: View {
 
     private var addMenu: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Add").font(.caption).foregroundStyle(.secondary).padding(7)
+            Text("Add").font(Satoshi.caption).foregroundStyle(.secondary).padding(7)
             SelectRow(title: "Files and folders", symbol: "paperclip", subtitle: "Insert local paths into your message") {
                 open = nil
                 navigation.filePicker = FileSelection(folder: store.cwd, multiple: true) { urls in

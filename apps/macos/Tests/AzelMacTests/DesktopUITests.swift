@@ -28,6 +28,23 @@ final class DesktopUITests: XCTestCase {
     }
 
     @MainActor
+    func testConversationTypefaceDefaultsAndSavedChoices() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .satoshi)
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("preferences.json")
+        for (saved, expected) in [("System", ConversationTypeface.satoshi), ("Serif", .serif),
+                                  ("Rounded", .rounded), ("Monospaced", .monospaced)] {
+            try JSONEncoder().encode(["font": saved]).write(to: file)
+            XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, expected)
+        }
+        DesktopPreferences(directory: directory).conversationTypeface = .system
+        XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .system)
+    }
+
+    @MainActor
     func testEditorSendsReturnAndCommandReturnWithoutSubmittingMarkedText() throws {
         _ = NSApplication.shared
         let editor = MessageEditor.Editor()
@@ -64,6 +81,14 @@ final class DesktopUITests: XCTestCase {
                                                        "roots": ["/tmp/project"]]))]
         store.models = [try XCTUnwrap(ModelChoice(["model": "example", "displayName": "Example model",
                                                    "supportedReasoningEfforts": [["reasoningEffort": "medium"]]]))]
+        let session = try XCTUnwrap(DesktopSession(["id": "example", "name": "Review the greeting"], harness: .codex))
+        store.sessions = [session]
+        store.selected = session
+        store.messages = [
+            ChatMessage(id: "question", role: .user, text: "How does the greeting work?", title: ""),
+            ChatMessage(id: "reply", role: .assistant,
+                        text: "The `greet` function returns **Hello** followed by the *name*.\n\n```swift\ngreet(\"Ada\")\n```", title: ""),
+        ]
         store.model = "example"
         store.effort = "medium"
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
@@ -87,7 +112,13 @@ final class DesktopUITests: XCTestCase {
                 let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: image)
                 try attach(image, name: name)
-                if dark && page == nil { try assertDarkWorkspaceSnapshot(image, size: size) }
+                if dark && page == nil {
+                    func composerFont(in view: NSView) -> NSFont? {
+                        if let editor = view as? MessageEditor.Editor { return editor.font }
+                        return view.subviews.lazy.compactMap { composerFont(in: $0) }.first
+                    }
+                    try assertDarkWorkspaceSnapshot(image, size: size, composerFont: XCTUnwrap(composerFont(in: host)))
+                }
                 func sample(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
                     let px = Int(x / size.width * CGFloat(image.pixelsWide))
                     let py = Int(y / size.height * CGFloat(image.pixelsHigh))

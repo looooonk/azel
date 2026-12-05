@@ -123,12 +123,10 @@ final class DesktopPreferences: ObservableObject {
         get { values["sendKey"] ?? "Return" }
         set { write("sendKey", newValue) }
     }
-    var fontName: String {
-        get { values["font"] ?? "System" }
-        set { write("font", newValue) }
-    }
-    var fontDesign: Font.Design {
-        switch fontName { case "Rounded": .rounded; case "Serif": .serif; case "Monospaced": .monospaced; default: .default }
+    var conversationTypeface: ConversationTypeface {
+        // Older builds also saved "System" when resetting appearance to its default.
+        get { values["font"].flatMap(ConversationTypeface.init(rawValue:)) ?? .satoshi }
+        set { write("font", newValue.rawValue) }
     }
     var textSize: Double {
         get { min(20, max(12, Double(values["textSize"] ?? "") ?? 15)) }

@@ -18,7 +18,7 @@ struct TranscriptView: View {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text("Working…").foregroundStyle(.secondary)
-                        }.font(.callout)
+                        }.font(Satoshi.callout)
                     }
                     Color.clear.frame(height: 1).id(bottom)
                 }
@@ -97,16 +97,17 @@ private struct MessageBubble: View {
             case .user:
                 HStack {
                     Spacer(minLength: 40)
-                    Text(message.text).font(.system(size: prefs.textSize, design: prefs.fontDesign)).textSelection(.enabled)
+                    Text(message.text).font(prefs.conversationTypeface.font(size: prefs.textSize)).textSelection(.enabled)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 17))
                 }.accessibilityLabel("You: \(message.text)")
             case .assistant:
-                MarkdownMessage(text: message.text, size: prefs.textSize, design: prefs.fontDesign)
+                MarkdownMessage(text: message.text, size: prefs.textSize, typeface: prefs.conversationTypeface)
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .tool, .reasoning:
                 DisclosureGroup(isExpanded: $expanded) {
-                    Text(message.text).font(message.role == .tool ? .system(size: max(11, prefs.textSize - 2), design: .monospaced) : .body)
+                    let size = message.role == .tool ? max(11, prefs.textSize - 2) : 13
+                    Text(message.text).font(prefs.conversationTypeface.font(size: size))
                         .textSelection(.enabled).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(9)
                 } label: {
@@ -116,7 +117,7 @@ private struct MessageBubble: View {
                 }
                 .onAppear { expanded = prefs.expandedTools }
             case .system:
-                Text(message.text).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(message.text).font(Satoshi.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
         .onSecondaryClick { copyMenu = true }
@@ -133,7 +134,7 @@ private struct MessageBubble: View {
 private struct MarkdownMessage: View {
     let text: String
     let size: CGFloat
-    let design: Font.Design
+    let typeface: ConversationTypeface
 
     // Preserve code and paragraph breaks while allowing native selection and link handling.
     private struct Block {
@@ -169,20 +170,35 @@ private struct MarkdownMessage: View {
         return result
     }
 
+    private func inlineMarkdown(_ source: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard var text = try? AttributedString(markdown: source, options: options) else { return AttributedString(source) }
+        if typeface == .satoshi {
+            // SwiftUI otherwise replaces the chosen typeface with Menlo for inline code.
+            for (intent, range) in text.runs[\.inlinePresentationIntent] {
+                if let intent, intent.contains(.code) {
+                    text[range].inlinePresentationIntent = intent.subtracting(.code)
+                    text[range].backgroundColor = PanelColor.strip
+                }
+            }
+        }
+        return text
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 if block.code {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
-                            Text(block.language.isEmpty ? "Code" : block.language).font(.caption).foregroundStyle(.secondary)
+                            Text(block.language.isEmpty ? "Code" : block.language).font(Satoshi.caption).foregroundStyle(.secondary)
                             Spacer()
                             SymbolButton(title: "Copy code", symbol: "doc.on.doc", side: 21) {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(block.text, forType: .string)
                             }
                         }
-                        Text(verbatim: block.text).font(.system(size: max(11, size - 2), design: .monospaced))
+                        Text(verbatim: block.text).font(typeface.font(size: max(11, size - 2)))
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(11).frame(maxWidth: .infinity, alignment: .leading)
@@ -191,9 +207,8 @@ private struct MarkdownMessage: View {
                     let headingCount = block.text.prefix(while: { $0 == "#" }).count
                     let heading = (1...6).contains(headingCount) && block.text.dropFirst(headingCount).first == " " && !block.text.contains("\n")
                     let source = heading ? String(block.text.dropFirst(headingCount + 1)) : block.text
-                    let markup = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                    Text(markup ?? AttributedString(source)).font(.system(size: heading ? size + 2 : size,
-                                                                         weight: heading ? .semibold : .regular, design: design))
+                    Text(inlineMarkdown(source))
+                        .font(typeface.font(size: heading ? size + 2 : size, weight: heading ? .semibold : .regular))
                         .textSelection(.enabled).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -208,7 +223,7 @@ struct ApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(prompt.title, systemImage: "hand.raised").font(.headline)
+            Label(prompt.title, systemImage: "hand.raised").font(Satoshi.headline)
             if !prompt.detail.isEmpty || !prompt.questions.isEmpty {
                 ViewThatFits(in: .vertical) {
                     details.fixedSize(horizontal: false, vertical: true)

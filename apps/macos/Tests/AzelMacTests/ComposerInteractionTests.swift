@@ -11,7 +11,7 @@ final class ComposerInteractionTests: XCTestCase {
             try XCTUnwrap(ModelChoice(["model": "model-\(n)", "displayName": "Model \(n)"]))
         }
         func height<V: View>(_ view: V) -> CGFloat {
-            NSHostingView(rootView: view.font(.system(size: 12)).frame(width: 232)).fittingSize.height
+            NSHostingView(rootView: view.font(Satoshi.font(size: 12)).frame(width: 232)).fittingSize.height
         }
         let short = Array(models.prefix(8))
         let rows = VStack(spacing: 1) {

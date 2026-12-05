@@ -40,11 +40,16 @@ The Swift package in `apps/macos` implements the desktop client. On macOS,
 run its tests and build the standalone bundle from the repository root.
 
 ```sh
+python3 scripts/macos/prepare_fonts.py
 swift test --package-path apps/macos
 python3 scripts/build_macos_app.py --app-only
 python3 scripts/macos/smoke.py dist/macos/Azel.app
 open dist/macos/Azel.app
 ```
+
+Font preparation downloads Satoshi from [Fontshare](https://www.fontshare.com/fonts/satoshi)
+for local SwiftPM and Xcode builds. The standalone build runs this step automatically
+and includes the fonts and their license for offline use.
 
 The build compiles the Swift executable and private Rust services, verifies
 the pinned ripgrep download, and signs the bundle locally. Omit `--app-only`

@@ -53,7 +53,7 @@ struct MessageEditor: NSViewRepresentable {
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
         editor.drawsBackground = false
-        editor.font = .systemFont(ofSize: 14)
+        editor.font = Satoshi.editorFont(size: 14)
         editor.textColor = .labelColor
         editor.allowsUndo = true
         editor.textContainerInset = .zero

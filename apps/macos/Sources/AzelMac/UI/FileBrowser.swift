@@ -38,7 +38,7 @@ struct FileBrowser: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(request.multiple ? "Add files and folders" : "Choose folder").font(.headline)
+                Text(request.multiple ? "Add files and folders" : "Choose folder").font(Satoshi.headline)
                 Spacer()
                 SymbolButton(title: "Close", symbol: "xmark", side: 24) { finish(nil) }
             }
@@ -73,7 +73,7 @@ struct FileBrowser: View {
                     if entries.isEmpty && error == nil { Text("Empty folder").foregroundStyle(.secondary).padding() }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let error { Text(error).foregroundStyle(.secondary).font(.caption) }
+            if let error { Text(error).foregroundStyle(.secondary).font(Satoshi.caption) }
             if creating {
                 HStack {
                     TextField("Folder name", text: $folderName).textFieldStyle(.plain).onSubmit(createFolder)
