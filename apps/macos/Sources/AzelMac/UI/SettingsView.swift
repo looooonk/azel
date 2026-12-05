@@ -20,7 +20,6 @@ struct SettingsSidebar: View {
             .overlay { Capsule().strokeBorder(PanelColor.line) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("Profile", [.profile])
                     section("App", [.general, .appearance, .configuration, .personalization, .shortcuts])
                     section("Coding", [.connections])
                 }
@@ -35,9 +34,8 @@ struct SettingsSidebar: View {
             ForEach(filtered) { page in
                 Button { navigation.settings = page } label: {
                     HStack(spacing: 7) {
-                        if page == .profile { Avatar(size: 19) }
-                        else { Image(systemName: page.symbol).frame(width: 17) }
-                        Text(page == .profile ? prefs.profileTitle : page.rawValue)
+                        Image(systemName: page.symbol).frame(width: 17)
+                        Text(page.rawValue)
                         Spacer()
                     }.padding(.horizontal, 6).frame(height: 30)
                 }.buttonStyle(HoverButtonStyle(active: page == navigation.settings))
@@ -47,13 +45,13 @@ struct SettingsSidebar: View {
 }
 
 struct SettingsDetail: View {
+    @EnvironmentObject private var navigation: DesktopNavigation
     let page: SettingsPage
     @EnvironmentObject private var prefs: DesktopPreferences
     @EnvironmentObject private var store: DesktopStore
 
     private var description: String {
         switch page {
-        case .profile: "Your profile on this Mac."
         case .general: "Set up your workspace and message preferences."
         case .appearance: "Choose the colors and fonts you see in the app."
         case .configuration: "Configure the harness for this chat."
@@ -70,7 +68,6 @@ struct SettingsDetail: View {
                 switch page {
                 case .general: general
                 case .appearance: appearance
-                case .profile: profile
                 case .personalization: personalization
                 case .configuration: configuration
                 case .shortcuts: ShortcutSettings()
@@ -93,7 +90,8 @@ struct SettingsDetail: View {
         SettingsHeading("Workspace")
         SettingsRow("Folder for chats outside projects", shortPath(prefs.defaultDirectory)) {
             Button("Change…") {
-                if let url = chooseDirectory(initial: prefs.defaultDirectory) {
+                navigation.filePicker = FileSelection(folder: prefs.defaultDirectory) { urls in
+                    guard let url = urls.first else { return }
                     prefs.defaultDirectory = url.path
                     if store.selected == nil && store.currentProject == nil { store.cwd = url.path }
                 }
@@ -106,6 +104,17 @@ struct SettingsDetail: View {
         SettingsRow("Follow new replies", "Scroll with a response while you’re at the bottom of the chat.") {
             Toggle("Follow new replies", isOn: $prefs.followReplies).labelsHidden()
         }
+        SettingsHeading("Local storage")
+        SettingsRow("Desktop preferences", shortPath(prefs.directory.path)) {
+            Button("Reveal") {
+                do {
+                    try FileManager.default.createDirectory(at: prefs.directory, withIntermediateDirectories: true,
+                                                            attributes: [.posixPermissions: 0o700])
+                    NSWorkspace.shared.activateFileViewerSelecting([prefs.directory])
+                } catch { store.notice = error.localizedDescription }
+            }
+        }
+
     }
 
     @ViewBuilder private var appearance: some View {
@@ -123,19 +132,13 @@ struct SettingsDetail: View {
                                 }
                             Text(mode).font(.system(size: 10)).foregroundStyle(.secondary)
                         }
-                    }.buttonStyle(.plain).help(mode).accessibilityLabel(mode)
+                    }.buttonStyle(.plain).azelHelp(mode).accessibilityLabel(mode)
                         .accessibilityAddTraits(prefs.appearance == mode ? .isSelected : [])
                 }
             }
         }
         SettingsRow("Accent", "The color for highlights and selected controls.") {
-            Menu {
-                ForEach(PanelColor.choices, id: \.self) { name in
-                    Button(name) { prefs.accentName = name }
-                }
-            } label: {
-                HStack { Circle().fill(prefs.accent).frame(width: 10, height: 10); Text(prefs.accentName) }
-            }.fixedSize()
+            ChoiceMenu(value: $prefs.accentName, choices: PanelColor.choices)
         }
         SettingsRow("Conversation font", "The typeface used for chat messages.") {
             ChoiceMenu(value: $prefs.fontName, choices: ["System", "Rounded", "Serif", "Monospaced"])
@@ -152,42 +155,7 @@ struct SettingsDetail: View {
         }.buttonStyle(.plain).foregroundStyle(prefs.accent) }.padding(.top, 18)
     }
 
-    @ViewBuilder private var profile: some View {
-        SettingsHeading("Details")
-        SettingsRow("Display name", "Shown in your local profile menu.") {
-            TextField("Local profile", text: $prefs.displayName).textFieldStyle(.roundedBorder)
-                .frame(idealWidth: 170, maxWidth: 190)
-        }
-        SettingsRow("Profile picture", "Choose a symbol or use your initials.") {
-            HStack { Avatar(size: 33)
-                Menu("Choose") {
-                    ForEach(["initials", "sparkle", "moon.stars.fill", "leaf.fill", "cat.fill", "mountain.2.fill"], id: \.self) { symbol in
-                        Button { prefs.avatar = symbol } label: {
-                            Label(["initials": "Initials", "sparkle": "Sparkle", "moon.stars.fill": "Moon",
-                                   "leaf.fill": "Leaf", "cat.fill": "Cat", "mountain.2.fill": "Mountains"][symbol] ?? symbol,
-                                  systemImage: symbol == "initials" ? "person" : symbol)
-                        }
-                    }
-                }.fixedSize()
-            }
-        }
-        SettingsHeading("Local storage")
-        SettingsRow("Desktop preferences", shortPath(prefs.directory.path)) {
-            Button("Reveal") {
-                do {
-                    try FileManager.default.createDirectory(at: prefs.directory, withIntermediateDirectories: true,
-                                                            attributes: [.posixPermissions: 0o700])
-                    NSWorkspace.shared.activateFileViewerSelecting([prefs.directory])
-                } catch { store.notice = error.localizedDescription }
-            }
-        }
-    }
-
     @ViewBuilder private var personalization: some View {
-        SettingsHeading("New chats")
-        SettingsRow("Personal greeting", "Use your display name on the new chat screen.") {
-            Toggle("Personal greeting", isOn: $prefs.personalGreeting).labelsHidden()
-        }
         SettingsHeading("Conversations")
         SettingsRow("Expand activity", "Open reasoning and tool details when displaying a chat.") {
             Toggle("Expand activity", isOn: $prefs.expandedTools).labelsHidden()
@@ -197,20 +165,16 @@ struct SettingsDetail: View {
     @ViewBuilder private var configuration: some View {
         SettingsHeading("Current chat")
         SettingsRow("Harness", "The coding agent used for this conversation.") {
-            Menu(store.harness.title) {
-                ForEach(Harness.allCases) { h in Button(h.title) { store.setHarness(h) } }
-            }.fixedSize().disabled(store.selected != nil || store.busy || store.loading)
+            ChoiceMenu(value: Binding(get: { store.harness.rawValue }, set: { if let h = Harness(rawValue: $0) { store.setHarness(h) } }),
+                       choices: Harness.allCases.map(\.rawValue), title: { Harness(rawValue: $0)?.title ?? $0 }).disabled(store.selected != nil || store.busy || store.loading)
         }
         SettingsRow("Model", "Models available from the selected harness.") {
-            Menu(store.models.first { $0.id == store.model }?.name ?? "Unavailable") {
-                ForEach(store.models) { choice in Button(choice.name) { store.chooseModel(choice.id) } }
-            }.fixedSize().disabled(store.models.isEmpty || store.busy || store.loading)
+            ChoiceMenu(value: Binding(get: { store.model }, set: store.chooseModel), choices: store.models.map(\.id),
+                       title: { id in store.models.first { $0.id == id }?.name ?? "Unavailable" }).disabled(store.models.isEmpty || store.busy || store.loading)
         }
         let efforts = store.models.first { $0.id == store.model }?.efforts ?? []
         SettingsRow("Reasoning effort", "How much reasoning the model uses.") {
-            Menu(store.effort.isEmpty ? "Unavailable" : effortName(store.effort)) {
-                ForEach(efforts, id: \.self) { value in Button(effortName(value)) { store.effort = value } }
-            }.fixedSize().disabled(efforts.isEmpty || store.busy || store.loading)
+            ChoiceMenu(value: $store.effort, choices: efforts, title: { $0.isEmpty ? "Unavailable" : effortName($0) }).disabled(efforts.isEmpty || store.busy || store.loading)
         }
         SettingsRow("Permissions", "Actions the harness may take during the next turn.") {
             ChoiceMenu(value: $store.permission, choices: store.permissions).disabled(store.busy || store.loading)
@@ -257,14 +221,6 @@ struct SettingsRow<Control: View>: View {
             control().toggleStyle(.switch).controlSize(.small)
         }.padding(.vertical, 12)
         Divider().opacity(0.55)
-    }
-}
-
-private struct ChoiceMenu: View {
-    @Binding var value: String
-    let choices: [String]
-    var body: some View {
-        Menu(value) { ForEach(choices, id: \.self) { choice in Button(choice) { value = choice } } }.fixedSize()
     }
 }
 

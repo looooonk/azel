@@ -5,22 +5,21 @@ import XCTest
 
 final class DesktopUITests: XCTestCase {
     @MainActor
-    func testLocalProfileAndShortcutConflictsSurviveRelaunch() throws {
+    func testPreferencesMigrateAndShortcutConflictsSurviveRelaunch() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("preferences.json")
+        try JSONEncoder().encode(["appearance": "Dark", "displayName": "Ada", "avatar": "leaf", "personalGreeting": "on"]).write(to: file)
         let prefs = DesktopPreferences(directory: directory)
-        prefs.displayName = "Ada Example"
-        prefs.appearance = "Dark"
-        prefs.personalGreeting = true
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file)), ["appearance": "Dark"])
         prefs.togglePin("demo")
         XCTAssertNotNil(prefs.setShortcut(Shortcut("cmd+q"), for: .search))
         XCTAssertNotNil(prefs.setShortcut(Shortcut("cmd+n"), for: .search))
         XCTAssertNil(prefs.setShortcut(Shortcut("cmd+shift+j"), for: .search))
 
         let reopened = DesktopPreferences(directory: directory)
-        XCTAssertEqual(reopened.profileTitle, "Ada Example")
         XCTAssertEqual(reopened.colorScheme, .dark)
-        XCTAssertTrue(reopened.personalGreeting)
         XCTAssertTrue(reopened.isPinned("demo"))
         XCTAssertEqual(reopened.shortcut(.search).label, "⌘⇧J")
         XCTAssertEqual(reopened.defaultDirectory, directory.appendingPathComponent("workspace").path)

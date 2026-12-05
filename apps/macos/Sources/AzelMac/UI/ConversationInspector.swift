@@ -22,7 +22,7 @@ struct InspectorButton: View {
         SymbolButton(title: "Conversation details", symbol: "list.bullet.circle", active: tab != nil, side: 30) {
             visible.toggle()
         }
-        .popover(isPresented: $visible, arrowEdge: .bottom) {
+        .azelPopup(isPresented: $visible, trailing: true) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach([InspectorTab.changes, .agents, .sources]) { page in
                     Text(page.rawValue).font(.caption).foregroundStyle(.secondary).padding(.top, 6)
@@ -68,9 +68,13 @@ struct ConversationInspector: View {
                             .font(.system(size: 11)).padding(.horizontal, 8).padding(.vertical, 5)
                     }.buttonStyle(HoverButtonStyle(active: tab == item))
                 }
-                Menu {
-                    ForEach(InspectorTab.allCases) { item in Button(item.rawValue) { tab = item } }
-                } label: { Image(systemName: "plus") }.menuStyle(.borderlessButton).fixedSize()
+                PopupButton(title: "Add detail tab") {
+                    Image(systemName: "plus").frame(width: 24, height: 24)
+                } rows: { dismiss in
+                    ForEach(InspectorTab.allCases) { item in
+                        SelectRow(title: item.rawValue, symbol: item.icon, selected: tab == item) { tab = item; dismiss() }
+                    }
+                }
                 Spacer()
                 SymbolButton(title: "Close details", symbol: "sidebar.right", side: 24) { tab = nil }
             }.padding(.horizontal, 8).frame(height: 40)
@@ -142,7 +146,7 @@ private struct AgentDetail: View {
                 SymbolButton(title: "All subagents", symbol: "arrow.left", side: 24, action: back)
                 Image(systemName: "sparkle").foregroundStyle(.purple)
                 Text(agent.displayName).fontWeight(.medium); Spacer()
-                Text([agent.model, agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
             }.padding(8)
             Divider()
             ScrollView {

@@ -72,7 +72,10 @@ struct MessageEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? Editor else { return }
         let coordinator = context.coordinator
         coordinator.parent = self
-        editor.send = onSend
+        let enabled = context.environment.isEnabled
+        editor.isEditable = enabled
+        editor.isSelectable = enabled
+        editor.send = enabled ? onSend : nil
         editor.sendKey = sendKey
         if editor.string != text && !editor.hasMarkedText() {
             editor.string = text
@@ -83,7 +86,7 @@ struct MessageEditor: NSViewRepresentable {
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
             DispatchQueue.main.async { [weak editor] in
-                if let editor, let window = editor.window, window.attachedSheet == nil {
+                if let editor, editor.isEditable, let window = editor.window {
                     window.makeFirstResponder(editor)
                 }
             }

@@ -79,6 +79,11 @@ final class DesktopPreferences: ObservableObject {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             values = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+            let obsolete = ["displayName", "avatar", "personalGreeting"]
+            if obsolete.contains(where: { values[$0] != nil }) {
+                for key in obsolete { values.removeValue(forKey: key) }
+                persist()
+            }
         } catch {
             fileError = "Couldn’t read desktop preferences. \(error.localizedDescription)"
         }
@@ -86,6 +91,10 @@ final class DesktopPreferences: ObservableObject {
 
     private func write(_ key: String, _ value: String?) {
         values[key] = value
+        persist()
+    }
+
+    private func persist() {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
@@ -110,18 +119,6 @@ final class DesktopPreferences: ObservableObject {
         set { write("accent", newValue) }
     }
     var accent: Color { PanelColor.tint(accentName) }
-    var displayName: String {
-        get { values["displayName"] ?? "" }
-        set { write("displayName", newValue) }
-    }
-    var profileTitle: String {
-        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Local profile" : trimmed
-    }
-    var avatar: String {
-        get { values["avatar"] ?? "initials" }
-        set { write("avatar", newValue) }
-    }
     var sendKey: String {
         get { values["sendKey"] ?? "Return" }
         set { write("sendKey", newValue) }
@@ -132,10 +129,6 @@ final class DesktopPreferences: ObservableObject {
     }
     var fontDesign: Font.Design {
         switch fontName { case "Rounded": .rounded; case "Serif": .serif; case "Monospaced": .monospaced; default: .default }
-    }
-    var personalGreeting: Bool {
-        get { values["personalGreeting"] == "on" }
-        set { write("personalGreeting", newValue ? "on" : "off") }
     }
     var textSize: Double {
         get { min(20, max(12, Double(values["textSize"] ?? "") ?? 15)) }

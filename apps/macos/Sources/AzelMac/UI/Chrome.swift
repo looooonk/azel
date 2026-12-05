@@ -72,7 +72,7 @@ struct SymbolButton: View {
                 .frame(width: side, height: side)
         }
         .buttonStyle(HoverButtonStyle(active: active, radius: side / 3))
-        .accessibilityLabel(title).help(title)
+        .accessibilityLabel(title).azelHelp(title)
     }
 }
 
@@ -99,27 +99,6 @@ struct SelectRow: View {
     }
 }
 
-struct Avatar: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
-    var size: CGFloat = 25
-    var body: some View {
-        ZStack {
-            Circle().fill(LinearGradient(colors: [prefs.accent.opacity(0.42), prefs.accent.opacity(0.92)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            if prefs.avatar == "initials", !prefs.displayName.trimmingCharacters(in: .whitespaces).isEmpty {
-                let parts = prefs.profileTitle.split(whereSeparator: \.isWhitespace)
-                Text(parts.prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
-                    .font(.system(size: size * 0.37, weight: .semibold))
-            } else {
-                Image(systemName: prefs.avatar == "initials" ? "person.fill" : prefs.avatar)
-                    .font(.system(size: size * 0.45, weight: .medium))
-            }
-        }
-        .foregroundStyle(.white).frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
 struct ProjectGlyph: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     let project: DesktopProject
@@ -128,17 +107,6 @@ struct ProjectGlyph: View {
             .foregroundStyle(PanelColor.tint(project.color))
             .frame(width: 16)
     }
-}
-
-@MainActor
-func chooseDirectory(initial: String? = nil) -> URL? {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.canCreateDirectories = true
-    panel.prompt = "Choose folder"
-    if let initial { panel.directoryURL = URL(fileURLWithPath: initial, isDirectory: true) }
-    return panel.runModal() == .OK ? panel.url : nil
 }
 
 func shortPath(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }

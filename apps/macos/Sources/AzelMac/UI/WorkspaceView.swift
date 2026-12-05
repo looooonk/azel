@@ -13,7 +13,6 @@ enum WorkspaceSheet: Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case profile = "Profile"
     case general = "General"
     case appearance = "Appearance"
     case configuration = "Configuration"
@@ -23,7 +22,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .profile: "person.crop.circle"
         case .general: "gearshape"
         case .appearance: "sun.max"
         case .configuration: "slider.horizontal.3"
@@ -38,6 +36,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 final class DesktopNavigation: ObservableObject {
     @Published var settings: SettingsPage?
     @Published var sheet: WorkspaceSheet?
+    @Published var filePicker: FileSelection?
     @Published var sidebar = true
     @Published var composerFocus = 0
     @Published var settingsFilter = ""
@@ -75,7 +74,6 @@ struct WorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var sidebarWidth: CGFloat = 238
     @State private var initialWidth: CGFloat?
-    @State private var showProfile = false
 
     private var animate: Animation? {
         (systemReduceMotion || prefs.reduceMotion) ? nil : .easeOut(duration: 0.16)
@@ -113,13 +111,10 @@ struct WorkspaceView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 720, minHeight: 480)
         .animation(animate, value: navigation.sidebar)
-        .sheet(item: $navigation.sheet) { sheet in
-            switch sheet {
-            case .search: ChatSearch()
-            case .createProject: ProjectEditor(project: nil)
-            case .editProject(let project): ProjectEditor(project: project)
-            }
-        }
+        .popupHost()
+        .workspaceDialogs(navigation)
+        .textEditingMenus()
+        .hintHost()
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.shutdown() }
         .task {
             if store.selected == nil { store.cwd = prefs.defaultDirectory }
@@ -157,35 +152,22 @@ struct WorkspaceView: View {
             if !navigation.sidebar {
                 SymbolButton(title: "Show sidebar", symbol: "sidebar.left", side: 34) { navigation.sidebar = true }
                 if navigation.settings != nil {
-                    Menu {
+                    PopupButton(title: "Settings pages", edge: .beside) {
+                        Image(systemName: "list.bullet").frame(width: 34, height: 34)
+                    } rows: { dismiss in
                         ForEach(SettingsPage.allCases) { page in
-                            Button(page.rawValue) { navigation.settings = page }
+                            SelectRow(title: page.rawValue, symbol: page.symbol, selected: page == navigation.settings) {
+                                navigation.settings = page; dismiss()
+                            }
                         }
-                    } label: { Image(systemName: "list.bullet").frame(width: 34, height: 34) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Settings pages")
+                    }
                 }
             }
             Spacer()
             SymbolButton(title: "Settings", symbol: "gearshape", active: navigation.settings != nil, side: 32) {
                 navigation.perform(.settings, store: store, prefs: prefs)
             }
-            Button { showProfile.toggle() } label: { Avatar().frame(width: 35, height: 34) }
-                .buttonStyle(HoverButtonStyle(active: showProfile))
-                .help(prefs.profileTitle).accessibilityLabel("Profile menu")
-                .popover(isPresented: $showProfile, arrowEdge: .trailing) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack { Avatar(size: 28); Text(prefs.profileTitle).fontWeight(.semibold) }
-                            .padding(8)
-                        Divider().padding(.vertical, 3)
-                        ForEach([SettingsPage.personalization, .profile, .general]) { page in
-                            SelectRow(title: page == .general ? "Settings" : page.rawValue, symbol: page.symbol) {
-                                showProfile = false
-                                navigation.sidebar = true
-                                navigation.settings = page
-                            }
-                        }
-                    }.padding(6).frame(width: 218)
-                }
+
         }
         .padding(.bottom, 9).frame(width: 51)
         .background(PanelColor.sidebar)
@@ -194,8 +176,6 @@ struct WorkspaceView: View {
 }
 
 private struct ChatWorkspace: View {
-    private static let wordmark = NSImage(data: Data(PackageResources.AzelWordmark_png))
-
     @EnvironmentObject private var prefs: DesktopPreferences
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var navigation: DesktopNavigation
@@ -243,16 +223,8 @@ private struct ChatWorkspace: View {
 
             if store.messages.isEmpty && store.selected == nil && !store.busy {
                 VStack(spacing: 18) {
-                    if let wordmark = Self.wordmark {
-                        Image(nsImage: wordmark)
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 126, height: 36)
-                            .foregroundStyle(.primary)
-                            .accessibilityLabel("Azel")
-                    }
-                    Text(prefs.personalGreeting && !prefs.displayName.isEmpty ? "What should we build, \(prefs.displayName)?" : "What should we build?").font(.system(size: 25, weight: .regular))
+                    BrandMark.image(BrandMark.orbit, size: 44).foregroundStyle(.primary)
+                    Text("What should we build?").font(.system(size: 25, weight: .regular))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TranscriptView()

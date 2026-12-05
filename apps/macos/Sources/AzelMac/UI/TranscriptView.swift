@@ -34,7 +34,7 @@ struct TranscriptView: View {
                     } label: {
                         Image(systemName: "arrow.down").frame(width: 29, height: 29)
                             .background(.regularMaterial, in: Circle())
-                    }.buttonStyle(.plain).help("Jump to latest message").accessibilityLabel("Jump to latest message")
+                    }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
                 }
             }
             .onChange(of: store.selected?.id, initial: true) { _, _ in
@@ -90,6 +90,7 @@ private struct MessageBubble: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     let message: ChatMessage
     @State private var expanded = false
+    @State private var copyMenu = false
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             switch message.role {
@@ -118,8 +119,13 @@ private struct MessageBubble: View {
                 Text(message.text).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
-        .contextMenu {
-            Button("Copy message") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.text, forType: .string) }
+        .onSecondaryClick { copyMenu = true }
+        .azelPopup(isPresented: $copyMenu) {
+            SelectRow(title: "Copy message", symbol: "doc.on.doc") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(message.text, forType: .string)
+                copyMenu = false
+            }.padding(5).frame(width: 160)
         }
     }
 }
@@ -226,10 +232,8 @@ struct ApprovalCard: View {
                 Text(question.question).fontWeight(.medium)
                 let binding = Binding(get: { answers[question.id, default: ""] }, set: { answers[question.id] = $0 })
                 if !question.options.isEmpty {
-                    Picker(question.header, selection: binding) {
-                        Text("Choose…").tag("")
-                        ForEach(question.options, id: \.self) { Text($0).tag($0) }
-                    }.labelsHidden()
+                    ChoiceMenu(value: binding, choices: question.options, title: { $0.isEmpty ? "Choose…" : $0 })
+                        .accessibilityLabel(question.header)
                 }
                 if question.isSecret { SecureField("Answer", text: binding) }
                 else { TextField("Answer", text: binding) }

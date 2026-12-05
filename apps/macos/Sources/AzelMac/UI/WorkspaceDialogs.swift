@@ -1,0 +1,49 @@
+import SwiftUI
+
+extension View {
+    func workspaceDialogs(_ navigation: DesktopNavigation) -> some View {
+        modifier(WorkspaceDialogs(navigation: navigation))
+    }
+}
+
+private struct WorkspaceDialogs: ViewModifier {
+    @ObservedObject var navigation: DesktopNavigation
+    func body(content: Content) -> some View {
+        content
+            .disabled(navigation.sheet != nil || navigation.filePicker != nil)
+            .accessibilityHidden(navigation.sheet != nil || navigation.filePicker != nil)
+            .overlay {
+                if let sheet = navigation.sheet {
+                    dialog(close: { navigation.sheet = nil }) {
+                        switch sheet {
+                        case .search: ChatSearch()
+                        case .createProject: ProjectEditor(project: nil)
+                        case .editProject(let project): ProjectEditor(project: project)
+                        }
+                    }.id(sheet.id)
+                    .disabled(navigation.filePicker != nil)
+                    .accessibilityHidden(navigation.filePicker != nil)
+                }
+            }
+            .overlay {
+                if let request = navigation.filePicker {
+                    dialog(close: { navigation.filePicker = nil }) {
+                        FileBrowser(request: request) { urls in
+                            navigation.filePicker = nil
+                            if let urls { request.choose(urls) }
+                        }
+                    }.id(request.id)
+                }
+            }
+    }
+
+    private func dialog<Panel: View>(close: @escaping () -> Void, @ViewBuilder panel: () -> Panel) -> some View {
+        ZStack {
+            Color.black.opacity(0.28).onTapGesture(perform: close)
+            panel().buttonStyle(HoverButtonStyle()).panelSurface()
+                .accessibilityAddTraits(.isModal)
+        }
+        .popupHost()
+        .onExitCommand(perform: close)
+    }
+}

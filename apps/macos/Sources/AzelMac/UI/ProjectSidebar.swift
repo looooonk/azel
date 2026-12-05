@@ -13,18 +13,16 @@ struct ProjectSidebar: View {
             HStack(spacing: 4) {
                 Text("Azel").font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Menu {
-                    Button("All harnesses") { filter = nil }
-                    ForEach(Harness.allCases, id: \.self) { harness in
-                        Button { filter = harness } label: {
-                            if filter == harness { Label(harness.title, systemImage: "checkmark") }
-                            else { Text(harness.title) }
-                        }
+                PopupButton(title: "Filter chats by harness", trailing: true) {
+                    Image(systemName: "line.3.horizontal.decrease").frame(width: 24, height: 26)
+                } rows: { dismiss in
+                    SelectRow(title: "All harnesses", selected: filter == nil) { filter = nil; navigation.sheet = nil }
+                    ForEach(Harness.allCases) { harness in
+                        SelectRow(title: harness.title, selected: filter == harness) { filter = harness; navigation.sheet = nil }
                     }
-                } label: { Image(systemName: "line.3.horizontal.decrease").frame(width: 24, height: 26) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }
                 .tint(filter == nil ? .secondary : prefs.accent).foregroundStyle(.secondary)
-                .accessibilityLabel("Filter chats by harness").help("Filter chats by harness")
+                .accessibilityLabel("Filter chats by harness").azelHelp("Filter chats by harness")
                 SymbolButton(title: "Search chats", symbol: "magnifyingglass", side: 25) { navigation.sheet = .search }
                     .foregroundStyle(.secondary)
             }
@@ -102,10 +100,9 @@ private struct ProjectRow: View {
                     }.frame(height: 30).padding(.leading, 8)
                 }.buttonStyle(.plain)
                     .accessibilityLabel("\(project.name), \(sessions.count) chats")
-                    .help(project.roots.map(shortPath).joined(separator: "\n"))
+                    .azelHelp(project.roots.map(shortPath).joined(separator: "\n"))
                 if hover || menu || detail {
                     SymbolButton(title: "Project actions", symbol: "ellipsis", side: 24) { menu.toggle() }
-                        .popover(isPresented: $menu, arrowEdge: .trailing) { projectMenu }
                     SymbolButton(title: "New chat in \(project.name)", symbol: "square.and.pencil", side: 23) {
                         navigation.newChat(project, store: store, prefs: prefs)
                     }.disabled(store.sending)
@@ -113,16 +110,11 @@ private struct ProjectRow: View {
             }
             .background(hover || menu ? PanelColor.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
             .onHover { hover = $0 }
-            .contextMenu {
-                Button("New chat") { navigation.newChat(project, store: store, prefs: prefs) }
-                    .disabled(store.sending)
-                Button("Edit project…") { navigation.sheet = .editProject(project) }
-                Button(prefs.isPinned(project.id) ? "Unpin project" : "Pin project") { prefs.togglePin(project.id) }
-                if let path = project.roots.first { Button("Reveal in Finder") { reveal(path) } }
-            }
+            .onSecondaryClick { menu = true }
+            .azelPopup(isPresented: $menu, edge: .beside) { projectMenu }
             .accessibilityAction(named: "Edit project") { navigation.sheet = .editProject(project) }
             .accessibilityAction(named: "New chat in project") { navigation.newChat(project, store: store, prefs: prefs) }
-            .popover(isPresented: $detail, arrowEdge: .trailing) {
+            .azelPopup(isPresented: $detail, edge: .beside) {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(project.name, systemImage: "folder").fontWeight(.semibold)
                     Text("\(sessions.count) loaded chats").foregroundStyle(.secondary)
@@ -158,6 +150,9 @@ private struct ProjectRow: View {
 
     private var projectMenu: some View {
         VStack(spacing: 1) {
+            SelectRow(title: "New chat", symbol: "square.and.pencil") {
+                menu = false; navigation.newChat(project, store: store, prefs: prefs)
+            }.disabled(store.sending)
             SelectRow(title: prefs.isPinned(project.id) ? "Unpin" : "Pin", symbol: "pin") {
                 prefs.togglePin(project.id); menu = false
             }
@@ -184,6 +179,8 @@ private struct ChatRow: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var navigation: DesktopNavigation
     let session: DesktopSession
+    @State private var actions = false
+    @State private var moving = false
     var body: some View {
         Button {
             store.open(session)
@@ -195,18 +192,31 @@ private struct ChatRow: View {
         }
         .buttonStyle(HoverButtonStyle(active: store.selected?.id == session.id))
         .disabled(store.sending)
-        .help("\(session.title)\n\(session.harness.title) · \(shortPath(session.cwd))")
-        .contextMenu {
-            Menu("Move to project") {
-                Button("No project") { store.assign(session, to: nil) }
-                ForEach(store.projects) { project in
-                    Button(project.name) { store.assign(session, to: project) }
+        .azelHelp("\(session.title)\n\(session.harness.title) · \(shortPath(session.cwd))")
+        .onSecondaryClick { moving = false; actions = true }
+        .accessibilityAction(named: "Chat actions") { moving = false; actions = true }
+        .azelPopup(isPresented: $actions, edge: .beside) {
+            VStack(spacing: 1) {
+                if moving {
+                    SelectRow(title: "No project", selected: session.projectID == nil) { store.assign(session, to: nil); actions = false }
+                    ScrollView {
+                        VStack(spacing: 1) {
+                            ForEach(store.projects) { project in
+                                SelectRow(title: project.name, selected: session.projectID == project.id) {
+                                    store.assign(session, to: project); actions = false
+                                }
+                            }
+                        }
+                    }.frame(height: min(CGFloat(store.projects.count) * 28, 250))
+                } else {
+                    SelectRow(title: "Move to project", symbol: "folder") { moving = true }
+                    SelectRow(title: "Copy chat title", symbol: "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(session.title, forType: .string)
+                        actions = false
+                    }
                 }
-            }
-            Button("Copy chat title") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(session.title, forType: .string)
-            }
+            }.padding(5).frame(width: 208)
         }
     }
 }
@@ -214,7 +224,6 @@ private struct ChatRow: View {
 struct ChatSearch: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var navigation: DesktopNavigation
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var remoteMatches: [DesktopSession] = []
     @State private var searching = false
@@ -226,7 +235,7 @@ struct ChatSearch: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search chats", text: $query).textFieldStyle(.plain).focused($focused)
                     .onSubmit { if let session = matches.first { open(session) } }
-                SymbolButton(title: "Close search", symbol: "xmark", side: 24) { dismiss() }
+                SymbolButton(title: "Close search", symbol: "xmark", side: 24) { navigation.sheet = nil }
             }.padding(14)
             Divider()
             ScrollView {
@@ -258,7 +267,7 @@ struct ChatSearch: View {
     private func open(_ session: DesktopSession) {
         guard !store.sending else { return }
         navigation.settings = nil
-        dismiss()
+        navigation.sheet = nil
         store.open(session)
     }
 }

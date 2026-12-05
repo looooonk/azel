@@ -4,7 +4,7 @@ import SwiftUI
 struct ProjectEditor: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var prefs: DesktopPreferences
-    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var navigation: DesktopNavigation
     let project: DesktopProject?
     @State private var name: String
     @State private var roots: [String]
@@ -24,13 +24,13 @@ struct ProjectEditor: View {
             HStack {
                 Text(project == nil ? "New project" : "Edit project").font(.system(size: 20, weight: .semibold))
                 Spacer()
-                SymbolButton(title: "Close project editor", symbol: "xmark", side: 23) { dismiss() }
+                SymbolButton(title: "Close project editor", symbol: "xmark", side: 23) { navigation.sheet = nil }
             }
             HStack(spacing: 9) {
                 if let project {
                     SymbolButton(title: "Choose project icon", symbol: glyph, side: 23) { pickingGlyph = true }
                         .foregroundStyle(PanelColor.tint(project.color))
-                        .popover(isPresented: $pickingGlyph) {
+                        .azelPopup(isPresented: $pickingGlyph) {
                             LazyVGrid(columns: Array(repeating: GridItem(.fixed(30)), count: 4), spacing: 5) {
                                 ForEach(["folder", "curlybraces", "flask", "globe", "graduationcap", "terminal", "book", "leaf",
                                          "lightbulb", "point.3.connected.trianglepath.dotted", "pencil.and.ruler", "star"], id: \.self) { item in
@@ -54,7 +54,7 @@ struct ProjectEditor: View {
                     ForEach(roots, id: \.self) { path in
                         HStack {
                             Image(systemName: "folder").foregroundStyle(.secondary)
-                            Text(shortPath(path)).lineLimit(1).truncationMode(.middle).help(path)
+                            Text(shortPath(path)).lineLimit(1).truncationMode(.middle).azelHelp(path)
                             Spacer()
                             SymbolButton(title: "Remove \(shortPath(path)) from project", symbol: "xmark", side: 22) {
                                 roots.removeAll { $0 == path }
@@ -63,7 +63,8 @@ struct ProjectEditor: View {
                         Divider()
                     }
                     SelectRow(title: "Add folder", symbol: "folder.badge.plus") {
-                        if let folder = chooseDirectory(), !roots.contains(folder.path) {
+                        navigation.filePicker = FileSelection(folder: roots.first ?? FileManager.default.homeDirectoryForCurrentUser.path) { urls in
+                            guard let folder = urls.first, !roots.contains(folder.path) else { return }
                             roots.append(folder.path)
                             if name.isEmpty { name = folder.lastPathComponent }
                         }
@@ -76,14 +77,22 @@ struct ProjectEditor: View {
             HStack {
                 if project != nil {
                     Button("Remove local project", role: .destructive) { remove = true }
-                        .confirmationDialog("Remove this project?", isPresented: $remove) {
-                            Button("Remove project", role: .destructive) {
-                                if let project { store.removeProject(project); dismiss() }
-                            }
-                        } message: { Text("Chats and source folders stay on this Mac.") }
+                        .azelPopup(isPresented: $remove, edge: .above) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Remove this project?").font(.headline)
+                                Text("Chats and source folders stay on this Mac.").foregroundStyle(.secondary)
+                                HStack {
+                                    Spacer()
+                                    Button("Cancel") { remove = false }
+                                    Button("Remove project") {
+                                        if let project { store.removeProject(project); navigation.sheet = nil }
+                                    }.foregroundStyle(.red)
+                                }.padding(.top, 4)
+                            }.padding(12).frame(width: 270)
+                        }
                 }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { navigation.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button("Save", action: save).keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -100,6 +109,6 @@ struct ProjectEditor: View {
             if cleaned != project.name { store.renameProject(project, to: cleaned) }
             if roots != project.roots { store.updateProjectRoots(project, roots: roots) }
         } else { store.createProject(name: cleaned, roots: roots) }
-        dismiss()
+        navigation.sheet = nil
     }
 }

@@ -24,9 +24,8 @@ struct ChangeBrowser: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Picker("Compare", selection: $scope) {
-                    ForEach(ChangeScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().fixedSize()
+                ChoiceMenu(value: Binding(get: { scope.rawValue }, set: { if let next = ChangeScope(rawValue: $0) { scope = next } }),
+                           choices: ChangeScope.allCases.map(\.rawValue))
                 if let changes {
                     ChangeCount(added: changes.added, removed: changes.removed)
                     Text(changes.branch).lineLimit(1).foregroundStyle(.secondary)
