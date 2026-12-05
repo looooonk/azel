@@ -76,6 +76,7 @@ struct ChatMessage: Identifiable, Equatable {
     var agents: [DesktopAgent] = []
     var sentAt: Date?
     var isAgentUpdate = false
+    var hasImageOutput: Bool { assets.contains { $0.mime.hasPrefix("image/") } }
 }
 
 struct ApprovalQuestion: Identifiable {

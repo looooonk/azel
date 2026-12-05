@@ -4,30 +4,50 @@ import SwiftUI
 
 /// MarkdownView dispatches custom image renderers by URL scheme. Resolve relative image
 /// references using the parser's source ranges, which leave code fences and examples alone.
-struct TranscriptImages: MarkupWalker {
+struct TranscriptMarkup: MarkupWalker {
     let cwd: String
     private(set) var assets: [TranscriptAsset] = []
+    private(set) var equations: [String: String] = [:]
     private var edits: [(SourceRange, String)] = []
+    private var starts = [0]
+    private var original: [UInt8] = []
     private(set) var source: String
 
     init(source: String, cwd: String) {
         self.source = source
         self.cwd = cwd
-        guard source.contains("![") else { return }
-        visit(Document(parsing: source))
-        let original = Array(source.utf8)
-        var starts = [0]
+        guard Self.needsParsing(source) else { return }
+        original = Array(source.utf8)
         for (index, byte) in original.enumerated() where byte == 10 { starts.append(index + 1) }
+        visit(Document(parsing: source))
         var result = original
         for (range, replacement) in edits.reversed() {
-            guard starts.indices.contains(range.lowerBound.line - 1), starts.indices.contains(range.upperBound.line - 1) else { continue }
-            let start = starts[range.lowerBound.line - 1] + range.lowerBound.column - 1
-            let end = starts[range.upperBound.line - 1] + range.upperBound.column - 1
-            if start >= 0, end <= original.count, start <= end {
-                result.replaceSubrange(start..<end, with: replacement.utf8)
-            }
+            if let bounds = offsets(range) { result.replaceSubrange(bounds, with: replacement.utf8) }
         }
         self.source = String(decoding: result, as: UTF8.self)
+        original = []; edits = []; starts = []
+    }
+
+    static func needsParsing(_ text: String) -> Bool { text.contains("![") || text.contains("$$") || text.contains("\\[") }
+
+    private func offsets(_ range: SourceRange) -> Range<Int>? {
+        guard starts.indices.contains(range.lowerBound.line - 1), starts.indices.contains(range.upperBound.line - 1) else { return nil }
+        let start = starts[range.lowerBound.line - 1] + range.lowerBound.column - 1
+        let end = starts[range.upperBound.line - 1] + range.upperBound.column - 1
+        return start >= 0 && end <= original.count && start <= end ? start..<end : nil
+    }
+
+    mutating func visitParagraph(_ paragraph: Paragraph) {
+        guard let range = paragraph.range, let bounds = offsets(range) else { descendInto(paragraph); return }
+        let raw = String(decoding: original[bounds], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let close = raw.hasPrefix("$$") ? "$$" : raw.hasPrefix("\\[") ? "\\]" : ""
+        guard !close.isEmpty, raw.hasSuffix(close), raw.count > 4 else { descendInto(paragraph); return }
+        let body = raw.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.contains(close), !body.isEmpty else { descendInto(paragraph); return }
+        // A fenced placeholder preserves enclosing Markdown and reference definitions.
+        let key = "azel-math-" + UUID().uuidString.lowercased()
+        equations[key] = body
+        edits.append((range, "```" + key + "\n\n```"))
     }
 
     mutating func visitImage(_ image: Markdown.Image) {
@@ -44,10 +64,13 @@ struct TranscriptInlineImage: MarkdownImageRenderer {
     let assets: [TranscriptAsset]
     let cwd: String
 
-    func makeBody(configuration: Configuration) -> some View {
-        InlineImage(asset: TranscriptAsset(address: configuration.url.absoluteString,
+    typealias Configuration = MarkdownImageRendererConfiguration
+    typealias Body = AnyView
+
+    func makeBody(configuration: MarkdownImageRendererConfiguration) -> AnyView {
+        AnyView(InlineImage(asset: TranscriptAsset(address: configuration.url.absoluteString,
                                            title: configuration.alternativeText ?? "", mime: "image/unknown"),
-                    assets: assets, cwd: cwd)
+                    assets: assets, cwd: cwd))
     }
 
     private struct InlineImage: View {

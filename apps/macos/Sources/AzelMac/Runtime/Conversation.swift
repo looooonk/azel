@@ -30,8 +30,13 @@ final class ThreadViewState {
             item.agents = namedAgents(item.agents)
         }
         if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }
-        if let index = items.lastIndex(where: { $0.id == item.id }) { items[index] = item }
-        else { items.append(item) }
+        if let index = items.lastIndex(where: { $0.id == item.id }) {
+            // Completions can omit aggregated output after the runtime has sent deltas.
+            if item.text.isEmpty && (item.role == .tool || item.role == .assistant) {
+                item.text = items[index].text
+            }
+            items[index] = item
+        } else { items.append(item) }
     }
 
     private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] {

@@ -57,12 +57,13 @@ private struct TurnRows: View {
                         .accessibilityValue(showWork ? "Expanded" : "Collapsed")
                 }
                 if showWork { rows(earlier) }
-                let outputs = earlier.filter { $0.toolKind == .edit }.flatMap(\.assets)
-                    .filter { $0.isOutputDocument(cwd: cwd) }
+                let outputs = earlier.flatMap { call in
+                    call.assets.filter { $0.generatedImage || (call.toolKind == .edit && $0.isOutputDocument(cwd: cwd)) }
+                }
                 MessageBubble(message: messages[lastReply], cwd: cwd, lastReply: true, turnAssets: outputs)
             }
             rows(Array(messages.dropFirst(lastReply + 1)))
-            Rectangle().fill(PanelColor.line).frame(height: 1).accessibilityLabel("End of turn")
+            rows([end])
         } else {
             rows(messages)
             if let end = turn.ending { rows([end]) }
@@ -96,9 +97,10 @@ enum TranscriptRow: Identifiable, Equatable {
         var calls: [ChatMessage] = []
         for message in messages {
             if message.role == .tool {
-                // Agent lifecycle notifications are independent of raw tool calls.
-                // Consecutive notifications of the same phase share a named disclosure.
+                // A rendered image gallery or an agent lifecycle event interrupts the raw
+                // tool sequence. Adjacent photos and same-phase agent updates each share a row.
                 if let previous = calls.last, previous.isAgentUpdate != message.isAgentUpdate ||
+                    previous.hasImageOutput != message.hasImageOutput ||
                     (message.isAgentUpdate && message.title != previous.title) {
                     rows.append(.activity(calls)); calls = []
                 }
@@ -166,7 +168,7 @@ private struct MessageBubble: View {
                         }
                     }
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 17))
+                        .background(PanelColor.bubble, in: RoundedRectangle(cornerRadius: 17))
                         .frame(maxWidth: 520, alignment: .trailing)
                     }.accessibilityLabel("You: \(message.text)")
                 }

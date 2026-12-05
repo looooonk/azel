@@ -65,6 +65,29 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(store.messages.last?.text, "Authoritative final answer")
     }
 
+    @MainActor func testDisplayEquationKeepsNaturalWidthInNarrowInspectorLayout() async throws {
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let source = "## Result\n\n| Cell | Value |\n| --- | --- |\n| A | B |\n\n$$x^2 + y^2 = z^2$$\n\n[File](main.swift)"
+        let view = TranscriptMarkdown(text: source, cwd: "/tmp").environmentObject(prefs)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 760, height: 310),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host; window.alphaValue = 0; window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        func equation(in view: NSView) -> MTMathUILabel? {
+            if let label = view as? MTMathUILabel, label.latex == "x^2 + y^2 = z^2" { return label }
+            return view.subviews.lazy.compactMap { equation(in: $0) }.first
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        window.setContentSize(CGSize(width: 370, height: 310))
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        let label = try XCTUnwrap(equation(in: host))
+        XCTAssertGreaterThan(label.preferredMaxLayoutWidth, 1000)
+        XCTAssertGreaterThanOrEqual(label.bounds.width, floor(label.fittingSize.width))
+        XCTAssertLessThan(label.bounds.height, prefs.textSize * 2)
+    }
+
     @MainActor func testUserAndAssistantTypesetAllMathDelimitersAlongsideMarkdown() async throws {
         let source = #"""
         ## Result

@@ -31,7 +31,8 @@ private struct ImageLightboxHost: ViewModifier {
             content.environment(\.openTranscriptImages, { group = $0 })
                 .accessibilityHidden(group != nil)
             if let group {
-                ImageLightbox(group: group) { self.group = nil }.id(group.assets[group.index].id)
+                // The lightbox covers the workspace's hint host, so it hosts its own control tooltips.
+                ImageLightbox(group: group) { self.group = nil }.id(group.assets[group.index].id).hintHost()
             }
         }
     }
@@ -65,6 +66,13 @@ private struct ImageLightbox: View {
                         .frame(width: natural.width * fit * zoom, height: natural.height * fit * zoom)
                         .frame(minWidth: available.size.width, minHeight: available.size.height)
                 }.scrollIndicators(.hidden)
+                    .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+                        let imageWidth = natural.width * fit * zoom, imageHeight = natural.height * fit * zoom
+                        let visible = CGRect(x: (available.size.width - imageWidth) / 2,
+                                             y: (available.size.height - imageHeight) / 2,
+                                             width: imageWidth, height: imageHeight)
+                        if !visible.contains(tap.location) { dismiss() }
+                    })
                 if group.assets.count > 1 {
                     HStack {
                         if index > 0 { icon("Previous image", "arrow.left") { page(-1) } }
@@ -146,7 +154,13 @@ private struct ImageLightbox: View {
                 let data: Data
                 if let bytes = asset.bytes { data = bytes }
                 else if let url, url.isFileURL { data = try await Task.detached { try Data(contentsOf: url) }.value }
-                else if let url { data = try await URLSession.shared.data(from: url).0 }
+                else if let url {
+                    let response = try await URLSession.shared.data(from: url)
+                    guard let http = response.1 as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        throw DesktopError("The original image is unavailable.")
+                    }
+                    data = response.0
+                }
                 else { throw DesktopError("The original image is unavailable.") }
                 try await Task.detached { try data.write(to: destination, options: .atomic) }.value
             } catch { self.error = error.localizedDescription }

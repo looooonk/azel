@@ -4,36 +4,34 @@ import SwiftUI
 
 struct TranscriptMarkdown: View {
     @EnvironmentObject private var prefs: DesktopPreferences
-    @Environment(\.colorScheme) private var scheme
     let text: String
     let cwd: String
-    @State private var images: TranscriptImages?
+    @State private var markup: TranscriptMarkup?
 
     var body: some View {
-        let bodyColor: Color = scheme == .dark ? Color(.sRGB, white: 196.0 / 255) : .primary
-        MarkdownView((images?.source ?? text).trimmingCharacters(in: .newlines))
+        MarkdownView((markup?.source ?? text).trimmingCharacters(in: .newlines))
             .markdownBaseURL(URL(fileURLWithPath: cwd, isDirectory: true))
             .markdownFontGroup(TranscriptFonts(face: prefs.conversationTypeface, size: prefs.textSize))
             .markdownMathRenderingEnabled()
             .markdownLinksUnderlined()
             .markdownTableStyle(.github)
             .padding(.vertical, 0, for: .h1, .h2, .h3, .h4, .h5, .h6)
-            .markdownCodeBlockStyle(TranscriptCodeStyle(size: prefs.textSize, face: prefs.conversationTypeface))
-            .markdownElementRenderer(.image(TranscriptInlineImage(assets: images?.assets ?? [], cwd: cwd), urlScheme: "file"))
-            .markdownElementRenderer(.image(TranscriptInlineImage(assets: images?.assets ?? [], cwd: cwd), urlScheme: "https"))
-            .markdownElementRenderer(.image(TranscriptInlineImage(assets: images?.assets ?? [], cwd: cwd), urlScheme: "http"))
+            .markdownCodeBlockStyle(TranscriptCodeStyle(size: prefs.textSize, equations: markup?.equations ?? [:]))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup?.assets ?? [], cwd: cwd), urlScheme: "file"))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup?.assets ?? [], cwd: cwd), urlScheme: "https"))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup?.assets ?? [], cwd: cwd), urlScheme: "http"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "http"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "https"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "file"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "mailto"))
-            .tint(bodyColor, for: .inlineCodeBlock)
-            .foregroundStyle(bodyColor)
+            .tint(PanelColor.ink, for: .inlineCodeBlock)
+            .foregroundStyle(PanelColor.ink)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .task(id: text) {
-                guard text.contains("![") else { images = nil; return }
-                let parsed = await Task.detached(priority: .utility) { TranscriptImages(source: text, cwd: cwd) }.value
-                if !Task.isCancelled { images = parsed }
+                guard TranscriptMarkup.needsParsing(text) else { markup = nil; return }
+                let parsed = await Task.detached(priority: .utility) { TranscriptMarkup(source: text, cwd: cwd) }.value
+                if !Task.isCancelled { markup = parsed }
             }
     }
 }
@@ -62,9 +60,15 @@ private struct TranscriptFonts: MarkdownFontGroup {
 
 private struct TranscriptCodeStyle: MarkdownCodeBlockStyle {
     let size: CGFloat
-    let face: ConversationTypeface
+    let equations: [String: String]
 
-    func makeBody(configuration: Configuration) -> some View {
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if let language = configuration.language, let equation = equations[language] {
+            TranscriptEquation(equation: equation, size: size * 1.1)
+        } else { code(configuration) }
+    }
+
+    private func code(_ configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(configuration.language ?? "Code").font(DesktopFont.caption).foregroundStyle(.secondary)
@@ -74,7 +78,7 @@ private struct TranscriptCodeStyle: MarkdownCodeBlockStyle {
                     NSPasteboard.general.setString(configuration.code, forType: .string)
                 }
             }
-            Text(verbatim: configuration.code).font(face.font(size: max(11, size - 2)))
+            Text(verbatim: configuration.code).font(.system(size: max(11, size - 2), design: .monospaced))
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
         .padding(11).frame(maxWidth: .infinity, alignment: .leading)
@@ -102,9 +106,9 @@ private struct TranscriptLink: MarkdownLinkRenderer {
                     if url.isFileURL { Image(systemName: "doc").font(.system(size: 11)) }
                     configuration.label
                 }
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(PanelColor.accent)
                     .underline(hovering)
-                    .background(hovering ? Color.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 3))
+                    .background(hovering ? PanelColor.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 3))
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }

@@ -39,7 +39,10 @@ final class FilePreviewTests: XCTestCase {
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         if let snapshot, let folder = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
-            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(snapshot + ".png"))
+            let directory = URL(fileURLWithPath: folder, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: directory.appendingPathComponent(snapshot + ".png"), options: .atomic)
         }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -152,11 +155,75 @@ final class FilePreviewTests: XCTestCase {
 
     func testMarkdownImageReferencesResolveWithoutChangingCodeOrUnicode() {
         let input = "αβ ![plot](image%201.png) and `![code](no.png)`\n\n![chart][plot]\n\n[plot]: sub/report.png"
-        let parsed = TranscriptImages(source: input, cwd: "/tmp")
+        let parsed = TranscriptMarkup(source: input, cwd: "/tmp")
         XCTAssertEqual(parsed.assets.map(\.title), ["plot", "chart"])
         XCTAssertTrue(parsed.source.contains("αβ ![plot](<file:///tmp/image%201.png>)"))
         XCTAssertTrue(parsed.source.contains("`![code](no.png)`"))
         XCTAssertTrue(parsed.source.contains("![chart](<file:///tmp/sub/report.png>)"))
+    }
+
+    func testLiteralToolPathsPreserveReservedCharactersAndImageOutput() throws {
+        let raw = "plots/figure #2 (100%)?.png"
+        let item: JSONObject = ["id": "asset", "type": "imageGeneration", "savedPath": raw]
+        let asset = try XCTUnwrap(TranscriptAsset.extract(from: item).first)
+        XCTAssertEqual(asset.destination(cwd: "/tmp")?.path, "/tmp/" + raw)
+        XCTAssertTrue(asset.generatedImage)
+        let link = try XCTUnwrap(TranscriptAsset(address: "report.swift#L12").destination(cwd: "/tmp"))
+        XCTAssertEqual(PreviewFile(url: link).line, 12)
+    }
+
+    func testPatchCoordinatesAndNativeContextExpansionUseComparedRevision() async throws {
+        let root = try directory()
+        let url = root.appendingPathComponent("notes.swift")
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q"])
+        try "First unchanged\nSecond unchanged\nthird\nfourth".write(to: url, atomically: true, encoding: .utf8)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", "notes.swift"])
+        try "Overwritten worktree".write(to: url, atomically: true, encoding: .utf8)
+        let changes = WorkspaceChanges(root: root.path)
+        let file = WorkspaceFile(path: "notes.swift", added: 2, removed: 1, untracked: false)
+        let patch = "@@ -3,2 +3,3 @@\n third\n-fourth\n\\ No newline at end of file\n+replacement line\n+extra"
+        let parsed = PatchLines(patch, split: true)
+        let gap = PatchLines.Gap(old: 1..<3, newStart: 1)
+        XCTAssertEqual(parsed.rows, [.gap(gap),
+            .lines(old: .init(number: 3, text: "third"), new: .init(number: 3, text: "third"), changed: false),
+            .lines(old: .init(number: 4, text: "fourth", noNewline: true), new: .init(number: 4, text: "replacement line"), changed: true),
+            .note(old: true, new: false, text: "No newline at end of file"),
+            .lines(old: nil, new: .init(number: 5, text: "extra"), changed: true)])
+        let pane = ScrollView { PatchPreview(patch: patch, split: true, fileExtension: "swift",
+                                             loadContext: { try await changes.contextLines(for: file) }) }
+        let window = window(pane)
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.35)
+        try click(center("unmodified", in: window, snapshot: "changes-split-gutters"), in: window)
+        try await settle(window, 0.35)
+        let labels = try visibleText(in: window, snapshot: "changes-expanded-context").map(\.0)
+        XCTAssertTrue(labels.contains { $0.contains("First unchanged") })
+        XCTAssertFalse(labels.contains { $0.contains("Overwritten worktree") })
+    }
+
+    func testChangesBrowserExpandsGitContextThroughTheVisibleFileSection() async throws {
+        let root = try directory(), file = root.appendingPathComponent("fixture.swift")
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q", "-b", "main"])
+        var lines = (1...12).map { "// original line \($0)" }
+        lines[0] = "// first hidden line"
+        try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", "fixture.swift"])
+        _ = try WorkspaceChanges.git(root.path, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "base"])
+        lines[11] = "// changed line"
+        try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        let view = ChangeBrowser(cwd: root.path).environmentObject(DesktopStore()).popupHost()
+        let window = window(view)
+        defer { window.orderOut(nil) }
+        let model = ChangeBrowserModel.shared(for: root.path)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(7))
+        while model.diffs["fixture.swift"] == nil && ContinuousClock.now < deadline {
+            try await settle(window, 0.1)
+        }
+        try await settle(window, 0.15)
+        try click(center("unmodified", in: window), in: window)
+        try await settle(window, 0.35)
+        let capture = try visibleText(in: window, snapshot: "changes-browser-expanded-context").map(\.0)
+        XCTAssertTrue(capture.contains { $0.contains("first hidden line") })
     }
 
     func testPreviewDiffHandlesStagedUnstagedAndUntrackedFiles() throws {
@@ -202,8 +269,9 @@ final class FilePreviewTests: XCTestCase {
         let original = try center("Original answer", in: window, snapshot: "file-tab-unified")
         let revised = try center("Revised answer", in: window)
         XCTAssertLessThan(revised.y, original.y)
-        let open = try center("Open", in: window)
-        try click(CGPoint(x: open.x - 38, y: open.y), in: window)
+        let toolbar = try center("Unstaged", in: window)
+        let splitButton = CGPoint(x: window.contentView!.bounds.width - 107, y: toolbar.y)
+        try click(splitButton, in: window)
         try await settle(window)
         let right = try center("Revised answer", in: window, snapshot: "file-tab-split")
         XCTAssertGreaterThan(right.x, original.x + 150)
@@ -253,15 +321,16 @@ final class FilePreviewTests: XCTestCase {
         let window = window(view)
         defer { window.orderOut(nil) }
         try await settle(window)
-        XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("image activity") })
+        XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Viewed an image") })
         try click(center("Go to line", in: window, snapshot: "transcript-closed-work"), in: window)
         XCTAssertEqual(opened.last, PreviewFile(url: source, line: 2))
         try click(center("Worked for", in: window), in: window)
         try await settle(window)
-        let header = try center("image activity", in: window, snapshot: "transcript-image-gallery")
+        let header = try center("Viewed an image", in: window, snapshot: "transcript-image-gallery")
         try click(CGPoint(x: 65, y: header.y - 47), in: window)
         XCTAssertEqual(gallery?.assets.first?.destination(cwd: root.path)?.path, png.path)
         try click(header, in: window)
+        try click(center("Read a file", in: window), in: window)
         try await settle(window)
         try click(center("model report", in: window, snapshot: "transcript-expanded-work"), in: window)
         XCTAssertEqual(opened.last?.url, source)

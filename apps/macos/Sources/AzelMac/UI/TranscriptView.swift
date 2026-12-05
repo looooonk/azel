@@ -19,7 +19,7 @@ struct TranscriptView: View {
                 }
                 .padding(.horizontal, 24).padding(.vertical, 16)
                 .frame(maxWidth: 784).frame(maxWidth: .infinity)
-                .background(TrackScrollPosition(atBottom: $atBottom))
+                .background(TrackScrollPosition(atBottom: $atBottom, follows: prefs.followReplies))
             }
             .mask {
                 VStack(spacing: 0) {
@@ -43,6 +43,9 @@ struct TranscriptView: View {
                 DispatchQueue.main.async { reader.scrollTo(bottom, anchor: .bottom) }
             }
             .onChange(of: store.loading) { _, loading in if !loading && atBottom { reader.scrollTo(bottom, anchor: .bottom) } }
+            .onChange(of: store.busy) { _, _ in
+                if prefs.followReplies && atBottom { reader.scrollTo(bottom, anchor: .bottom) }
+            }
             .onChange(of: store.messages.last) { _, _ in
                 if prefs.followReplies && atBottom { reader.scrollTo(bottom, anchor: .bottom) }
             }
@@ -53,8 +56,10 @@ struct TranscriptView: View {
 /// Only user scrolling detaches the transcript from its newest message.
 private struct TrackScrollPosition: NSViewRepresentable {
     @Binding var atBottom: Bool
+    let follows: Bool
     final class Probe: NSView {
         var moved: ((Bool) -> Void)?
+        var follows = true
         weak var observed: NSScrollView?
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); observe() }
         override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); observe() }
@@ -66,6 +71,14 @@ private struct TrackScrollPosition: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(self)
                 self.observed = scroll
                 if let scroll {
+                    scroll.contentView.postsBoundsChangedNotifications = true
+                    NotificationCenter.default.addObserver(self, selector: #selector(self.viewportChanged),
+                                                           name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+                    if let doc = scroll.documentView {
+                        doc.postsFrameChangedNotifications = true
+                        NotificationCenter.default.addObserver(self, selector: #selector(self.viewportChanged),
+                                                               name: NSView.frameDidChangeNotification, object: doc)
+                    }
                     NotificationCenter.default.addObserver(self, selector: #selector(self.scrolled),
                                                            name: NSScrollView.didLiveScrollNotification, object: scroll)
                     NotificationCenter.default.addObserver(self, selector: #selector(self.scrolled),
@@ -73,6 +86,14 @@ private struct TrackScrollPosition: NSViewRepresentable {
                 }
             }
         }
+        @objc private func viewportChanged() {
+            let event = NSApp.currentEvent
+            let navigating = event?.type == .keyDown && [115, 116, 119, 121, 125, 126].contains(event?.keyCode)
+            if !follows || event?.type == .leftMouseDragged || navigating {
+                DispatchQueue.main.async { [weak self] in self?.scrolled() }
+            }
+        }
+
         @objc private func scrolled() {
             guard let scroll = observed, let doc = scroll.documentView else { return }
             let visible = scroll.documentVisibleRect
@@ -83,6 +104,7 @@ private struct TrackScrollPosition: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
+        view.follows = follows
         view.moved = { nearBottom in if atBottom != nearBottom { atBottom = nearBottom } }
     }
 }

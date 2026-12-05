@@ -30,13 +30,15 @@ struct ToolGroup: View {
         if calls.allSatisfy({ $0.title == "Finished working" }) { return "finished working" }
         return nil
     }
-    private var isExpanded: Bool { expanded ?? prefs.expandedTools }
+    private var gallery: Bool { calls.allSatisfy(\.hasImageOutput) }
+    private var isExpanded: Bool { expanded ?? (gallery || prefs.expandedTools) }
     private var title: String {
         if let agentAction { return agents.map(\.displayName).formatted(.list(type: .and)) + " " + agentAction }
         if calls.count == 1 {
             let call = calls[0]
             switch call.toolKind {
-            case .image: return "Viewed an image"
+            case .image: return call.assets.contains(where: \.generatedImage) ? "Generated an image" : "Viewed an image"
+            case .read: return "Read a file"
             case .command: return call.toolStatus == "failed" ? "Command failed" : "Ran a command"
             default: return call.title.isEmpty ? call.toolKind.summary : call.title
             }
@@ -69,9 +71,9 @@ struct ToolGroup: View {
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             .accessibilityHint("\(calls.count) tool calls")
 
-            if isExpanded || !media.isEmpty {
+            if isExpanded {
                 VStack(alignment: .leading, spacing: 7) {
-                    if isExpanded {
+                    if !gallery {
                         if let agentAction {
                             ForEach(agents) { agent in
                                 Button { openAgent(agent.id) } label: {

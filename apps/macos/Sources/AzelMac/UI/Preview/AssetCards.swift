@@ -15,11 +15,11 @@ struct AssetImage: View {
             if let url = asset.destination(cwd: cwd), !url.isFileURL {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFit() }
-                    else { Image(systemName: "photo").foregroundStyle(.secondary) }
+                    else { placeholder(unavailable: phase.error != nil) }
                 }
             } else if let bitmap {
                 Image(decorative: bitmap, scale: 1).resizable().scaledToFit()
-            } else { Image(systemName: failed ? "photo.badge.exclamationmark" : "photo").foregroundStyle(.secondary) }
+            } else { placeholder(unavailable: failed) }
         }.task(id: "\(asset.id)|\(cwd)|\(pixels)") {
             let thumbnail = await Task.detached(priority: .utility) { () -> CGImage? in
                 let source: CGImageSource?
@@ -39,6 +39,13 @@ struct AssetImage: View {
             guard !Task.isCancelled else { return }
             bitmap = thumbnail; failed = thumbnail == nil
         }
+    }
+
+    private func placeholder(unavailable: Bool) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: unavailable ? "photo.badge.exclamationmark" : "photo")
+            if unavailable && pixels > 300 { Text("Image unavailable").font(DesktopFont.callout) }
+        }.foregroundStyle(.secondary)
     }
 }
 

@@ -27,10 +27,10 @@ struct TranscriptResponse: View {
     @State private var linkedAssets: [TranscriptAsset] = []
 
     private var allOutputs: [TranscriptAsset] {
-        var urls = Set<URL>()
-        return (linkedAssets + turnAssets).filter {
-            guard let url = $0.destination(cwd: cwd) else { return false }
-            return urls.insert(url).inserted
+        var seen = Set<String>()
+        return (linkedAssets + turnAssets).filter { asset in
+            let identity = asset.destination(cwd: cwd)?.absoluteString ?? asset.id
+            return seen.insert(identity).inserted
         }
     }
 
@@ -60,8 +60,7 @@ struct TranscriptResponse: View {
 private struct MessageActions: View {
     let message: ChatMessage
     @State private var copied = false
-    @State private var speaking = false
-    @State private var speech: AVSpeechSynthesizer?
+    @StateObject private var speech = ResponseSpeech()
 
     var body: some View {
         HStack(spacing: 2) {
@@ -79,26 +78,28 @@ private struct MessageActions: View {
                     }
                 }
             }.accessibilityHint("Saved on this Mac")
-            SymbolButton(title: speaking && speech?.isSpeaking == true ? "Stop reading" : "Read aloud", symbol: "speaker.wave.2", side: 23) {
-                if let speech, speech.isSpeaking { speech.stopSpeaking(at: .immediate); speaking = false }
-                else {
-                    let reader = speech ?? AVSpeechSynthesizer()
-                    speech = reader; speaking = true
-                    reader.speak(AVSpeechUtterance(string: message.text))
-                }
+            SymbolButton(title: speech.speaking ? "Stop reading" : "Read aloud", symbol: "speaker.wave.2", side: 23) {
+                if speech.speaking { speech.stop() } else { speech.read(plainText) }
             }
             PopupButton(title: "More message actions") {
                 Image(systemName: "ellipsis").frame(width: 23, height: 23)
             } rows: { dismiss in
                 SelectRow(title: "Copy Markdown", symbol: "doc.on.doc") { copy(message.text); dismiss() }
                 SelectRow(title: "Copy plain text", symbol: "text.alignleft") {
-                    let text = (try? AttributedString(markdown: message.text))?.characters
-                    copy(text.map(String.init) ?? message.text); dismiss()
+                    copy(plainText); dismiss()
                 }
             }
         }
         .foregroundStyle(.secondary)
-        .onDisappear { speech?.stopSpeaking(at: .immediate) }
+        .onDisappear { speech.stop() }
+        .task(id: copied) {
+            if copied { try? await Task.sleep(for: .seconds(1.2)); if !Task.isCancelled { copied = false } }
+        }
+    }
+
+    private var plainText: String {
+        let parsed = try? AttributedString(markdown: message.text)
+        return parsed.map { String($0.characters) } ?? message.text
     }
 
     private var feedbackKey: String {
@@ -108,5 +109,29 @@ private struct MessageActions: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+
+@MainActor
+private final class ResponseSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    @Published private(set) var speaking = false
+    private var reader: AVSpeechSynthesizer?
+
+    func read(_ text: String) {
+        let reader = reader ?? AVSpeechSynthesizer()
+        self.reader = reader
+        reader.delegate = self
+        speaking = true
+        reader.speak(AVSpeechUtterance(string: text))
+    }
+
+    func stop() {
+        reader?.stopSpeaking(at: .immediate)
+        speaking = false
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.speaking = self.reader?.isSpeaking == true }
     }
 }
