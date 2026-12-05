@@ -65,6 +65,10 @@ struct FileBrowser: View {
                                     if selection.contains(entry.url) { Image(systemName: "checkmark") }
                                 }.padding(6).contentShape(Rectangle())
                             }.buttonStyle(HoverButtonStyle(active: selection.contains(entry.url)))
+                                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                                    if entry.directory { enter(entry.url) }
+                                    else if request.multiple { finish([entry.url]) }
+                                })
                             if entry.directory {
                                 SymbolButton(title: "Open \(entry.url.lastPathComponent)", symbol: "chevron.right", side: 24) { enter(entry.url) }
                             }

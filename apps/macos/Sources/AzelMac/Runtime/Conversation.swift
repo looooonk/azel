@@ -6,6 +6,7 @@ final class ThreadViewState {
     var turnID: String?
     var lastFinishedTurnID: String?
     var liveTurnStarted: Date?
+    var activeLabel = "Working"
     var resumed = false
     var release: Task<Void, Never>?
     var draft = ""
@@ -13,21 +14,49 @@ final class ThreadViewState {
     var effort = ""
     var fastMode = false
     var planMode = false
+    var mentions: [ComposerPlugin] = []
+    var goal: ComposerGoal?
+    var goalRevision = 0
     var permission = "Ask for approval"
+    var configuredPermissions: ConfiguredPermissions?
 
-    func put(_ item: ChatMessage) {
+    func put(_ incoming: ChatMessage) {
+        var item = incoming
+        if !item.agents.isEmpty {
+            // Spawn and status notifications may carry a name at different times.
+            for index in items.indices where !items[index].agents.isEmpty {
+                items[index].agents = namedAgents(items[index].agents)
+            }
+            item.agents = namedAgents(item.agents)
+        }
+        if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }
         if let index = items.lastIndex(where: { $0.id == item.id }) { items[index] = item }
         else { items.append(item) }
+    }
+
+    private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] {
+        agents.map { original in
+            var agent = original
+            if let name = activity.agents[agent.id]?.name, !name.isEmpty { agent.name = name }
+            return agent
+        }
     }
 
     func applyHistory(_ raw: JSONObject, subscribed: Bool = false) {
         let turns = raw["turns"] as? [JSONObject] ?? []
         activity = ConversationActivity()
         for turn in turns {
-            for item in turn["items"] as? [JSONObject] ?? [] { activity.record(item) }
+            for item in turn["items"] as? [JSONObject] ?? [] { activity.record(item, cwd: raw["cwd"] as? String) }
         }
         items = turns.flatMap { turn in
-            (turn["items"] as? [JSONObject] ?? []).compactMap(ChatMessage.fromItem) + ChatMessage.turnEnding(turn)
+            let start = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
+            let entries = (turn["items"] as? [JSONObject] ?? []).compactMap(ChatMessage.fromItem).map { parsed in
+                var item = parsed
+                item.agents = namedAgents(item.agents)
+                if item.role == .user && item.sentAt == nil { item.sentAt = start }
+                return item
+            }
+            return entries + ChatMessage.turnEnding(turn)
         }
         if subscribed {
             let latest = turns.last
@@ -47,16 +76,21 @@ extension DesktopStore {
         draftProjectID = project?.id
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
+        mentions = []
+        goal = nil
         notice = nil
         if harness == .claude { model = ""; effort = ""; applyCatalog() }
         fastMode = false
+        planMode = false
         permission = "Ask for approval"
+        selectedPermissions = nil
         updateDisplay()
     }
 
     func open(_ session: DesktopSession) {
         guard !sending else { return }
-        if selected?.id != session.id { rememberSelection() }
+        if selected?.id == session.id && loading { return }
+        rememberSelection(leaving: selected?.id != session.id)
         selectionVersion += 1
         let generation = selectionVersion
         selected = session
@@ -67,10 +101,14 @@ extension DesktopStore {
         let state = threadStates[session.id] ?? ThreadViewState()
         threadStates[session.id] = state
         draft = state.draft
+        mentions = state.mentions
+        goal = state.goal
         model = state.model
         effort = state.effort
         fastMode = state.fastMode
+        planMode = state.planMode
         permission = state.permission
+        selectedPermissions = state.configuredPermissions
         applyCatalog()
         loadCatalogIfNeeded(session.harness)
         updateDisplay()
@@ -86,9 +124,17 @@ extension DesktopStore {
                 let reply = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
                 guard selectionVersion == generation, let raw = reply["thread"] as? JSONObject else { return }
                 state.applyHistory(raw)
+                if session.harness == .codex {
+                    Task { try? await readGoal(session, peer: peer) }
+                }
                 if state.model.isEmpty {
                     if let saved = (reply["model"] ?? raw["model"]) as? String { model = saved }
                     if let saved = (reply["effort"] ?? raw["reasoningEffort"]) as? String { effort = saved }
+                    if session.harness == .claude, let mode = reply["permissionMode"] as? String {
+                        planMode = mode == "plan"
+                        permission = ["acceptEdits": "Accept edits", "auto": "Approve for me",
+                                      "bypassPermissions": "Full Access"][mode] ?? "Ask for approval"
+                    }
                     if let fast = reply["fastMode"] as? Bool { fastMode = fast }
                     if let tier = reply["serviceTier"] as? String { fastMode = ["priority", "fast"].contains(tier) }
                     applyCatalog()
@@ -100,20 +146,29 @@ extension DesktopStore {
         }
     }
 
-    private func rememberSelection() {
+    private func rememberSelection(leaving: Bool = true) {
         guard let key = selected?.id, let state = threadStates[key] else { return }
         state.draft = draft
-        state.model = model
-        state.effort = effort
-        state.fastMode = fastMode
-        state.permission = permission
+        state.mentions = mentions
+        if !loading {
+            state.model = model
+            state.effort = effort
+            state.fastMode = fastMode
+            state.planMode = planMode
+            state.permission = permission
+            state.configuredPermissions = selectedPermissions
+        }
+        guard leaving else { return }
         if let thread = selected { releaseIfIdle(thread) }
-        // Unopened histories can be re-read from their authoritative store.
-        if !state.resumed, state.release == nil, state.turnID == nil, draft.isEmpty { threadStates.removeValue(forKey: key) }
+        if !state.resumed, state.release == nil, state.turnID == nil {
+            // Retain unsent settings and attachments, release the history until the next read.
+            state.items = []
+            state.activity = ConversationActivity()
+        }
     }
 
     func releaseIfIdle(_ thread: DesktopSession) {
-        guard let state = threadStates[thread.id], state.resumed, state.turnID == nil,
+        guard let state = threadStates[thread.id], state.resumed, state.turnID == nil, state.goal?.status != "active",
               state.release == nil, let peer = peers[thread.harness] else { return }
         state.resumed = false
         state.release = Task {
@@ -121,7 +176,12 @@ extension DesktopStore {
             do {
                 let method = thread.harness == .codex ? "thread/unsubscribe" : "thread/release"
                 let reply = try await peer.request(method, ["threadId": thread.threadID])
-                if reply["released"] as? Bool == false { state.resumed = true }
+                if reply["released"] as? Bool == false {
+                    state.resumed = true
+                } else if selected?.id != thread.id, state.turnID == nil {
+                    state.items = []
+                    state.activity = ConversationActivity()
+                }
             } catch { /* A later resume arbitrates ownership with the runtime. */ }
         }
     }
@@ -129,95 +189,62 @@ extension DesktopStore {
     func updateDisplay() {
         let state = selected.flatMap { threadStates[$0.id] }
         messages = state?.items ?? []
-        busy = sending || state?.turnID != nil
-        if let current = approval, approvals.contains(where: { $0.id == current.id }) { return }
+        busy = startingTurn || state?.turnID != nil
         approval = approvals.first { prompt in
-            prompt.harness == harness && (prompt.threadID == nil || prompt.threadID == selected?.threadID)
-        } ?? approvals.first
+            guard let selected, selected.harness == prompt.harness, var id = prompt.threadID else { return false }
+            var visited = Set<String>()
+            while visited.insert(id).inserted {
+                if selected.threadID == id || state?.activity.agents[id] != nil { return true }
+                guard let parent = parentThreads["\(prompt.harness.rawValue)/\(id)"] else { break }
+                id = parent
+            }
+            return false
+        }
     }
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !busy, !loading, !sending else { return }
         sending = true
+        startingTurn = true
+        cancelStartingTurn = false
         busy = true
         notice = nil
         let source = harness
-        let chosenModel = model
-        let chosenEffort = effort
-        let speed = fastMode ? models.first(where: { $0.id == chosenModel })?.fastTier : nil
-        let choices = ComposerChoices(harness: source, permission: permission, model: chosenModel, effort: chosenEffort, fastTier: speed)
+        let choices = composerChoices
+        let attachments = mentions
         let directory = cwd
         let project = currentProject
         let existing = selected
         Task {
-            defer { sending = false; updateDisplay() }
+            defer { startingTurn = false; sending = false; cancelStartingTurn = false; updateDisplay() }
             do {
                 let peer = try await connect(source)
-                let state: ThreadViewState
-                let thread: DesktopSession
-                var start = choices.threadParameters
-                if let existing {
-                    thread = existing
-                    state = threadStates[thread.id] ?? ThreadViewState()
-                    threadStates[thread.id] = state
-                    if let release = state.release { await release.value }
-                    if !state.resumed {
-                        start["threadId"] = thread.threadID
-                        let reply = try await peer.request("thread/resume", start)
-                        if let raw = reply["thread"] as? JSONObject { state.applyHistory(raw, subscribed: true) }
-                        state.resumed = true
-                        if state.turnID != nil { throw DesktopError("This conversation already has a running turn.") }
-                    }
-                } else {
-                    if directory == Self.defaultWorkspace.path {
-                        try FileManager.default.createDirectory(at: Self.defaultWorkspace, withIntermediateDirectories: true)
-                    }
-                    start["cwd"] = directory
-                    if let roots = project?.roots, roots.count > 1 {
-                        start["workspaceRoots"] = roots
-                    }
-                    let reply = try await peer.request("thread/start", start)
-                    guard let raw = reply["thread"] as? JSONObject,
-                          var newSession = DesktopSession(raw, harness: source) else {
-                        throw DesktopError("The runtime returned an invalid conversation.")
-                    }
-                    newSession.title = String(text.prefix(90))
-                    newSession.updatedAt = Date()
-                    newSession.projectID = project?.id
-                    thread = newSession
-                    state = threadStates[thread.id] ?? ThreadViewState()
-                    state.resumed = true
-                    threadStates[thread.id] = state
-                    if let project { pendingProjects[thread.id] = project.id }
-                    sessionIndex[thread.id] = thread
-                    selected = thread
-                    rebuildSessions()
-                }
-
+                if cancelStartingTurn { return }
+                let (thread, state) = try await prepareThread(existing, peer: peer, choices: choices, directory: directory,
+                                                              project: project, title: text)
+                if cancelStartingTurn { return }
+                guard state.turnID == nil else { throw DesktopError("This conversation already has a running turn.") }
                 var turn = choices.turnParameters(roots: project?.roots ?? [])
                 turn["threadId"] = thread.threadID
-                turn["input"] = [["type": "text", "text": text, "text_elements": []] as JSONObject]
+                turn["input"] = [["type": "text", "text": text, "text_elements": []] as JSONObject] + attachments.map(\.input)
                 let reply = try await peer.request("turn/start", turn)
                 if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
+                if cancelStartingTurn, state.turnID != nil { stop() }
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+                mentions.removeAll { attachments.contains($0) }
                 state.draft = draft
-                if let projectID = pendingProjects[thread.id] {
-                    Task {
-                        do {
-                            let manager = try await connect(.claude)
-                            _ = try await manager.request("project/assign", ["projectId": projectID, "harness": source.rawValue, "threadId": thread.threadID])
-                            try await fetchProjects(manager)
-                            pendingProjects[thread.id] = nil
-                        } catch { notice = "Could not save this chat’s project: \(error.localizedDescription)" }
-                    }
-                }
+                state.mentions = mentions
+                savePendingProject(thread)
             } catch { notice = error.localizedDescription }
         }
     }
 
     func stop() {
-        guard let thread = selected, let id = threadStates[thread.id]?.turnID else { return }
+        guard let thread = selected, let id = threadStates[thread.id]?.turnID else {
+            if startingTurn { cancelStartingTurn = true }
+            return
+        }
         Task {
             do {
                 let peer = try await connect(thread.harness)

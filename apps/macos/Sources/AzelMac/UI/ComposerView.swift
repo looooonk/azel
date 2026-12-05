@@ -5,83 +5,90 @@ struct ComposerView: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var prefs: DesktopPreferences
     @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(\.desktopMotion) private var motion
     @State private var open: Popover?
     @State private var editorHeight: CGFloat = 38
+    @State private var dictationRequest = 0
+    @State private var composerWidth: CGFloat = 300
+    @State private var plugins: [ComposerPlugin] = []
+    @State private var goalsEnabled = false
 
-    private enum Popover { case location, project, harness, add, model }
+    private enum Popover { case project, harness, add, goal, model }
     private func showing(_ popover: Popover) -> Binding<Bool> {
         Binding(get: { open == popover }, set: { if !$0 && open == popover { open = nil } })
     }
     private var isExisting: Bool { store.selected != nil || store.busy || store.loading }
     private var model: ModelChoice? { store.models.first { $0.id == store.model } }
     private var canSend: Bool {
-        !store.loading && !store.busy && !store.model.isEmpty && !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !store.loading && !store.sending && !store.busy && !store.model.isEmpty && !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         VStack(spacing: -8) {
-            HStack(spacing: 4) {
-                stripButton("This computer", symbol: "laptopcomputer", popover: .location)
-                    .azelPopup(isPresented: showing(.location), edge: .above) { location }
-                stripButton(store.currentProject?.name ?? "Choose project", symbol: "folder", popover: .project)
-                    .foregroundStyle(store.currentProject == nil ? .secondary : .primary)
-                    .azelPopup(isPresented: showing(.project), edge: .above) { ProjectPicker(close: { open = nil }) }
-                    .disabled(isExisting)
-                Spacer(minLength: 4)
-                Button { open = .harness } label: {
-                    HStack(spacing: 5) {
-                        BrandMark.harness(store.harness)
-                        Text(store.harness.title)
-                    }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
-                }.buttonStyle(HoverButtonStyle(active: open == .harness))
-                    .azelPopup(isPresented: showing(.harness), edge: .above, trailing: true) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Harness").font(DesktopFont.caption).foregroundStyle(.secondary).padding(7)
-                            ForEach(Harness.allCases) { harness in
-                                Button {
-                                    store.setHarness(harness); open = nil
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        BrandMark.harness(harness)
-                                        Text(harness.title); Spacer()
-                                        if harness == store.harness { Image(systemName: "checkmark").font(.caption) }
-                                    }.padding(7)
-                                }.buttonStyle(HoverButtonStyle())
-                            }
-                        }.padding(5).frame(width: 190)
-                    }
-                    .disabled(isExisting)
+            if store.selected == nil { projectStrip }
+            else if let goal = store.goal {
+                ComposerGoalBanner(goal: goal, showDetails: { open = .goal })
             }
-            .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 11)
-            .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .padding(.horizontal, 12)
 
             VStack(alignment: .leading, spacing: 7) {
+                if !store.mentions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(store.mentions) { plugin in
+                                Button {
+                                    store.mentions.removeAll { $0.id == plugin.id }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        ComposerPluginIcon(plugin: plugin)
+                                        Text(plugin.title)
+                                        Image(systemName: "xmark").font(.caption2)
+                                    }.padding(.horizontal, 7).frame(height: 24)
+                                }.buttonStyle(HoverButtonStyle(active: true))
+                                    .accessibilityLabel("Remove \(plugin.title)")
+                            }
+                        }
+                    }
+                }
                 ZStack(alignment: .topLeading) {
                     if store.draft.isEmpty {
-                        Text("Do anything").foregroundStyle(.tertiary)
+                        Text("Work with \(store.harness.title)").foregroundStyle(.tertiary)
                             .font(DesktopFont.font(size: 14)).allowsHitTesting(false).accessibilityHidden(true)
                     }
                     MessageEditor(text: $store.draft, height: $editorHeight, focusRequest: navigation.composerFocus,
-                                  sendKey: prefs.sendKey) { if canSend { store.send() } }
+                                  dictationRequest: dictationRequest, sendKey: prefs.sendKey,
+                                  onDictationUnavailable: {
+                                      store.notice = "Dictation is unavailable. Enable Dictation in System Settings → Keyboard."
+                                  }) { if canSend { store.send() } }
                         .frame(height: editorHeight)
+                        .id(store.selectionVersion)
                 }.padding(.horizontal, 5).padding(.top, 4)
                 HStack(spacing: 2) {
                     SymbolButton(title: "Add to message", symbol: "plus", active: open == .add, side: 26) { open = .add }
-                        .azelPopup(isPresented: showing(.add), edge: .above) { addMenu }
+
+                    if store.planMode {
+                        Button { store.planMode = false } label: {
+                            Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5)
+                        }.buttonStyle(HoverButtonStyle(active: true)).disabled(store.loading)
+                        .accessibilityLabel("Turn off Plan mode")
+                    }
                     PermissionPicker(edge: .above)
                     Spacer(minLength: 2)
                     Button { open = .model } label: {
                         HStack(spacing: 3) {
-                            if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12) }
+                            if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12).offset(y: 1) }
                             Text(model?.name ?? "Model").lineLimit(1)
                             if !store.effort.isEmpty { Text(effortName(store.effort)).lineLimit(1).foregroundStyle(.secondary) }
-                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
                         }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
                     }.buttonStyle(HoverButtonStyle(active: open == .model))
                         .accessibilityLabel("Model and effort, \(model?.name ?? "Loading models"), \(effortName(store.effort))")
-                        .disabled(store.models.isEmpty || store.busy || store.loading)
+                        .disabled(store.models.isEmpty || store.loading)
                         .azelPopup(isPresented: showing(.model), edge: .above, trailing: true) { ModelPopover() }
+                    Button { dictationRequest += 1 } label: {
+                        Image(systemName: "mic").font(.system(size: 14)).frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(HoverButtonStyle(radius: 13))
+                    .accessibilityLabel("Dictate").azelHelp("Dictate ⇧⌘D")
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
                     Button {
                         if store.busy { store.stop() } else if canSend { store.send() }
                     } label: {
@@ -91,7 +98,7 @@ struct ComposerView: View {
                             .foregroundStyle(PanelColor.canvas)
                             .background(Color.primary.opacity(canSend || store.busy ? 1 : 0.38), in: Circle())
                     }.buttonStyle(.plain).disabled(!store.busy && !canSend)
-                        .padding(.leading, 5)
+                        .padding(.leading, 3)
                         .accessibilityLabel(store.busy ? "Stop response" : "Send message")
                         .azelHelp(store.busy ? "Stop response" : "Send message (\(prefs.sendKey))")
                 }
@@ -100,51 +107,86 @@ struct ComposerView: View {
             .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(PanelColor.line.opacity(0.85)) }
             .shadow(color: .black.opacity(0.055), radius: 7, y: 2)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { composerWidth = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, width in composerWidth = width }
+                }
+            }
+            .azelPopup(isPresented: showing(.add), edge: .above) {
+                ComposerAddMenu(plugins: plugins, goalsEnabled: goalsEnabled, showGoal: { open = .goal }, close: { open = nil })
+                    .frame(width: composerWidth)
+            }
+            .azelPopup(isPresented: showing(.goal), edge: .above) {
+                ComposerGoalEditor(close: { open = nil }).frame(width: composerWidth)
+            }
+        }
+        .animation(motion, value: store.fastMode)
+        .animation(motion, value: store.planMode)
+        .animation(motion, value: store.goal != nil)
+        .animation(motion, value: store.permission)
+        .onChange(of: store.selectionVersion) { _, _ in open = nil }
+        .onChange(of: store.harness) { _, _ in open = nil }
+        .task(id: "\(store.harness.rawValue)/\(store.cwd)/\(store.models.isEmpty)") {
+            plugins = []
+            goalsEnabled = false
+            guard store.harness == .codex, !store.models.isEmpty, store.peers[.codex] != nil else { return }
+            async let installed = try? store.installedPlugins(in: store.cwd)
+            async let available = try? store.goalsEnabled()
+            let supported = await available
+            if !Task.isCancelled { goalsEnabled = supported == true }
+            let catalog = await installed
+            if !Task.isCancelled { plugins = catalog ?? [] }
         }
     }
 
-    private func stripButton(_ text: String, symbol: String, popover: Popover) -> some View {
-        Button { open = popover } label: {
-            HStack(spacing: 5) {
-                Image(systemName: symbol); Text(text).lineLimit(1)
-            }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
-        }.buttonStyle(HoverButtonStyle(active: open == popover))
-    }
-
-    private var location: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label("Working folder", systemImage: "laptopcomputer").fontWeight(.medium)
-            Text(shortPath(store.cwd)).textSelection(.enabled).foregroundStyle(.secondary).lineLimit(3)
-            Divider()
-            if !isExisting {
-                SelectRow(title: "Choose folder…", symbol: "folder") {
-                    open = nil
-                    navigation.filePicker = FileSelection(folder: store.cwd) { if let url = $0.first { store.cwd = url.path } }
+    private var projectStrip: some View {
+        HStack(spacing: 4) {
+            Button { open = .project } label: {
+                HStack(spacing: 5) {
+                    if let project = store.currentProject {
+                        ProjectGlyph(project: project)
+                        Text(project.name)
+                    } else {
+                        Image(systemName: "folder")
+                        Text("Choose project")
+                    }
                 }
+                .lineLimit(1).font(DesktopFont.font(size: 12))
+                .padding(.horizontal, 6).frame(height: 25)
             }
-            SelectRow(title: "Reveal in Finder", symbol: "arrow.up.forward.app") {
-                open = nil
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.cwd)])
-            }
-        }.padding(10).frame(width: 280)
-    }
-
-    private var addMenu: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Add").font(DesktopFont.caption).foregroundStyle(.secondary).padding(7)
-            SelectRow(title: "Files and folders", symbol: "paperclip", subtitle: "Insert local paths into your message") {
-                open = nil
-                navigation.filePicker = FileSelection(folder: store.cwd, multiple: true) { urls in
-                    let paths = urls.map(\.path).joined(separator: "\n")
-                    store.draft += (store.draft.isEmpty ? "" : "\n") + paths
-                    navigation.composerFocus += 1
+            .buttonStyle(HoverButtonStyle(active: open == .project))
+            .foregroundStyle(store.currentProject == nil ? .secondary : .primary)
+            .azelPopup(isPresented: showing(.project), edge: .above) { ProjectPicker(close: { open = nil }) }
+            .disabled(isExisting)
+            Spacer(minLength: 4)
+            Button { open = .harness } label: {
+                HStack(spacing: 5) {
+                    BrandMark.harness(store.harness)
+                    Text(store.harness.title)
+                }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
+            }.buttonStyle(HoverButtonStyle(active: open == .harness))
+                .azelPopup(isPresented: showing(.harness), edge: .above, trailing: true) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Harness").font(DesktopFont.caption).foregroundStyle(.secondary).padding(7)
+                        ForEach(Harness.allCases) { harness in
+                            Button {
+                                store.setHarness(harness); open = nil
+                            } label: {
+                                HStack(spacing: 8) {
+                                    BrandMark.harness(harness)
+                                    Text(harness.title); Spacer()
+                                    if harness == store.harness { Image(systemName: "checkmark").font(.caption) }
+                                }.padding(7)
+                            }.buttonStyle(HoverButtonStyle())
+                        }
+                    }.padding(5).frame(width: 190)
                 }
-            }
-            SelectRow(title: "Work in a project", symbol: "folder") {
-                open = nil
-                DispatchQueue.main.async { open = .project }
-            }.disabled(isExisting)
-        }.padding(5).frame(width: 300)
+                .disabled(isExisting)
+        }
+        .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 11)
+        .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 12)
     }
 
 }
@@ -160,7 +202,7 @@ private struct ProjectPicker: View {
             HStack { Image(systemName: "magnifyingglass"); TextField("Search projects", text: $query).textFieldStyle(.plain) }
                 .padding(8)
             Divider()
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 1) {
                     if store.currentProject != nil {
                         SelectRow(title: "No project", symbol: "laptopcomputer") { choose(nil) }
@@ -180,13 +222,21 @@ private struct ProjectPicker: View {
                 }
             }.frame(height: min(190, CGFloat(max(1, store.projects.count + 1)) * 31))
             Divider()
+            if store.currentProject == nil {
+                SelectRow(title: "Choose working folder…", symbol: "folder", subtitle: shortPath(store.cwd)) {
+                    close()
+                    navigation.filePicker = FileSelection(folder: store.cwd) { urls in
+                        if let folder = urls.first { store.cwd = folder.path }
+                    }
+                }
+            }
             SelectRow(title: "New project", symbol: "plus") { close(); navigation.sheet = .createProject }
         }.padding(5).frame(width: 295)
     }
     private func choose(_ project: DesktopProject?) {
-        let draft = store.draft
-        navigation.newChat(project, store: store, prefs: prefs)
-        store.draft = draft
+        store.draftProjectID = project?.id
+        store.cwd = project?.roots.first ?? prefs.defaultDirectory
+        navigation.composerFocus += 1
         close()
     }
 }

@@ -13,6 +13,7 @@ struct ProjectEditor: View {
     @State private var color: String
     @State private var pickingGlyph = false
     @State private var saving = false
+    @State private var visible = false
     @State private var saveError: String?
     @FocusState private var focusName: Bool
 
@@ -97,9 +98,11 @@ struct ProjectEditor: View {
         .padding(20).frame(width: 510)
         .disabled(saving)
         .onAppear {
+            visible = true
             focusName = true
             if let project { glyph = prefs.projectIcon(project) }
         }
+        .onDisappear { visible = false }
     }
 
     private func chooseFolder(starting path: String?) {
@@ -119,7 +122,7 @@ struct ProjectEditor: View {
             do {
                 try await store.saveProject(project, name: cleaned, roots: roots, icon: glyph, color: color)
                 if let project { prefs.clearLegacyGlyph(project.id) }
-                if navigation.sheet?.id == sheetID { navigation.sheet = nil }
+                if visible && navigation.sheet?.id == sheetID { navigation.sheet = nil }
             } catch {
                 saveError = error.localizedDescription
             }

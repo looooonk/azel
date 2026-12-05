@@ -6,7 +6,9 @@ struct MessageEditor: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
     var focusRequest: Int
+    var dictationRequest = 0
     var sendKey: String
+    var onDictationUnavailable: () -> Void = {}
     var onSend: () -> Void
 
     final class Editor: NSTextView {
@@ -24,6 +26,7 @@ struct MessageEditor: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MessageEditor
         var focusRequest: Int?
+        var dictationRequest: Int?
         init(_ parent: MessageEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? Editor else { return }
@@ -83,6 +86,16 @@ struct MessageEditor: NSViewRepresentable {
             editor.undoManager?.removeAllActions(withTarget: editor)
         }
         coordinator.measure(editor)
+        if let previous = coordinator.dictationRequest, previous != dictationRequest, enabled {
+            DispatchQueue.main.async { [weak editor] in
+                guard let editor, let window = editor.window, window.makeFirstResponder(editor),
+                      NSApp.sendAction(NSSelectorFromString("startDictation:"), to: NSApp, from: editor) else {
+                    onDictationUnavailable()
+                    return
+                }
+            }
+        }
+        coordinator.dictationRequest = dictationRequest
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
             DispatchQueue.main.async { [weak editor] in

@@ -14,11 +14,21 @@ extension DesktopStore {
             updateDisplay()
             return
         }
+        if method == "account/rateLimits/updated" {
+            receiveUsage(params, from: source)
+            return
+        }
         if method == "account/login/completed" {
             guard source == .codex, let id = params["loginId"] as? String, id == loginID else { return }
             loginID = nil
             notice = params["success"] as? Bool == true ? "Signed in to Codex." : "Codex sign-in did not complete."
             if params["success"] as? Bool == true { refresh() }
+            return
+        }
+        if method == "thread/started", let raw = params["thread"] as? JSONObject,
+           let child = raw["id"] as? String, let parent = raw["parentThreadId"] as? String {
+            parentThreads["\(source.rawValue)/\(child)"] = parent
+            updateDisplay()
             return
         }
         if method == "thread/started", let raw = params["thread"] as? JSONObject, raw["ephemeral"] as? Bool != true,
@@ -29,10 +39,18 @@ extension DesktopStore {
         }
         guard let threadID = params["threadId"] as? String else { return }
         let key = "\(source.rawValue)/\(threadID)"
+        if source == .codex, method == "thread/goal/updated" || method == "thread/goal/cleared" {
+            applyGoal(ComposerGoal(params["goal"] as? JSONObject), to: key)
+            return
+        }
         if method == "thread/name/updated", let name = params["threadName"] as? String {
             sessionIndex[key]?.title = name
             rebuildSessions()
             return
+        }
+        if method == "turn/started" || method == "turn/completed" {
+            sessionIndex[key]?.active = method == "turn/started"
+            rebuildSessions()
         }
         guard let state = threadStates[key] else { return }
         let turn = params["turn"] as? JSONObject ?? [:]
@@ -42,21 +60,29 @@ extension DesktopStore {
             state.resumed = false
         case "turn/started":
             state.turnID = turn["id"] as? String
-            state.liveTurnStarted = Date()
+            state.liveTurnStarted = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? Date()
+            state.activeLabel = "Working"
             sessionIndex[key]?.updatedAt = Date()
             rebuildSessions()
+        case "turn/modelActivity":
+            switch (params["activity"] as? JSONObject)?["type"] as? String {
+            case "toolInput": state.activeLabel = "Preparing a tool call"
+            case "waitingForTool": state.activeLabel = "Waiting for tool results"
+            case "generating": state.activeLabel = "Working"
+            default: return
+            }
         case "turn/completed":
             state.lastFinishedTurnID = turn["id"] as? String
             if state.turnID == state.lastFinishedTurnID { state.turnID = nil }
             for raw in turn["items"] as? [JSONObject] ?? [] {
-                state.activity.record(raw)
+                state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
             for message in ChatMessage.turnEnding(turn, observedStart: state.liveTurnStarted) { state.put(message) }
             state.liveTurnStarted = nil
         case "item/started", "item/completed":
             if let raw = params["item"] as? JSONObject {
-                state.activity.record(raw)
+                state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
         case "item/agentMessage/delta", "item/commandExecution/outputDelta", "item/fileChange/outputDelta",
@@ -118,8 +144,11 @@ extension DesktopStore {
             try? peers[source]?.write(["id": id, "error": ["code": -32601, "message": "This desktop client does not support \(method)."] as JSONObject])
             return
         }
-        let thread = params["threadId"] as? String
-        let origin = thread.flatMap { sessionIndex["\(source.rawValue)/\($0)"]?.title }
+        guard let thread = params["threadId"] as? String else {
+            try? peers[source]?.write(["id": id, "error": ["code": -32602, "message": "A conversation ID is required."] as JSONObject])
+            return
+        }
+        let origin = sessionIndex["\(source.rawValue)/\(thread)"]?.title
         let prompt = ApprovalPrompt(id: "\(source.rawValue):\(id)", method: method, wireID: id, harness: source, threadID: thread,
                                     title: title, detail: ([source.title, origin].compactMap { $0 }.joined(separator: " · ") + "\n\n" + detail),
                                     choices: choices, questions: questions, requestedPermissions: permissions)
@@ -144,7 +173,7 @@ extension DesktopStore {
             packet["result"] = ["decision": choice]
         }
         do { try peer.write(packet) }
-        catch { notice = error.localizedDescription }
+        catch { notice = error.localizedDescription; return }
         approvals.removeAll { $0.id == prompt.id }
         updateDisplay()
     }

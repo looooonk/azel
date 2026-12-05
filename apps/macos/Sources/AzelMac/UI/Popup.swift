@@ -48,9 +48,11 @@ private struct PopupAnchor<Panel: View>: ViewModifier {
     let trailing: Bool
     @ViewBuilder let panel: () -> Panel
     func body(content: Content) -> some View {
-        content.anchorPreference(key: PopupKey.self, value: .bounds) { anchor in
-            visible ? [PopupEntry(id: id, anchor: anchor, edge: edge, trailing: trailing,
-                                  dismiss: { visible = false }, panel: AnyView(panel()))] : []
+        content.transformAnchorPreference(key: PopupKey.self, value: .bounds) { entries, anchor in
+            if visible {
+                entries.append(PopupEntry(id: id, anchor: anchor, edge: edge, trailing: trailing,
+                                          dismiss: { visible = false }, panel: AnyView(panel())))
+            }
         }
     }
 }

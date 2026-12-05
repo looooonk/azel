@@ -14,7 +14,18 @@ final class DesktopStore: ObservableObject {
     @Published var effort = ""
     @Published var fastMode = false
     @Published var draft = ""
-    @Published var cwd = DesktopStore.defaultWorkspace.path
+    @Published var cwd = DesktopStore.defaultWorkspace.path {
+        didSet {
+            if cwd != oldValue, permission == ConfiguredPermissions.title {
+                permission = "Ask for approval"
+                selectedPermissions = nil
+            }
+        }
+    }
+    var selectedPermissions: ConfiguredPermissions?
+    @Published var planMode = false
+    @Published var mentions: [ComposerPlugin] = []
+    @Published var goal: ComposerGoal?
     @Published var permission = "Ask for approval"
     @Published var busy = false
     @Published var loading = false
@@ -31,7 +42,7 @@ final class DesktopStore: ObservableObject {
     }
 
     var permissions: [String] {
-        harness == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] : ["Plan mode", "Ask for approval", "Accept edits", "Approve for me", "Full Access"]
+        harness == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] : ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
     }
     var currentProject: DesktopProject? {
         let id = selected.map { $0.projectID } ?? draftProjectID
@@ -80,6 +91,7 @@ final class DesktopStore: ObservableObject {
             peer.onExit = { [weak self, weak peer] reason in
                 guard let self, let peer, self.peers[harness] === peer else { return }
                 self.peers[harness] = nil
+                self.usage[harness] = nil
                 if harness == .codex { self.loginID = nil }
                 for (id, state) in self.threadStates where id.hasPrefix(harness.rawValue + "/") {
                     state.turnID = nil
@@ -115,10 +127,12 @@ final class DesktopStore: ObservableObject {
             Task {
                 do {
                     let peer = try await connect(source)
+                    async let limits: Void = fetchUsage(peer, version: version)
                     async let threads: Void = fetchSessions(peer, after: nil, version: version)
                     if source == .claude { try await fetchProjects(peer) }
                     if source == harness { try await fetchModels(peer, version: version) }
                     try await threads
+                    await limits
                 } catch {
                     if version == refreshVersion { notice = "\(source.title): \(error.localizedDescription)" }
                 }
@@ -135,7 +149,10 @@ final class DesktopStore: ObservableObject {
     }
 
     func fetchProjects(_ peer: RuntimePeer) async throws {
+        projectListVersion += 1
+        let version = projectListVersion
         let reply = try await peer.request("project/list")
+        guard version == projectListVersion else { return }
         projects = (reply["data"] as? [JSONObject] ?? []).compactMap(DesktopProject.init)
         rebuildSessions()
     }
@@ -185,6 +202,10 @@ final class DesktopStore: ObservableObject {
     func setHarness(_ source: Harness) {
         guard selected == nil, !sending, harness != source else { return }
         harness = source
+        selectedPermissions = nil
+        mentions = []
+        goal = nil
+        planMode = false
         permission = "Ask for approval"
         model = ""
         effort = ""
