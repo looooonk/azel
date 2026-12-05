@@ -14,8 +14,7 @@ struct AzelApp: App {
                 .environmentObject(store)
                 .environmentObject(prefs)
                 .environmentObject(navigation)
-                .tint(prefs.accent)
-                .preferredColorScheme(prefs.colorScheme)
+                .themeHost(prefs)
         }
         .defaultSize(width: 1180, height: 775)
         .windowStyle(.hiddenTitleBar)

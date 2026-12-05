@@ -71,7 +71,7 @@ struct SettingsDetail: View {
                 switch page {
                 case .usage: UsageSettings()
                 case .general: general
-                case .appearance: appearance
+                case .appearance: AppearanceSettings()
                 case .personalization: personalization
                 case .configuration: configuration
                 case .shortcuts: ShortcutSettings()
@@ -119,46 +119,6 @@ struct SettingsDetail: View {
             }
         }
 
-    }
-
-    @ViewBuilder private var appearance: some View {
-        SettingsHeading("Visual style")
-        SettingsRow("Color mode", "Use light or dark colors, or follow your system setting.") {
-            HStack(spacing: 6) {
-                ForEach(["System", "Light", "Dark"], id: \.self) { mode in
-                    Button { prefs.appearance = mode } label: {
-                        VStack(spacing: 3) {
-                            ThemeSample(mode: mode)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 7)
-                                        .strokeBorder(prefs.appearance == mode ? prefs.accent : PanelColor.line,
-                                                      lineWidth: prefs.appearance == mode ? 2 : 1)
-                                }
-                            Text(mode).font(DesktopFont.font(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }.buttonStyle(.plain).azelHelp(mode).accessibilityLabel(mode)
-                        .accessibilityAddTraits(prefs.appearance == mode ? .isSelected : [])
-                }
-            }
-        }
-        SettingsRow("Accent", "The color for highlights and selected controls.") {
-            ChoiceMenu(value: $prefs.accentName, choices: PanelColor.choices)
-        }
-        SettingsRow("Conversation font", "The typeface used for chat messages.") {
-            ChoiceMenu(value: Binding(get: { prefs.conversationTypeface.rawValue }, set: { name in
-                if let face = ConversationTypeface(rawValue: name) { prefs.conversationTypeface = face }
-            }), choices: ConversationTypeface.allCases.map(\.rawValue))
-        }
-        SettingsRow("Text size", "The size of conversation text.") {
-            Stepper("\(Int(prefs.textSize)) pt", value: $prefs.textSize, in: 12...20, step: 1).fixedSize()
-        }
-        SettingsRow("Reduce motion", "Minimize desktop transitions.") {
-            Toggle("Reduce motion", isOn: $prefs.reduceMotion).labelsHidden()
-        }
-        HStack { Spacer(); Button("Reset appearance") {
-            prefs.appearance = "System"; prefs.accentName = "Coral"; prefs.textSize = 15
-            prefs.conversationTypeface = .openSans; prefs.reduceMotion = false
-        }.buttonStyle(.plain).foregroundStyle(prefs.accent) }.padding(.top, 18)
     }
 
     @ViewBuilder private var personalization: some View {
@@ -227,25 +187,5 @@ struct SettingsRow<Control: View>: View {
             control().toggleStyle(.switch).controlSize(.small)
         }.padding(.vertical, 12)
         Divider().opacity(0.55)
-    }
-}
-
-private struct ThemeSample: View {
-    let mode: String
-    var body: some View {
-        HStack(spacing: 0) {
-            if mode != "Dark" { miniature(dark: false) }
-            if mode != "Light" { miniature(dark: true) }
-        }.frame(width: 61, height: 43).clipShape(RoundedRectangle(cornerRadius: 7))
-    }
-    private func miniature(dark: Bool) -> some View {
-        HStack(spacing: 2) {
-            Rectangle().fill(dark ? Color(white: 0.17) : Color(white: 0.88)).frame(width: mode == "System" ? 5 : 10)
-            VStack(alignment: .leading, spacing: 4) {
-                Capsule().fill(dark ? Color(white: 0.65) : Color(white: 0.65)).frame(height: 2)
-                Capsule().fill(.blue.opacity(0.65)).frame(height: 2).padding(.leading, 7)
-                Capsule().fill(dark ? Color(white: 0.37) : Color(white: 0.76)).frame(height: 2).padding(.trailing, 4)
-            }.padding(.horizontal, 3)
-        }.padding(3).background(dark ? Color(white: 0.09) : Color.white)
     }
 }

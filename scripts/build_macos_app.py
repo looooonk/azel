@@ -71,14 +71,25 @@ def stage_app(app, args, version, arch):
 
     prepare_fonts()
     # Swift Build resolves Bundle.module from Contents/Resources in a standalone app.
-    swift = ["swift", "build", "--build-system", "swiftbuild", "--package-path", str(MAC), "-c", "release"]
+    swift = [
+        "swift",
+        "build",
+        "--build-system",
+        "swiftbuild",
+        "--package-path",
+        str(MAC),
+        "-c",
+        "release",
+    ]
     subprocess.run([*swift, "--product", "AzelMac"], check=True)
     swift_output = Path(
         subprocess.check_output([*swift, "--show-bin-path"], text=True).strip()
     )
-    for family in ("OpenSans", "Satoshi"):
-        shutil.copytree(MAC / "Sources/AzelMac/Resources" / family, resources / family)
-    for bundle in ("SwiftMath_SwiftMath.bundle", "Highlightr_Highlightr.bundle"):
+    for bundle in (
+        "AzelMac_AzelMac.bundle",
+        "SwiftMath_SwiftMath.bundle",
+        "Highlightr_Highlightr.bundle",
+    ):
         shutil.copytree(swift_output / bundle, resources / bundle)
     checkouts = MAC / ".build/checkouts"
     for package, notices in {

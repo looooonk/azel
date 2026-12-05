@@ -21,7 +21,7 @@ final class DesktopUITests: XCTestCase {
         let reopened = DesktopPreferences(directory: directory)
         XCTAssertEqual(reopened.colorScheme, .dark)
         XCTAssertTrue(reopened.isPinned("demo"))
-        XCTAssertEqual(reopened.shortcut(.search).label, "⌘⇧J")
+        XCTAssertEqual(reopened.shortcut(.search).label, "⇧⌘J")
         XCTAssertEqual(reopened.defaultDirectory, directory.appendingPathComponent("workspace").path)
         reopened.resetShortcuts()
         XCTAssertEqual(DesktopPreferences(directory: directory).shortcut(.search).value, "cmd+k")
@@ -75,6 +75,8 @@ final class DesktopUITests: XCTestCase {
     @MainActor
     func testDesktopWorkspaceAppearanceSnapshots() throws {
         _ = NSApplication.shared
+        let appAppearance = NSApp.appearance
+        defer { NSApp.appearance = appAppearance }
         let store = DesktopStore()
         // The test hosts the real workspace without launching either harness or reading local histories.
         store.started = true
@@ -97,12 +99,14 @@ final class DesktopUITests: XCTestCase {
         let size = NSSize(width: 1180, height: 775)
 
         for dark in [false, true] {
+            prefs.appearance = dark ? "Dark" : "Light"
             for page in [nil, SettingsPage.appearance] {
                 navigation.settings = page
                 let scheme: ColorScheme = dark ? .dark : .light
                 let name = "\(page == nil ? "workspace" : "appearance")-\(dark ? "dark" : "light")"
-                let content = WorkspaceView().environmentObject(store).environmentObject(prefs)
-                    .environmentObject(navigation).environment(\.colorScheme, scheme).tint(prefs.accent)
+                let content = WorkspaceView().themeHost(prefs)
+                    .environmentObject(store).environmentObject(prefs)
+                    .environmentObject(navigation).environment(\.colorScheme, scheme)
                 let host = NSHostingView(rootView: content)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                                       styleMask: [.borderless], backing: .buffered, defer: false)

@@ -14,7 +14,7 @@ let package = Package(
             dependencies: [.product(name: "MarkdownView", package: "MarkdownView")],
             resources: ["Orbit", "OpenAI", "Claude", "Bolt", "BoltFilled", "AskApproval", "AutoApproval", "FullAccess"]
                 .map { .embedInCode("Resources/\($0).png") }
-                + [.copy("Resources/OpenSans"), .copy("Resources/Satoshi")]
+                + [.copy("Resources/OpenSans"), .copy("Resources/Satoshi"), .copy("Resources/Geist")]
         ),
         .testTarget(name: "AzelMacTests", dependencies: ["AzelMac"]),
     ]

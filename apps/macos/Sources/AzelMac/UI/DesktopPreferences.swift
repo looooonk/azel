@@ -42,8 +42,12 @@ struct Shortcut: Equatable {
         if parts.contains("shift") { flags.insert(.shift) }
         return flags
     }
+    private static let modifierGlyphs = [("ctrl", "⌃"), ("opt", "⌥"), ("shift", "⇧"), ("cmd", "⌘")]
+    /// The shortcut as macOS menus show it: modifiers in ⌃⌥⇧⌘ order, whatever order they were stored in, then the key ("⇧⌘S").
     var label: String {
-        parts.map { ["cmd": "⌘", "ctrl": "⌃", "opt": "⌥", "shift": "⇧"][$0] ?? $0.uppercased() }.joined()
+        let glyphs = Self.modifierGlyphs.filter { parts.contains($0.0) }.map { $0.1 }
+        let keys = parts.filter { part in !Self.modifierGlyphs.contains { $0.0 == part } }.map { $0.uppercased() }
+        return (glyphs + keys).joined()
     }
     init(_ value: String) { self.value = value }
 
@@ -78,6 +82,7 @@ final class DesktopPreferences: ObservableObject {
         self.directory = directory ?? base.appendingPathComponent("desktop", isDirectory: true)
         file = self.directory.appendingPathComponent("preferences.json")
         values = [:]
+        defer { publishTheme() }
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             values = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
@@ -86,6 +91,7 @@ final class DesktopPreferences: ObservableObject {
                 for key in obsolete { values.removeValue(forKey: key) }
                 persist()
             }
+            migrateLegacyAccent()
         } catch {
             fileError = "Couldn’t read desktop preferences. \(error.localizedDescription)"
         }
@@ -116,11 +122,8 @@ final class DesktopPreferences: ObservableObject {
     var colorScheme: ColorScheme? {
         switch appearance { case "Light": .light; case "Dark": .dark; default: nil }
     }
-    var accentName: String {
-        get { values["accent"] ?? "Coral" }
-        set { write("accent", newValue) }
-    }
-    var accent: Color { PanelColor.tint(accentName) }
+    /// The active theme's accent in whichever color mode draws it.
+    var accent: Color { PanelColor.accent }
     var sendKey: String {
         get { values["sendKey"] ?? "Return" }
         set { write("sendKey", newValue) }
@@ -149,6 +152,65 @@ final class DesktopPreferences: ObservableObject {
     var reduceMotion: Bool {
         get { values["reduceMotion"] == "on" }
         set { write("reduceMotion", newValue ? "on" : "off") }
+    }
+
+    // MARK: Theme
+
+    /// The chrome theme for one color mode, with defaults for anything not customized.
+    func chromeTheme(_ variant: ThemeVariant) -> ChromeTheme {
+        ChromeTheme.stored(values["theme.\(variant.rawValue)"], variant: variant)
+    }
+    /// The preset the color mode's theme started from.
+    func themePreset(_ variant: ThemeVariant) -> ThemePreset {
+        values["themePreset.\(variant.rawValue)"].flatMap(ThemePreset.named) ?? .standard
+    }
+    /// The interface font family, or `nil` for the system font.
+    var uiFont: String? {
+        get { values["uiFont"].map { $0 == Self.systemFont ? nil : $0 } ?? DesktopFont.standardFamily }
+        set { updateTheme([("uiFont", newValue == DesktopFont.standardFamily ? nil : newValue ?? Self.systemFont)]) }
+    }
+    /// Saves one color mode's theme. Defaults are stored as absent so later releases can refine them.
+    func setChromeTheme(_ theme: ChromeTheme, preset: ThemePreset? = nil, for variant: ThemeVariant) {
+        var changes: [(String, String?)] = [("theme.\(variant.rawValue)", theme == .standard(variant) ? nil : theme.encoded)]
+        if let preset { changes.append(("themePreset.\(variant.rawValue)", preset == .standard ? nil : preset.id)) }
+        updateTheme(changes)
+    }
+    /// Changes whenever the active palettes or interface font change.
+    var themeSignature: String { ["theme.light", "theme.dark", "uiFont"].map { values[$0] ?? "" }.joined(separator: "\n") }
+    var hasAppearanceChanges: Bool {
+        Self.themeKeys.contains { values[$0] != nil } || conversationTypeface != .openSans || textSize != 15 || reduceMotion
+    }
+    /// Restores the theme, fonts, text size and motion. The color mode is a separate choice and stays.
+    func resetAppearance() {
+        updateTheme((Self.themeKeys + ["font", "textSize", "reduceMotion"]).map { key -> (String, String?) in (key, nil) })
+    }
+
+    private static let systemFont = "System"
+    private static let themeKeys = ["theme.light", "theme.dark", "themePreset.light", "themePreset.dark", "uiFont"]
+
+    private func updateTheme(_ changes: [(String, String?)]) {
+        for (key, value) in changes { values[key] = value }
+        persist()
+        publishTheme()
+    }
+
+    private func publishTheme() {
+        ThemeRuntime.shared.apply(.init(light: ThemePalette(theme: chromeTheme(.light), variant: .light),
+                                        dark: ThemePalette(theme: chromeTheme(.dark), variant: .dark), uiFont: uiFont))
+    }
+
+    /// Earlier builds saved one accent name for both color modes; keep the named accents.
+    private func migrateLegacyAccent() {
+        guard let name = values.removeValue(forKey: "accent") else { return }
+        if let accent = AccentChoice(rawValue: name.lowercased()), accent != .preset, accent != .mono {
+            for variant in ThemeVariant.allCases where values["theme.\(variant.rawValue)"] == nil {
+                var theme = ChromeTheme.standard(variant)
+                theme.accent = accent.hex(variant, preset: .standard)
+                theme.accentChoice = accent.rawValue
+                values["theme.\(variant.rawValue)"] = theme.encoded
+            }
+        }
+        persist()
     }
 
     var sidebarOptions: SidebarOptions {

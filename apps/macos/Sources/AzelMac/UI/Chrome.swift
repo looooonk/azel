@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+/// Workspace colors derived from the active Appearance theme in both color modes.
+/// Each one follows Settings › Appearance edits and light, dark or system switches.
 enum PanelColor {
     static func adaptive(_ light: Double, _ dark: Double) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -9,31 +11,24 @@ enum PanelColor {
         })
     }
 
-    static let canvas = adaptive(1, 0.006)
-    static let sidebar = adaptive(0.978, 0.025)
-    static let strip = adaptive(0.946, 0.062)
-    static let panel = adaptive(0.970, 0.092)
-    static let raised = adaptive(0.981, 0.122)
-    static let line = adaptive(0.865, 0.153)
-    static let hover = Color.primary.opacity(0.075)
-    static let coral = Color(red: 0.97, green: 0.37, blue: 0.35)
-    static let choices = ["Coral", "Blue", "Purple", "Green", "Orange"]
-    static func tint(_ name: String) -> Color {
-        switch name.lowercased() {
-        case "blue": .blue
-        case "cyan": .cyan
-        case "teal": .teal
-        case "purple", "violet", "lavender": .purple
-        case "green", "lime": .green
-        case "mint": .mint
-        case "orange", "amber": .orange
-        case "yellow": .yellow
-        case "gray", "grey": .gray
-        case "pink", "magenta": .pink
-        case "red", "coral": coral
-        default: .indigo
-        }
-    }
+    /// The theme background behind app content.
+    static let canvas = ThemeRuntime.color(.canvas)
+    static let sidebar = ThemeRuntime.color(.sidebar)
+    static let strip = ThemeRuntime.color(.strip)
+    static let panel = ThemeRuntime.color(.panel)
+    /// Floating surfaces: the composer, menus and hints.
+    static let raised = ThemeRuntime.color(.raised)
+    static let line = ThemeRuntime.color(.line)
+    static let hover = ThemeRuntime.color(.hover)
+    /// The muted fill behind the user's own messages.
+    static let bubble = ThemeRuntime.color(.bubble)
+    /// The theme foreground for primary and body text.
+    static let ink = ThemeRuntime.color(.ink)
+    static let secondaryInk = ThemeRuntime.color(.secondaryInk)
+    static let tertiaryInk = ThemeRuntime.color(.tertiaryInk)
+    static let accent = ThemeRuntime.color(.accent)
+    /// Black or white, whichever stays legible on `accent`.
+    static let onAccent = ThemeRuntime.color(.onAccent)
 }
 
 struct HoverButtonStyle: ButtonStyle {
