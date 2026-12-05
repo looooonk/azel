@@ -304,6 +304,32 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(nav.historyIndex, nav.history.count - 1)
     }
 
+    func testArchivedChatStaysOutOfHistoryAndStaleListUntilRestored() throws {
+        let store = DesktopStore()
+        let nav = DesktopNavigation()
+        store.catalog[.codex] = []
+        let chats = try ["first", "archived", "last"].map { id in
+            let chat = try XCTUnwrap(DesktopSession(["id": id], harness: .codex))
+            let state = ThreadViewState()
+            state.resumed = true
+            store.threadStates[chat.id] = state
+            nav.visit(chat, store: store)
+            return chat
+        }
+        let started = store.archiveRevision
+        let removed = chats[1]
+        store.receive(["method": "thread/archived", "params": ["threadId": removed.threadID]], from: .codex)
+        store.mergeListedSessions(chats, requestedAt: started)
+        nav.visit(removed, store: store)
+        XCTAssertEqual(store.selected?.id, chats[2].id)
+        nav.navigateHistory(-1, store: store)
+        XCTAssertEqual(store.selected?.id, chats[0].id)
+        XCTAssertNil(store.sessionIndex[removed.id])
+        store.mergeListedSessions(chats, requestedAt: store.archiveRevision)
+        nav.navigateHistory(1, store: store)
+        XCTAssertEqual(store.selected?.id, removed.id)
+    }
+
     private func snapshot(_ host: NSView, name: String) throws {
         guard let path = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] else { return }
         let directory = URL(fileURLWithPath: path)

@@ -4,6 +4,17 @@ import XCTest
 
 @MainActor
 final class ComposerRuntimeTests: XCTestCase {
+    func testArchiveEligibilityIncludesAutonomousGoalBetweenTurns() {
+        let store = DesktopStore()
+        let id = "codex/goal-thread"
+        let state = ThreadViewState()
+        store.threadStates[id] = state
+        state.goal = ComposerGoal(["objective": "Review the project", "status": "active"])
+        XCTAssertFalse(store.canArchive(id))
+        state.goal = ComposerGoal(["objective": "Review the project", "status": "paused"])
+        XCTAssertTrue(store.canArchive(id))
+    }
+
     func testApprovalsFollowTheirConversationAndItsNestedAgents() throws {
         let store = DesktopStore()
         let a = try XCTUnwrap(DesktopSession(["id": "a"], harness: .codex))

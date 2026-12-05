@@ -38,6 +38,15 @@ struct SidebarOptions: Codable, Equatable {
 
 @MainActor
 extension DesktopStore {
+    func markArchived(_ member: String) {
+        guard archivedAt[member] == nil else { return }
+        archiveRevision += 1
+        archivedAt[member] = archiveRevision
+        sessionIndex[member] = nil
+        if selected?.id == member { newChat() }
+        rebuildSessions()
+    }
+
     func canArchive(_ member: String) -> Bool {
         let state = threadStates[member]
         return !(selected?.id == member && (sending || startingTurn || goal?.status == "active"))
@@ -49,7 +58,7 @@ extension DesktopStore {
             var failures: [String] = []
             for member in members.sorted() {
                 let parts = member.split(separator: "/", maxSplits: 1)
-                guard parts.count == 2, let source = Harness(rawValue: String(parts[0])) else { continue }
+                guard archivedAt[member] == nil, parts.count == 2, let source = Harness(rawValue: String(parts[0])) else { continue }
                 if !canArchive(member) {
                     failures.append("\(sessionIndex[member]?.title ?? "Chat") is still running.")
                     continue
@@ -58,9 +67,7 @@ extension DesktopStore {
                     let peer = try await connect(source)
                     guard canArchive(member) else { throw DesktopError("The chat is still running.") }
                     _ = try await peer.request("thread/archive", ["threadId": String(parts[1])])
-                    sessionIndex[member] = nil
-                    if selected?.id == member { newChat() }
-                    rebuildSessions()
+                    markArchived(member)
                 } catch {
                     failures.append("Couldn’t archive \(sessionIndex[member]?.title ?? "chat"). \(error.localizedDescription)")
                 }

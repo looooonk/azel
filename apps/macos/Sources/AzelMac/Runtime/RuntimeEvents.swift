@@ -32,13 +32,23 @@ extension DesktopStore {
             return
         }
         if method == "thread/started", let raw = params["thread"] as? JSONObject, raw["ephemeral"] as? Bool != true,
-           raw["parentThreadId"] as? String == nil, let session = DesktopSession(raw, harness: source), sessionIndex[session.id] == nil {
+           raw["parentThreadId"] as? String == nil, let session = DesktopSession(raw, harness: source),
+           sessionIndex[session.id] == nil, archivedAt[session.id] == nil {
             sessionIndex[session.id] = session
             rebuildSessions()
             return
         }
         guard let threadID = params["threadId"] as? String else { return }
         let key = "\(source.rawValue)/\(threadID)"
+        if method == "thread/archived" {
+            markArchived(key)
+            return
+        }
+        if method == "thread/unarchived" {
+            archivedAt[key] = nil
+            if let peer = peers[source] { Task { try? await fetchSessions(peer, after: nil, version: refreshVersion) } }
+            return
+        }
         if source == .codex, method == "thread/goal/updated" || method == "thread/goal/cleared" {
             applyGoal(ComposerGoal(params["goal"] as? JSONObject), to: key)
             return

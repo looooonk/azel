@@ -53,6 +53,8 @@ final class DesktopStore: ObservableObject {
     var connecting: [Harness: Task<RuntimePeer, Error>] = [:]
     var catalog: [Harness: [ModelChoice]] = [:]
     var sessionIndex: [String: DesktopSession] = [:]
+    var archiveRevision = 0
+    var archivedAt: [String: Int] = [:]
     var nextPage: [Harness: String] = [:]
     var threadStates: [String: ThreadViewState] = [:]
     var approvals: [ApprovalPrompt] = []
@@ -158,6 +160,7 @@ final class DesktopStore: ObservableObject {
     }
 
     func fetchSessions(_ peer: RuntimePeer, after cursor: String?, version: Int) async throws {
+        let atStart = archiveRevision
         var params: JSONObject = ["limit": 80, "sortKey": "recency_at"]
         if let cursor { params["cursor"] = cursor }
         let reply = try await peer.request("thread/list", params)
@@ -168,10 +171,18 @@ final class DesktopStore: ObservableObject {
             }
         }
         nextPage[peer.harness] = reply["nextCursor"] as? String
-        for raw in reply["data"] as? [JSONObject] ?? [] {
-            if let session = DesktopSession(raw, harness: peer.harness) { sessionIndex[session.id] = session }
-        }
+        let listed = (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: peer.harness) }
+        mergeListedSessions(listed, requestedAt: atStart)
         rebuildSessions()
+    }
+
+    func mergeListedSessions(_ sessions: [DesktopSession], requestedAt revision: Int) {
+        for session in sessions {
+            if let archived = archivedAt[session.id], archived > revision { continue }
+            // A newer list can report a chat restored in another window.
+            archivedAt[session.id] = nil
+            sessionIndex[session.id] = session
+        }
     }
 
     func rebuildSessions() {

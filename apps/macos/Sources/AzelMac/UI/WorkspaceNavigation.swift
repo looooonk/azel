@@ -57,7 +57,7 @@ final class DesktopNavigation: ObservableObject {
     @Published var focusedProjectID: String?
 
     func visit(_ chat: DesktopSession, store: DesktopStore) {
-        guard !store.sending else { return }
+        guard !store.sending, store.archivedAt[chat.id] == nil else { return }
         if store.selected?.id != chat.id {
             remember(store)
             append(.chat(chat))
@@ -68,13 +68,25 @@ final class DesktopNavigation: ObservableObject {
     }
 
     func navigateHistory(_ delta: Int, store: DesktopStore) {
-        let index = historyIndex + delta
-        guard !store.sending, history.indices.contains(index) else { return }
+        guard !store.sending, let index = historyDestination(delta, store: store) else { return }
         remember(store)
         historyIndex = index
         settings = nil
         sheet = nil
         history[index].open(in: store)
+    }
+
+    func historyDestination(_ delta: Int, store: DesktopStore) -> Int? {
+        guard delta == -1 || delta == 1 else { return nil }
+        var index = historyIndex + delta
+        while history.indices.contains(index) {
+            if case .chat(let chat) = history[index], store.archivedAt[chat.id] != nil {
+                index += delta
+                continue
+            }
+            return index
+        }
+        return nil
     }
 
     func newChat(_ project: DesktopProject?, store: DesktopStore, prefs: DesktopPreferences) {
