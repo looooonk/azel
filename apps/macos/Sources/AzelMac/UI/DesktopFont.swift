@@ -34,7 +34,15 @@ enum DesktopFont {
     }
 
     static func editorFont(size: CGFloat) -> NSFont? {
-        family.flatMap { NSFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
+        family.flatMap { appKitFont(family: $0, size: size) } ?? .systemFont(ofSize: size)
+    }
+
+    /// The regular face of `family`. `NSFont(name:)` only matches face names, which differ from
+    /// the family name for many installed fonts.
+    static func appKitFont(family: String, size: CGFloat) -> NSFont? {
+        _ = bundled
+        return NSFont(name: family, size: size)
+            ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
     }
 
     static var caption: Font { relative(size: 10, to: .caption) }
@@ -48,7 +56,7 @@ enum DesktopFont {
     /// Font families the user can choose, including the ones bundled with Azel.
     static func installedFamilies() -> [String] {
         let system = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
-        let registered = bundled.filter { NSFont(name: $0, size: 12) != nil }
+        let registered = bundled.filter { appKitFont(family: $0, size: 12) != nil }
         return Set(system + registered).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
@@ -58,7 +66,9 @@ enum DesktopFont {
     }
 }
 
+/// The chat message font. The default follows the interface font; the others are explicit overrides.
 enum ConversationTypeface: String, CaseIterable {
+    case interface = "Interface"
     case openSans = "Open Sans"
     case satoshi = "Satoshi"
     case system = "macOS System"
@@ -66,11 +76,14 @@ enum ConversationTypeface: String, CaseIterable {
     case serif = "Serif"
     case monospaced = "Monospaced"
 
+    var title: String { self == .interface ? "Use interface font" : rawValue }
+
     func appKitFont(size: CGFloat) -> NSFont {
         let system = NSFont.systemFont(ofSize: size)
         switch self {
-        case .openSans: return NSFont(name: DesktopFont.openSansFamily, size: size) ?? system
-        case .satoshi: return NSFont(name: DesktopFont.satoshiFamily, size: size) ?? system
+        case .interface: return DesktopFont.family.flatMap { DesktopFont.appKitFont(family: $0, size: size) } ?? system
+        case .openSans: return DesktopFont.appKitFont(family: DesktopFont.openSansFamily, size: size) ?? system
+        case .satoshi: return DesktopFont.appKitFont(family: DesktopFont.satoshiFamily, size: size) ?? system
         case .system: return system
         case .monospaced: return .monospacedSystemFont(ofSize: size, weight: .regular)
         case .rounded, .serif:
@@ -81,6 +94,7 @@ enum ConversationTypeface: String, CaseIterable {
 
     func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         switch self {
+        case .interface: DesktopFont.font(size: size, weight: weight)
         case .openSans: .custom(DesktopFont.openSansFamily, fixedSize: size).weight(weight)
         case .satoshi: .custom(DesktopFont.satoshiFamily, fixedSize: size).weight(weight)
         case .system: .system(size: size, weight: weight)

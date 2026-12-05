@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import os
 import SwiftUI
 
@@ -7,7 +8,7 @@ import SwiftUI
 /// `PanelColor` and `DesktopFont` are static, so the views using them can't observe preferences.
 /// They read this snapshot instead: `DesktopPreferences` publishes each theme change here, and
 /// `ThemeHost` then has SwiftUI resolve every themed color again.
-final class ThemeRuntime: Sendable {
+final class ThemeRuntime: Observable, Sendable {
     struct Snapshot: Equatable, Sendable {
         var light: ThemePalette
         var dark: ThemePalette
@@ -17,17 +18,29 @@ final class ThemeRuntime: Sendable {
 
     static let shared = ThemeRuntime()
 
+    private let fonts = ObservationRegistrar()
     private let state = OSAllocatedUnfairLock(initialState: Snapshot(
         light: .standard(.light), dark: .standard(.dark), uiFont: DesktopFont.standardFamily))
 
     var snapshot: Snapshot { state.withLock { $0 } }
-    var uiFont: String? { state.withLock { $0.uiFont } }
+    var uiFont: String? {
+        fonts.access(self, keyPath: \.uiFont)
+        return state.withLock { $0.uiFont }
+    }
 
     func palette(_ variant: ThemeVariant) -> ThemePalette {
         state.withLock { variant == .dark ? $0.dark : $0.light }
     }
 
-    func apply(_ snapshot: Snapshot) { state.withLock { $0 = snapshot } }
+    func apply(_ snapshot: Snapshot) {
+        // Font choices are read inside individual control bodies. Updating only the outer
+        // workspace leaves controls with an explicit font drawing the previous family.
+        if state.withLock({ $0.uiFont != snapshot.uiFont }) {
+            fonts.withMutation(of: self, keyPath: \.uiFont) { state.withLock { $0 = snapshot } }
+        } else {
+            state.withLock { $0 = snapshot }
+        }
+    }
 
     /// A color that follows the active theme in whichever appearance draws it.
     static func color(_ role: ThemeRole) -> Color { Color(nsColor: nsColor(role)) }
@@ -45,6 +58,19 @@ extension View {
     func themeHost(_ prefs: DesktopPreferences) -> some View { modifier(ThemeHost(prefs: prefs)) }
 }
 
+private struct ThemeVariantKey: EnvironmentKey {
+    static let defaultValue: ThemeVariant? = nil
+}
+
+extension EnvironmentValues {
+    /// The color mode the window shows. Unlike `colorScheme`, it holds steady while `ThemeHost`
+    /// briefly inverts the scheme to redraw a theme change; `nil` outside a theme host.
+    var themeVariant: ThemeVariant? {
+        get { self[ThemeVariantKey.self] }
+        set { self[ThemeVariantKey.self] = newValue }
+    }
+}
+
 private struct ThemeHost: ViewModifier {
     @ObservedObject var prefs: DesktopPreferences
     @StateObject private var redraw = ThemeRedraw()
@@ -55,6 +81,7 @@ private struct ThemeHost: ViewModifier {
             .foregroundStyle(PanelColor.ink)
             .tint(PanelColor.accent)
             .environment(\.colorScheme, redraw.inverted ? (scheme == .dark ? .light : .dark) : scheme)
+            .environment(\.themeVariant, ThemeVariant(scheme))
             .background(WindowReader { redraw.attach($0) })
             // AppKit's app appearance reliably returns to the system setting, unlike a nil preferredColorScheme.
             .onChange(of: prefs.appearance, initial: true) { _, mode in

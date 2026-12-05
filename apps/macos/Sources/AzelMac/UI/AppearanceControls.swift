@@ -1,22 +1,24 @@
 import AppKit
 import SwiftUI
 
-/// The theme preset dropdown: ChatGPT, plus the other presets in a flyout.
+/// The theme preset dropdown: ChatGPT, plus the other presets in a submenu.
 ///
-/// The flyout is a second panel beside the menu, which `azelPopup` can't draw, so both panels
-/// are an overlay on the button. The Theme row raises itself above the rows below it.
+/// The app's popup host keeps the menu inside the window and closes it on Escape or an outside
+/// click. Settings controls sit at the trailing edge, so the submenu opens toward the leading
+/// side, and the menu itself stays under the pointer while it grows.
 struct ThemePresetMenu: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     let variant: ThemeVariant
     @State private var open = false
-    @State private var flyout = false
+    @State private var submenu = false
 
-    private static let panelWidth: CGFloat = 242
-    private static let rowHeight: CGFloat = 32
+    static let size = CGSize(width: 176, height: 28)
+    static let columnWidth: CGFloat = 242
+    static let rowHeight: CGFloat = 32
 
     var body: some View {
         let current = prefs.themePreset(variant)
-        Button { open.toggle(); flyout = false } label: {
+        Button { open.toggle() } label: {
             HStack(spacing: 7) {
                 ThemeBadge(colors: current.colors(variant) ?? ThemePreset.chatGPT.colors(variant))
                 Text(current.title).lineLimit(1)
@@ -24,47 +26,43 @@ struct ThemePresetMenu: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
             }
             .padding(.leading, 5).padding(.trailing, 11)
-            .frame(width: 176, height: 28)
+            .frame(width: Self.size.width, height: Self.size.height)
             .contentShape(Capsule())
             .overlay { Capsule().strokeBorder(PanelColor.line) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Theme")
         .accessibilityValue(current.title)
-        .overlay(alignment: .topTrailing) {
-            if open { menu(current).offset(y: 34) }
-        }
-        .onDisappear { open = false }
+        .azelPopup(isPresented: $open, trailing: true) { menu(current) }
+        .onChange(of: open) { _, open in if !open { submenu = false } }
     }
 
     private func menu(_ current: ThemePreset) -> some View {
-        VStack(spacing: 2) {
-            MenuChoiceRow(title: ThemePreset.chatGPT.title, selected: current == .chatGPT) {
-                ThemeBadge(colors: ThemePreset.chatGPT.colors(variant))
-            } action: { choose(.chatGPT) }
-            .onHover { if $0 { flyout = false } }
-            MenuChoiceRow(title: "Codex themes", selected: false, active: flyout, submenu: true) {
-                ThemeBadge(colors: nil)
-            } action: { flyout.toggle() }
-            .onHover { if $0 { flyout = true } }
+        HStack(alignment: .top, spacing: 0) {
+            if submenu {
+                presets(current)
+                Rectangle().fill(PanelColor.line).frame(width: 1)
+            }
+            VStack(spacing: 2) {
+                MenuChoiceRow(title: ThemePreset.chatGPT.title, selected: current == .chatGPT) {
+                    ThemeBadge(colors: ThemePreset.chatGPT.colors(variant))
+                } action: { choose(.chatGPT) }
+                .onHover { if $0 { submenu = false } }
+                MenuChoiceRow(title: "Codex themes", selected: false, active: submenu, submenu: true) {
+                    ThemeBadge(colors: nil)
+                } action: { submenu.toggle() }
+                .onHover { if $0 { submenu = true } }
+                .accessibilityValue(submenu ? "Expanded" : "Collapsed")
+            }
+            .padding(5)
+            .frame(width: Self.columnWidth)
         }
-        .padding(5)
-        .frame(width: Self.panelWidth)
-        .panelSurface()
-        .overlay(alignment: .topTrailing) {
-            if flyout { presets(current).offset(x: Self.panelWidth + 3, y: Self.rowHeight + 1) }
-        }
-        .background {
-            // Clicking anywhere else closes the menu, as with the app's other popups.
-            Color.black.opacity(0.001).frame(width: 6000, height: 6000)
-                .onTapGesture { open = false }
-                .accessibilityHidden(true)
-        }
-        .background { Button("Close menu") { open = false }.keyboardShortcut(.cancelAction).hidden() }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func presets(_ current: ThemePreset) -> some View {
         let presets = ThemePreset.codexThemes(variant)
+        let height = min(330, CGFloat(presets.count) * (Self.rowHeight + 2) + 8)
         return ScrollView {
             LazyVStack(spacing: 2) {
                 ForEach(presets) { preset in
@@ -74,8 +72,9 @@ struct ThemePresetMenu: View {
                 }
             }.padding(5)
         }
-        .frame(width: Self.panelWidth, height: min(330, CGFloat(presets.count) * (Self.rowHeight + 2) + 10))
-        .panelSurface()
+        // In a short window the list scrolls in less height rather than running offscreen.
+        .frame(width: Self.columnWidth)
+        .frame(minHeight: 0, idealHeight: height, maxHeight: height)
     }
 
     private func choose(_ preset: ThemePreset) {
@@ -109,7 +108,7 @@ private struct MenuChoiceRow<Leading: View>: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        PopupMenuButton(selected: selected, action: action) {
             HStack(spacing: 9) {
                 leading()
                 Text(title).lineLimit(1)
@@ -120,7 +119,7 @@ private struct MenuChoiceRow<Leading: View>: View {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
                 }
             }
-            .padding(.horizontal, 7).frame(height: 32)
+            .padding(.horizontal, 7).frame(height: ThemePresetMenu.rowHeight)
         }
         .buttonStyle(HoverButtonStyle(active: active))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -191,7 +190,8 @@ struct InterfaceFontMenu: View {
                         }
                     }.padding(5)
                 }
-                .frame(width: 240, height: 380)
+                .frame(width: 240)
+                .frame(minHeight: 0, idealHeight: 380, maxHeight: 380)
                 // Listing fonts touches every installed family, so wait until the menu opens.
                 .onAppear { if families.isEmpty { families = DesktopFont.installedFamilies() } }
             }
@@ -215,6 +215,8 @@ struct HexColorField: View {
     @State private var picking = false
     @FocusState private var focused: Bool
 
+    static let size = CGSize(width: 96, height: 28)
+
     var body: some View {
         HStack(spacing: 7) {
             Button { picking.toggle() } label: { Swatch(hex: hex) }
@@ -232,7 +234,7 @@ struct HexColorField: View {
                 .onChange(of: focused) { _, focused in if !focused { draft = Self.display(hex) } }
         }
         .padding(.horizontal, 9)
-        .frame(width: 96, height: 28)
+        .frame(width: Self.size.width, height: Self.size.height)
         .overlay { Capsule().strokeBorder(PanelColor.line) }
         .onAppear { draft = Self.display(hex) }
         .onChange(of: hex) { _, hex in
@@ -244,7 +246,9 @@ struct HexColorField: View {
         let digits = String(text.uppercased().filter(\.isHexDigit).prefix(6))
         let cleaned = "#" + digits
         if cleaned != text { draft = cleaned; return }
-        if digits.count == 6, let rgb = RGB(hex: cleaned), rgb.hex != hex { commit(rgb.hex) }
+        // Only typing commits; drafts replaced to follow `hex` are already current.
+        guard focused, digits.count == 6, let rgb = RGB(hex: cleaned), rgb.hex != hex else { return }
+        commit(rgb.hex)
     }
 
     static func display(_ hex: String) -> String { hex.uppercased() }
@@ -252,13 +256,14 @@ struct HexColorField: View {
 
 /// A saturation and brightness square over a hue bar. A drag commits when it ends, because
 /// every theme change redraws the whole window.
-private struct ColorPlane: View {
+struct ColorPlane: View {
     let commit: (String) -> Void
     @State private var hue: Double
     @State private var saturation: Double
     @State private var brightness: Double
 
-    private static let size = CGSize(width: 190, height: 128)
+    static let plane = CGSize(width: 190, height: 128)
+    static let inset: CGFloat = 12
 
     init(hex: String, commit: @escaping (String) -> Void) {
         self.commit = commit
@@ -276,29 +281,31 @@ private struct ColorPlane: View {
                 LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
                 LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom)
             }
-            .frame(width: Self.size.width, height: Self.size.height)
+            .frame(width: Self.plane.width, height: Self.plane.height)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .topLeading) {
-                Marker().offset(x: saturation * Self.size.width - 6, y: (1 - brightness) * Self.size.height - 6)
+                Marker().offset(x: saturation * Self.plane.width - 6, y: (1 - brightness) * Self.plane.height - 6)
             }
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag in
-                    saturation = Self.unit(drag.location.x, Self.size.width)
-                    brightness = 1 - Self.unit(drag.location.y, Self.size.height)
+                    saturation = Self.unit(drag.location.x, Self.plane.width)
+                    brightness = 1 - Self.unit(drag.location.y, Self.plane.height)
                 }
                 .onEnded { _ in send() })
             .accessibilityLabel("Saturation and brightness")
             LinearGradient(colors: stride(from: 0.0, through: 1, by: 1 / 6).map { Color(hue: $0, saturation: 1, brightness: 1) },
                            startPoint: .leading, endPoint: .trailing)
-                .frame(width: Self.size.width, height: 10)
+                .frame(width: Self.plane.width, height: 10)
                 .clipShape(Capsule())
-                .overlay(alignment: .leading) { Marker().offset(x: hue * Self.size.width - 6) }
+                .overlay(alignment: .leading) { Marker().offset(x: hue * Self.plane.width - 6) }
+                .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { hue = Self.unit($0.location.x, Self.size.width) }
+                    .onChanged { hue = Self.unit($0.location.x, Self.plane.width) }
                     .onEnded { _ in send() })
                 .accessibilityLabel("Hue")
         }
-        .padding(12)
+        .padding(Self.inset)
     }
 
     private func send() {
@@ -309,7 +316,9 @@ private struct ColorPlane: View {
 
     private struct Marker: View {
         var body: some View {
-            Circle().strokeBorder(.white, lineWidth: 2).frame(width: 12, height: 12).shadow(color: .black.opacity(0.4), radius: 1)
+            Circle().strokeBorder(.white, lineWidth: 2).frame(width: 12, height: 12)
+                .shadow(color: .black.opacity(0.4), radius: 1)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -426,7 +435,9 @@ struct ColorModeCard: View {
                     Spacer(minLength: 0)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(palette.raised.rgb.color)
-                        .overlay { RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color(nsColor: palette.line.nsColor)) }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color(nsColor: palette.line.nsColor))
+                        }
                         .frame(height: 9)
                 }
                 .padding(.horizontal, 7).padding(.vertical, 9)

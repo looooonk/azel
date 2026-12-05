@@ -60,9 +60,10 @@ struct ThemePalette: Equatable, Sendable {
         line = wash(shares.line)
         hover = wash(shares.hover)
         bubble = wash(shares.bubble)
-        ink = ThemeColor(rgb: foreground)
-        secondaryInk = ThemeColor(rgb: foreground, alpha: min(1, 0.55 + 0.14 * strength))
-        tertiaryInk = ThemeColor(rgb: foreground, alpha: min(1, 0.34 + 0.14 * strength))
+        let text = Self.bodyText(foreground, on: background, strength: strength)
+        ink = ThemeColor(rgb: text)
+        secondaryInk = ThemeColor(rgb: text, alpha: min(1, 0.55 + 0.14 * strength))
+        tertiaryInk = ThemeColor(rgb: text, alpha: min(1, 0.34 + 0.14 * strength))
         self.accent = ThemeColor(rgb: accent)
         onAccent = ThemeColor(rgb: Self.label(on: accent))
     }
@@ -71,6 +72,23 @@ struct ThemePalette: Equatable, Sendable {
     static func strength(_ contrast: Int) -> Double {
         let clamped = min(ChromeTheme.contrastRange.upperBound, max(ChromeTheme.contrastRange.lowerBound, contrast))
         return 0.5 + Double(clamped) / 100
+    }
+
+    /// The minimum contrast ratio body text keeps against the canvas, whatever colors are chosen.
+    static let minimumTextContrast = 3.0
+
+    /// Primary text: exactly the theme foreground at the default contrast, eased toward the
+    /// background below it and toward black or white above it. A foreground too close to the
+    /// background moves toward the farther of black and white until it reaches the minimum.
+    static func bodyText(_ foreground: RGB, on background: RGB, strength: Double) -> RGB {
+        let pole: RGB = background.contrastRatio(with: .white) >= background.contrastRatio(with: .black) ? .white : .black
+        let text = strength < 1
+            ? background.blended(toward: foreground, 0.85 + 0.15 * strength)
+            : foreground.blended(toward: pole, (strength - 1) * 0.5)
+        guard text.contrastRatio(with: background) < minimumTextContrast else { return text }
+        return stride(from: 0.1, through: 1, by: 0.1).lazy
+            .map { foreground.blended(toward: pole, $0) }
+            .first { $0.contrastRatio(with: background) >= minimumTextContrast } ?? pole
     }
 
     /// White labels on accent fills, as macOS draws them, unless white would fall below 2.5:1.

@@ -31,18 +31,22 @@ final class DesktopUITests: XCTestCase {
     func testConversationTypefaceDefaultsAndSavedChoices() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .openSans)
+        // Without an explicit choice, chat text follows the interface font.
+        XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .interface)
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("preferences.json")
-        for (saved, expected) in [("System", ConversationTypeface.openSans), ("Open Sans", .openSans),
-                                  ("Satoshi", .satoshi), ("Serif", .serif),
-                                  ("Rounded", .rounded), ("Monospaced", .monospaced)] {
+        for (saved, expected) in [("System", ConversationTypeface.interface), ("Interface", .interface),
+                                  ("Open Sans", .openSans), ("Satoshi", .satoshi), ("macOS System", .system),
+                                  ("Serif", .serif), ("Rounded", .rounded), ("Monospaced", .monospaced)] {
             try JSONEncoder().encode(["font": saved]).write(to: file)
             XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, expected)
         }
         DesktopPreferences(directory: directory).conversationTypeface = .system
         XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .system)
+        DesktopPreferences(directory: directory).conversationTypeface = .interface
+        XCTAssertNil(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))["font"],
+                     "The default is stored as absent so it keeps following the interface font.")
     }
 
     @MainActor
@@ -70,6 +74,29 @@ final class DesktopUITests: XCTestCase {
         XCTAssertTrue(editor.hasMarkedText())
         editor.keyDown(with: try key())
         XCTAssertEqual(submitted, 2)
+    }
+
+    @MainActor
+    func testOpenControlRedrawsWhenTheInterfaceFontChanges() async throws {
+        struct LabelFixture: View {
+            var body: some View { Text("iiiiiiiiiiiiii").font(DesktopFont.font(size: 20)).fixedSize() }
+        }
+        let original = ThemeRuntime.shared.snapshot
+        defer { ThemeRuntime.shared.apply(original) }
+        var snapshot = original
+        snapshot.uiFont = "Geist"
+        ThemeRuntime.shared.apply(snapshot)
+        let host = NSHostingView(rootView: LabelFixture())
+        let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 400, height: 80),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.orderOut(nil) }
+        let before = host.fittingSize.width
+        snapshot.uiFont = "Menlo"
+        ThemeRuntime.shared.apply(snapshot)
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(host.fittingSize.width, before + 25)
     }
 
     @MainActor

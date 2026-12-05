@@ -7,10 +7,12 @@ import SwiftUI
 struct AppearanceSettings: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.themeVariant) private var shownVariant
     @Environment(\.desktopMotion) private var motion
     @State private var advanced = false
 
-    private var variant: ThemeVariant { ThemeVariant(scheme) }
+    // Not `scheme` alone: it inverts for a moment while a theme change redraws the window.
+    private var variant: ThemeVariant { shownVariant ?? ThemeVariant(scheme) }
 
     var body: some View {
         let theme = prefs.chromeTheme(variant)
@@ -29,8 +31,6 @@ struct AppearanceSettings: View {
                 ThemePresetMenu(variant: variant).padding(.leading, 4)
             }
         }
-        // The preset menu and its flyout draw over the rows below.
-        .zIndex(1)
         AppearanceRow("Accent", "Set the color for highlights and selected controls") {
             HStack(spacing: 8) {
                 AccentMenu(variant: variant)
@@ -84,7 +84,8 @@ struct AppearanceSettings: View {
         AppearanceRow("Conversation font", "Set the font for chat messages") {
             ChoiceMenu(value: Binding(get: { prefs.conversationTypeface.rawValue }, set: { name in
                 if let face = ConversationTypeface(rawValue: name) { prefs.conversationTypeface = face }
-            }), choices: ConversationTypeface.allCases.map(\.rawValue))
+            }), choices: ConversationTypeface.allCases.map(\.rawValue),
+               title: { ConversationTypeface(rawValue: $0)?.title ?? $0 })
         }
         AppearanceRow("Text size", "Set the size of chat messages") {
             Stepper("\(Int(prefs.textSize)) pt", value: $prefs.textSize, in: 12...20, step: 1).fixedSize()

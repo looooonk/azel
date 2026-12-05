@@ -47,7 +47,6 @@ struct SettingsSidebar: View {
 
 struct SettingsDetail: View {
     @EnvironmentObject private var navigation: DesktopNavigation
-    @Environment(\.colorScheme) private var colorScheme
     let page: SettingsPage
     @EnvironmentObject private var prefs: DesktopPreferences
     @EnvironmentObject private var store: DesktopStore

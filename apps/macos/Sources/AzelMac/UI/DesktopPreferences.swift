@@ -128,10 +128,11 @@ final class DesktopPreferences: ObservableObject {
         get { values["sendKey"] ?? "Return" }
         set { write("sendKey", newValue) }
     }
+    /// Chat messages follow the interface font unless a typeface was chosen explicitly.
     var conversationTypeface: ConversationTypeface {
-        // Older builds also saved "System" when resetting appearance to its default.
-        get { values["font"].flatMap(ConversationTypeface.init(rawValue:)) ?? .openSans }
-        set { write("font", newValue.rawValue) }
+        // Older builds saved "System" when resetting appearance, which now means the default.
+        get { values["font"].flatMap(ConversationTypeface.init(rawValue:)) ?? .interface }
+        set { write("font", newValue == .interface ? nil : newValue.rawValue) }
     }
     var textSize: Double {
         get { min(20, max(12, Double(values["textSize"] ?? "") ?? 15)) }
@@ -178,7 +179,7 @@ final class DesktopPreferences: ObservableObject {
     /// Changes whenever the active palettes or interface font change.
     var themeSignature: String { ["theme.light", "theme.dark", "uiFont"].map { values[$0] ?? "" }.joined(separator: "\n") }
     var hasAppearanceChanges: Bool {
-        Self.themeKeys.contains { values[$0] != nil } || conversationTypeface != .openSans || textSize != 15 || reduceMotion
+        Self.themeKeys.contains { values[$0] != nil } || conversationTypeface != .interface || textSize != 15 || reduceMotion
     }
     /// Restores the theme, fonts, text size and motion. The color mode is a separate choice and stays.
     func resetAppearance() {

@@ -20,10 +20,10 @@ struct ThemePreset: Identifiable, Equatable, Sendable {
 
     /// The preset as a complete theme. A color mode it lacks falls back to the ChatGPT palette.
     func theme(_ variant: ThemeVariant) -> ChromeTheme {
-        let colors = colors(variant) ?? Self.chatGPT.colors(variant)!
-        return ChromeTheme(accent: colors.accent,
+        let palette = self.colors(variant) ?? Self.chatGPT.colors(variant)!
+        return ChromeTheme(accent: palette.accent,
                            accentChoice: self == .chatGPT ? AccentChoice.preset.rawValue : ChromeTheme.custom,
-                           background: colors.background, foreground: colors.foreground,
+                           background: palette.background, foreground: palette.foreground,
                            contrast: ChromeTheme.standardContrast)
     }
 
