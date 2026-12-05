@@ -56,24 +56,6 @@ struct DesktopProject: Identifiable, Equatable {
     }
 }
 
-struct ModelChoice: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let efforts: [String]
-    let defaultEffort: String
-    let isDefault: Bool
-
-    init?(_ data: JSONObject) {
-        guard let id = (data["model"] as? String) ?? (data["id"] as? String),
-              data["hidden"] as? Bool != true else { return nil }
-        self.id = id
-        name = data["displayName"] as? String ?? id
-        efforts = (data["supportedReasoningEfforts"] as? [JSONObject] ?? []).compactMap { $0["reasoningEffort"] as? String }
-        defaultEffort = data["defaultReasoningEffort"] as? String ?? (efforts.contains("medium") ? "medium" : efforts.first ?? "")
-        isDefault = data["isDefault"] as? Bool ?? false
-    }
-}
-
 enum MessageRole: String { case user, assistant, tool, reasoning, system }
 
 struct ChatMessage: Identifiable, Equatable {

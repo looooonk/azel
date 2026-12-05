@@ -12,6 +12,7 @@ final class DesktopStore: ObservableObject {
     @Published var harness: Harness = .codex
     @Published var model = ""
     @Published var effort = ""
+    @Published var fastMode = false
     @Published var draft = ""
     @Published var cwd = DesktopStore.defaultWorkspace.path
     @Published var permission = "Ask for approval"
@@ -29,7 +30,7 @@ final class DesktopStore: ObservableObject {
     }
 
     var permissions: [String] {
-        harness == .codex ? ["Ask for approval", "Read only"] : ["Ask for approval", "Plan mode", "Accept edits"]
+        harness == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] : ["Plan mode", "Ask for approval", "Accept edits", "Approve for me", "Full Access"]
     }
     var currentProject: DesktopProject? {
         let id = selected.map { $0.projectID } ?? draftProjectID
@@ -123,7 +124,7 @@ final class DesktopStore: ObservableObject {
         let result = try await peer.request("model/list", ["limit": 100])
         guard version == refreshVersion else { return }
         let choices = (result["data"] as? [JSONObject] ?? []).compactMap(ModelChoice.init)
-        catalog[peer.harness] = choices
+        catalog[peer.harness] = choices.filter { peer.harness != .claude || $0.id != "default" }.sorted(by: ModelChoice.pickerOrder)
         if harness == peer.harness { applyCatalog() }
     }
 
@@ -180,6 +181,8 @@ final class DesktopStore: ObservableObject {
         harness = source
         permission = "Ask for approval"
         model = ""
+        effort = ""
+        fastMode = false
         applyCatalog()
         loadCatalogIfNeeded(source)
     }
@@ -193,15 +196,18 @@ final class DesktopStore: ObservableObject {
     }
 
     func applyCatalog() {
-        models = catalog[harness] ?? []
+        guard let available = catalog[harness] else { models = []; return }
+        models = available
         let preferred = models.first { $0.id == model } ?? models.first { $0.isDefault } ?? models.first
         model = preferred?.id ?? ""
+        if preferred?.fastTier == nil { fastMode = false }
         if preferred?.efforts.contains(effort) != true { effort = preferred?.defaultEffort ?? "" }
     }
 
     func chooseModel(_ id: String) {
         guard let choice = models.first(where: { $0.id == id }) else { return }
         model = id
+        if choice.fastTier == nil { fastMode = false }
         if !choice.efforts.contains(effort) { effort = choice.defaultEffort }
     }
 

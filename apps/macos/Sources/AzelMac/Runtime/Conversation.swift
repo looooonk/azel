@@ -10,6 +10,7 @@ final class ThreadViewState {
     var draft = ""
     var model = ""
     var effort = ""
+    var fastMode = false
     var permission = "Ask for approval"
 
     func put(_ item: ChatMessage) {
@@ -45,6 +46,8 @@ extension DesktopStore {
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
         notice = nil
+        if harness == .claude { model = ""; effort = ""; applyCatalog() }
+        fastMode = false
         permission = "Ask for approval"
         updateDisplay()
     }
@@ -64,6 +67,7 @@ extension DesktopStore {
         draft = state.draft
         model = state.model
         effort = state.effort
+        fastMode = state.fastMode
         permission = state.permission
         applyCatalog()
         loadCatalogIfNeeded(session.harness)
@@ -80,8 +84,13 @@ extension DesktopStore {
                 let reply = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
                 guard selectionVersion == generation, let raw = reply["thread"] as? JSONObject else { return }
                 state.applyHistory(raw)
-                if let saved = raw["model"] as? String, models.contains(where: { $0.id == saved }) { chooseModel(saved) }
-                if let saved = raw["reasoningEffort"] as? String { effort = saved }
+                if state.model.isEmpty {
+                    if let saved = (reply["model"] ?? raw["model"]) as? String { model = saved }
+                    if let saved = (reply["effort"] ?? raw["reasoningEffort"]) as? String { effort = saved }
+                    if let fast = reply["fastMode"] as? Bool { fastMode = fast }
+                    if let tier = reply["serviceTier"] as? String { fastMode = ["priority", "fast"].contains(tier) }
+                    applyCatalog()
+                }
                 updateDisplay()
             } catch {
                 if selectionVersion == generation { notice = error.localizedDescription }
@@ -94,6 +103,7 @@ extension DesktopStore {
         state.draft = draft
         state.model = model
         state.effort = effort
+        state.fastMode = fastMode
         state.permission = permission
         if let thread = selected { releaseIfIdle(thread) }
         // Unopened histories can be re-read from their authoritative store.
@@ -133,7 +143,8 @@ extension DesktopStore {
         let source = harness
         let chosenModel = model
         let chosenEffort = effort
-        let mode = permission
+        let speed = fastMode ? models.first(where: { $0.id == chosenModel })?.fastTier : nil
+        let choices = ComposerChoices(harness: source, permission: permission, model: chosenModel, effort: chosenEffort, fastTier: speed)
         let directory = cwd
         let project = currentProject
         let existing = selected
@@ -143,15 +154,7 @@ extension DesktopStore {
                 let peer = try await connect(source)
                 let state: ThreadViewState
                 let thread: DesktopSession
-                var start: JSONObject = [:]
-                if !chosenModel.isEmpty { start["model"] = chosenModel }
-                if source == .claude {
-                    start["permissionMode"] = claudeMode(mode)
-                    if !chosenEffort.isEmpty { start["effort"] = chosenEffort }
-                } else {
-                    start["approvalPolicy"] = "on-request"
-                    start["sandbox"] = mode == "Read only" ? "read-only" : "workspace-write"
-                }
+                var start = choices.threadParameters
                 if let existing {
                     thread = existing
                     state = threadStates[thread.id] ?? ThreadViewState()
@@ -190,23 +193,9 @@ extension DesktopStore {
                     rebuildSessions()
                 }
 
-                var turn: JSONObject = [
-                    "threadId": thread.threadID,
-                    "input": [["type": "text", "text": text, "text_elements": []] as JSONObject],
-                ]
-                if !chosenModel.isEmpty { turn["model"] = chosenModel }
-                if !chosenEffort.isEmpty { turn["effort"] = chosenEffort }
-                if source == .claude {
-                    turn["permissionMode"] = claudeMode(mode)
-                } else {
-                    turn["approvalPolicy"] = "on-request"
-                    if mode == "Read only" {
-                        turn["sandboxPolicy"] = ["type": "readOnly", "networkAccess": false] as JSONObject
-                    } else {
-                        turn["sandboxPolicy"] = ["type": "workspaceWrite", "writableRoots": project?.roots ?? [], "networkAccess": false,
-                                                 "excludeTmpdirEnvVar": false, "excludeSlashTmp": false] as JSONObject
-                    }
-                }
+                var turn = choices.turnParameters(roots: project?.roots ?? [])
+                turn["threadId"] = thread.threadID
+                turn["input"] = [["type": "text", "text": text, "text_elements": []] as JSONObject]
                 let reply = try await peer.request("turn/start", turn)
                 if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
@@ -235,11 +224,4 @@ extension DesktopStore {
         }
     }
 
-    private func claudeMode(_ name: String) -> String {
-        switch name {
-        case "Plan mode": return "plan"
-        case "Accept edits": return "acceptEdits"
-        default: return "default"
-        }
-    }
 }
