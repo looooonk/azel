@@ -198,7 +198,8 @@ fn a_plan_proposal_is_a_plan_item() {
 #[test]
 fn web_search_keeps_source_links_when_the_search_completes() {
     let search = call("WebSearch", json!({"query": "rust book"}));
-    let hits = json!({"results": [{"title": "The Book", "url": "https://doc.rust-lang.org/book/"}]});
+    let hits =
+        json!({"results": [{"title": "The Book", "url": "https://doc.rust-lang.org/book/"}]});
     let text = json!("Search completed");
     let ThreadItemPayload::WebSearch(item) =
         tool_item(&search, &cwd(), outcome(&text, false, Some(&hits)))

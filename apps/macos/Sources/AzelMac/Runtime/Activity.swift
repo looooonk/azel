@@ -13,12 +13,11 @@ struct DesktopAgent: Identifiable, Equatable {
 
 struct ConversationActivity {
     var agents: [String: DesktopAgent] = [:]
-    var sources = Set<String>()
+    var sources = ConversationSources()
 
     mutating func record(_ item: JSONObject) {
         let type = item["type"] as? String
-        if type == "mcpToolCall", let server = item["server"] as? String { sources.insert(server) }
-        if type == "webSearch" { sources.insert("Web search") }
+        sources.record(item)
         if type == "subAgentActivity", let id = item["agentThreadId"] as? String {
             var agent = agents[id] ?? DesktopAgent(id: id)
             agent.name = (item["agentPath"] as? String)?.split(separator: "/").last.map(String.init) ?? agent.name

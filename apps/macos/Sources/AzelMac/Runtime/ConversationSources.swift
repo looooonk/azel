@@ -1,0 +1,149 @@
+import Foundation
+
+struct SourceLink: Identifiable, Equatable {
+    var id: URL { url }
+    let url: URL
+    var title: String
+
+    var shortAddress: String {
+        if url.isFileURL { return (url.path as NSString).abbreviatingWithTildeInPath }
+        let host = url.host(percentEncoded: false) ?? ""
+        let path = url.path(percentEncoded: false)
+        return host + (path == "/" ? "" : path)
+    }
+}
+
+struct SourceAction: Identifiable {
+    let id: String
+    let label: String
+    let detail: String
+}
+
+struct SourceProvider: Identifiable {
+    var id: String { name }
+    let name: String
+    var links: [URL: SourceLink] = [:]
+    var actions: [String: SourceAction] = [:]
+
+    var sortedLinks: [SourceLink] {
+        links.values.sorted { ($0.shortAddress, $0.url.absoluteString) < ($1.shortAddress, $1.url.absoluteString) }
+    }
+
+    mutating func add(_ url: URL, title: String = "") {
+        guard url.isFileURL || (["http", "https"].contains(url.scheme?.lowercased()) && url.host != nil) else { return }
+        if links[url] == nil || links[url]?.title.isEmpty == true { links[url] = SourceLink(url: url, title: title) }
+    }
+
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    mutating func scanText(_ text: String, title: String = "") {
+        guard text.localizedCaseInsensitiveContains("http") else { return }
+        let range = NSRange(text.startIndex..., in: text)
+        for match in Self.detector?.matches(in: text, range: range) ?? [] {
+            if let url = match.url, !url.isFileURL { add(url, title: title) }
+        }
+    }
+
+    /// Results may be nested in search batches, MCP structured content, or text blocks.
+    mutating func collect(_ value: Any?, title: String = "") {
+        switch value {
+        case let array as [Any]:
+            for element in array { collect(element, title: title) }
+        case let object as JSONObject:
+            let label = object["title"] as? String ?? object["name"] as? String ?? title
+            for (key, value) in object {
+                if let raw = value as? String {
+                    switch key.lowercased() {
+                    case "url", "uri", "href", "link", "webviewlink", "permalink", "web_url", "html_url", "resourceuri":
+                        if let url = URL(string: raw), !url.isFileURL { add(url, title: label) }
+                    case "text", "content", "output", "snippet", "result", "source": scanText(raw, title: label)
+                    default: break
+                    }
+                } else { collect(value, title: label) }
+            }
+        case let text as String: scanText(text, title: title)
+        default: break
+        }
+    }
+}
+
+struct ConversationSources {
+    private(set) var providers: [String: SourceProvider] = [:]
+    var sortedProviders: [SourceProvider] { providers.values.sorted { $0.name < $1.name } }
+
+    /// Tool results may include very large binary attachments. Only retain their readable fields.
+    private static func actionDetail(_ value: Any?, fallback: String) -> String {
+        var remaining = 8_000
+        var lines: [String] = []
+        func collect(_ value: Any, key: String? = nil, depth: Int = 0) {
+            guard remaining > 0, depth < 8 else { return }
+            switch value {
+            case let fields as JSONObject:
+                for name in fields.keys.sorted() where remaining > 0 {
+                    guard !["data", "base64", "image_url", "imageUrl"].contains(name), let item = fields[name] else { continue }
+                    collect(item, key: name, depth: depth + 1)
+                }
+            case let items as [Any]:
+                for item in items.prefix(64) where remaining > 0 { collect(item, key: key, depth: depth + 1) }
+            default:
+                let string = (value as? String) ?? (value as? NSNumber)?.stringValue
+                guard let string, !string.isEmpty, !string.hasPrefix("data:") else { return }
+                let line = (key.map { $0 + ": " } ?? "") + string.prefix(remaining)
+                lines.append(String(line.prefix(remaining)))
+                remaining -= min(remaining, line.count + 1)
+            }
+        }
+        if let value { collect(value) }
+        return lines.isEmpty ? fallback : lines.joined(separator: "\n")
+    }
+
+    mutating func record(_ item: JSONObject) {
+        let name: String
+        switch item["type"] as? String {
+        case "webSearch": name = "Web search"
+        case "mcpToolCall":
+            guard let server = item["server"] as? String else { return }
+            name = ["codex_apps", "chatgpt_apps"].contains(server) ? "ChatGPT App Tools" : server
+        case "dynamicToolCall":
+            guard let tool = item["tool"] as? String, ["webfetch", "websearch", "web.run"].contains(tool.lowercased()) else { return }
+            name = "Web search"
+        case "commandExecution": name = "Workspace"
+        case "agentMessage": name = "Cited links"
+        default: return
+        }
+
+        // Mutate the stored dictionary in place to avoid copying a long history's links per item.
+        defer {
+            if providers[name]?.links.isEmpty == true && providers[name]?.actions.isEmpty == true { providers[name] = nil }
+        }
+        switch item["type"] as? String {
+        case "commandExecution":
+            for action in item["commandActions"] as? [JSONObject] ?? [] {
+                guard action["type"] as? String == "read", let path = action["path"] as? String, !path.isEmpty else { continue }
+                let url: URL
+                if path.hasPrefix("/") { url = URL(fileURLWithPath: path) }
+                else if let cwd = item["cwd"] as? String, cwd.hasPrefix("/") {
+                    url = URL(fileURLWithPath: cwd).appendingPathComponent(path).standardizedFileURL
+                } else { continue }
+                providers[name, default: SourceProvider(name: name)].add(url, title: url.lastPathComponent)
+            }
+        case "agentMessage":
+            if let text = item["text"] as? String {
+                providers[name, default: SourceProvider(name: name)].scanText(text)
+            }
+        default:
+            if let tool = item["tool"] as? String {
+                let context = item["appContext"] as? JSONObject
+                let action = context?["actionName"] as? String ?? tool
+                let label = [context?["appName"] as? String, action].compactMap { $0 }.joined(separator: " · ")
+                let id = item["id"] as? String ?? label
+                let result = item["result"] ?? item["contentItems"] ?? item["arguments"]
+                let detail = Self.actionDetail(result, fallback: tool)
+                providers[name, default: SourceProvider(name: name)].actions[id] = SourceAction(id: id, label: label, detail: detail)
+            }
+            for field in ["action", "results", "result", "arguments", "contentItems", "appContext"] {
+                if let value = item[field] { providers[name, default: SourceProvider(name: name)].collect(value) }
+            }
+        }
+    }
+}

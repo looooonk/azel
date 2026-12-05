@@ -66,6 +66,7 @@ final class DesktopRuntimeTests: XCTestCase {
     @MainActor func testResolvedApprovalCannotSubmitTheNextCommand() {
         let store = DesktopStore()
         let source = Harness.codex
+        store.selected = DesktopSession(["id": "one"], harness: source)
         store.peers[source] = RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
         for id in ["first", "second"] {
             store.handleRequest(id: id, method: "item/commandExecution/requestApproval",
@@ -96,13 +97,23 @@ final class DesktopRuntimeTests: XCTestCase {
             ["type": "subAgentActivity", "id": "1", "agentThreadId": "child", "agentPath": "/root/design", "kind": "started"],
             ["type": "collabAgentToolCall", "id": "2", "receiverThreadIds": ["child"], "model": "local-model",
              "agentsStates": ["child": ["status": "completed", "message": "Reviewed."]]],
-            ["type": "webSearch", "id": "3"],
-            ["type": "mcpToolCall", "id": "4", "server": "Docs"],
+            ["type": "webSearch", "id": "3", "action": ["type": "openPage", "url": "https://swift.org/"],
+             "results": [["title": "Swift", "url": "https://swift.org/"]]],
+            ["type": "mcpToolCall", "id": "4", "server": "codex_apps", "tool": "read",
+             "result": ["structuredContent": ["webViewLink": "https://docs.example.com/file?tab=2"]]],
+            ["type": "agentMessage", "id": "5", "text": "See [the guide](https://example.org/guide)."],
+            ["type": "commandExecution", "id": "6", "cwd": "/work",
+             "commandActions": [["type": "read", "path": "notes.txt"]]],
         ]
         state.applyHistory(["turns": [["status": "completed", "items": items] as JSONObject]])
         XCTAssertEqual(state.activity.agents["child"]?.displayName, "design")
         XCTAssertEqual(state.activity.agents["child"]?.active, false)
         XCTAssertEqual(state.activity.agents["child"]?.summary, "Reviewed.")
-        XCTAssertEqual(state.activity.sources, ["Web search", "Docs"])
+        let providers = state.activity.sources.providers
+        XCTAssertEqual(providers["Web search"]?.sortedLinks.map(\.title), ["Swift"])
+        XCTAssertEqual(providers["ChatGPT App Tools"]?.sortedLinks.map(\.shortAddress), ["docs.example.com/file"])
+        XCTAssertEqual(providers["ChatGPT App Tools"]?.sortedLinks.first?.url.query, "tab=2")
+        XCTAssertEqual(providers["Cited links"]?.sortedLinks.first?.url.absoluteString, "https://example.org/guide")
+        XCTAssertEqual(providers["Workspace"]?.sortedLinks.first?.url.path, "/work/notes.txt")
     }
 }
