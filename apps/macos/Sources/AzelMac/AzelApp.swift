@@ -20,9 +20,12 @@ struct AzelApp: App {
         .defaultSize(width: 1180, height: 775)
         .windowStyle(.hiddenTitleBar)
         .commands {
-            CommandGroup(replacing: .newItem) { command(.newChat) }
+            CommandGroup(replacing: .newItem) { command(.newChat); command(.openFolder) }
             CommandGroup(replacing: .appSettings) { command(.settings) }
             CommandMenu("Chat") {
+                Button("New detail tab") { navigation.inspector.showNewTabMenu() }
+                    .keyboardShortcut("t", modifiers: .command)
+                    .disabled(navigation.settings != nil || navigation.sheet != nil || navigation.filePicker != nil)
                 command(.search)
                 command(.composer)
                 command(.sidebar)

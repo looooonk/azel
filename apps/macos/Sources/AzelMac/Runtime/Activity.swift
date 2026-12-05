@@ -15,14 +15,14 @@ struct ConversationActivity {
     var agents: [String: DesktopAgent] = [:]
     var sources = ConversationSources()
 
-    mutating func record(_ item: JSONObject) {
+    mutating func record(_ item: JSONObject, cwd: String? = nil) {
         let type = item["type"] as? String
-        sources.record(item)
+        sources.record(item, cwd: cwd)
         if type == "subAgentActivity", let id = item["agentThreadId"] as? String {
             var agent = agents[id] ?? DesktopAgent(id: id)
             agent.name = (item["agentPath"] as? String)?.split(separator: "/").last.map(String.init) ?? agent.name
-            if let kind = item["kind"] as? String {
-                if kind == "completed" || kind == "interrupted" { agent.status = kind }
+            if let kind = item["kind"] as? String, ["started", "interacted", "completed", "interrupted"].contains(kind) {
+                agent.status = kind
             }
             agent.model = item["model"] as? String ?? agent.model
             agent.effort = item["reasoningEffort"] as? String ?? agent.effort

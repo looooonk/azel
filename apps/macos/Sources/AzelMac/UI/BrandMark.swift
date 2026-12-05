@@ -3,7 +3,6 @@ import SwiftUI
 
 /// Single-color artwork inherits the foreground color in each appearance.
 enum BrandMark {
-    static let orbit = NSImage(data: Data(PackageResources.Orbit_png))!
     static let openAI = NSImage(data: Data(PackageResources.OpenAI_png))!
     // The Claude starburst uses the desktop app’s monochrome tray artwork.
     static let claude = NSImage(data: Data(PackageResources.Claude_png))!
@@ -11,7 +10,7 @@ enum BrandMark {
     static let filledBolt = NSImage(data: Data(PackageResources.BoltFilled_png))!
 
     static func image(_ mark: NSImage, size: CGFloat) -> some View {
-        Image(nsImage: mark).renderingMode(.template).resizable().scaledToFit()
+        Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).scaledToFit()
             .frame(width: size, height: size).accessibilityHidden(true)
     }
 

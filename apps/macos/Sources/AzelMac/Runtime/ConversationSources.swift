@@ -5,6 +5,10 @@ struct SourceLink: Identifiable, Equatable {
     let url: URL
     var title: String
 
+    var hasDistinctTitle: Bool {
+        !title.isEmpty && title != shortAddress && title != url.absoluteString && title != url.path
+    }
+
     var shortAddress: String {
         if url.isFileURL { return (url.path as NSString).abbreviatingWithTildeInPath }
         let host = url.host(percentEncoded: false) ?? ""
@@ -30,7 +34,7 @@ struct SourceProvider: Identifiable {
     }
 
     mutating func add(_ url: URL, title: String = "") {
-        guard url.isFileURL || (["http", "https"].contains(url.scheme?.lowercased()) && url.host != nil) else { return }
+        guard (url.isFileURL && (url.host == nil || url.host == "" || url.host == "localhost")) || (["http", "https"].contains(url.scheme?.lowercased()) && url.host != nil) else { return }
         if links[url] == nil || links[url]?.title.isEmpty == true { links[url] = SourceLink(url: url, title: title) }
     }
 
@@ -41,6 +45,22 @@ struct SourceProvider: Identifiable {
         let range = NSRange(text.startIndex..., in: text)
         for match in Self.detector?.matches(in: text, range: range) ?? [] {
             if let url = match.url, !url.isFileURL { add(url, title: title) }
+        }
+    }
+
+    mutating func scanMarkdown(_ text: String, cwd: String?) {
+        guard text.contains("]") || text.localizedCaseInsensitiveContains("http") else { return }
+        let base = cwd.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
+        guard let document = try? AttributedString(markdown: text, baseURL: base) else { return }
+        for run in document.runs {
+            let code = run.inlinePresentationIntent?.contains(.code) == true || run.presentationIntent?.components.contains {
+                if case .codeBlock = $0.kind { return true }
+                return false
+            } == true
+            guard !code else { continue }
+            let label = String(document[run.range].characters)
+            if let url = run.link { add(url.absoluteURL, title: label) }
+            else { scanText(label) }
         }
     }
 
@@ -55,7 +75,7 @@ struct SourceProvider: Identifiable {
                 if let raw = value as? String {
                     switch key.lowercased() {
                     case "url", "uri", "href", "link", "webviewlink", "permalink", "web_url", "html_url", "resourceuri":
-                        if let url = URL(string: raw), !url.isFileURL { add(url, title: label) }
+                        if let url = URL(string: raw) { add(url, title: label) }
                     case "text", "content", "output", "snippet", "result", "source": scanText(raw, title: label)
                     default: break
                     }
@@ -97,7 +117,7 @@ struct ConversationSources {
         return lines.isEmpty ? fallback : lines.joined(separator: "\n")
     }
 
-    mutating func record(_ item: JSONObject) {
+    mutating func record(_ item: JSONObject, cwd: String? = nil) {
         let name: String
         switch item["type"] as? String {
         case "webSearch": name = "Web search"
@@ -122,27 +142,33 @@ struct ConversationSources {
                 guard action["type"] as? String == "read", let path = action["path"] as? String, !path.isEmpty else { continue }
                 let url: URL
                 if path.hasPrefix("/") { url = URL(fileURLWithPath: path) }
-                else if let cwd = item["cwd"] as? String, cwd.hasPrefix("/") {
+                else if let cwd = (item["cwd"] as? String) ?? cwd, cwd.hasPrefix("/") {
                     url = URL(fileURLWithPath: cwd).appendingPathComponent(path).standardizedFileURL
                 } else { continue }
                 providers[name, default: SourceProvider(name: name)].add(url, title: url.lastPathComponent)
             }
         case "agentMessage":
             if let text = item["text"] as? String {
-                providers[name, default: SourceProvider(name: name)].scanText(text)
+                providers[name, default: SourceProvider(name: name)].scanMarkdown(text, cwd: cwd)
             }
         default:
+            var call = SourceProvider(name: name)
+            for field in ["action", "results", "result", "arguments", "contentItems", "appContext"] {
+                if let value = item[field] { call.collect(value) }
+            }
+            for link in call.links.values { providers[name, default: SourceProvider(name: name)].add(link.url, title: link.title) }
             if let tool = item["tool"] as? String {
                 let context = item["appContext"] as? JSONObject
                 let action = context?["actionName"] as? String ?? tool
                 let label = [context?["appName"] as? String, action].compactMap { $0 }.joined(separator: " · ")
                 let id = item["id"] as? String ?? label
-                let result = item["result"] ?? item["contentItems"] ?? item["arguments"]
-                let detail = Self.actionDetail(result, fallback: tool)
-                providers[name, default: SourceProvider(name: name)].actions[id] = SourceAction(id: id, label: label, detail: detail)
-            }
-            for field in ["action", "results", "result", "arguments", "contentItems", "appContext"] {
-                if let value = item[field] { providers[name, default: SourceProvider(name: name)].collect(value) }
+                if call.links.isEmpty {
+                    let result = item["result"] ?? item["contentItems"] ?? item["arguments"]
+                    let detail = Self.actionDetail(result, fallback: tool)
+                    providers[name, default: SourceProvider(name: name)].actions[id] = SourceAction(id: id, label: label, detail: detail)
+                } else {
+                    providers[name]?.actions[id] = nil
+                }
             }
         }
     }

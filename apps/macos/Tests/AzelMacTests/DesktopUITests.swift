@@ -190,7 +190,9 @@ final class DesktopUITests: XCTestCase {
         XCTAssertEqual(changes.removed, 1)
 
         for tab in [InspectorTab.agents, .changes] {
-            let content = ConversationInspector(tab: .constant(tab)).environmentObject(store).environment(\.colorScheme, .dark)
+            let navigation = InspectorNavigation()
+            navigation.open(tab)
+            let content = ConversationInspector(navigation: navigation).environmentObject(store).environment(\.colorScheme, .dark)
             let host = NSHostingView(rootView: content)
             let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: 640, height: 420),
                                   styleMask: [.borderless], backing: .buffered, defer: false)

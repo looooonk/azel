@@ -1,0 +1,129 @@
+import AppKit
+import SwiftUI
+
+struct ChatWorkspace: View {
+    @EnvironmentObject private var prefs: DesktopPreferences
+    @EnvironmentObject private var store: DesktopStore
+    @EnvironmentObject private var navigation: DesktopNavigation
+
+    @Environment(\.desktopMotion) private var motion
+    @ObservedObject var inspector: InspectorNavigation
+    @State private var fraction: CGFloat = 0.5
+    @State private var startFraction: CGFloat?
+
+    var body: some View {
+        GeometryReader { bounds in
+            let width = bounds.size.width
+            let docked = inspector.pages.visible
+            let focused = docked && (inspector.pages.maximized || width < 720)
+            let rightWidth = focused ? width : min(max(324, width * fraction), max(324, width - 365))
+            HStack(spacing: 0) {
+                if !focused {
+                    conversation(width: docked ? width - rightWidth - 1 : width)
+                        .frame(maxWidth: .infinity)
+                }
+                if docked {
+                    if !focused { resizeHandle(width: width, right: rightWidth) }
+                    ConversationInspector(navigation: inspector)
+                        .id(store.selected?.id)
+                        .frame(width: rightWidth)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(motion, value: docked)
+            .animation(motion, value: inspector.pages.maximized)
+        }
+        .environment(\.openTranscriptFile, { inspector.open(.file($0)) })
+        .environment(\.openTranscriptAgent, { inspector.open(.agents, agent: $0) })
+        .onChange(of: store.activity.agents.isEmpty && !store.loading, initial: true) { _, empty in
+            if empty { inspector.pages.close(.agents) }
+        }
+    }
+
+    private func resizeHandle(width: CGFloat, right: CGFloat) -> some View {
+        Rectangle().fill(PanelColor.line).frame(width: 1).overlay {
+            Color.clear.frame(width: 8).contentShape(Rectangle())
+                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .gesture(DragGesture(coordinateSpace: .global)
+                    .onChanged { value in
+                        guard width > 0 else { return }
+                        let start = startFraction ?? right / width
+                        startFraction = start
+                        fraction = min(1 - 365 / width, max(324 / width, start - value.translation.width / width))
+                    }.onEnded { _ in startFraction = nil })
+                .onTapGesture(count: 2) { fraction = 0.5 }
+        }.zIndex(1)
+    }
+
+    private func conversation(width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                if !navigation.sidebar { Spacer().frame(width: 24) }
+                if let selected = store.selected {
+                    if let project = store.currentProject {
+                        ProjectGlyph(project: project).azelHelp(project.name).accessibilityLabel(project.name)
+                    }
+                    Text(selected.title).lineLimit(1).font(DesktopFont.font(size: 13, weight: .medium))
+                        .azelHelp(selected.title)
+                }
+                Spacer()
+                if store.loading { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
+                if store.selected != nil {
+                    ConversationActions()
+                }
+                Button { inspector.summaryVisible.toggle() } label: {
+                    InspectorMark.details.frame(width: 28, height: 28)
+                }.buttonStyle(HoverButtonStyle(active: inspector.summaryVisible, radius: 14))
+                    .accessibilityLabel("Conversation details").azelHelp("Conversation details")
+                if !inspector.pages.visible {
+                    SymbolButton(title: "Show details pane", symbol: "sidebar.right", side: 28) { inspector.pages.toggleVisibility() }
+                }
+            }.padding(.horizontal, 10).frame(height: 40)
+            VStack(spacing: 0) {
+                if let notice = store.notice {
+                    HStack {
+                        Image(systemName: "exclamationmark.circle")
+                        Text(notice).font(DesktopFont.callout).textSelection(.enabled)
+                        Spacer()
+                        SymbolButton(title: "Dismiss message", symbol: "xmark", side: 24) { store.notice = nil }
+                    }
+                    .padding(8).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 20).frame(maxWidth: 790)
+                }
+
+                if store.messages.isEmpty && !store.busy && !store.loading {
+                    VStack(spacing: 18) {
+                        OrbitLogo().foregroundStyle(.primary)
+                        Text(store.currentProject.map { "What should we build in \($0.name)?" } ?? "What should we build?")
+                            .font(DesktopFont.font(size: 25, weight: .regular))
+                            .multilineTextAlignment(.center).padding(.horizontal, 16)
+                            .id(store.currentProject?.id).transition(.opacity)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    TranscriptView()
+                        .id(store.selected?.id)
+                        .transition(.opacity)
+                }
+                if let prompt = store.approval {
+                    ApprovalCard(prompt: prompt).id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
+                }
+                ComposerView()
+                    .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
+                    .frame(maxWidth: 776)
+            }
+            .padding(.trailing, inspector.summaryVisible && width >= 980 && width < 1360 ? 300 : 0)
+            .overlay(alignment: .topTrailing) {
+                if inspector.summaryVisible {
+                    InspectorSummary(navigation: inspector)
+                        .panelSurface().padding(.trailing, 7).padding(.top, 6)
+                        .transition(.scale(scale: 0.98, anchor: .topTrailing).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(motion, value: inspector.summaryVisible)
+        .animation(motion, value: store.currentProject?.id)
+        .animation(motion, value: store.selected?.id)
+        .animation(motion, value: store.approval?.id)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(PanelColor.canvas)
+    }
+}

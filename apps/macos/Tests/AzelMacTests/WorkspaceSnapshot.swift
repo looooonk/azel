@@ -52,9 +52,10 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
         }
     }
 
-    // The composer is the longest raised fill. Immediately above it sits the context strip.
+    // An existing chat uses the compact composer, with no new-chat context strip.
     let composer = runs.max { $0.span.count < $1.span.count }
-    let strip = runs.last { $0.span.upperBound <= (composer?.span.lowerBound ?? 0) }
+    let contextAbove = runs.last { $0.span.upperBound <= (composer?.span.lowerBound ?? 0) }
+    XCTAssertNil(contextAbove, "An existing chat should not show the new-chat context strip.", file: file, line: line)
     func bounds(_ run: SurfaceRun?) -> [Int] {
         guard let run else { return [-1, -1, -1, -1] }
         let y = run.span.lowerBound + run.span.count / 2
@@ -62,7 +63,7 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
         return [pixels.first ?? -1, run.span.lowerBound, pixels.last.map { $0 + 1 } ?? -1, run.span.upperBound]
     }
 
-    let palette = [canvas, sidebar, strip?.tone ?? -1, composer?.tone ?? -1]
+    let palette = [canvas, sidebar, composer?.tone ?? -1]
     // The brightest pixels inside each text region are the fully covered parts of the glyphs.
     func brightestText(_ xs: Range<Int>, _ ys: Range<Int>) -> Int {
         var brightest = 0
@@ -76,14 +77,13 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
     let measurements = [
         Measurement(label: "Window width, height (pt)", values: [width, height], tolerance: 0),
         Measurement(label: "Rail, sidebar trailing edges (pt)", values: [dividers.first ?? -1, dividers.last ?? -1], tolerance: 3),
-        Measurement(label: "Context strip left, top, right, bottom (pt)", values: bounds(strip), tolerance: 12),
         Measurement(label: "Composer left, top, right, bottom (pt)", values: bounds(composer), tolerance: 12),
-        Measurement(label: "Canvas, sidebar, strip, composer grayscale (0–255)",
+        Measurement(label: "Canvas, sidebar, composer grayscale (0–255)",
                     values: palette, tolerance: 12),
         Measurement(label: "User message, reply, code, heading grayscale (0–255)",
                     values: transcript, tolerance: 8),
     ]
-    let ordered = zip(palette, palette.dropFirst()).allSatisfy(<)
+    let ordered = canvas <= sidebar && sidebar < (composer?.tone ?? 0)
     let typeface = "Composer font: \(composerFont.familyName ?? "unknown"), \(Int(composerFont.pointSize)) pt"
     let projection = ([typeface] + measurements.map(\.description)).joined(separator: "\n") + "\n"
     let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -110,8 +110,8 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
     \(expected)
     Actual:
     \(projection)
-    Coordinate tolerance: 3 pt for the sidebar and 12 pt for the composer and strip.
-    Grayscale tolerance: 12 levels. Surfaces must increase in brightness from canvas to composer.
+    Coordinate tolerance: 3 pt for the sidebar and 12 pt for the composer.
+    Grayscale tolerance: 12 levels. The composer must be visible against the workspace.
     Review \(pending.path) before accepting it.
     """, file: file, line: line)
 }
