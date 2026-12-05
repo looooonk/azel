@@ -109,9 +109,9 @@ final class DesktopStore: ObservableObject {
                 do {
                     let peer = try await connect(source)
                     async let threads: Void = fetchSessions(peer, after: nil, version: version)
-                    async let choices: Void = fetchModels(peer, version: version)
                     if source == .claude { try await fetchProjects(peer) }
-                    _ = try await (threads, choices)
+                    if source == harness { try await fetchModels(peer, version: version) }
+                    try await threads
                 } catch {
                     if version == refreshVersion { notice = "\(source.title): \(error.localizedDescription)" }
                 }
@@ -181,6 +181,15 @@ final class DesktopStore: ObservableObject {
         permission = "Ask for approval"
         model = ""
         applyCatalog()
+        loadCatalogIfNeeded(source)
+    }
+
+    func loadCatalogIfNeeded(_ source: Harness) {
+        guard catalog[source] == nil else { return }
+        Task {
+            do { try await fetchModels(connect(source), version: refreshVersion) }
+            catch { if harness == source { notice = error.localizedDescription } }
+        }
     }
 
     func applyCatalog() {

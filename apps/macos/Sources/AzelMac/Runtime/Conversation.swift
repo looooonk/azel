@@ -55,6 +55,7 @@ extension DesktopStore {
         selectionVersion += 1
         let generation = selectionVersion
         selected = session
+        sessionIndex[session.id] = session
         harness = session.harness
         cwd = session.cwd
         draftProjectID = nil
@@ -65,6 +66,7 @@ extension DesktopStore {
         effort = state.effort
         permission = state.permission
         applyCatalog()
+        loadCatalogIfNeeded(session.harness)
         updateDisplay()
         notice = nil
         if state.resumed { loading = false; return }

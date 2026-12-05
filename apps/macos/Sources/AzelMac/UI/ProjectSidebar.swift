@@ -216,6 +216,8 @@ struct ChatSearch: View {
     @EnvironmentObject private var navigation: DesktopNavigation
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var remoteMatches: [DesktopSession] = []
+    @State private var searching = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -233,14 +235,25 @@ struct ChatSearch: View {
                         SelectRow(title: session.title, symbol: "bubble.left", subtitle: "\(session.harness.title) · \(shortPath(session.cwd))") { open(session) }
                             .disabled(store.sending)
                     }
-                    if matches.isEmpty { Text("No matching chats").foregroundStyle(.secondary).padding(24) }
-                    if store.hasMore { Button("Load older chats") { store.loadMore() }.padding(8).disabled(store.loading) }
+                    if searching { ProgressView().controlSize(.small).padding(12) }
+                    if !searching, matches.isEmpty { Text("No matching chats").foregroundStyle(.secondary).padding(24) }
+                    if query.isEmpty, store.hasMore { Button("Load older chats") { store.loadMore() }.padding(8).disabled(store.loading) }
                 }.padding(6)
             }
         }.frame(width: 530, height: 360).onAppear { focused = true }
+            .task(id: query) {
+                remoteMatches = []
+                searching = !query.isEmpty
+                guard searching else { return }
+                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                let found = await store.searchSessions(query)
+                if !Task.isCancelled { remoteMatches = found; searching = false }
+            }
     }
     private var matches: [DesktopSession] {
-        store.sessions.filter { query.isEmpty || ($0.title + " " + $0.cwd + " " + $0.harness.title).localizedCaseInsensitiveContains(query) }
+        let local = store.sessions.filter { query.isEmpty || ($0.title + " " + $0.cwd + " " + $0.harness.title).localizedCaseInsensitiveContains(query) }
+        let shown = Set(local.map(\.id))
+        return (local + remoteMatches.filter { !shown.contains($0.id) }).sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
     }
     private func open(_ session: DesktopSession) {
         guard !store.sending else { return }
