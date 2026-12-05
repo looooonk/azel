@@ -57,6 +57,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
       - name: Build app with the tagged desktop service
         env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
           CARGO_PROFILE_RELEASE_LTO: "thin"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"

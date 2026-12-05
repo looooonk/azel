@@ -70,13 +70,29 @@ def stage_app(app, args, version, arch):
         directory.mkdir(parents=True)
 
     prepare_fonts()
-    swift = ["swift", "build", "--package-path", str(MAC), "-c", "release"]
+    # Swift Build resolves Bundle.module from Contents/Resources in a standalone app.
+    swift = ["swift", "build", "--build-system", "swiftbuild", "--package-path", str(MAC), "-c", "release"]
     subprocess.run([*swift, "--product", "AzelMac"], check=True)
     swift_output = Path(
         subprocess.check_output([*swift, "--show-bin-path"], text=True).strip()
     )
     for family in ("OpenSans", "Satoshi"):
         shutil.copytree(MAC / "Sources/AzelMac/Resources" / family, resources / family)
+    for bundle in ("SwiftMath_SwiftMath.bundle", "Highlightr_Highlightr.bundle"):
+        shutil.copytree(swift_output / bundle, resources / bundle)
+    checkouts = MAC / ".build/checkouts"
+    for package, notices in {
+        "MarkdownView": ["LICENSE"],
+        "RichText": ["LICENSE"],
+        "SwiftMath": ["LICENSE"],
+        "Highlightr": ["LICENSE", "src/assets/highlighter/LICENSE"],
+        "swift-markdown": ["LICENSE.txt", "NOTICE.txt"],
+        "swift-cmark": ["COPYING"],
+    }.items():
+        for notice in notices:
+            dest = resources / "Licenses" / package / notice
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(checkouts / package / notice, dest)
     shutil.copyfile(swift_output / "AzelMac", gui / "AzelMac")
     (gui / "AzelMac").chmod(0o755)
 

@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/macos/prepare_fonts.py
       - run: swift test --package-path apps/macos
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
   rust-format:
     name: Rust formatting
