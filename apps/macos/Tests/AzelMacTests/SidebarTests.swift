@@ -5,6 +5,49 @@ import XCTest
 
 @MainActor
 final class SidebarTests: XCTestCase {
+    func testChatHoverElapsedUsesOneCompactUnit() {
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        for (seconds, label) in [(0, "now"), (59, "now"), (60, "1m"), (3_599, "59m"),
+                                 (6_100, "1h"), (4 * 86_400, "4d")] {
+            XCTAssertEqual(ChatRow.elapsed(since: now.addingTimeInterval(-Double(seconds)), at: now), label)
+        }
+    }
+
+    func testPriorityRowsShowAssignedProjectBesideTheTitle() async throws {
+        let store = DesktopStore()
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let nav = DesktopNavigation()
+        let project = try XCTUnwrap(DesktopProject(["id": "lab", "name": "Research"]))
+        store.projects = [project]
+        let chat = try XCTUnwrap(DesktopSession(["id": "notes", "name": "Notes", "preview": "Daily summary"], harness: .codex))
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        let window = NSWindow(contentRect: CGRect(x: -12000, y: 0, width: 230, height: 50), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        func trailingText(assigned: Bool, priority: Bool) async throws -> Data {
+            var session = chat
+            session.projectID = assigned ? project.id : nil
+            host.rootView = AnyView(ChatRow(session: session, preview: priority).frame(width: 230, height: 50)
+                .environmentObject(store).environmentObject(prefs).environmentObject(nav))
+            try await settle(host, in: window)
+            if assigned && priority { try snapshot(host, name: "priority-chat") }
+            let trailing = CGRect(x: 115, y: 0, width: 115, height: 50)
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: trailing))
+            host.cacheDisplay(in: trailing, to: bitmap)
+            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        }
+        let withProject = try await trailingText(assigned: true, priority: true)
+        let withoutProject = try await trailingText(assigned: false, priority: true)
+        XCTAssertNotEqual(withProject, withoutProject)
+        let regularAssigned = try await trailingText(assigned: true, priority: false)
+        let regularUnassigned = try await trailingText(assigned: false, priority: false)
+        XCTAssertEqual(regularAssigned, regularUnassigned)
+    }
+
     func testImportedProjectIconAndLegacyDesktopOverrideSurviveRelaunch() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

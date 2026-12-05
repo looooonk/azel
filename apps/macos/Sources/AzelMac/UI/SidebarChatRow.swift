@@ -19,6 +19,9 @@ struct ChatRow: View {
                 HStack(spacing: 6) {
                     Text(session.title).lineLimit(1)
                     Spacer(minLength: 0)
+                    if preview, let project {
+                        Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(0.7) }
                     else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                 }
@@ -42,7 +45,17 @@ struct ChatRow: View {
         .azelHoverPanel(edge: .beside) {
             if !actions {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack { Text(session.title).lineLimit(2); Spacer(); Text(session.updatedAt, style: .relative).foregroundStyle(.secondary) }
+                    HStack {
+                        Text(session.title).lineLimit(2)
+                        Spacer(minLength: 6)
+                        if session.updatedAt.timeIntervalSince1970 > 0 {
+                            TimelineView(.periodic(from: session.updatedAt, by: 60)) { tick in
+                                Text(Self.elapsed(since: session.updatedAt, at: tick.date))
+                                    .foregroundStyle(.secondary).fixedSize()
+                                    .accessibilityLabel("Updated \(session.updatedAt.formatted())")
+                            }
+                        }
+                    }
                     if let project { HStack { ProjectGlyph(project: project); Text(project.name) }.foregroundStyle(.secondary) }
                     if !session.cwd.isEmpty { Label(shortPath(session.cwd), systemImage: "folder").foregroundStyle(.secondary).lineLimit(1) }
                 }.font(DesktopFont.font(size: 12)).padding(10).frame(width: 300).panelSurface()
@@ -83,5 +96,12 @@ struct ChatRow: View {
             prefs.sidebarOptions.move(first, relativeTo: session.id, placement: point.y < (preview ? 22 : 14) ? .before : .after, among: store.sessions)
             return true
         }
+    }
+
+    static func elapsed(since date: Date, at now: Date) -> String {
+        let seconds = now.timeIntervalSince(date)
+        guard seconds >= 60 else { return "now" }
+        return Duration.seconds(seconds).formatted(.units(allowed: [.weeks, .days, .hours, .minutes], width: .narrow,
+                                                          maximumUnitCount: 1, fractionalPart: .hide(rounded: .down)))
     }
 }
