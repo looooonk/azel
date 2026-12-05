@@ -78,11 +78,13 @@ final class ComposerInteractionTests: XCTestCase {
             window.sendEvent(try event(.leftMouseUp))
         }
         func snapshot(_ name: String) throws {
+            guard let path = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] else { return }
+            let directory = URL(fileURLWithPath: path, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
-            if let dir = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
-                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
-            }
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: directory.appendingPathComponent(name + ".png"), options: .atomic)
         }
         try await settle()
         try click(585, 37)

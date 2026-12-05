@@ -176,7 +176,7 @@ struct ChatSearch: View {
             let local = store.sessions.filter { query.isEmpty || ($0.title + $0.cwd).localizedCaseInsensitiveContains(query) }
             let ids = Set(local.map(\.id))
             let chats = (local + matches.filter { !ids.contains($0.id) }).sorted { $0.updatedAt > $1.updatedAt }
-            for chat in chats.prefix(category == .all ? 5 : 100) {
+            for chat in chats.filter({ store.archivedAt[$0.id] == nil }).prefix(category == .all ? 5 : 100) {
                 let detail = store.projects.first { $0.id == chat.projectID }?.name ?? (chat.cwd.isEmpty ? chat.harness.title : URL(fileURLWithPath: chat.cwd).lastPathComponent)
                 add("Chats", chat.title, "bubble", detail, id: chat.id, matching: false) { navigation.visit(chat, store: store) }
             }
@@ -210,6 +210,7 @@ struct ChatSearch: View {
                         do {
                             let peer = try await store.connect(chat.harness)
                             _ = try await peer.request("thread/unarchive", ["threadId": chat.threadID])
+                            store.archivedAt[chat.id] = nil
                             archived.removeAll { $0.id == chat.id }
                             store.refresh()
                         } catch { store.notice = error.localizedDescription }

@@ -103,7 +103,9 @@ final class WorkspacePresentationTests: XCTestCase {
             attachment.name = name
             add(attachment)
             if let directory = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
-                try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+                let folder = URL(fileURLWithPath: directory, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: folder.appendingPathComponent(name + ".png"), options: .atomic)
             }
         }
         try await settle()
