@@ -8,7 +8,8 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "AzelMac",
-            resources: ["Orbit", "OpenAI", "Anthropic", "Bolt", "BoltFilled"].map { .embedInCode("Resources/\($0).png") }
+            resources: ["Orbit", "OpenAI", "Claude", "Bolt", "BoltFilled", "AskApproval", "AutoApproval", "FullAccess"]
+                .map { .embedInCode("Resources/\($0).png") }
         ),
         .testTarget(name: "AzelMacTests", dependencies: ["AzelMac"]),
     ]

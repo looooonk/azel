@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class ComposerInteractionTests: XCTestCase {
+    func testModelListFitsAllShortCatalogRowsAndCapsLongCatalogs() throws {
+        _ = NSApplication.shared
+        let models = try (1...20).map { n in
+            try XCTUnwrap(ModelChoice(["model": "model-\(n)", "displayName": "Model \(n)"]))
+        }
+        func height<V: View>(_ view: V) -> CGFloat {
+            NSHostingView(rootView: view.font(.system(size: 12)).frame(width: 232)).fittingSize.height
+        }
+        let short = Array(models.prefix(8))
+        let rows = VStack(spacing: 1) {
+            ForEach(short) { model in
+                SelectRow(title: model.name, selected: model.id == short[0].id) {}
+            }
+        }
+        XCTAssertEqual(height(ModelList(models: short, selected: short[0].id) { _ in }), height(rows), accuracy: 1)
+        XCTAssertEqual(height(ModelList(models: models, selected: models[0].id) { _ in }), 315, accuracy: 1)
+    }
+
     func testFastModeAndEffortPanelInSmallWindow() async throws {
         _ = NSApplication.shared
         let store = DesktopStore()

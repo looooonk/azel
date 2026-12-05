@@ -8,7 +8,7 @@ struct ComposerView: View {
     @State private var open: Popover?
     @State private var editorHeight: CGFloat = 38
 
-    private enum Popover { case location, project, harness, add, permission, model }
+    private enum Popover { case location, project, harness, add, model }
     private func showing(_ popover: Popover) -> Binding<Bool> {
         Binding(get: { open == popover }, set: { if !$0 && open == popover { open = nil } })
     }
@@ -69,13 +69,7 @@ struct ComposerView: View {
                 HStack(spacing: 2) {
                     SymbolButton(title: "Add to message", symbol: "plus", active: open == .add, side: 26) { open = .add }
                         .azelPopup(isPresented: showing(.add), edge: .above) { addMenu }
-                    Button { open = .permission } label: {
-                        Text(store.permission).font(.system(size: 12)).lineLimit(1).padding(.horizontal, 5).frame(height: 25)
-                    }.buttonStyle(HoverButtonStyle(active: open == .permission))
-                        .foregroundStyle(store.permission == "Accept edits" ? prefs.accent : .secondary)
-                        .accessibilityLabel("Permissions, \(store.permission)")
-                        .disabled(store.busy || store.loading)
-                        .azelPopup(isPresented: showing(.permission), edge: .above) { permissionMenu }
+                    PermissionPicker(edge: .above)
                     Spacer(minLength: 2)
                     Button { open = .model } label: {
                         HStack(spacing: 3) {
@@ -153,29 +147,6 @@ struct ComposerView: View {
         }.padding(5).frame(width: 300)
     }
 
-    private var permissionMenu: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("How should \(store.harness.title) actions be approved?").font(.caption)
-                .foregroundStyle(.secondary).padding(8)
-            ForEach(store.permissions, id: \.self) { permission in
-                SelectRow(title: permission, symbol: permission == "Read only" ? "eye" : "hand.raised",
-                          subtitle: permissionDetail(permission), selected: store.permission == permission) {
-                    store.permission = permission; open = nil
-                }
-            }
-        }.padding(5).frame(width: 330)
-    }
-    private func permissionDetail(_ value: String) -> String? {
-        switch value {
-        case "Ask for approval": "Ask when the harness needs permission."
-        case "Read only": "Allow inspection without file changes."
-        case "Approve for me": "Let the harness review requests and approve or deny them."
-        case "Full Access": "Allow commands and file changes without approval prompts."
-        case "Plan mode": "Explore and plan before making edits."
-        case "Accept edits": "Allow Claude Code to apply file edits."
-        default: nil
-        }
-    }
 }
 
 private struct ProjectPicker: View {

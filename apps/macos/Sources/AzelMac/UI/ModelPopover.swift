@@ -16,15 +16,10 @@ struct ModelPopover: View {
         VStack(alignment: .leading, spacing: 3) {
             if list || selected == nil {
                 Text("Select model").font(.caption).foregroundStyle(.secondary).padding(7)
-                ScrollView {
-                    VStack(spacing: 1) {
-                        ForEach(store.models) { model in
-                            SelectRow(title: model.name, selected: model.id == store.model) {
-                                store.chooseModel(model.id); list = false
-                            }
-                        }
-                    }
-                }.frame(height: min(315, CGFloat(store.models.count) * 32))
+                ModelList(models: store.models, selected: store.model) { id in
+                    store.chooseModel(id)
+                    list = false
+                }
             } else if let selected {
                 HStack {
                     Button { store.fastMode.toggle() } label: {
@@ -58,6 +53,29 @@ struct ModelPopover: View {
                 }
             }
         }.padding(8).frame(width: 248).textSelection(.disabled)
+    }
+}
+
+struct ModelList: View {
+    let models: [ModelChoice]
+    let selected: String
+    let choose: (String) -> Void
+    private let heightLimit: CGFloat = 315
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows.fixedSize(horizontal: false, vertical: true)
+            ScrollView { rows }.frame(height: heightLimit)
+        }
+        .frame(maxHeight: heightLimit)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 1) {
+            ForEach(models) { model in
+                SelectRow(title: model.name, selected: model.id == selected) { choose(model.id) }
+            }
+        }
     }
 }
 

@@ -177,7 +177,7 @@ struct SettingsDetail: View {
             ChoiceMenu(value: $store.effort, choices: efforts, title: { $0.isEmpty ? "Unavailable" : effortName($0) }).disabled(efforts.isEmpty || store.busy || store.loading)
         }
         SettingsRow("Permissions", "Actions the harness may take during the next turn.") {
-            ChoiceMenu(value: $store.permission, choices: store.permissions).disabled(store.busy || store.loading)
+            PermissionPicker(edge: .below)
         }
     }
 
