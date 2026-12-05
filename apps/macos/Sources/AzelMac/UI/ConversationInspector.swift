@@ -184,6 +184,7 @@ private struct AgentDetail: View {
     let back: () -> Void
     @State private var items: [ChatMessage] = []
     @State private var error: String?
+    @State private var readHistory = false
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -195,16 +196,26 @@ private struct AgentDetail: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if !agent.summary.isEmpty { Text(agent.summary).foregroundStyle(.secondary) }
-                    TranscriptRows(messages: items, cwd: parent.cwd)
-                    if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
-                    if let error { Text(error).foregroundStyle(.secondary) }
+                    if !readHistory {
+                        TranscriptPlaceholder()
+                    } else {
+                        if !agent.summary.isEmpty { Text(agent.summary).foregroundStyle(.secondary) }
+                        TranscriptRows(messages: items, cwd: parent.cwd)
+                        if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
+                        if let error { Text(error).foregroundStyle(.secondary) }
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
         }.task(id: agent.status) {
             repeat {
-                do { items = try await store.readAgent(agent, parent: parent); error = nil }
+                do {
+                    let history = try await store.readAgent(agent, parent: parent)
+                    guard !Task.isCancelled else { return }
+                    items = history; error = nil
+                }
                 catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                guard !Task.isCancelled else { return }
+                readHistory = true
                 if !agent.active { break }
                 do { try await Task.sleep(for: .seconds(2)) } catch { break }
             } while !Task.isCancelled

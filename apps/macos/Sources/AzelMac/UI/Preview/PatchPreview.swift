@@ -14,6 +14,8 @@ struct PatchPreview: View {
     @State private var highlighting: [String: AttributedString] = [:]
     @State private var requestID: UUID?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.themeVariant) private var shownVariant
+    private var darkSource: Bool { (shownVariant ?? ThemeVariant(scheme)) == .dark }
 
     private let gutter: CGFloat = 36
 
@@ -31,9 +33,9 @@ struct PatchPreview: View {
             let parsed = await Task.detached(priority: .userInitiated) { PatchLines(patch, split: split).rows }.value
             if !Task.isCancelled { rows = parsed }
         }
-        .task(id: HighlightKey(patch: patch, ext: fileExtension, dark: scheme == .dark)) {
+        .task(id: HighlightKey(patch: patch, ext: fileExtension, dark: darkSource)) {
             guard !fileExtension.isEmpty, patch.utf8.count < 300_000 else { highlighting = [:]; return }
-            let dark = scheme == .dark
+            let dark = darkSource
             let result = await Task.detached(priority: .utility) {
                 var seen = Set<String>()
                 let strings = patch.split(separator: "\n").compactMap { line -> String? in

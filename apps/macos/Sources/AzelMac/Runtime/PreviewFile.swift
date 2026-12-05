@@ -21,7 +21,9 @@ struct PreviewFile: Identifiable, Hashable {
     let id: URL
     var name: String { url.lastPathComponent }
     var ext: String { url.pathExtension.lowercased() }
-    var isImage: Bool { UTType(filenameExtension: ext)?.conforms(to: .image) == true }
+    var isImage: Bool { Self.isImage(url) }
+
+    static func isImage(_ url: URL) -> Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true }
 
     init(url: URL, line: Int? = nil) {
         // Both path:line and GitHub-style #Lline links occur in restored transcripts.
@@ -79,7 +81,7 @@ struct TranscriptAsset: Identifiable, Equatable {
     }
 
     func isImage(cwd: String) -> Bool {
-        mime.hasPrefix("image/") || destination(cwd: cwd).map { PreviewFile(url: $0).isImage } == true
+        mime.hasPrefix("image/") || destination(cwd: cwd).map(PreviewFile.isImage) == true
     }
 
     func isOutputDocument(cwd: String) -> Bool {

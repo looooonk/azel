@@ -6,6 +6,7 @@ struct TranscriptMarkdown: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     let text: String
     let cwd: String
+    var preserveLineBreaks = false
     @State private var markup: TranscriptMarkup?
 
     var body: some View {
@@ -29,8 +30,10 @@ struct TranscriptMarkdown: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .task(id: text) {
-                guard TranscriptMarkup.needsParsing(text) else { markup = nil; return }
-                let parsed = await Task.detached(priority: .utility) { TranscriptMarkup(source: text, cwd: cwd) }.value
+                guard TranscriptMarkup.needsParsing(text, preserveLineBreaks: preserveLineBreaks) else { markup = nil; return }
+                let parsed = await Task.detached(priority: .utility) {
+                    TranscriptMarkup(source: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+                }.value
                 if !Task.isCancelled { markup = parsed }
             }
     }
@@ -121,9 +124,10 @@ private struct TranscriptLink: MarkdownLinkRenderer {
 extension View {
     func transcriptLinkHint(_ url: URL) -> some View {
         let text = url.isFileURL ? url.path : url.absoluteString
-        return accessibilityHint(text).azelHoverPanel(edge: .above) {
-            Text(verbatim: text).font(DesktopFont.font(size: 11)).lineLimit(4)
-                .padding(.horizontal, 9).padding(.vertical, 6).frame(maxWidth: 320)
+        return accessibilityHint(text).azelHoverPanel(edge: .above, centered: true) {
+            Text(verbatim: text).font(.system(size: 13, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 10).padding(.vertical, 7)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 10))
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(PanelColor.line) }

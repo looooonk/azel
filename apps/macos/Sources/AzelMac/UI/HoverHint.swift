@@ -59,8 +59,8 @@ private struct HintAnchor<Panel: View>: ViewModifier {
 }
 
 extension View {
-    func azelHoverPanel<Panel: View>(edge: PopupEdge, interactive: Bool = false, @ViewBuilder panel: @escaping () -> Panel) -> some View {
-        modifier(HintAnchor(edge: edge, interactive: interactive, panel: panel))
+    func azelHoverPanel<Panel: View>(edge: PopupEdge, interactive: Bool = false, centered: Bool = false, @ViewBuilder panel: @escaping () -> Panel) -> some View {
+        modifier(HintAnchor(edge: edge, interactive: interactive, centered: centered, panel: panel))
     }
 
     /// A delayed tooltip centered below the view, or above it near the bottom of the window.

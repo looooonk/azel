@@ -11,8 +11,12 @@ struct TranscriptView: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    TranscriptRows(messages: store.messages, cwd: store.cwd)
-                    if store.busy {
+                    if store.messages.isEmpty && store.loading {
+                        TranscriptPlaceholder()
+                    } else {
+                        TranscriptRows(messages: store.messages, cwd: store.cwd)
+                    }
+                    if store.busy && !(store.messages.isEmpty && store.loading) {
                         ActiveTranscriptLabel(title: store.selected.flatMap { store.threadStates[$0.id]?.activeLabel } ?? "Working")
                     }
                     Color.clear.frame(height: 1).id(bottom)
@@ -33,8 +37,7 @@ struct TranscriptView: View {
                         atBottom = true
                         reader.scrollTo(bottom, anchor: .bottom)
                     } label: {
-                        Image(systemName: "arrow.down").frame(width: 29, height: 29)
-                            .background(.regularMaterial, in: Circle())
+                        JumpToLatestMark(working: store.busy)
                     }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
                 }
             }
@@ -50,6 +53,50 @@ struct TranscriptView: View {
                 if prefs.followReplies && atBottom { reader.scrollTo(bottom, anchor: .bottom) }
             }
         }
+    }
+}
+
+struct TranscriptPlaceholder: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Capsule().frame(maxWidth: 300)
+            Capsule().frame(maxWidth: 260)
+        }
+        .foregroundStyle(PanelColor.ink.opacity(0.065))
+        .frame(height: 28)
+        .frame(maxWidth: 736, alignment: .leading)
+        .padding(.top, 44)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading messages")
+    }
+}
+
+private struct JumpToLatestMark: View {
+    let working: Bool
+    @Environment(\.desktopMotion) private var motion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if working {
+                TimelineView(.animation(minimumInterval: 1 / 24, paused: reduceMotion || motion == nil)) { clock in
+                    let moving = !reduceMotion && motion != nil
+                    let phase = clock.date.timeIntervalSinceReferenceDate * 5
+                    HStack(spacing: 3) {
+                        ForEach(0..<3) { index in
+                            let wave = moving ? sin(phase - Double(index) * 0.9) : 0
+                            Circle().frame(width: 3.5, height: 3.5)
+                                .opacity(0.75 + 0.25 * wave).offset(y: CGFloat(-1.1 * wave))
+                        }
+                    }
+                }
+            } else { Image(systemName: "arrow.down").font(.system(size: 12)) }
+        }
+        .foregroundStyle(.secondary).frame(width: 30, height: 30)
+        .background(PanelColor.canvas, in: Circle())
+        .overlay { Circle().strokeBorder(PanelColor.line) }
+        .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+        .contentShape(Circle())
     }
 }
 

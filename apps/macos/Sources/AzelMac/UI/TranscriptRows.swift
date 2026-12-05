@@ -153,7 +153,7 @@ private struct MessageBubble: View {
                         if !message.assets.isEmpty { AssetCards(assets: message.assets, cwd: cwd) }
                         if !message.text.isEmpty {
                             let limit: CGFloat = 220
-                            TranscriptMarkdown(text: message.text, cwd: cwd)
+                            TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true)
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
                                 .frame(maxHeight: !expanded && textHeight > limit ? limit : nil, alignment: .top)
                                 .clipped()

@@ -20,6 +20,8 @@ struct FilePreview: View {
     let cwd: String
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.themeVariant) private var shownVariant
+    private var darkSource: Bool { (shownVariant ?? ThemeVariant(scheme)) == .dark }
     @State private var source: PreviewSource?
     @State private var diff: PreviewDiff?
     @State private var scope = PreviewDiffScope.unstaged
@@ -56,7 +58,7 @@ struct FilePreview: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 5) { breadcrumb; Spacer(minLength: 0); toolbar }
                 VStack(spacing: 3) { HStack { breadcrumb; Spacer() }; HStack { toolbar; Spacer() } }
-            }.font(DesktopFont.font(size: 11)).padding(.horizontal, 7).padding(.vertical, 5)
+            }.font(DesktopFont.font(size: 13)).padding(.horizontal, 7).padding(.vertical, 5)
             Divider()
             if search {
                 HStack {
@@ -99,8 +101,8 @@ struct FilePreview: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if changes { revision += 1 }
         }
-        .task(id: LoadKey(url: file.url, dark: scheme == .dark, changes: changes, scope: scope, revision: revision)) {
-            let dark = scheme == .dark, currentScope = scope, showChanges = changes
+        .task(id: LoadKey(url: file.url, dark: darkSource, changes: changes, scope: scope, revision: revision)) {
+            let dark = darkSource, currentScope = scope, showChanges = changes
             if !showChanges && !FileManager.default.isReadableFile(atPath: file.url.path) {
                 error = "This file is missing or cannot be read."
                 return
@@ -208,11 +210,14 @@ struct FilePreview: View {
                     treeDirectory = part
                 } label: { Text(part.lastPathComponent).lineLimit(1) }
                     .buttonStyle(.plain).foregroundStyle(part == file.url ? .primary : .secondary)
-                    .popover(isPresented: Binding(get: {
+                    .azelPopup(isPresented: Binding(get: {
                         treeDirectory == part
                     }, set: { if !$0 { treeDirectory = nil } })) {
-                        ScrollView { FileTree(directory: part == file.url ? part.deletingLastPathComponent() : part, current: file.url) { treeDirectory = nil; openFile(PreviewFile(url: $0)) }.padding(5) }
-                            .frame(width: 285, height: 265)
+                        let directory = part == ancestors.first && part.hasDirectoryPath ? part : part.deletingLastPathComponent()
+                        BreadcrumbFiles(directory: directory, selection: part) { url in
+                            treeDirectory = nil
+                            openFile(PreviewFile(url: url))
+                        }
                     }
             }
         }.padding(.horizontal, 7).padding(.vertical, 4).background(PanelColor.strip, in: Capsule())

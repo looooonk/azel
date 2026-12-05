@@ -144,22 +144,27 @@ private struct ToolOutput: View {
     let cwd: String
     @State private var copied = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(call.toolKind == .command ? "Shell" : call.title).font(DesktopFont.caption)
-                Spacer()
+        VStack(alignment: .leading, spacing: 6) {
+            Text(call.toolKind == .command ? "Shell" : call.title).font(DesktopFont.caption)
+            if call.toolKind == .command {
+                Text(verbatim: "$ " + (call.rawCommand ?? call.title))
+                    .font(.system(size: 11, design: .monospaced)).lineLimit(2).textSelection(.enabled)
+            }
+            ScrollView([.horizontal, .vertical]) {
+                Text(verbatim: call.text)
+                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    .padding(.trailing, 24)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: 22, maxHeight: 148)
+            .overlay(alignment: .topTrailing) {
                 SymbolButton(title: "Copy output", symbol: copied ? "checkmark" : "doc.on.doc", side: 20) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(call.text, forType: .string)
                     copied = true
                 }
+                .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 4))
             }
-            ScrollView([.horizontal, .vertical]) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if call.toolKind == .command { Text(verbatim: "$ " + (call.rawCommand ?? call.title)) }
-                    if !call.text.isEmpty { Text(verbatim: call.text) }
-                }.font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-            }.frame(maxWidth: .infinity, alignment: .leading).frame(maxHeight: 148)
             if call.toolKind == .edit { AssetCards(assets: call.assets, cwd: cwd) }
             if let status = call.toolStatus {
                 HStack { Spacer(); Label(status == "completed" ? "Success" : status.capitalized,

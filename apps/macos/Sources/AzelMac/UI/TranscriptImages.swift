@@ -6,29 +6,44 @@ import SwiftUI
 /// references using the parser's source ranges, which leave code fences and examples alone.
 struct TranscriptMarkup: MarkupWalker {
     let cwd: String
+    let preserveLineBreaks: Bool
     private(set) var assets: [TranscriptAsset] = []
     private(set) var equations: [String: String] = [:]
-    private var edits: [(SourceRange, String)] = []
+    private var edits: [(Range<Int>, String)] = []
     private var starts = [0]
     private var original: [UInt8] = []
     private(set) var source: String
 
-    init(source: String, cwd: String) {
+    init(source: String, cwd: String, preserveLineBreaks: Bool = false) {
         self.source = source
         self.cwd = cwd
-        guard Self.needsParsing(source) else { return }
+        self.preserveLineBreaks = preserveLineBreaks
+        guard Self.needsParsing(source, preserveLineBreaks: preserveLineBreaks) else { return }
         original = Array(source.utf8)
         for (index, byte) in original.enumerated() where byte == 10 { starts.append(index + 1) }
         visit(Document(parsing: source))
         var result = original
-        for (range, replacement) in edits.reversed() {
-            if let bounds = offsets(range) { result.replaceSubrange(bounds, with: replacement.utf8) }
+        for (bounds, replacement) in edits.reversed() {
+            result.replaceSubrange(bounds, with: replacement.utf8)
         }
         self.source = String(decoding: result, as: UTF8.self)
         original = []; edits = []; starts = []
     }
 
-    static func needsParsing(_ text: String) -> Bool { text.contains("![") || text.contains("$$") || text.contains("\\[") }
+    static func needsParsing(_ text: String, preserveLineBreaks: Bool = false) -> Bool {
+        text.contains("![") || text.contains("$$") || text.contains("\\[") || (preserveLineBreaks && text.utf8.contains(10))
+    }
+
+    mutating func visitSoftBreak(_ softBreak: SoftBreak) {
+        // Only soft breaks inside prose need a Markdown hard break. Fences, tables,
+        // blank lines and existing hard breaks are separate nodes in the syntax tree.
+        guard preserveLineBreaks, softBreak.indexInParent > 0,
+              let previous = softBreak.parent?.child(at: softBreak.indexInParent - 1),
+              let line = previous.range?.upperBound.line, starts.indices.contains(line) else { return }
+        var end = starts[line] - 1
+        if end > 0 && original[end - 1] == 13 { end -= 1 }
+        edits.append((end..<end, "  "))
+    }
 
     private func offsets(_ range: SourceRange) -> Range<Int>? {
         guard starts.indices.contains(range.lowerBound.line - 1), starts.indices.contains(range.upperBound.line - 1) else { return nil }
@@ -47,16 +62,16 @@ struct TranscriptMarkup: MarkupWalker {
         // A fenced placeholder preserves enclosing Markdown and reference definitions.
         let key = "azel-math-" + UUID().uuidString.lowercased()
         equations[key] = body
-        edits.append((range, "```" + key + "\n\n```"))
+        edits.append((bounds, "```" + key + "\n\n```"))
     }
 
     mutating func visitImage(_ image: Markdown.Image) {
-        guard let address = image.source, let range = image.range,
+        guard let address = image.source, let range = image.range, let bounds = offsets(range),
               let url = TranscriptAsset(address: address).destination(cwd: cwd) else { return }
         let asset = TranscriptAsset(address: url.absoluteString, title: image.plainText, mime: "image/unknown")
         if !assets.contains(where: { $0.id == asset.id }) { assets.append(asset) }
         let alt = image.plainText.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "]", with: "\\]")
-        edits.append((range, "![\(alt)](<\(url.absoluteString)>)"))
+        edits.append((bounds, "![\(alt)](<\(url.absoluteString)>)"))
     }
 }
 
