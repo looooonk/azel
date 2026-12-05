@@ -11,7 +11,7 @@ struct ProjectSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Text("Azel").font(Satoshi.font(size: 17, weight: .semibold))
+                Text("Azel").font(DesktopFont.font(size: 17, weight: .semibold))
                 Spacer()
                 PopupButton(title: "Filter chats by harness", trailing: true) {
                     Image(systemName: "line.3.horizontal.decrease").frame(width: 24, height: 26)

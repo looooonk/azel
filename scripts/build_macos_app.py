@@ -75,7 +75,8 @@ def stage_app(app, args, version, arch):
     swift_output = Path(
         subprocess.check_output([*swift, "--show-bin-path"], text=True).strip()
     )
-    shutil.copytree(MAC / "Sources/AzelMac/Resources/Satoshi", resources / "Satoshi")
+    for family in ("OpenSans", "Satoshi"):
+        shutil.copytree(MAC / "Sources/AzelMac/Resources" / family, resources / family)
     shutil.copyfile(swift_output / "AzelMac", gui / "AzelMac")
     (gui / "AzelMac").chmod(0o755)
 

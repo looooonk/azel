@@ -18,7 +18,7 @@ struct TranscriptView: View {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text("Working…").foregroundStyle(.secondary)
-                        }.font(Satoshi.callout)
+                        }.font(DesktopFont.callout)
                     }
                     Color.clear.frame(height: 1).id(bottom)
                 }
@@ -117,7 +117,7 @@ private struct MessageBubble: View {
                 }
                 .onAppear { expanded = prefs.expandedTools }
             case .system:
-                Text(message.text).font(Satoshi.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(message.text).font(DesktopFont.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
         .onSecondaryClick { copyMenu = true }
@@ -173,7 +173,7 @@ private struct MarkdownMessage: View {
     private func inlineMarkdown(_ source: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard var text = try? AttributedString(markdown: source, options: options) else { return AttributedString(source) }
-        if typeface == .satoshi {
+        if typeface == .openSans || typeface == .satoshi {
             // SwiftUI otherwise replaces the chosen typeface with Menlo for inline code.
             for (intent, range) in text.runs[\.inlinePresentationIntent] {
                 if let intent, intent.contains(.code) {
@@ -191,7 +191,7 @@ private struct MarkdownMessage: View {
                 if block.code {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
-                            Text(block.language.isEmpty ? "Code" : block.language).font(Satoshi.caption).foregroundStyle(.secondary)
+                            Text(block.language.isEmpty ? "Code" : block.language).font(DesktopFont.caption).foregroundStyle(.secondary)
                             Spacer()
                             SymbolButton(title: "Copy code", symbol: "doc.on.doc", side: 21) {
                                 NSPasteboard.general.clearContents()
@@ -223,7 +223,7 @@ struct ApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(prompt.title, systemImage: "hand.raised").font(Satoshi.headline)
+            Label(prompt.title, systemImage: "hand.raised").font(DesktopFont.headline)
             if !prompt.detail.isEmpty || !prompt.questions.isEmpty {
                 ViewThatFits(in: .vertical) {
                     details.fixedSize(horizontal: false, vertical: true)

@@ -47,9 +47,10 @@ python3 scripts/macos/smoke.py dist/macos/Azel.app
 open dist/macos/Azel.app
 ```
 
-Font preparation downloads Satoshi from [Fontshare](https://www.fontshare.com/fonts/satoshi)
-for local SwiftPM and Xcode builds. The standalone build runs this step automatically
-and includes the fonts and their license for offline use.
+The app bundles Open Sans as its default typeface. Font preparation downloads the
+optional Satoshi conversation typeface for local SwiftPM and Xcode builds.
+The standalone build runs this step automatically and includes both families and
+their licenses for offline use. [Satoshi on Fontshare](https://www.fontshare.com/fonts/satoshi)
 
 The build compiles the Swift executable and private Rust services, verifies
 the pinned ripgrep download, and signs the bundle locally. Omit `--app-only`

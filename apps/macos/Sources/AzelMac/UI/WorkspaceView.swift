@@ -114,7 +114,7 @@ struct WorkspaceView: View {
         .workspaceDialogs(navigation)
         .textEditingMenus()
         .hintHost()
-        .font(Satoshi.font(size: 13))
+        .font(DesktopFont.font(size: 13))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.shutdown() }
         .task {
             if store.selected == nil { store.cwd = prefs.defaultDirectory }
@@ -202,8 +202,8 @@ private struct ChatWorkspace: View {
             HStack(spacing: 8) {
                 if !navigation.sidebar { Spacer().frame(width: 24) }
                 if let selected = store.selected {
-                    Text(selected.title).lineLimit(1).font(Satoshi.font(size: 13, weight: .medium))
-                    Text(selected.harness.title).foregroundStyle(.tertiary).font(Satoshi.caption)
+                    Text(selected.title).lineLimit(1).font(DesktopFont.font(size: 13, weight: .medium))
+                    Text(selected.harness.title).foregroundStyle(.tertiary).font(DesktopFont.caption)
                 }
                 Spacer()
                 if store.loading { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
@@ -213,7 +213,7 @@ private struct ChatWorkspace: View {
             if let notice = store.notice {
                 HStack {
                     Image(systemName: "exclamationmark.circle")
-                    Text(notice).font(Satoshi.callout).textSelection(.enabled)
+                    Text(notice).font(DesktopFont.callout).textSelection(.enabled)
                     Spacer()
                     SymbolButton(title: "Dismiss message", symbol: "xmark", side: 24) { store.notice = nil }
                 }
@@ -224,7 +224,7 @@ private struct ChatWorkspace: View {
             if store.messages.isEmpty && store.selected == nil && !store.busy {
                 VStack(spacing: 18) {
                     BrandMark.image(BrandMark.orbit, size: 44).foregroundStyle(.primary)
-                    Text("What should we build?").font(Satoshi.font(size: 25, weight: .regular))
+                    Text("What should we build?").font(DesktopFont.font(size: 25, weight: .regular))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TranscriptView()

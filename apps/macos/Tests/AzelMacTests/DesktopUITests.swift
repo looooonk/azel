@@ -31,11 +31,12 @@ final class DesktopUITests: XCTestCase {
     func testConversationTypefaceDefaultsAndSavedChoices() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .satoshi)
+        XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, .openSans)
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("preferences.json")
-        for (saved, expected) in [("System", ConversationTypeface.satoshi), ("Serif", .serif),
+        for (saved, expected) in [("System", ConversationTypeface.openSans), ("Open Sans", .openSans),
+                                  ("Satoshi", .satoshi), ("Serif", .serif),
                                   ("Rounded", .rounded), ("Monospaced", .monospaced)] {
             try JSONEncoder().encode(["font": saved]).write(to: file)
             XCTAssertEqual(DesktopPreferences(directory: directory).conversationTypeface, expected)

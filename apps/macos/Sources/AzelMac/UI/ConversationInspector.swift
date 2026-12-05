@@ -25,7 +25,7 @@ struct InspectorButton: View {
         .azelPopup(isPresented: $visible, trailing: true) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach([InspectorTab.changes, .agents, .sources]) { page in
-                    Text(page.rawValue).font(Satoshi.caption).foregroundStyle(.secondary).padding(.top, 6)
+                    Text(page.rawValue).font(DesktopFont.caption).foregroundStyle(.secondary).padding(.top, 6)
                     Button {
                         tab = page
                         visible = false
@@ -47,7 +47,7 @@ struct InspectorButton: View {
                         }.padding(6)
                     }.buttonStyle(HoverButtonStyle())
                 }
-            }.font(Satoshi.font(size: 12)).padding(12).frame(width: 218)
+            }.font(DesktopFont.font(size: 12)).padding(12).frame(width: 218)
                 .task(id: store.cwd) { changes = try? await WorkspaceChanges.load(at: store.cwd, scope: .worktree) }
         }
     }
@@ -65,7 +65,7 @@ struct ConversationInspector: View {
                 ForEach(tabs) { item in
                     Button { tab = item } label: {
                         Label(item.rawValue, systemImage: item.icon).lineLimit(1)
-                            .font(Satoshi.font(size: 11)).padding(.horizontal, 8).padding(.vertical, 5)
+                            .font(DesktopFont.font(size: 11)).padding(.horizontal, 8).padding(.vertical, 5)
                     }.buttonStyle(HoverButtonStyle(active: tab == item))
                 }
                 PopupButton(title: "Add detail tab") {
@@ -90,7 +90,7 @@ struct ConversationInspector: View {
                             ForEach([true, false], id: \.self) { active in
                                 let group = agents.filter { $0.active == active }
                                 if !group.isEmpty {
-                                    Text("\(active ? "Active" : "Finished") · \(group.count)").font(Satoshi.caption).foregroundStyle(.secondary)
+                                    Text("\(active ? "Active" : "Finished") · \(group.count)").font(DesktopFont.caption).foregroundStyle(.secondary)
                                     ForEach(group) { agent in
                                         Button { self.agentID = agent.id } label: {
                                             HStack(alignment: .top, spacing: 9) {
@@ -125,7 +125,7 @@ struct ConversationInspector: View {
             }
             Spacer(minLength: 0)
         }
-        .font(Satoshi.font(size: 12))
+        .font(DesktopFont.font(size: 12))
         .background(PanelColor.canvas)
         .overlay(alignment: .leading) { Divider() }
         .onChange(of: tab, initial: true) { _, item in if let item, !tabs.contains(item) { tabs.append(item) } }
@@ -146,7 +146,7 @@ private struct AgentDetail: View {
                 SymbolButton(title: "All subagents", symbol: "arrow.left", side: 24, action: back)
                 Image(systemName: "sparkle").foregroundStyle(.purple)
                 Text(agent.displayName).fontWeight(.medium); Spacer()
-                Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(Satoshi.caption).foregroundStyle(.secondary)
+                Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(DesktopFont.caption).foregroundStyle(.secondary)
             }.padding(8)
             Divider()
             ScrollView {
@@ -154,7 +154,7 @@ private struct AgentDetail: View {
                     if !agent.summary.isEmpty { Text(agent.summary).foregroundStyle(.secondary) }
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 4) {
-                            if !item.title.isEmpty { Text(item.title).font(Satoshi.caption.weight(.medium)).foregroundStyle(.secondary) }
+                            if !item.title.isEmpty { Text(item.title).font(DesktopFont.caption.weight(.medium)).foregroundStyle(.secondary) }
                             Text(item.text).textSelection(.enabled)
                         }
                     }

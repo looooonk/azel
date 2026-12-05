@@ -38,7 +38,7 @@ extension View {
             if let hint {
                 GeometryReader { proxy in
                     PanelLayout(placement: PopupPlacement(anchor: proxy[hint.anchor], edge: .below, trailing: false)) {
-                        Text(hint.text).font(Satoshi.font(size: 11)).lineLimit(3).padding(.vertical, 5).padding(.horizontal, 8)
+                        Text(hint.text).font(DesktopFont.font(size: 11)).lineLimit(3).padding(.vertical, 5).padding(.horizontal, 8)
                             .frame(maxWidth: 260, alignment: .leading).fixedSize(horizontal: true, vertical: true)
                             .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 6))
                             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(PanelColor.line) }

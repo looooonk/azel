@@ -125,7 +125,7 @@ final class DesktopPreferences: ObservableObject {
     }
     var conversationTypeface: ConversationTypeface {
         // Older builds also saved "System" when resetting appearance to its default.
-        get { values["font"].flatMap(ConversationTypeface.init(rawValue:)) ?? .satoshi }
+        get { values["font"].flatMap(ConversationTypeface.init(rawValue:)) ?? .openSans }
         set { write("font", newValue.rawValue) }
     }
     var textSize: Double {

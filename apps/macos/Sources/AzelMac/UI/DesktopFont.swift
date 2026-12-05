@@ -2,17 +2,19 @@ import AppKit
 import CoreText
 import SwiftUI
 
-enum Satoshi {
-    // Packaged apps and SwiftPM development builds carry the same Fontshare files.
-    private static let family: String = {
-        let directory = Bundle.main.url(forResource: "Satoshi", withExtension: nil)
-            ?? Bundle.module.url(forResource: "Satoshi", withExtension: nil)!
-        for name in ["Satoshi-Variable.ttf", "Satoshi-VariableItalic.ttf"] {
-            let url = directory.appendingPathComponent(name)
+enum DesktopFont {
+    private static let family = register(directory: "OpenSans", family: "Open Sans")
+    fileprivate static let satoshiFamily = register(directory: "Satoshi", family: "Satoshi Variable")
+
+    private static func register(directory: String, family: String) -> String {
+        let folder = Bundle.main.url(forResource: directory, withExtension: nil)
+            ?? Bundle.module.url(forResource: directory, withExtension: nil)!
+        for style in ["Variable", "VariableItalic"] {
+            let url = folder.appendingPathComponent("\(directory)-\(style).ttf")
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
-        return "Satoshi Variable"
-    }()
+        return family
+    }
 
     static func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .custom(family, fixedSize: size).weight(weight)
@@ -28,6 +30,7 @@ enum Satoshi {
 }
 
 enum ConversationTypeface: String, CaseIterable {
+    case openSans = "Open Sans"
     case satoshi = "Satoshi"
     case system = "macOS System"
     case rounded = "Rounded"
@@ -36,7 +39,8 @@ enum ConversationTypeface: String, CaseIterable {
 
     func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         switch self {
-        case .satoshi: Satoshi.font(size: size, weight: weight)
+        case .openSans: DesktopFont.font(size: size, weight: weight)
+        case .satoshi: .custom(DesktopFont.satoshiFamily, fixedSize: size).weight(weight)
         case .system: .system(size: size, weight: weight)
         case .rounded: .system(size: size, weight: weight, design: .rounded)
         case .serif: .system(size: size, weight: weight, design: .serif)

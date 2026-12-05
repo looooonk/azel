@@ -22,7 +22,7 @@ struct ProjectEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Text(project == nil ? "New project" : "Edit project").font(Satoshi.font(size: 20, weight: .semibold))
+                Text(project == nil ? "New project" : "Edit project").font(DesktopFont.font(size: 20, weight: .semibold))
                 Spacer()
                 SymbolButton(title: "Close project editor", symbol: "xmark", side: 23) { navigation.sheet = nil }
             }
@@ -48,7 +48,7 @@ struct ProjectEditor: View {
             }
             .padding(10).background(PanelColor.panel, in: RoundedRectangle(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(focusName ? Color.accentColor : PanelColor.line) }
-            Text("Source folders").font(Satoshi.font(size: 13, weight: .medium))
+            Text("Source folders").font(DesktopFont.font(size: 13, weight: .medium))
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(roots, id: \.self) { path in
@@ -79,7 +79,7 @@ struct ProjectEditor: View {
                     Button("Remove local project", role: .destructive) { remove = true }
                         .azelPopup(isPresented: $remove, edge: .above) {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Remove this project?").font(Satoshi.headline)
+                                Text("Remove this project?").font(DesktopFont.headline)
                                 Text("Chats and source folders stay on this Mac.").foregroundStyle(.secondary)
                                 HStack {
                                     Spacer()

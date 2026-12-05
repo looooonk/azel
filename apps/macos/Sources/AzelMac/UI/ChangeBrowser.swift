@@ -7,7 +7,7 @@ struct ChangeCount: View {
         HStack(spacing: 3) {
             Text("+\(added)").foregroundStyle(.green)
             Text("−\(removed)").foregroundStyle(.red)
-        }.font(Satoshi.caption.monospacedDigit())
+        }.font(DesktopFont.caption.monospacedDigit())
     }
 }
 
@@ -32,7 +32,7 @@ struct ChangeBrowser: View {
                 }
                 Spacer()
                 SymbolButton(title: "Refresh changes", symbol: "arrow.clockwise", side: 24) { generation += 1 }
-            }.font(Satoshi.caption).padding(8)
+            }.font(DesktopFont.caption).padding(8)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -49,7 +49,7 @@ struct ChangeBrowser: View {
                                         .font(.system(size: 9))
                                     Image(systemName: "doc.text")
                                     Text(file.path).lineLimit(1).truncationMode(.middle); Spacer()
-                                    if file.untracked { Text("New").foregroundStyle(.green).font(Satoshi.caption) }
+                                    if file.untracked { Text("New").foregroundStyle(.green).font(DesktopFont.caption) }
                                     else { ChangeCount(added: file.added, removed: file.removed) }
                                 }.padding(.vertical, 7).padding(.horizontal, 10)
                             }.buttonStyle(HoverButtonStyle())
@@ -100,7 +100,7 @@ private struct DiffLines: View {
                     Rectangle().fill(addition ? Color.green : removal ? .red : .clear).frame(width: 2)
                     Text(line.isEmpty ? " " : line).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(Satoshi.font(size: 11))
+                .font(DesktopFont.font(size: 11))
                 .foregroundStyle(line.hasPrefix("@@") ? Color.secondary : .primary)
                 .background(addition ? Color.green.opacity(0.15) : removal ? Color.red.opacity(0.13) : .clear)
             }

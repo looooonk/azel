@@ -88,7 +88,7 @@ struct SelectRow: View {
                 if let symbol { Image(systemName: symbol).frame(width: 16) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).lineLimit(1)
-                    if let subtitle { Text(subtitle).font(Satoshi.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    if let subtitle { Text(subtitle).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2) }
                 }
                 Spacer(minLength: 10)
                 if selected { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
