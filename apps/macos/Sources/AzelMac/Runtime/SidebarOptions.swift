@@ -38,19 +38,25 @@ struct SidebarOptions: Codable, Equatable {
 
 @MainActor
 extension DesktopStore {
+    func canArchive(_ member: String) -> Bool {
+        let state = threadStates[member]
+        return !(selected?.id == member && (sending || startingTurn || goal?.status == "active"))
+            && sessionIndex[member]?.active != true && state?.turnID == nil && state?.goal?.status != "active"
+    }
+
     func archive(_ members: Set<String>) {
         Task {
             var failures: [String] = []
             for member in members.sorted() {
                 let parts = member.split(separator: "/", maxSplits: 1)
                 guard parts.count == 2, let source = Harness(rawValue: String(parts[0])) else { continue }
-                let starting = selected?.id == member && (sending || startingTurn)
-                if starting || sessionIndex[member]?.active == true || threadStates[member]?.turnID != nil {
+                if !canArchive(member) {
                     failures.append("\(sessionIndex[member]?.title ?? "Chat") is still running.")
                     continue
                 }
                 do {
                     let peer = try await connect(source)
+                    guard canArchive(member) else { throw DesktopError("The chat is still running.") }
                     _ = try await peer.request("thread/archive", ["threadId": String(parts[1])])
                     sessionIndex[member] = nil
                     if selected?.id == member { newChat() }

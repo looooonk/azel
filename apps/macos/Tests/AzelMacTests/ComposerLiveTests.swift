@@ -4,14 +4,11 @@ import XCTest
 
 @MainActor
 final class ComposerLiveTests: XCTestCase {
-    func testPlanAndRegularTurnsOnBothHarnesses() async throws {
-        guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
-        async let codex: Void = conversation(.codex)
-        async let claude: Void = conversation(.claude)
-        _ = try await (codex, claude)
-    }
+    func testPlanAndRegularTurnsOnCodex() async throws { try await conversation(.codex) }
+    func testPlanAndRegularTurnsOnClaudeCode() async throws { try await conversation(.claude) }
 
     private func conversation(_ harness: Harness) async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
         let store = DesktopStore()
         defer { store.shutdown() }
         store.started = true
@@ -75,6 +72,7 @@ final class ComposerLiveTests: XCTestCase {
         } else {
             XCTAssertEqual(read["permissionMode"] as? String, "default")
         }
+        if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": session.threadID])
         print("Live composer passed \(harness.title), \(model.name), plan and regular turns.")
     }

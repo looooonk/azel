@@ -34,7 +34,7 @@ struct ChatRow: View {
                 SymbolButton(title: prefs.isPinned(session.id) ? "Unpin chat" : "Pin chat", symbol: "pin", side: 22, glyphVisible: hover) {
                     prefs.togglePin(session.id)
                 }
-                SymbolButton(title: "Archive chat", symbol: "archivebox", side: 22, glyphVisible: hover) { store.archive([session.id]) }.disabled(session.active)
+                SymbolButton(title: "Archive chat", symbol: "archivebox", side: 22, glyphVisible: hover) { store.archive([session.id]) }.disabled(session.active || !store.canArchive(session.id))
             }.allowsHitTesting(hover).accessibilityHidden(!hover)
         }
         .disabled(store.sending)
@@ -73,7 +73,7 @@ struct ChatRow: View {
                         NSPasteboard.general.setString(session.title, forType: .string)
                         actions = false
                     }
-                    SelectRow(title: "Archive chat", symbol: "archivebox") { store.archive([session.id]); actions = false }.disabled(session.active)
+                    SelectRow(title: "Archive chat", symbol: "archivebox") { store.archive([session.id]); actions = false }.disabled(session.active || !store.canArchive(session.id))
                 }
             }.padding(5).frame(width: 200)
         }
