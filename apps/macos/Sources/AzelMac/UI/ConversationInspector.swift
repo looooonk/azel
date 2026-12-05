@@ -7,19 +7,20 @@ struct InspectorSummary: View {
         VStack(alignment: .leading, spacing: 3) {
             heading("Changes")
             RepositorySummary(navigation: navigation)
+                .id([store.cwd] + (store.currentProject?.roots ?? []))
             if !store.activity.agents.isEmpty {
                 heading("Subagents")
                 Button { show(.agents) } label: {
                     HStack(spacing: 7) {
                         let agents = store.activity.agents.values.sorted { $0.id < $1.id }
+                        let working = agents.filter(\.active)
+                        let done = agents.count - working.count
                         HStack(spacing: 2) {
-                            ForEach(Array(agents.prefix(4))) { AgentMark(agent: $0) }
+                            ForEach(Array((working.isEmpty ? agents : working).prefix(4))) { AgentMark(agent: $0) }
                         }
-                        let working = agents.filter(\.active).count
-                        let done = agents.count - working
-                        Text([working > 0 ? "\(working) working" : nil, done > 0 ? "\(done) done" : nil]
-                            .compactMap { $0 }.joined(separator: ", "))
+                        Text(working.isEmpty ? "\(done) done" : "\(working.count) working")
                         Spacer()
+                        if !working.isEmpty && done > 0 { Text("\(done) done").foregroundStyle(.tertiary) }
                     }.padding(6)
                 }.buttonStyle(HoverButtonStyle())
             }
@@ -119,7 +120,10 @@ struct ConversationInspector: View {
                 case .agents: agents
                 case .changes: ChangeBrowser(cwd: navigation.pages.repository ?? store.cwd).id(navigation.pages.gitRevision)
                 case .sources: InspectorSources(action: $navigation.pages.sourceAction, sources: store.activity.sources, provider: $navigation.pages.provider)
-                case .file(let file): FilePreview(file: file, cwd: store.cwd).id(file.url)
+                case .file(let file):
+                    FilePreview(file: file, cwd: file.workspaceDirectory(in:
+                        [store.cwd] + (store.currentProject?.roots ?? []) + [navigation.pages.repository].compactMap { $0 }))
+                        .id(file.id)
                 case nil: Color.clear
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

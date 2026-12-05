@@ -18,7 +18,7 @@ struct PreviewFileVersion: Equatable {
 struct PreviewFile: Identifiable, Hashable {
     let url: URL
     let line: Int?
-    var id: URL { url }
+    let id: URL
     var name: String { url.lastPathComponent }
     var ext: String { url.pathExtension.lowercased() }
     var isImage: Bool { UTType(filenameExtension: ext)?.conforms(to: .image) == true }
@@ -35,7 +35,18 @@ struct PreviewFile: Identifiable, Hashable {
             colonLine = number
         }
         self.url = url.isFileURL ? URL(fileURLWithPath: path).standardizedFileURL : url
+        self.id = self.url.isFileURL ? self.url.resolvingSymlinksInPath() : self.url
         self.line = line ?? suffixLine ?? colonLine
+    }
+
+    /// Anchor breadcrumbs, file search, and the file tree to the closest containing project root.
+    func workspaceDirectory(in paths: [String]) -> String {
+        let roots = paths.filter { !$0.isEmpty }.map {
+            URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+        }
+        let components = id.pathComponents
+        return roots.filter { components.starts(with: $0.pathComponents) }
+            .max { $0.pathComponents.count < $1.pathComponents.count }?.path ?? id.deletingLastPathComponent().path
     }
 }
 

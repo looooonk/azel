@@ -5,7 +5,7 @@ enum InspectorTab: Hashable, Identifiable {
 
     var id: String {
         switch self {
-        case .file(let file): "file-" + file.url.absoluteString
+        case .file(let file): "file-" + file.id.absoluteString
         default: title
         }
     }
@@ -63,30 +63,49 @@ struct InspectorPages {
     }
 }
 
+enum InspectorWorkspace: Equatable {
+    case chat(String)
+    case draft(project: String?, directory: String)
+}
+
 @MainActor
 final class InspectorNavigation: ObservableObject {
     @Published var pages = InspectorPages()
     @Published var summaryVisible = false
-    @Published var addingTab = false
-    private var chat: String?
+    @Published var addingTab = false {
+        didSet {
+            if oldValue && !addingTab && pages.tabs.isEmpty {
+                pages.visible = false
+                pages.maximized = false
+            }
+        }
+    }
+    private var workspace: InspectorWorkspace?
     private var histories: [String: InspectorPages] = [:]
     private var recent: [String] = []
 
-    func visit(chat next: String?) {
-        guard chat != next else { return }
-        if let chat {
+    func visit(_ next: InspectorWorkspace, sendingDraft: Bool = false) {
+        guard workspace != next else { return }
+        let previous = workspace
+        workspace = next
+        addingTab = false
+        if case .chat(let chat) = previous {
             histories[chat] = pages
             recent.removeAll { $0 == chat }
             recent.append(chat)
             if recent.count > 64 { histories.removeValue(forKey: recent.removeFirst()) }
         }
-        addingTab = false
-        chat = next
-        pages = next.flatMap { histories[$0] } ?? InspectorPages()
+        if case .chat(let chat) = next {
+            // The first send gives this draft a thread ID. Keep its open files in place.
+            if sendingDraft, case .draft = previous { return }
+            pages = histories[chat] ?? InspectorPages()
+        } else {
+            pages = InspectorPages()
+        }
     }
 
     func showNewTabMenu() {
-        if !pages.visible { pages.toggleVisibility() }
+        pages.visible = true
         addingTab = true
     }
 

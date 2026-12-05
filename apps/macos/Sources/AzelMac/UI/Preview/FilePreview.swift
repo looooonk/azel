@@ -74,7 +74,7 @@ struct FilePreview: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if files {
                     Divider()
-                    ScrollView { FileTree(directory: root, current: file.url) { openFile(PreviewFile(url: $0)) }.padding(5) }
+                    ScrollView { FileTree(directory: root, current: file.id) { openFile(PreviewFile(url: $0)) }.padding(5) }
                         .frame(width: 178)
                 }
             }
@@ -220,7 +220,7 @@ struct FilePreview: View {
 
     private var ancestorsOfFile: [URL] {
         var urls = [file.url]
-        var current = file.url.deletingLastPathComponent()
+        var current = file.id.deletingLastPathComponent()
         while current.path != "/" && urls.count < 8 {
             urls.insert(current, at: 0)
             if current.standardizedFileURL.path == root.path { break }

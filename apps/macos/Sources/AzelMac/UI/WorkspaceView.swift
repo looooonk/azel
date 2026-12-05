@@ -13,6 +13,11 @@ struct WorkspaceView: View {
         (systemReduceMotion || prefs.reduceMotion) ? nil : .easeOut(duration: 0.16)
     }
 
+    private var inspectorWorkspace: InspectorWorkspace {
+        if let chat = store.selected { return .chat(chat.id) }
+        return .draft(project: store.draftProjectID, directory: store.cwd)
+    }
+
     var body: some View {
         // Keep workspace geometry independent of the intrinsic size of modal fields and lists.
         GeometryReader { viewport in
@@ -28,7 +33,9 @@ struct WorkspaceView: View {
         .transcriptImageLightbox()
         .environment(\.desktopMotion, animate)
         .font(DesktopFont.font(size: 13))
-        .onChange(of: store.selected?.id, initial: true) { _, chat in navigation.inspector.visit(chat: chat) }
+        .onChange(of: inspectorWorkspace, initial: true) { _, workspace in
+            navigation.inspector.visit(workspace, sendingDraft: store.sending)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.shutdown() }
         .task {
             if store.selected == nil { store.cwd = prefs.defaultDirectory }

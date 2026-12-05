@@ -4,16 +4,24 @@ import SwiftUI
 /// the chosen comparison, folds, and loaded diffs.
 @MainActor
 final class ChangeBrowserModel: ObservableObject {
-    private static var models: [String: ChangeBrowserModel] = [:]
+    /// Keep recent repository comparisons handy without retaining every patch and PDF ever opened.
+    private static var recentModels: [ChangeBrowserModel] = []
+    private static let repositoryLimit = 4
     /// Loaded diffs beyond this many bytes are dropped, least recently loaded first.
     static let diffBudget = 96 << 20
     /// The most recently loaded diffs are likely on screen, so the budget never drops them.
     private static let keptDiffs = 8
 
     static func shared(for cwd: String) -> ChangeBrowserModel {
-        if let model = models[cwd] { return model }
-        let model = ChangeBrowserModel(cwd: cwd)
-        models[cwd] = model
+        if let current = recentModels.last, current.cwd == cwd { return current }
+        let model: ChangeBrowserModel
+        if let index = recentModels.firstIndex(where: { $0.cwd == cwd }) {
+            model = recentModels.remove(at: index)
+        } else {
+            model = ChangeBrowserModel(cwd: cwd)
+            if recentModels.count == repositoryLimit { recentModels.removeFirst() }
+        }
+        recentModels.append(model)
         return model
     }
 

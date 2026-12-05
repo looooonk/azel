@@ -5,7 +5,7 @@ import XCTest
 final class InspectorNavigationTests: XCTestCase {
     func testTabsSurviveHidingAndSwitchingChatsAndReopenAtRequestedLine() {
         let navigation = InspectorNavigation()
-        navigation.visit(chat: "first")
+        navigation.visit(.chat("first"))
         navigation.summaryVisible = true
         let url = URL(fileURLWithPath: "/workspace/file.swift")
         navigation.open(.sources, provider: "Workspace")
@@ -17,10 +17,10 @@ final class InspectorNavigationTests: XCTestCase {
         navigation.pages.toggleVisibility()
         XCTAssertFalse(navigation.pages.visible)
         XCTAssertFalse(navigation.pages.maximized)
-        navigation.visit(chat: "second")
+        navigation.visit(.chat("second"))
         XCTAssertTrue(navigation.pages.tabs.isEmpty)
         navigation.open(.agents, agent: "child")
-        navigation.visit(chat: "first")
+        navigation.visit(.chat("first"))
         XCTAssertTrue(navigation.summaryVisible)
         XCTAssertFalse(navigation.pages.visible)
         navigation.pages.toggleVisibility()
@@ -30,8 +30,75 @@ final class InspectorNavigationTests: XCTestCase {
         XCTAssertEqual(navigation.pages.provider, "Workspace")
         navigation.pages.close(.sources)
         XCTAssertFalse(navigation.pages.visible)
-        navigation.visit(chat: "second")
+        navigation.visit(.chat("second"))
         XCTAssertEqual(navigation.pages.agentID, "child")
+    }
+
+    func testDraftInspectorFollowsItsFirstSendAndClearsWhenTheProjectChanges() {
+        let navigation = InspectorNavigation()
+        navigation.visit(.draft(project: "first", directory: "/first"))
+        navigation.pages.repository = "/first/child"
+        navigation.open(.changes)
+        navigation.visit(.draft(project: "second", directory: "/second"))
+        XCTAssertNil(navigation.pages.repository)
+        XCTAssertTrue(navigation.pages.tabs.isEmpty)
+        navigation.pages.repository = "/second/child"
+        navigation.open(.changes)
+        navigation.visit(.chat("sent"), sendingDraft: true)
+        XCTAssertEqual(navigation.pages.repository, "/second/child")
+        XCTAssertEqual(navigation.pages.selection, .changes)
+        navigation.visit(.chat("another"))
+        XCTAssertNil(navigation.pages.repository)
+        navigation.visit(.chat("sent"))
+        XCTAssertEqual(navigation.pages.repository, "/second/child")
+    }
+
+    func testReturningToARecentRepositoryRestoresOnlyItsOwnComparison() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let first = ChangeBrowserModel.shared(for: folder.appendingPathComponent("left").path)
+        first.filter = "notes"
+        first.split = false
+        let second = ChangeBrowserModel.shared(for: folder.appendingPathComponent("right").path)
+        XCTAssertEqual(second.filter, "")
+        XCTAssertTrue(second.split)
+        let returned = ChangeBrowserModel.shared(for: first.cwd)
+        XCTAssertTrue(first === returned)
+        XCTAssertFalse(returned.split)
+        XCTAssertEqual(returned.filter, "notes")
+    }
+
+    func testNewTabShortcutWaitsForTheChosenTab() {
+        let navigation = InspectorNavigation()
+        navigation.showNewTabMenu()
+        XCTAssertTrue(navigation.pages.visible)
+        XCTAssertTrue(navigation.pages.tabs.isEmpty)
+        navigation.addingTab = false
+        XCTAssertFalse(navigation.pages.visible)
+        navigation.showNewTabMenu()
+        navigation.open(.sources)
+        navigation.addingTab = false
+        XCTAssertEqual(navigation.pages.tabs, [.sources])
+        XCTAssertTrue(navigation.pages.visible)
+    }
+
+    func testFileTabUsesItsOwnRootAndDeduplicatesSymlinkedPaths() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let second = root.appendingPathComponent("second", isDirectory: true)
+        try fm.createDirectory(at: second, withIntermediateDirectories: true)
+        let alias = root.appendingPathComponent("linked", isDirectory: true)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: second)
+        let file = second.appendingPathComponent("notes.md")
+        try Data("one\ntwo".utf8).write(to: file)
+        let first = PreviewFile(url: file)
+        let linked = PreviewFile(url: alias.appendingPathComponent("notes.md"), line: 2)
+        XCTAssertEqual(first.id, linked.id)
+        XCTAssertEqual(linked.workspaceDirectory(in: [root.path, second.path]), second.resolvingSymlinksInPath().path)
+        var pages = InspectorPages()
+        pages.open(.file(first))
+        pages.open(.file(linked))
+        XCTAssertEqual(pages.tabs, [.file(linked)])
     }
 
     func testMarkdownCitationsResolveLocalDestinationsAndIgnoreExampleCode() {
