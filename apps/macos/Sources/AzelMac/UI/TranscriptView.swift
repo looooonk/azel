@@ -88,21 +88,24 @@ private struct TrackScrollPosition: NSViewRepresentable {
 
 private struct MessageBubble: View {
     @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(\.colorScheme) private var colorScheme
     let message: ChatMessage
     @State private var expanded = false
     @State private var copyMenu = false
     var body: some View {
+        let bodyColor: Color = colorScheme == .dark ? Color(.sRGB, white: 196.0 / 255) : .primary
         VStack(alignment: .leading, spacing: 5) {
             switch message.role {
             case .user:
                 HStack {
                     Spacer(minLength: 40)
                     Text(message.text).font(prefs.conversationTypeface.font(size: prefs.textSize)).textSelection(.enabled)
+                        .foregroundStyle(bodyColor)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 17))
                 }.accessibilityLabel("You: \(message.text)")
             case .assistant:
-                MarkdownMessage(text: message.text, size: prefs.textSize, typeface: prefs.conversationTypeface)
+                MarkdownMessage(text: message.text, size: prefs.textSize, typeface: prefs.conversationTypeface, bodyColor: bodyColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .tool, .reasoning:
                 DisclosureGroup(isExpanded: $expanded) {
@@ -135,6 +138,7 @@ private struct MarkdownMessage: View {
     let text: String
     let size: CGFloat
     let typeface: ConversationTypeface
+    let bodyColor: Color
 
     // Preserve code and paragraph breaks while allowing native selection and link handling.
     private struct Block {
@@ -199,6 +203,7 @@ private struct MarkdownMessage: View {
                             }
                         }
                         Text(verbatim: block.text).font(typeface.font(size: max(11, size - 2)))
+                            .foregroundStyle(bodyColor)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(11).frame(maxWidth: .infinity, alignment: .leading)
@@ -209,6 +214,7 @@ private struct MarkdownMessage: View {
                     let source = heading ? String(block.text.dropFirst(headingCount + 1)) : block.text
                     Text(inlineMarkdown(source))
                         .font(typeface.font(size: heading ? size + 2 : size, weight: heading ? .semibold : .regular))
+                        .foregroundStyle(heading ? Color.primary : bodyColor)
                         .textSelection(.enabled).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 }
             }

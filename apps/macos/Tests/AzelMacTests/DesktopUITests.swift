@@ -88,7 +88,7 @@ final class DesktopUITests: XCTestCase {
         store.messages = [
             ChatMessage(id: "question", role: .user, text: "How does the greeting work?", title: ""),
             ChatMessage(id: "reply", role: .assistant,
-                        text: "The `greet` function returns **Hello** followed by the *name*.\n\n```swift\ngreet(\"Ada\")\n```", title: ""),
+                        text: "The `greet` function returns **Hello** followed by the *name*.\n\n```swift\ngreet(\"Ada\")\n```\n\n## Next steps", title: ""),
         ]
         store.model = "example"
         store.effort = "medium"

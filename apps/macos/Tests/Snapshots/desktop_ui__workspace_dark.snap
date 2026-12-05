@@ -8,3 +8,4 @@ Rail, sidebar trailing edges (pt): 50, 288
 Context strip left, top, right, bottom (pt): 379, 629, 1091, 662
 Composer left, top, right, bottom (pt): 368, 663, 1102, 758
 Canvas, sidebar, strip, composer grayscale (0–255): 2, 6, 21, 39
+User message, reply, code, heading grayscale (0–255): 200, 200, 200, 224

@@ -23,7 +23,7 @@ private struct Measurement {
     }
 }
 
-/// Measure flat fills, away from text, in point coordinates. Sample the actual colors
+/// Measure workspace surfaces and transcript text in point coordinates. Sample the actual colors
 /// because AppKit's grayscale conversion and bundled controls vary across macOS versions.
 func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, composerFont: NSFont,
                                  file: StaticString = #filePath, line: UInt = #line) throws {
@@ -63,6 +63,16 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
     }
 
     let palette = [canvas, sidebar, strip?.tone ?? -1, composer?.tone ?? -1]
+    // The brightest pixels inside each text region are the fully covered parts of the glyphs.
+    func brightestText(_ xs: Range<Int>, _ ys: Range<Int>) -> Int {
+        var brightest = 0
+        for y in ys {
+            for x in xs { brightest = max(brightest, gray(x, y)) }
+        }
+        return brightest
+    }
+    let transcript = [brightestText(880..<1095, 60..<98), brightestText(365..<725, 112..<143),
+                      brightestText(375..<475, 180..<209), brightestText(365..<465, 218..<260)]
     let measurements = [
         Measurement(label: "Window width, height (pt)", values: [width, height], tolerance: 0),
         Measurement(label: "Rail, sidebar trailing edges (pt)", values: [dividers.first ?? -1, dividers.last ?? -1], tolerance: 3),
@@ -70,6 +80,8 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
         Measurement(label: "Composer left, top, right, bottom (pt)", values: bounds(composer), tolerance: 12),
         Measurement(label: "Canvas, sidebar, strip, composer grayscale (0–255)",
                     values: palette, tolerance: 12),
+        Measurement(label: "User message, reply, code, heading grayscale (0–255)",
+                    values: transcript, tolerance: 8),
     ]
     let ordered = zip(palette, palette.dropFirst()).allSatisfy(<)
     let typeface = "Composer font: \(composerFont.familyName ?? "unknown"), \(Int(composerFont.pointSize)) pt"
