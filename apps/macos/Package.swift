@@ -6,7 +6,10 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "AzelMac", targets: ["AzelMac"])],
     targets: [
-        .executableTarget(name: "AzelMac"),
+        .executableTarget(
+            name: "AzelMac",
+            resources: [.embedInCode("Resources/AzelWordmark.png")]
+        ),
         .testTarget(name: "AzelMacTests", dependencies: ["AzelMac"]),
     ]
 )

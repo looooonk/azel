@@ -194,6 +194,8 @@ struct WorkspaceView: View {
 }
 
 private struct ChatWorkspace: View {
+    private static let wordmark = NSImage(data: Data(PackageResources.AzelWordmark_png))
+
     @EnvironmentObject private var prefs: DesktopPreferences
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var navigation: DesktopNavigation
@@ -241,8 +243,15 @@ private struct ChatWorkspace: View {
 
             if store.messages.isEmpty && store.selected == nil && !store.busy {
                 VStack(spacing: 18) {
-                    Image(systemName: "apple.terminal").font(.system(size: 42, weight: .ultraLight))
-                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                    if let wordmark = Self.wordmark {
+                        Image(nsImage: wordmark)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 126, height: 36)
+                            .foregroundStyle(.primary)
+                            .accessibilityLabel("Azel")
+                    }
                     Text(prefs.personalGreeting && !prefs.displayName.isEmpty ? "What should we build, \(prefs.displayName)?" : "What should we build?").font(.system(size: 25, weight: .regular))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
