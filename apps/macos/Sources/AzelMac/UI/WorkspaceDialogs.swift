@@ -7,6 +7,7 @@ extension View {
 }
 
 private struct WorkspaceDialogs: ViewModifier {
+    @Environment(\.desktopMotion) private var motion
     @ObservedObject var navigation: DesktopNavigation
     func body(content: Content) -> some View {
         content
@@ -35,13 +36,16 @@ private struct WorkspaceDialogs: ViewModifier {
                     }.id(request.id)
                 }
             }
+            .animation(motion, value: navigation.sheet?.id)
+            .animation(motion, value: navigation.filePicker?.id)
     }
 
     private func dialog<Panel: View>(close: @escaping () -> Void, @ViewBuilder panel: () -> Panel) -> some View {
         ZStack {
-            Color.black.opacity(0.28).onTapGesture(perform: close)
+            Color.black.opacity(0.28).ignoresSafeArea().onTapGesture(perform: close)
             panel().buttonStyle(HoverButtonStyle()).panelSurface()
                 .accessibilityAddTraits(.isModal)
+                .transition(.scale(scale: 0.985).combined(with: .opacity))
         }
         .popupHost()
         .onExitCommand(perform: close)

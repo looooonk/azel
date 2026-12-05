@@ -49,12 +49,15 @@ struct HoverButtonStyle: ButtonStyle {
         let active: Bool
         let pressed: Bool
         let radius: CGFloat
+        @Environment(\.desktopMotion) private var motion
         @State private var hover = false
         func shape() -> RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
         var body: some View {
             label.contentShape(shape())
                 .background(active || hover || pressed ? PanelColor.hover : .clear, in: shape())
                 .opacity(pressed ? 0.72 : 1)
+                .animation(motion, value: hover || active)
+                .animation(motion, value: pressed)
                 .onHover { hover = $0 }
         }
     }

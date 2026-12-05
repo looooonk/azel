@@ -77,21 +77,7 @@ extension View {
     }
 
     func popupHost() -> some View {
-        overlayPreferenceValue(PopupKey.self) { entries in
-            if let popup = entries.last {
-                GeometryReader { proxy in
-                    Color.clear.contentShape(Rectangle()).onTapGesture { popup.dismiss() }
-                    PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
-                        popup.panel
-                            .font(DesktopFont.font(size: 12))
-                            .panelSurface()
-                            .onExitCommand(perform: popup.dismiss)
-                            .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
-                    }
-                }.id(popup.id)
-            }
-        }
-        .transformPreference(PopupKey.self) { $0 = [] }
+        modifier(PopupHost())
     }
 
     func panelSurface() -> some View {
@@ -104,6 +90,33 @@ extension View {
 
     func onSecondaryClick(_ action: @escaping () -> Void) -> some View {
         overlay { SecondaryClick(action: action).accessibilityHidden(true) }
+    }
+}
+
+private struct PopupHost: ViewModifier {
+    @Environment(\.desktopMotion) private var motion
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(PopupKey.self) { entries in
+            ZStack {
+                if let popup = entries.last {
+                    GeometryReader { proxy in
+                        Color.clear.contentShape(Rectangle()).onTapGesture { popup.dismiss() }
+                        PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
+                            popup.panel
+                                .font(DesktopFont.font(size: 12))
+                                .panelSurface()
+                                .onExitCommand(perform: popup.dismiss)
+                                .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
+                        }
+                    }.id(popup.id)
+                    .transition(.opacity)
+                }
+            }
+            .animation(motion, value: entries.last?.id)
+            .allowsHitTesting(!entries.isEmpty)
+        }
+        .transformPreference(PopupKey.self) { $0 = [] }
     }
 }
 
