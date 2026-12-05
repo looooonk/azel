@@ -58,6 +58,7 @@ struct ConversationInspector: View {
     @EnvironmentObject private var store: DesktopStore
     @Environment(\.desktopMotion) private var motion
     @ObservedObject var navigation: InspectorNavigation
+    var canExpand = true
     @State private var hoveredTab: String?
     private var available: [InspectorTab] {
         store.activity.agents.isEmpty ? [.changes, .sources] : [.changes, .agents, .sources]
@@ -88,7 +89,7 @@ struct ConversationInspector: View {
                                 .onHover { inside in if inside { hoveredTab = tab.id } else if hoveredTab == tab.id { hoveredTab = nil } }
                                 .id(tab.id)
                             }
-                            SymbolButton(title: "New tab", symbol: "plus", active: navigation.addingTab, side: 24) {
+                            SymbolButton(title: "New tab ⌘T", symbol: "plus", active: navigation.addingTab, side: 24) {
                                 navigation.addingTab.toggle()
                             }
                             .azelPopup(isPresented: $navigation.addingTab) {
@@ -104,9 +105,11 @@ struct ConversationInspector: View {
                     }.onChange(of: navigation.pages.selection?.id) { _, id in if let id { reader.scrollTo(id) } }
                 }
                 Spacer(minLength: 0)
-                SymbolButton(title: navigation.pages.maximized ? "Restore split view" : "Expand details",
-                             symbol: navigation.pages.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", side: 24) {
-                    navigation.pages.maximized.toggle()
+                if canExpand {
+                    SymbolButton(title: navigation.pages.maximized ? "Restore split view" : "Expand details",
+                                 symbol: navigation.pages.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", side: 24) {
+                        navigation.pages.maximized.toggle()
+                    }
                 }
                 SymbolButton(title: "Hide details", symbol: "sidebar.right", side: 24) { navigation.pages.toggleVisibility() }
             }.padding(.horizontal, 8).frame(height: 40)

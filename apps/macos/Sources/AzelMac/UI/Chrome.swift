@@ -77,7 +77,7 @@ struct SymbolButton: View {
                 .frame(width: side, height: side)
         }
         .buttonStyle(HoverButtonStyle(active: active, radius: side / 3))
-        .accessibilityLabel(title).azelHelp(title)
+        .accessibilityLabel(HelpText.split(title).label).azelHelp(title)
     }
 }
 

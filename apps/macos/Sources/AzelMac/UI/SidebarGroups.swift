@@ -38,7 +38,7 @@ struct ProjectSidebar: View {
                 SymbolButton(title: "Priority chats", symbol: "line.3.horizontal.decrease", active: prefs.sidebarOptions.priority, side: 25) {
                     withAnimation(motion) { prefs.sidebarOptions.priority.toggle() }
                 }.foregroundStyle(prefs.sidebarOptions.priority ? prefs.accent : .secondary)
-                SymbolButton(title: "Search chats", symbol: "magnifyingglass", side: 25) { navigation.sheet = .search }
+                SymbolButton(title: "Search chats \(prefs.shortcut(.search).label)", symbol: "magnifyingglass", side: 25) { navigation.sheet = .search }
                     .foregroundStyle(.secondary)
             }.padding(.horizontal, 10).frame(height: 35)
             Button { navigation.newChat(nil, store: store, prefs: prefs) } label: {
@@ -69,7 +69,7 @@ struct ProjectSidebar: View {
                                     Spacer()
                                     Button { store.refresh() } label: {
                                         Image(systemName: "arrow.clockwise").font(.system(size: 10.5)).frame(width: 22, height: 22)
-                                    }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Refresh chats").azelHelp("Refresh chats")
+                                    }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Refresh chats").azelHelp("Refresh chats \(prefs.shortcut(.refresh).label)")
                                 }.padding(.leading, 9).padding(.trailing, 4).padding(.top, 17)
                                 if recentsVisible { chatList(chats) }
                             }

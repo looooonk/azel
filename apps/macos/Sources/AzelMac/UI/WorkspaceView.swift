@@ -42,14 +42,14 @@ struct WorkspaceView: View {
             if navigation.sidebar {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
-                        SymbolButton(title: "Hide sidebar", symbol: "sidebar.left", side: 24) {
+                        SymbolButton(title: "Hide sidebar \(prefs.shortcut(.sidebar).label)", symbol: "sidebar.left", side: 24) {
                             navigation.sidebar = false
                         }
                         Spacer()
                         SymbolButton(title: "Back", symbol: "chevron.left", side: 23) { navigation.navigateHistory(-1, store: store) }
-                            .disabled(navigation.historyIndex < 1)
+                            .disabled(navigation.historyDestination(-1, store: store) == nil)
                         SymbolButton(title: "Forward", symbol: "chevron.right", side: 23) { navigation.navigateHistory(1, store: store) }
-                            .disabled(navigation.historyIndex + 1 >= navigation.history.count)
+                            .disabled(navigation.historyDestination(1, store: store) == nil)
                     }.padding(.leading, 38).padding(.trailing, 9).frame(height: 40)
                     if navigation.settings != nil { SettingsSidebar() } else { ProjectSidebar() }
                 }
@@ -104,7 +104,7 @@ struct WorkspaceView: View {
                 }
             }
             if !navigation.sidebar {
-                SymbolButton(title: "Show sidebar", symbol: "sidebar.left", side: 34) { navigation.sidebar = true }
+                SymbolButton(title: "Show sidebar \(prefs.shortcut(.sidebar).label)", symbol: "sidebar.left", side: 34) { navigation.sidebar = true }
                 if navigation.settings != nil {
                     PopupButton(title: "Settings pages", edge: .beside) {
                         Image(systemName: "list.bullet").frame(width: 34, height: 34)
@@ -119,7 +119,7 @@ struct WorkspaceView: View {
             }
             Spacer()
             SidebarUsageMeters()
-            SymbolButton(title: "Settings", symbol: "gearshape", active: navigation.settings != nil, side: 32) {
+            SymbolButton(title: "Settings \(prefs.shortcut(.settings).label)", symbol: "gearshape", active: navigation.settings != nil, side: 32) {
                 navigation.perform(.settings, store: store, prefs: prefs)
             }
 

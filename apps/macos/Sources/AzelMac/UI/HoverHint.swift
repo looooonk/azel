@@ -1,8 +1,21 @@
 import SwiftUI
 
 private struct Hint {
-    let text: String
+    let interactive: Bool
+    let centered: Bool
+    let panel: AnyView
+    let edge: PopupEdge
     let anchor: Anchor<CGRect>
+}
+
+/// Moving from one hinted control to the next shows the next hint sooner, as along the reference's toolbars.
+@MainActor private enum HintTiming {
+    static var lastHidden = Date.distantPast
+
+    static func delay(interactive: Bool) -> Duration {
+        if Date().timeIntervalSince(lastHidden) < 0.5 { return .milliseconds(120) }
+        return .milliseconds(interactive ? 320 : 300)
+    }
 }
 
 private struct HintKey: PreferenceKey {
@@ -10,41 +23,136 @@ private struct HintKey: PreferenceKey {
     static func reduce(value: inout Hint?, nextValue: () -> Hint?) { value = nextValue() ?? value }
 }
 
-private struct HintAnchor: ViewModifier {
-    let text: String
+private struct HintAnchor<Panel: View>: ViewModifier {
+    let edge: PopupEdge
+    let interactive: Bool
+    var centered = false
+    @ViewBuilder let panel: () -> Panel
     @State private var hovering = false
     @State private var visible = false
+    @State private var insidePanel = false
+    @Environment(\.isEnabled) private var enabled
 
     func body(content: Content) -> some View {
-        content.accessibilityHint(text)
-            .onHover { inside in
-                hovering = inside
-                if !inside { visible = false }
-            }
-            .task(id: hovering) {
-                guard hovering else { return }
-                do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+        content.onHover { hovering = $0 }
+        .onChange(of: enabled) { _, enabled in
+            if !enabled { visible = false; hovering = false; insidePanel = false }
+        }
+        .task(id: hovering || insidePanel) {
+            if hovering || insidePanel {
+                do { try await Task.sleep(for: HintTiming.delay(interactive: interactive)) } catch { return }
                 visible = true
+            } else {
+                if interactive {
+                    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                }
+                if visible { HintTiming.lastHidden = Date() }
+                visible = false
             }
-            .anchorPreference(key: HintKey.self, value: .bounds) { visible ? Hint(text: text, anchor: $0) : nil }
+        }
+        .anchorPreference(key: HintKey.self, value: .bounds) { anchor in
+            guard visible, enabled else { return nil }
+            return Hint(interactive: interactive, centered: centered,
+                        panel: AnyView(panel().onHover { if interactive { insidePanel = $0 } }), edge: edge, anchor: anchor)
+        }
     }
 }
 
 extension View {
-    func azelHelp(_ text: String) -> some View { modifier(HintAnchor(text: text)) }
+    func azelHoverPanel<Panel: View>(edge: PopupEdge, interactive: Bool = false, @ViewBuilder panel: @escaping () -> Panel) -> some View {
+        modifier(HintAnchor(edge: edge, interactive: interactive, panel: panel))
+    }
+
+    /// A delayed tooltip centered below the view, or above it near the bottom of the window.
+    /// A trailing shortcut, as in "Dictate ⇧⌘D", renders as a key chip.
+    func azelHelp(_ text: String) -> some View {
+        accessibilityHint(text).modifier(HintAnchor(edge: .below, interactive: false, centered: true) { HelpTooltip(text: text) })
+    }
 
     func hintHost() -> some View {
         overlayPreferenceValue(HintKey.self) { hint in
             if let hint {
                 GeometryReader { proxy in
-                    PanelLayout(placement: PopupPlacement(anchor: proxy[hint.anchor], edge: .below, trailing: false)) {
-                        Text(hint.text).font(DesktopFont.font(size: 11)).lineLimit(3).padding(.vertical, 5).padding(.horizontal, 8)
-                            .frame(maxWidth: 260, alignment: .leading).fixedSize(horizontal: true, vertical: true)
-                            .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 6))
-                            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(PanelColor.line) }
+                    if hint.centered {
+                        TooltipLayout(anchor: proxy[hint.anchor], edge: hint.edge) { hint.panel }
+                    } else {
+                        PanelLayout(placement: PopupPlacement(anchor: proxy[hint.anchor], edge: hint.edge, trailing: false)) {
+                            hint.panel
+                        }
                     }
-                }.allowsHitTesting(false).accessibilityHidden(true)
+                }.allowsHitTesting(hint.interactive).accessibilityHidden(true)
             }
         }
+    }
+}
+
+/// The tooltip capsule and key chip, measured from the reference recording at 69.8 s ("New tab ⌘T")
+/// and 183 s ("Dictate ⇧⌘D"): a 29 pt capsule with 13 pt text and a 16 pt chip inset like a nested capsule.
+private struct HelpTooltip: View {
+    let text: String
+
+    var body: some View {
+        let parts = HelpText.split(text)
+        // Circular corners clamp to a true capsule on one line; continuous ones flatten its ends.
+        let shape = RoundedRectangle(cornerRadius: 14.5, style: .circular)
+        HStack(spacing: 9) {
+            Text(parts.label).lineLimit(3)
+            if let shortcut = parts.shortcut {
+                Text(shortcut).font(DesktopFont.font(size: 12)).fixedSize()
+                    .padding(.horizontal, 6.5).frame(height: 16)
+                    .background(Color.primary.opacity(0.25), in: Capsule())
+            }
+        }
+        .font(DesktopFont.font(size: 13)).foregroundStyle(.primary)
+        .padding(.vertical, 6).padding(.leading, 13).padding(.trailing, parts.shortcut == nil ? 13 : 6.5)
+        .background(PanelColor.raised, in: shape)
+        .overlay { shape.strokeBorder(PanelColor.line) }
+    }
+}
+
+/// Centers a tooltip on its control and keeps it inside the window, flipping to the other side when needed.
+private struct TooltipLayout: Layout {
+    let anchor: CGRect
+    let edge: PopupEdge
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let tip = subviews.first else { return }
+        let gap: CGFloat = 5, margin: CGFloat = 6
+        // Long text wraps at 320 pt (or the window). Placing with the measuring proposal, not the measured size,
+        // keeps the layout identical, so rounding can't truncate the key chip or drop a line.
+        let wrap = ProposedViewSize(width: max(1, min(320, bounds.width - 2 * margin)), height: nil)
+        let fitted = tip.sizeThatFits(wrap)
+        let size = CGSize(width: fitted.width, height: min(fitted.height, bounds.height - 2 * margin))
+        let below = anchor.maxY + gap
+        let above = anchor.minY - gap - size.height
+        let fitsBelow = below + size.height <= bounds.height - margin
+        let fitsAbove = above >= margin
+        let y = edge == .above ? (fitsAbove || !fitsBelow ? above : below) : (fitsBelow || !fitsAbove ? below : above)
+        let x = min(max(margin, anchor.midX - size.width / 2), bounds.width - margin - size.width)
+        tip.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + min(max(margin, y), bounds.height - margin - size.height)),
+                  anchor: .topLeading, proposal: wrap)
+    }
+}
+
+/// Separates a tooltip's trailing keyboard shortcut from its label.
+enum HelpText {
+    private static let modifiers: Set<Character> = ["⌃", "⌥", "⇧", "⌘"]
+
+    /// Splits "Dictate ⇧⌘D" into "Dictate" and "⇧⌘D".
+    /// - Parameter text: The tooltip text.
+    /// - Returns: The label and the shortcut, or the whole text and `nil` when it doesn't end with modifiers followed by a key.
+    static func split(_ text: String) -> (label: String, shortcut: String?) {
+        guard let space = text.lastIndex(of: " ") else { return (text, nil) }
+        let token = text[text.index(after: space)...]
+        let key = token.drop { modifiers.contains($0) }
+        let label = text[..<space].trimmingCharacters(in: .whitespaces)
+        guard key.count < token.count, !key.isEmpty, !key.contains(where: modifiers.contains), !label.isEmpty else {
+            return (text, nil)
+        }
+        return (label, String(token))
     }
 }

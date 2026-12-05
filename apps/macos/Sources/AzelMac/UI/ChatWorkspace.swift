@@ -24,7 +24,7 @@ struct ChatWorkspace: View {
                 }
                 if docked {
                     if !focused { resizeHandle(width: width, right: rightWidth) }
-                    ConversationInspector(navigation: inspector)
+                    ConversationInspector(navigation: inspector, canExpand: width >= 720)
                         .id(store.selected?.id)
                         .frame(width: rightWidth)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -115,6 +115,7 @@ struct ChatWorkspace: View {
             .overlay(alignment: .topTrailing) {
                 if inspector.summaryVisible {
                     InspectorSummary(navigation: inspector)
+                            .onExitCommand { inspector.summaryVisible = false }
                         .panelSurface().padding(.trailing, 7).padding(.top, 6)
                         .transition(.scale(scale: 0.98, anchor: .topTrailing).combined(with: .opacity))
                 }
