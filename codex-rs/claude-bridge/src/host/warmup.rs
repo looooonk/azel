@@ -246,6 +246,19 @@ impl ClaudeHost {
     ///
     /// Fails when Claude Code cannot start.
     pub async fn warm_up(&self, cwd: &AbsolutePathBuf) -> Result<ClaudeCatalog, BridgeError> {
+        self.discover(cwd, /*announce_limits*/ true).await
+    }
+
+    /// Reads the installed harness's catalog without querying subscription limits.
+    pub async fn model_catalog(&self, cwd: &AbsolutePathBuf) -> Result<ClaudeCatalog, BridgeError> {
+        self.discover(cwd, /*announce_limits*/ false).await
+    }
+
+    async fn discover(
+        &self,
+        cwd: &AbsolutePathBuf,
+        announce_limits: bool,
+    ) -> Result<ClaudeCatalog, BridgeError> {
         let warmup = &self.inner.warmup;
         *lock(&warmup.cwd) = Some(cwd.clone());
         let mut start = loop {
@@ -294,7 +307,9 @@ impl ClaudeHost {
         tokio::spawn(async move {
             // The shell asks for limits at startup, before Claude Code is
             // running, so announce them once they are known.
-            host.announce_rate_limits(&controller).await;
+            if announce_limits {
+                host.announce_rate_limits(&controller).await;
+            }
             tokio::time::sleep(host.inner.warmup.timing.spare_grace).await;
             host.stop_spare(Some(number)).await;
         });

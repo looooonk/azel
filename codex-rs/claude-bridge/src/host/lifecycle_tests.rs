@@ -126,6 +126,24 @@ async fn a_session_adopted_from_the_spare_resumes_after_a_crash() {
 }
 
 #[tokio::test]
+async fn a_desktop_client_releases_only_saved_idle_sessions() {
+    let mut claude = FakeClaude::new();
+    let id = start(&claude).await;
+    assert!(!claude.host.release_idle(&id));
+    claude.store_session(&id);
+    send(&claude, &id, "HOLD").await;
+    assert!(!claude.host.release_idle(&id));
+    claude.host.interrupt(&id).await.expect("interrupt");
+    claude.events_until("status Idle").await;
+    assert!(claude.host.release_idle(&id));
+    claude
+        .until("the released process exits", |claude| claude.exits() == 1)
+        .await;
+    assert!(claude.host.has_saved_session(&id));
+    assert!(claude.host.thread_settings(&id).is_none());
+}
+
+#[tokio::test]
 async fn closing_a_busy_session_waits_for_its_turn_to_end() {
     let mut claude = FakeClaude::new();
     let id = start(&claude).await;

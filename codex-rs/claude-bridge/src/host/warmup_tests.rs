@@ -85,6 +85,29 @@ async fn an_untested_release_warns_once_when_a_session_opens() {
 }
 
 #[tokio::test]
+async fn catalog_discovery_can_skip_subscription_queries() {
+    let claude = FakeClaude::with(quick(Timing {
+        spare_grace: Duration::from_millis(30),
+        ..Timing::default()
+    }));
+    let catalog = claude
+        .host
+        .model_catalog(&claude.cwd())
+        .await
+        .expect("catalog");
+    claude
+        .until("the catalog process exited", |claude| claude.exits() == 1)
+        .await;
+    assert_eq!(
+        (
+            catalog.models.len(),
+            claude.input().iter().any(|line| line.contains("get_usage"))
+        ),
+        (1, false)
+    );
+}
+
+#[tokio::test]
 async fn a_warmed_up_process_is_stopped_when_no_session_adopts_it() {
     let mut claude = FakeClaude::with(quick(Timing {
         spare_grace: Duration::from_millis(100),

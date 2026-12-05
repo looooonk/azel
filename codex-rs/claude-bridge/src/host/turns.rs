@@ -141,15 +141,34 @@ impl ClaudeHost {
     /// Fails when Claude Code rejects the interrupt or does not answer it.
     /// The turn then keeps running and does not end as interrupted.
     pub async fn interrupt(&self, thread_id: &str) -> Result<(), BridgeError> {
+        self.interrupt_if_current(thread_id, /*turn_id*/ None).await
+    }
+
+    /// Interrupts a specific turn, ignoring stale requests once it has finished.
+    pub async fn interrupt_turn(&self, thread_id: &str, turn_id: &str) -> Result<(), BridgeError> {
+        self.interrupt_if_current(thread_id, Some(turn_id)).await
+    }
+
+    async fn interrupt_if_current(
+        &self,
+        thread_id: &str,
+        turn_id: Option<&str>,
+    ) -> Result<(), BridgeError> {
         let Ok(live) = self.live(thread_id) else {
             return Ok(());
         };
-        live.note_interrupt();
-        let Some(controller) = live.running_controller() else {
-            return Ok(());
+        let (controller, marked) = {
+            let mut state = lock(&live.shared);
+            if turn_id.is_some() && state.translator.running_turn_id() != turn_id {
+                return Ok(());
+            }
+            live.note_interrupt();
+            let Some(controller) = live.running_controller() else {
+                return Ok(());
+            };
+            // Marked first: Claude Code's result can arrive before its answer.
+            (controller, state.translator.mark_interrupted())
         };
-        // Marked first: Claude Code's result can arrive before its answer.
-        let marked = lock(&live.shared).translator.mark_interrupted();
         match controller.interrupt().await {
             // A process that exited has stopped its turn too.
             Ok(()) | Err(ClaudeCodeError::SessionClosed { .. }) => Ok(()),

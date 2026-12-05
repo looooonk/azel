@@ -115,6 +115,16 @@ impl Catalog {
     }
 
     pub async fn create(&self, name: &str, member: Option<(&str, &str)>) -> Result<ProjectId> {
+        self.create_with_roots(name, member, /*roots*/ None).await
+    }
+
+    /// Creates the project, initial member and ordered host directories together.
+    pub async fn create_with_roots(
+        &self,
+        name: &str,
+        member: Option<(&str, &str)>,
+        roots: Option<(&str, &[PathBuf])>,
+    ) -> Result<ProjectId> {
         ensure!(!name.trim().is_empty(), "enter a project name");
         let id = Uuid::new_v4().to_string();
         let mut tx = self.pool.begin_immediate().await?;
@@ -128,8 +138,12 @@ impl Catalog {
         if let Some((source, session)) = member {
             write_member(&mut tx, source, session, Some(&id)).await?;
         }
+        let id = ProjectId(id);
+        if let Some((host, paths)) = roots {
+            Self::write_roots(&mut tx, &id, host, paths).await?;
+        }
         tx.commit().await?;
-        Ok(ProjectId(id))
+        Ok(id)
     }
 
     pub async fn rename(&self, id: &ProjectId, name: &str) -> Result<()> {

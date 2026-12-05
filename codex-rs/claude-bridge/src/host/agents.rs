@@ -110,6 +110,8 @@ impl ClaudeHost {
             .unwrap_or_default();
         let mut thread = crate::threads::new_thread(thread_id, stored.cwd, created_at);
         thread.parent_thread_id = Some(stored.session_id);
+        thread.model = history.model.or(stored.agent.model);
+        thread.can_accept_direct_input = Some(false);
         thread.agent_nickname = Some(stored.agent.kind.clone());
         thread.agent_role = Some(stored.agent.kind);
         thread.preview = stored.agent.name;
@@ -182,6 +184,8 @@ pub(crate) fn subagent_thread(
         .unwrap_or_else(|| crate::translate::now_ms() / 1000);
     let mut thread = crate::threads::new_thread(&record.thread_id, cwd, created_at);
     thread.parent_thread_id = Some(record.parent_thread_id);
+    thread.model = record.model;
+    thread.can_accept_direct_input = Some(false);
     thread.agent_nickname = Some(record.name);
     thread.agent_role = Some(record.kind);
     thread.status = match record.turns.last().map(|turn| turn.status.clone()) {

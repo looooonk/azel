@@ -47,6 +47,7 @@ pub(crate) struct SubagentRecord {
     pub(crate) path: String,
     pub(crate) name: String,
     pub(crate) kind: String,
+    pub(crate) model: Option<String>,
     pub(crate) turns: Vec<Turn>,
 }
 
@@ -117,6 +118,7 @@ impl Translator {
         let model = Some(field("model"))
             .filter(|model| !model.is_empty())
             .or_else(|| self.model.clone());
+        translator.model = model.clone();
         let mut events = self.item_started(agent_call_item(
             call,
             AgentCall {
@@ -179,8 +181,15 @@ impl Translator {
             .and_then(Value::as_str)
             .is_some_and(|status| matches!(status, "completed" | "failed" | "error"));
         let parent = self.thread_id.clone();
+        let resolved = structured
+            .and_then(|result| result.get("resolvedModel"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let (mut events, thread_id) = match self.subagents.get_mut(&call.id) {
             Some(subagent) => {
+                if let Some(model) = &resolved {
+                    subagent.translator.model = Some(model.clone());
+                }
                 let thread_id = subagent.translator.thread_id.clone();
                 let finished = if done || is_error {
                     let status = if is_error {
@@ -211,10 +220,6 @@ impl Translator {
             ),
         };
         let message = (!summary.is_empty()).then_some(summary);
-        let resolved = structured
-            .and_then(|result| result.get("resolvedModel"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
         events.extend(self.item_completed(agent_call_item(
             call,
             AgentCall {
@@ -313,7 +318,7 @@ impl Translator {
     }
 
     /// Whether every subagent below this translator has finished.
-    fn settled(&self) -> bool {
+    pub(super) fn settled(&self) -> bool {
         self.subagents
             .values()
             .all(|subagent| subagent.finished && subagent.translator.settled())
@@ -442,6 +447,7 @@ impl Subagent {
             path: self.translator.path.clone(),
             name: self.name.clone(),
             kind: self.kind.clone(),
+            model: self.translator.model.clone(),
             turns: self.translator.history.clone().unwrap_or_default(),
         }
     }

@@ -564,10 +564,13 @@ fn background_work_keeps_its_item_running_until_the_task_ends() {
     );
 
     translator.translate(&result());
+    assert!(!translator.is_busy());
+    assert!(translator.has_unfinished_work());
     let done = translator.translate(&message(json!({
         "type": "system", "subtype": "task_notification", "session_id": THREAD, "task_id": "b1",
         "tool_use_id": "toolu_bg", "status": "completed", "output_file": output.path(),
     })));
+    assert!(!translator.has_unfinished_work());
     let completed = done.events.iter().find_map(|event| match event {
         ServerNotification::ItemCompleted(completed) => {
             Some((completed.turn_id.clone(), completed.item.payload.clone()))

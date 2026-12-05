@@ -173,6 +173,7 @@ fn a_subagent_call_spawns_a_thread_with_a_stable_id() {
             agent_id: "a9f19e911a0fc993e".to_string(),
             kind: "Explore".to_string(),
             name: "Read the file".to_string(),
+            model: Some("claude-haiku-5-5".to_string()),
         }]
     );
     let items = payloads(&history.turns[0]);

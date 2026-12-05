@@ -157,6 +157,18 @@ impl Translator {
         self.turn.is_some()
     }
 
+    /// Whether closing the process would abandon a turn, queued input, or background work.
+    pub(crate) fn has_unfinished_work(&self) -> bool {
+        self.is_busy()
+            || !self.queued.is_empty()
+            || !self.waiting.is_empty()
+            || !self.settled()
+            || self
+                .tasks
+                .iter()
+                .any(|task| task.status == TaskStatus::Running)
+    }
+
     /// The turn Claude Code is running, which excludes one still being sent.
     pub(crate) fn running_turn_id(&self) -> Option<&str> {
         self.turn

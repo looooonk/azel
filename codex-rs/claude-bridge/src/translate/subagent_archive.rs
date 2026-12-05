@@ -96,6 +96,7 @@ impl SubagentArchive {
             path: outline.path.clone(),
             name: outline.name.clone(),
             kind: outline.kind.clone(),
+            model: outline.model.clone(),
             turns,
         })
     }

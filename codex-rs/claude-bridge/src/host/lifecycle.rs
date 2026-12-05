@@ -81,6 +81,31 @@ impl ClaudeHost {
         });
     }
 
+    /// Releases a saved session immediately if nothing still depends on its process.
+    /// Unsent drafts and sessions with background work remain available to the client.
+    pub fn release_idle(&self, thread_id: &str) -> bool {
+        if self.thread_settings(thread_id).is_none() {
+            return true;
+        }
+        if !self.has_saved_session(thread_id) {
+            return false;
+        }
+        let live = {
+            let mut sessions = lock(&self.inner.sessions);
+            let Some(live) = sessions.get(thread_id).cloned() else {
+                return true;
+            };
+            if lock(&live.shared).translator.has_unfinished_work() || lock(&live.borrowed).is_some()
+            {
+                return false;
+            }
+            sessions.remove(thread_id);
+            live
+        };
+        self.stop(&live);
+        true
+    }
+
     /// Stops every process Azel started and waits for each to exit, so
     /// Claude Code finishes writing its transcripts before Azel quits.
     pub async fn shutdown(&self) {

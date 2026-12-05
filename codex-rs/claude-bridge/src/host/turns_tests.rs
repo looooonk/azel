@@ -143,7 +143,7 @@ async fn messages_queued_when_claude_code_exits_can_be_started_again() {
 async fn a_queued_message_starts_when_the_running_turn_ends() {
     let mut claude = FakeClaude::new();
     let id = start(&claude).await;
-    send(&claude, &id, "HOLD").await.expect("turn starts");
+    let running = send(&claude, &id, "HOLD").await.expect("turn starts");
     let queued = claude
         .host
         .queue_add(&id, text("second"), "queued".to_string())
@@ -152,7 +152,23 @@ async fn a_queued_message_starts_when_the_running_turn_ends() {
     assert!(matches!(queued, QueueOutcome::Queued(_)));
     claude.events_until("queue changed").await;
 
-    claude.host.interrupt(&id).await.expect("interrupt");
+    // A late stop for the previous turn must leave this turn running.
+    claude
+        .host
+        .interrupt_turn(&id, "earlier-turn")
+        .await
+        .expect("stale stop");
+    assert!(
+        !claude
+            .input()
+            .iter()
+            .any(|line| line.contains(r#""subtype":"interrupt""#))
+    );
+    claude
+        .host
+        .interrupt_turn(&id, &running.id)
+        .await
+        .expect("interrupt");
     assert_eq!(
         claude.events_until("status Idle").await,
         vec![

@@ -26,6 +26,7 @@ pub(crate) struct StoredAgent {
     pub(crate) agent_id: String,
     pub(crate) kind: String,
     pub(crate) name: String,
+    pub(crate) model: Option<String>,
 }
 
 impl AgentThreads {
@@ -78,6 +79,11 @@ impl AgentThreads {
                 .unwrap_or_default()
                 .to_string()
         };
+        let model = structured
+            .and_then(|result| result.get("resolvedModel"))
+            .or_else(|| call.input.get("model"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let found = structured
             .and_then(|result| result.get("agentId"))
             .and_then(Value::as_str)
@@ -89,12 +95,8 @@ impl AgentThreads {
                     .filter(|kind| !kind.is_empty())
                     .unwrap_or_else(|| "agent".to_string()),
                 name: field("description"),
+                model: model.clone(),
             });
-        let model = structured
-            .and_then(|result| result.get("resolvedModel"))
-            .or_else(|| call.input.get("model"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
         let item = agent_call_item(
             call,
             AgentCall {
