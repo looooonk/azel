@@ -64,7 +64,7 @@ pub(crate) fn tool_item(
         "Read" | "Grep" | "Glob" | "LS" => exploration_item(call, cwd, progress),
         name if is_file_tool(name) => file_item(call, progress),
         name if name.starts_with("mcp__") => mcp_item(call, progress),
-        "WebSearch" => web_search_item(call),
+        "WebSearch" => web_search_item(call, progress),
         "ExitPlanMode" => ThreadItemPayload::Plan {
             id: call.id.clone(),
             text: input_str(&call.input, "plan").to_string(),
@@ -369,7 +369,23 @@ fn mcp_item(call: &ToolCall, progress: Progress<'_>) -> ThreadItemPayload {
     }
 }
 
-fn web_search_item(call: &ToolCall) -> ThreadItemPayload {
+fn web_search_item(call: &ToolCall, progress: Progress<'_>) -> ThreadItemPayload {
+    // Claude supplies structured hits when available. Older transcripts only
+    // contain the tool result's text blocks, which can still carry source links.
+    let results = match progress {
+        Progress::Finished(outcome) if !outcome.is_error => {
+            let hits = outcome
+                .structured
+                .and_then(|result| result.get("results"))
+                .unwrap_or(outcome.content);
+            match hits {
+                Value::Array(items) => Some(items.clone()),
+                Value::Null => None,
+                value => Some(vec![value.clone()]),
+            }
+        }
+        Progress::Running | Progress::Finished(_) => None,
+    };
     let query = input_str(&call.input, "query").to_string();
     ThreadItemPayload::WebSearch(WebSearchItem {
         id: call.id.clone(),
@@ -378,7 +394,7 @@ fn web_search_item(call: &ToolCall) -> ThreadItemPayload {
             query: Some(query),
             queries: None,
         }),
-        results: None,
+        results,
     })
 }
 
