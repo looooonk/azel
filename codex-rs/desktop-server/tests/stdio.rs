@@ -93,7 +93,24 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
     let members = json!([{"harness":"codex","threadId":thread}]);
     assert_eq!(
         rpc("project/list", json!({})),
-        json!({"id":5,"result":{"data":[{"id":id,"name":"Shared","color":null,"roots":[path],"members":members}]}})
+        json!({"id":5,"result":{"data":[{"id":id,"name":"Shared","color":null,"icon":null,"roots":[path],"members":members}]}})
+    );
+    rpc(
+        "project/update",
+        json!({"projectId":id,"color":"amber","icon":"desk-globe"}),
+    );
+    rpc("project/update", json!({"projectId":id,"name":"Renamed"}));
+    let second = rpc(
+        "project/create",
+        json!({"name":"Next","color":"green","icon":"flask"}),
+    )["result"]["projectId"]
+        .clone();
+    assert_eq!(
+        rpc("project/list", json!({}))["result"]["data"],
+        json!([
+            {"id":id,"name":"Renamed","color":"amber","icon":"desk-globe","roots":[path],"members":members},
+            {"id":second,"name":"Next","color":"green","icon":"flask","roots":[],"members":[]}
+        ])
     );
     rpc("project/delete", json!({"projectId":id}));
     assert_eq!(catalog.membership(&codex_key, thread).await.unwrap(), None);

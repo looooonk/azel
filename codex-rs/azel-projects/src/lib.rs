@@ -125,16 +125,27 @@ impl Catalog {
         member: Option<(&str, &str)>,
         roots: Option<(&str, &[PathBuf])>,
     ) -> Result<ProjectId> {
+        self.create_with_metadata(name, member, roots, &BTreeMap::new())
+            .await
+    }
+
+    /// Creates a project with its appearance and directories in one transaction.
+    pub async fn create_with_metadata(
+        &self,
+        name: &str,
+        member: Option<(&str, &str)>,
+        roots: Option<(&str, &[PathBuf])>,
+        metadata: &BTreeMap<String, String>,
+    ) -> Result<ProjectId> {
         ensure!(!name.trim().is_empty(), "enter a project name");
         let id = Uuid::new_v4().to_string();
         let mut tx = self.pool.begin_immediate().await?;
-        sqlx::query(
-            "INSERT INTO projects SELECT ?,?,COALESCE(MAX(position),0)+1,'{}' FROM projects",
-        )
-        .bind(&id)
-        .bind(name.trim())
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("INSERT INTO projects SELECT ?,?,COALESCE(MAX(position),0)+1,? FROM projects")
+            .bind(&id)
+            .bind(name.trim())
+            .bind(serde_json::to_string(metadata)?)
+            .execute(&mut *tx)
+            .await?;
         if let Some((source, session)) = member {
             write_member(&mut tx, source, session, Some(&id)).await?;
         }
@@ -144,6 +155,33 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(id)
+    }
+
+    /// Applies only the editor's changes, retaining other hosts and imported metadata.
+    pub async fn update_details(
+        &self,
+        id: &ProjectId,
+        name: Option<&str>,
+        roots: Option<(&str, &[PathBuf])>,
+        metadata: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        let name = name.map(str::trim);
+        ensure!(name != Some(""), "enter a project name");
+        let mut tx = self.pool.begin_immediate().await?;
+        let changed = sqlx::query(
+            "UPDATE projects SET name=COALESCE(?,name),metadata=json_patch(metadata,?) WHERE id=?",
+        )
+        .bind(name)
+        .bind(serde_json::to_string(metadata)?)
+        .bind(&id.0)
+        .execute(&mut *tx)
+        .await?;
+        ensure!(changed.rows_affected() == 1, "project was deleted");
+        if let Some((host, paths)) = roots {
+            Self::write_roots(&mut tx, id, host, paths).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn rename(&self, id: &ProjectId, name: &str) -> Result<()> {

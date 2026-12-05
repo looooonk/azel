@@ -9,6 +9,7 @@ use azel_projects::ProjectId;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use tokio::sync::OnceCell;
@@ -22,10 +23,28 @@ pub(crate) struct Projects {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Create {
-    name: String,
-    #[serde(default)]
-    roots: Vec<PathBuf>,
+struct Details {
+    name: Option<String>,
+    roots: Option<Vec<PathBuf>>,
+    icon: Option<String>,
+    color: Option<String>,
+}
+
+impl Details {
+    fn metadata(&self) -> BTreeMap<String, String> {
+        let mut metadata = BTreeMap::new();
+        if let Some(color) = &self.color {
+            metadata.insert("appearance.color".into(), color.clone());
+        }
+        if let Some(icon) = &self.icon {
+            let marker = match icon.strip_prefix("emoji:") {
+                Some(emoji) => json!({"kind": "emoji", "emoji": emoji}),
+                None => json!({"kind": "icon", "icon": icon}),
+            };
+            metadata.insert("appearance.marker".into(), marker.to_string());
+        }
+        metadata
+    }
 }
 
 #[derive(Deserialize)]
@@ -89,27 +108,51 @@ impl Projects {
                             }
                         }
                     }
+                    let marker = project
+                        .metadata
+                        .get("appearance.marker")
+                        .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
                     projects.push(json!({
                         "id": project.id.0,
                         "name": project.name,
                         "roots": project.roots.get("local").map(Vec::as_slice).unwrap_or_default(),
-                        "color": project.metadata.get("appearance.color"),
+                        "color": project.metadata.get("appearance.color").or_else(|| project.metadata.get("color")),
+                        "icon": marker.as_ref().and_then(|marker| {
+                            marker["icon"].as_str().map(str::to_owned)
+                                .or_else(|| marker["emoji"].as_str().map(|emoji| format!("emoji:{emoji}")))
+                        }),
                         "members": members
                     }));
                 }
                 Ok(json!({"data": projects}))
             }
-            "project/create" => {
-                let create: Create = serde_json::from_value(params)?;
-                validate_roots(&create.roots)?;
-                let id = catalog
-                    .create_with_roots(
-                        &create.name,
-                        /*member*/ None,
-                        Some(("local", &create.roots)),
-                    )
-                    .await?;
-                Ok(json!({"projectId": id.0}))
+            "project/create" | "project/update" => {
+                let id = if method == "project/update" {
+                    Some(ProjectId(super::string(&params, "projectId")?.to_owned()))
+                } else {
+                    None
+                };
+                let details: Details = serde_json::from_value(params)?;
+                let roots = details.roots.as_deref();
+                if let Some(roots) = roots {
+                    validate_roots(roots)?;
+                }
+                let roots = roots.map(|paths| ("local", paths));
+                let metadata = details.metadata();
+                let name = details.name.as_deref();
+                match id {
+                    Some(id) => {
+                        catalog.update_details(&id, name, roots, &metadata).await?;
+                        Ok(json!({"projectId": id.0}))
+                    }
+                    None => {
+                        let name = name.context("enter a project name")?;
+                        let id = catalog
+                            .create_with_metadata(name, /*member*/ None, roots, &metadata)
+                            .await?;
+                        Ok(json!({"projectId": id.0}))
+                    }
+                }
             }
             "project/assign" => {
                 let assign: Assignment = serde_json::from_value(params)?;
