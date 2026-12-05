@@ -120,8 +120,12 @@ async fn serve(
             }
             Some(answer) = requests.join_next(), if !requests.is_empty() => answer?,
             Some(event) = events.recv() => match event {
-                HostEvent::Notification(event) if matches!(*event, ServerNotification::AccountRateLimitsUpdated(_)) => None,
-                HostEvent::Notification(event) => Some(serde_json::to_value(event)?),
+                HostEvent::Notification(event) => {
+                    if let ServerNotification::AccountRateLimitsUpdated(update) = event.as_ref() {
+                        runtime.claude.note_rate_limits(&update.rate_limits);
+                    }
+                    Some(serde_json::to_value(event)?)
+                }
                 HostEvent::Request(request) => Some(serde_json::to_value(request)?),
             }
         };

@@ -145,9 +145,15 @@ pub(crate) async fn request(
     params: Value,
 ) -> Result<Value> {
     match method {
+        "account/rateLimits/read" => Ok(json!({"rateLimits": host.rate_limits_in(cwd).await})),
         "model/list" => {
             let catalog = host.model_catalog(cwd).await?;
             Ok(json!({"data": picker_models(catalog), "nextCursor": null}))
+        }
+        "thread/archive" | "thread/unarchive" => {
+            let id = Uuid::parse_str(super::string(&params, "threadId")?)?;
+            host.set_archived(&id.to_string(), method == "thread/archive")?;
+            Ok(json!({}))
         }
         "thread/list" => {
             let list: List = serde_json::from_value(params)?;

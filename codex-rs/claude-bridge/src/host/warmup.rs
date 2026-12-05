@@ -395,6 +395,12 @@ impl ClaudeHost {
             .map(|(snapshot, _)| snapshot.clone())
     }
 
+    /// Supplies a working directory for the first headless usage probe, before catalog discovery.
+    pub async fn rate_limits_in(&self, cwd: &AbsolutePathBuf) -> Option<RateLimitSnapshot> {
+        *lock(&self.inner.warmup.cwd) = Some(cwd.clone());
+        self.rate_limits().await
+    }
+
     /// Records limits Claude Code reported during a turn.
     pub fn note_rate_limits(&self, snapshot: &RateLimitSnapshot) {
         let mut cached = lock(&self.inner.warmup.rate_limits);
