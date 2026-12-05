@@ -9,7 +9,8 @@ Azel has the same terminal experience or release path.
 ## Using Azel
 
 - [Getting started](getting-started.md)
-- [Installing a release or building from source](install.md)
+- [Install the terminal app](install.md#install-a-github-release)
+- [Install or build the native macOS app](install.md#native-macos-app)
 - [Configuration](config.md)
 - [Authentication](authentication.md)
 - [Codex in Azel](codex.md)

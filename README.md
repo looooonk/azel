@@ -30,7 +30,15 @@ both harnesses without leaving your terminal.
 
 ## Install
 
-Install the latest release on macOS or Linux:
+### macOS desktop preview
+
+Azel also has a native Mac app for macOS 14 and newer. It includes its own
+Codex runtime and uses your existing Codex and Claude Code sessions. To try it
+before the first desktop installer is published, [build and open Azel.app from source](docs/install.md#native-macos-app).
+
+### Terminal app
+
+On macOS or Linux, install the latest terminal release with
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
@@ -38,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.
 
 Once installed, type `azel` to start. Pressing `Ctrl+D` toggles the dashboard.
 
-### System requirements
+### Terminal system requirements
 
 | Platform | Supported releases                                      | Architectures           |
 | -------- | ------------------------------------------------------- | ----------------------- |

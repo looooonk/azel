@@ -1,6 +1,35 @@
 # Installing and building Azel
 
-## System requirements
+## Native macOS app
+
+The desktop preview runs on macOS 14 or newer. Azel.app includes the Codex
+runtime, its execution helpers, and ripgrep. Claude sessions use your own
+installation of Claude Code and its login. In **Settings → Connections**, choose
+**Sign in** to connect Codex in your browser. To connect Claude Code, run
+`claude auth login` in Terminal. Realtime voice is available in the terminal app.
+
+For a release that includes a desktop installer, open **About This Mac** and
+check the chip or processor. Choose the DMG ending in `macOS-arm64.dmg` for
+Apple Silicon or `macOS-x86_64.dmg` for Intel. Open it, drag **Azel** onto
+**Applications**, then launch it from Finder. Download a later DMG and replace
+the app to update it. The terminal installer and `azel update` manage the CLI.
+[GitHub releases](https://github.com/looooonk/azel/releases)
+
+Until the first desktop DMG is published, build the preview on your Mac.
+Install Xcode with Swift 5.9 or newer, Python 3.11+, and the Rust and native
+build dependencies listed below. From the repository root run
+
+```sh
+python3 scripts/build_macos_app.py
+open dist/macos/Azel.app
+```
+
+This builds for the current Mac’s architecture. The same folder contains a
+locally signed disk image with an Applications shortcut and a SHA-256 file.
+A source build uses an ad hoc signature. Published desktop images require
+Developer ID signing and Apple notarization.
+
+## Terminal system requirements
 
 | Requirement                 | Details                               |
 | --------------------------- | ------------------------------------- |

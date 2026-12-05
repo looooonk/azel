@@ -34,6 +34,39 @@ cargo install --locked cargo-nextest
 See [docs/install.md](docs/install.md) for platform dependencies and a complete
 source-build walkthrough.
 
+### Native macOS app
+
+The Swift package in `apps/macos` implements the desktop client. On macOS,
+run its tests and build the standalone bundle from the repository root.
+
+```sh
+swift test --package-path apps/macos
+python3 scripts/build_macos_app.py --app-only
+python3 scripts/macos/smoke.py dist/macos/Azel.app
+open dist/macos/Azel.app
+```
+
+The build compiles the Swift executable and private Rust services, verifies
+the pinned ripgrep download, and signs the bundle locally. Omit `--app-only`
+to create a DMG. For Swift-only changes after building once, pass
+`--runtime-dir codex-rs/target/dev-small` to reuse the compiled Rust helpers.
+
+For faster UI iteration, launch the unbundled Debug executable after the
+first build. The absolute path must contain `codex`, `azel-desktop-server`,
+`codex-code-mode-host`, and `codex-exec-server`.
+
+```sh
+AZEL_DESKTOP_HELPERS="$PWD/codex-rs/target/dev-small" swift run --package-path apps/macos AzelMac
+```
+
+In Xcode, open `apps/macos/Package.swift`, select the **AzelMac** scheme,
+and set `AZEL_DESKTOP_HELPERS` to that same absolute path under **Edit Scheme
+→ Run → Arguments → Environment Variables**. This override applies to unbundled
+Debug runs. Release apps launch the signed helpers inside their own bundle.
+
+The Codex and Claude integrations run over separate stdio pipes. Test bridge
+changes with `just test --cargo-profile dev-small -p azel-desktop-server`.
+
 ## Making a change
 
 1. Create a focused branch from the latest `main`.
