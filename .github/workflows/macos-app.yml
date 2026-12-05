@@ -1,0 +1,160 @@
+name: macOS desktop release
+run-name: macOS desktop for ${{ github.ref_name }}
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'looooonk/azel' && github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, arch: arm64, target: aarch64-apple-darwin}
+          - {runner: macos-15-intel, arch: x86_64, target: x86_64-apple-darwin}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify release tag and fetch matching attested CLI runtime
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("codex-rs/Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH"
+          gh release view "$GITHUB_REF_NAME" --json isDraft --jq '(.isDraft == false)' | grep -qx true
+          asset="azel-package-$TARGET.tar.gz"
+          mkdir -p "$RUNNER_TEMP/cli/dist"
+          cd "$RUNNER_TEMP/cli"
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p "$asset" -p "$asset.sha256" -D dist
+          gh attestation verify "dist/$asset" -R "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
+          MATRIX=$(jq -nc --arg t "$TARGET" '{include: [{target:$t}]}') VERSION="$version" \
+            SOURCE_SHA="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" \
+            python3 "$GITHUB_WORKSPACE/.github/scripts/verify-release-packages.py"
+          tar -xzf "dist/$asset" azel-package/bin azel-package/codex-path azel-package/licenses/ripgrep
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+      - name: Build app with the tagged desktop service
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+          CARGO_PROFILE_RELEASE_LTO: "thin"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
+          CARGO_PROFILE_RELEASE_DEBUG: "none"
+        run: |
+          python3 scripts/build_macos_app.py --app-only --profile release --build-number "$GITHUB_RUN_NUMBER" \
+            --cli-package "$RUNNER_TEMP/cli/azel-package" --output "$RUNNER_TEMP/stage"
+          python3 scripts/macos/smoke.py "$RUNNER_TEMP/stage/Azel.app"
+          tar -C "$RUNNER_TEMP/stage" -cf "$RUNNER_TEMP/app.tar" Azel.app
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: app-${{ matrix.arch }}
+          path: ${{ runner.temp }}/app.tar
+          retention-days: 2
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    environment: macos-signing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, arch: arm64}
+          - {runner: macos-15-intel, arch: x86_64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: app-${{ matrix.arch }}
+          path: ${{ runner.temp }}
+      - name: Sign and notarize the application and drag-install image
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          mkdir -p dist
+          tar -xf "$RUNNER_TEMP/app.tar" -C "$RUNNER_TEMP"
+          .github/scripts/notarize-macos-app.sh "$RUNNER_TEMP/Azel.app" \
+            "$PWD/dist/Azel-${GITHUB_REF_NAME#v}-macOS-$(uname -m).dmg"
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify installed app from the final disk image
+        run: |
+          python3 -m pip install --only-binary=:all: grpcio==1.76.0 grpcio-tools==1.76.0
+          image=(dist/*.dmg)
+          mount="$RUNNER_TEMP/installed"
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${image[0]}"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          app="$mount/Azel.app"
+          spctl --assess --type execute --verbose "$app"
+          xcrun stapler validate "$app"
+          python3 scripts/macos/smoke.py "$app" --launch
+          python3 .github/scripts/smoke-code-mode-host.py "$app/Contents/Helpers/codex-code-mode-host" \
+            codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto
+          cd dist
+          for image in *.dmg; do shasum -a 256 "$image" >"$image.sha256"; done
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: signed-dmg-${{ matrix.arch }}
+          path: dist/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: signed-dmg-*
+          path: dist
+          merge-multiple: true
+      - name: Verify both CPU images
+        working-directory: dist
+        run: |
+          for arch in arm64 x86_64; do
+            sha256sum -c "Azel-${GITHUB_REF_NAME#v}-macOS-$arch.dmg.sha256"
+          done
+      - uses: actions/attest@f7c74d28b9d84cb8768d0b8ca14a4bac6ef463e6 # v4
+        with:
+          subject-path: dist/*.dmg
+      - name: Attach desktop installers to the existing CLI release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*

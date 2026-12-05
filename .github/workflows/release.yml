@@ -245,7 +245,7 @@ jobs:
             --verify-tag \
             --title "Azel ${VERSION}" \
             --generate-notes \
-            --notes "Unsigned macOS preview: Gatekeeper may require approval in System Settings." \
+            --notes "The macOS terminal archives are unsigned. A native desktop installer, when available, appears separately as a signed and notarized DMG." \
             "${options[@]}"
 
   update-installer:
