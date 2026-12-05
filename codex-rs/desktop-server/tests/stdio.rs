@@ -1,0 +1,187 @@
+use codex_utils_cargo_bin::cargo_bin;
+use pretty_assertions::assert_eq;
+use serde_json::Value;
+use serde_json::json;
+use std::io::BufRead;
+use std::io::BufReader;
+use std::io::Write;
+use std::path::Path;
+use std::process::Child;
+use std::process::ChildStdin;
+use std::process::ChildStdout;
+use std::process::Command;
+use std::process::Stdio;
+
+fn call(
+    input: &mut ChildStdin,
+    output: &mut BufReader<ChildStdout>,
+    method: &str,
+    params: Value,
+) -> anyhow::Result<Value> {
+    writeln!(
+        input,
+        "{}",
+        json!({"id": 5, "method": method, "params": params})
+    )?;
+    let mut line = String::new();
+    output.read_line(&mut line)?;
+    Ok(serde_json::from_str(&line)?)
+}
+
+fn server(path: &Path) -> anyhow::Result<Child> {
+    Ok(Command::new(cargo_bin("azel-desktop-server")?)
+        .env("AZEL_HOME", path)
+        .env("CODEX_HOME", path)
+        .env("CLAUDE_CONFIG_DIR", path)
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?)
+}
+
+#[tokio::test]
+async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().canonicalize().unwrap();
+    let mut child = server(&path).expect("start desktop helper");
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut rpc = |method: &str, params: Value| {
+        call(&mut input, &mut output, method, params).expect("read project reply")
+    };
+    let project =
+        rpc("project/create", json!({"name":"Example", "roots":[path]}))["result"]["projectId"]
+            .clone();
+    let id = project.as_str().expect("created a project");
+    let thread = "178c41cd-cced-4145-ab98-b097c7b3c182";
+    for harness in ["codex", "claude"] {
+        assert_eq!(
+            rpc(
+                "project/assign",
+                json!({"projectId":id,"harness":harness,"threadId":thread})
+            ),
+            json!({"id":5,"result":{}})
+        );
+    }
+    let catalog = azel_projects::Catalog::open(&path).await.unwrap();
+    let codex_key = json!(["codex", "local", path]).to_string();
+    let claude_key = json!(["claude", "local", path]).to_string();
+    let project_id = azel_projects::ProjectId(id.to_string());
+    assert_eq!(
+        catalog.membership(&codex_key, thread).await.unwrap(),
+        Some(project_id.clone())
+    );
+    assert_eq!(
+        catalog.membership(&claude_key, thread).await.unwrap(),
+        Some(project_id.clone())
+    );
+
+    // A TUI edit made while the desktop client stays open must be visible.
+    catalog.rename(&project_id, "Shared").await.unwrap();
+    assert!(
+        rpc(
+            "project/assign",
+            json!({"harness":"claude","threadId":thread})
+        )
+        .get("error")
+        .is_some()
+    );
+    rpc(
+        "project/assign",
+        json!({"projectId":null,"harness":"claude","threadId":thread}),
+    );
+    let members = json!([{"harness":"codex","threadId":thread}]);
+    assert_eq!(
+        rpc("project/list", json!({})),
+        json!({"id":5,"result":{"data":[{"id":id,"name":"Shared","color":null,"roots":[path],"members":members}]}})
+    );
+    rpc("project/delete", json!({"projectId":id}));
+    assert_eq!(catalog.membership(&codex_key, thread).await.unwrap(), None);
+
+    // These invalid requests need neither an installed harness nor a login.
+    assert!(
+        rpc(
+            "thread/start",
+            json!({"cwd":path,"permissionMode":"bypassPermissions"})
+        )
+        .get("error")
+        .is_some()
+    );
+    assert!(
+        rpc("thread/read", json!({"threadId":"../example"}))
+            .get("error")
+            .is_some()
+    );
+    assert_eq!(rpc("missing", json!({}))["error"]["code"], -32601);
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_child_transcript_opens_directly_after_restart() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let parent_id = "6b17b0ef-715e-4a0d-93ea-648917151744";
+    let project = home.join("projects/sample");
+    let agents = project.join(parent_id).join("subagents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let parent = [
+        json!({"type":"user","uuid":"p1","sessionId":parent_id,"cwd":home,
+            "message":{"role":"user","content":"Review this draft."}}),
+        json!({"type":"assistant","uuid":"p2","parentUuid":"p1",
+            "message":{"content":[{"type":"tool_use","id":"tool_1","name":"Agent",
+                "input":{"subagent_type":"reviewer","description":"Read the draft."}}]}}),
+        json!({"type":"user","uuid":"p3","parentUuid":"p2","toolUseResult":{"status":"completed","agentId":"a1234"},
+            "message":{"content":[{"type":"tool_result","tool_use_id":"tool_1","content":"Done"}]}}),
+    ];
+    let delegated = [
+        json!({"type":"user","uuid":"c1","isSidechain":true,"agentId":"a1234",
+            "message":{"role":"user","content":"Read the draft."}}),
+        json!({"type":"assistant","uuid":"c2","parentUuid":"c1","isSidechain":true,"agentId":"a1234",
+            "message":{"id":"msg_1","model":"claude-haiku-5-5","content":[{"type":"text","text":"Read it."}]}}),
+    ];
+    let lines = |rows: &[Value]| {
+        rows.iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>()
+    };
+    std::fs::write(project.join(format!("{parent_id}.jsonl")), lines(&parent)).unwrap();
+    std::fs::write(agents.join("agent-a1234.jsonl"), lines(&delegated)).unwrap();
+    let read = |params| {
+        let mut child = server(&home).expect("start desktop helper");
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let reply =
+            call(&mut input, &mut output, "thread/read", params).expect("read thread reply");
+        drop(input);
+        assert!(child.wait().unwrap().success());
+        assert!(reply.get("error").is_none(), "{reply}");
+        reply["result"]["thread"].clone()
+    };
+    let parent = read(json!({"threadId":parent_id,"includeTurns":true}));
+    let child_id = parent["turns"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|item| item["receiverThreadIds"][0].as_str())
+        .unwrap();
+    let child = read(json!({"threadId":child_id,"parentThreadId":parent_id,"includeTurns":true}));
+    assert_eq!(
+        (
+            &child["parentThreadId"],
+            &child["model"],
+            &child["agentRole"],
+            &child["status"]["type"],
+            &child["turns"][0]["status"],
+            &child["turns"][0]["items"][1]["text"]
+        ),
+        (
+            &json!(parent_id),
+            &json!("claude-haiku-5-5"),
+            &json!("reviewer"),
+            &json!("idle"),
+            &json!("completed"),
+            &json!("Read it.")
+        )
+    );
+}

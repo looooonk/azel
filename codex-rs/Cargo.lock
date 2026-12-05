@@ -1237,6 +1237,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "azel-desktop-server"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "anyhow",
+ "azel-claude-bridge",
+ "azel-projects",
+ "codex-app-server-protocol",
+ "codex-utils-absolute-path",
+ "codex-utils-cargo-bin",
+ "codex-utils-home-dir",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "azel-projects"
 version = "0.1.0-alpha.4"
 dependencies = [

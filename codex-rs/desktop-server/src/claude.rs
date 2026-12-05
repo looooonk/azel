@@ -1,0 +1,232 @@
+//! Thin desktop RPC bindings for the Claude bridge. The host owns each session.
+
+use anyhow::Context;
+use anyhow::Result;
+use anyhow::ensure;
+use azel_claude_bridge::BridgeError;
+use azel_claude_bridge::ClaudeHost;
+use azel_claude_bridge::ClaudeThread;
+use azel_claude_bridge::PermissionMode;
+use azel_claude_bridge::ThreadSettings;
+use azel_claude_bridge::Workspace;
+use codex_app_server_protocol::ThreadListResponse;
+use codex_app_server_protocol::TurnStartResponse;
+use codex_app_server_protocol::UserInput;
+use codex_utils_absolute_path::AbsolutePathBuf;
+use serde::Deserialize;
+use serde_json::Value;
+use serde_json::json;
+use std::cmp::Reverse;
+use std::path::PathBuf;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Choices {
+    model: Option<String>,
+    effort: Option<String>,
+    permission_mode: Option<DesktopPermission>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum DesktopPermission {
+    Default,
+    Plan,
+    AcceptEdits,
+}
+
+impl Choices {
+    fn settings(self) -> ThreadSettings {
+        ThreadSettings {
+            model: self.model,
+            effort: self.effort,
+            permission_mode: self.permission_mode.map(|mode| match mode {
+                DesktopPermission::Default => PermissionMode::Default,
+                DesktopPermission::Plan => PermissionMode::Plan,
+                DesktopPermission::AcceptEdits => PermissionMode::AcceptEdits,
+            }),
+            fast_mode: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Start {
+    cwd: PathBuf,
+    #[serde(default)]
+    workspace_roots: Vec<PathBuf>,
+    #[serde(flatten)]
+    choices: Choices,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Turn {
+    thread_id: Uuid,
+    input: Vec<UserInput>,
+    client_user_message_id: Option<String>,
+    #[serde(flatten)]
+    choices: Choices,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct List {
+    cursor: Option<String>,
+    limit: Option<usize>,
+    archived: Option<bool>,
+    search_term: Option<String>,
+}
+
+fn thread_result(host: &ClaudeHost, opened: ClaudeThread) -> Value {
+    let mut thread = opened.thread;
+    thread.turns = opened.turns;
+    let settings = host.thread_settings(&thread.id).unwrap_or_default();
+    let model = settings.model.as_ref().or(thread.model.as_ref());
+    json!({"thread": thread, "model": model, "permissionMode": settings.permission_mode, "effort": settings.effort})
+}
+
+pub(crate) async fn request(
+    host: &ClaudeHost,
+    cwd: &AbsolutePathBuf,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    match method {
+        "model/list" => {
+            let catalog = host.model_catalog(cwd).await?;
+            let models: Vec<_> = catalog.models.into_iter().map(|model| {
+                let efforts: Vec<_> = model.supported_effort_levels.iter().map(|effort| {
+                    json!({"reasoningEffort": effort, "description": effort})
+                }).collect();
+                let default_effort = model.supported_effort_levels.iter().find(|value| value.as_str() == "high")
+                    .or(model.supported_effort_levels.first());
+                json!({
+                    "id": model.value, "model": model.value, "displayName": model.display_name,
+                    "description": model.description, "isDefault": model.value == "default",
+                    "supportedReasoningEfforts": efforts, "defaultReasoningEffort": default_effort
+                })
+            }).collect();
+            Ok(json!({"data": models, "nextCursor": null}))
+        }
+        "thread/list" => {
+            let list: List = serde_json::from_value(params)?;
+            let limit = list.limit.unwrap_or(50).clamp(1, 200);
+            let mut data = host
+                .list_threads_complete(
+                    list.archived.unwrap_or_default(),
+                    list.search_term,
+                    cwd.clone(),
+                )
+                .await?;
+            // The host sorts by decreasing recency, then increasing ID. The cursor
+            // remains meaningful when another window deletes or adds a session.
+            if let Some(cursor) = list.cursor {
+                let (time, id): (Option<i64>, String) =
+                    serde_json::from_str(&cursor).context("invalid session cursor")?;
+                data.retain(|row| (Reverse(row.recency_at), &row.id) > (Reverse(time), &id));
+            }
+            let next_cursor = if data.len() > limit {
+                data.truncate(limit);
+                data.last()
+                    .map(|row| json!([row.recency_at, row.id]).to_string())
+            } else {
+                None
+            };
+            Ok(serde_json::to_value(ThreadListResponse {
+                data,
+                next_cursor,
+                backwards_cursor: None,
+                read_states: None,
+            })?)
+        }
+        "thread/start" => {
+            let start: Start = serde_json::from_value(params)?;
+            let dir = AbsolutePathBuf::from_absolute_path_checked(start.cwd)?;
+            ensure!(dir.is_dir(), "working directory does not exist");
+            let roots = start
+                .workspace_roots
+                .into_iter()
+                .map(AbsolutePathBuf::from_absolute_path_checked)
+                .collect::<std::io::Result<Vec<_>>>()?;
+            let workspace = Workspace::new(dir).with_additional_dirs(roots);
+            let mut settings = start.choices.settings();
+            settings
+                .permission_mode
+                .get_or_insert(PermissionMode::Default);
+            let opened = host.start_thread(workspace, settings).await?;
+            Ok(thread_result(host, opened))
+        }
+        "thread/read" | "thread/resume" => {
+            let id = super::string(&params, "threadId")?;
+            Uuid::parse_str(id).context("invalid Claude session ID")?;
+            let opened = if method == "thread/resume" {
+                let choices: Choices = serde_json::from_value(params.clone())?;
+                let mut settings = choices.settings();
+                let permission = settings
+                    .permission_mode
+                    .take()
+                    .unwrap_or(PermissionMode::Default);
+                let opened = host.resume_thread(id, settings, cwd.clone()).await?;
+                if host
+                    .thread_settings(id)
+                    .and_then(|s| s.permission_mode)
+                    .as_ref()
+                    != Some(&permission)
+                {
+                    host.set_chat_permission(id, permission).await?;
+                }
+                opened
+            } else {
+                let mut opened = match host.read_thread(id, cwd.clone()).await {
+                    Err(BridgeError::UnknownSession(_)) if params["parentThreadId"].is_string() => {
+                        // Stored child identities are registered while reading the
+                        // parent transcript. A fresh client may open a child first.
+                        let parent = super::string(&params, "parentThreadId")?;
+                        Uuid::parse_str(parent).context("invalid parent session ID")?;
+                        host.read_thread(parent, cwd.clone()).await?;
+                        host.read_thread(id, cwd.clone()).await?
+                    }
+                    result => result?,
+                };
+                if !params["includeTurns"].as_bool().unwrap_or_default() {
+                    opened.turns.clear();
+                }
+                opened
+            };
+            Ok(thread_result(host, opened))
+        }
+        "turn/start" => {
+            let turn: Turn = serde_json::from_value(params)?;
+            ensure!(!turn.input.is_empty(), "turn input is empty");
+            let client_id = turn
+                .client_user_message_id
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let turn = host
+                .start_turn(
+                    &turn.thread_id.to_string(),
+                    turn.input,
+                    client_id,
+                    turn.choices.settings(),
+                )
+                .await?;
+            Ok(serde_json::to_value(TurnStartResponse { turn })?)
+        }
+        "thread/release" => {
+            let id = super::string(&params, "threadId")?;
+            Uuid::parse_str(id).context("invalid session ID")?;
+            Ok(json!({"released": host.release_idle(id)}))
+        }
+        "turn/interrupt" => {
+            host.interrupt_turn(
+                super::string(&params, "threadId")?,
+                super::string(&params, "turnId")?,
+            )
+            .await?;
+            Ok(json!({}))
+        }
+        _ => Err(super::UnknownMethod(method.to_string()).into()),
+    }
+}

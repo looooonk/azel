@@ -12,6 +12,7 @@ members = [
     "bwrap",
     "build-info",
     "azel-projects",
+    "desktop-server",
     "claude-bridge",
     "claude-code",
     "ansi-escape",
