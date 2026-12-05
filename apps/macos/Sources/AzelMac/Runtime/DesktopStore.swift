@@ -1,0 +1,248 @@
+import AppKit
+import Combine
+import Foundation
+
+@MainActor
+final class DesktopStore: ObservableObject {
+    @Published var sessions: [DesktopSession] = []
+    @Published var projects: [DesktopProject] = []
+    @Published var selected: DesktopSession?
+    @Published var messages: [ChatMessage] = []
+    @Published var models: [ModelChoice] = []
+    @Published var harness: Harness = .codex
+    @Published var model = ""
+    @Published var effort = ""
+    @Published var draft = ""
+    @Published var cwd = DesktopStore.defaultWorkspace.path
+    @Published var permission = "Ask for approval"
+    @Published var busy = false
+    @Published var loading = false
+    @Published var hasMore = false
+    @Published var notice: String?
+    @Published var approval: ApprovalPrompt?
+    @Published var draftProjectID: String?
+
+    static var defaultWorkspace: URL {
+        let override = ProcessInfo.processInfo.environment["AZEL_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil }
+        let home = override.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".azel")
+        return home.appendingPathComponent("desktop/workspace", isDirectory: true)
+    }
+
+    var permissions: [String] {
+        harness == .codex ? ["Ask for approval", "Read only"] : ["Ask for approval", "Plan mode", "Accept edits"]
+    }
+    var currentProject: DesktopProject? {
+        let id = selected.map { $0.projectID } ?? draftProjectID
+        return projects.first { $0.id == id }
+    }
+
+    var peers: [Harness: RuntimePeer] = [:]
+    var connecting: [Harness: Task<RuntimePeer, Error>] = [:]
+    var catalog: [Harness: [ModelChoice]] = [:]
+    var sessionIndex: [String: DesktopSession] = [:]
+    var nextPage: [Harness: String] = [:]
+    var threadStates: [String: ThreadViewState] = [:]
+    var approvals: [ApprovalPrompt] = []
+    var pendingProjects: [String: String] = [:]
+    var loginID: String?
+    var loginStarting = false
+    var selectionVersion = 0
+    var refreshVersion = 0
+    var sending = false
+    var renderTask: Task<Void, Never>?
+    var paging = false
+    var started = false
+    let makePeer: (Harness) -> RuntimePeer
+
+    init(makePeer: ((Harness) -> RuntimePeer)? = nil) {
+        self.makePeer = makePeer ?? { RuntimePeer.bundled($0) }
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        refresh()
+    }
+
+    func connect(_ harness: Harness) async throws -> RuntimePeer {
+        if let peer = peers[harness] { return peer }
+        if let task = connecting[harness] { return try await task.value }
+        let peer = makePeer(harness)
+        let task = Task { @MainActor [self, peer] in
+            peer.onMessage = { [weak self] message in self?.receive(message, from: harness) }
+            peer.onExit = { [weak self, weak peer] reason in
+                guard let self, let peer, self.peers[harness] === peer else { return }
+                self.peers[harness] = nil
+                if harness == .codex { self.loginID = nil }
+                for (id, state) in self.threadStates where id.hasPrefix(harness.rawValue + "/") {
+                    state.turnID = nil
+                    state.resumed = false
+                }
+                self.approvals.removeAll { $0.harness == harness }
+                self.updateDisplay()
+                self.notice = "\(harness.title): \(reason)"
+            }
+            do {
+                try peer.launch()
+                _ = try await peer.request("initialize", [
+                    "clientInfo": ["name": "azel_desktop", "title": "Azel", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development"],
+                    "capabilities": ["experimentalApi": true],
+                ])
+                try peer.write(["method": "initialized"])
+                peers[harness] = peer
+                return peer
+            } catch {
+                peer.shutdown()
+                throw error
+            }
+        }
+        connecting[harness] = task
+        defer { connecting[harness] = nil }
+        return try await task.value
+    }
+
+    func refresh() {
+        refreshVersion += 1
+        let version = refreshVersion
+        for source in Harness.allCases {
+            Task {
+                do {
+                    let peer = try await connect(source)
+                    async let threads: Void = fetchSessions(peer, after: nil, version: version)
+                    async let choices: Void = fetchModels(peer, version: version)
+                    if source == .claude { try await fetchProjects(peer) }
+                    _ = try await (threads, choices)
+                } catch {
+                    if version == refreshVersion { notice = "\(source.title): \(error.localizedDescription)" }
+                }
+            }
+        }
+    }
+
+    func fetchModels(_ peer: RuntimePeer, version: Int) async throws {
+        let result = try await peer.request("model/list", ["limit": 100])
+        guard version == refreshVersion else { return }
+        let choices = (result["data"] as? [JSONObject] ?? []).compactMap(ModelChoice.init)
+        catalog[peer.harness] = choices
+        if harness == peer.harness { applyCatalog() }
+    }
+
+    func fetchProjects(_ peer: RuntimePeer) async throws {
+        let reply = try await peer.request("project/list")
+        projects = (reply["data"] as? [JSONObject] ?? []).compactMap(DesktopProject.init)
+        rebuildSessions()
+    }
+
+    func fetchSessions(_ peer: RuntimePeer, after cursor: String?, version: Int) async throws {
+        var params: JSONObject = ["limit": 80, "sortKey": "recency_at"]
+        if let cursor { params["cursor"] = cursor }
+        let reply = try await peer.request("thread/list", params)
+        guard version == refreshVersion else { return }
+        if cursor == nil {
+            sessionIndex = sessionIndex.filter { id, session in
+                session.harness != peer.harness || selected?.id == id || threadStates[id]?.turnID != nil
+            }
+        }
+        nextPage[peer.harness] = reply["nextCursor"] as? String
+        for raw in reply["data"] as? [JSONObject] ?? [] {
+            if let session = DesktopSession(raw, harness: peer.harness) { sessionIndex[session.id] = session }
+        }
+        rebuildSessions()
+    }
+
+    func rebuildSessions() {
+        var memberships: [String: String] = [:]
+        for project in projects {
+            for member in project.members { memberships[member] = project.id }
+        }
+        for id in sessionIndex.keys { sessionIndex[id]?.projectID = pendingProjects[id] ?? memberships[id] }
+        sessions = sessionIndex.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        if let id = selected?.id, let current = sessionIndex[id] { selected = current }
+        hasMore = !nextPage.isEmpty
+    }
+
+    func loadMore() {
+        guard !paging else { return }
+        paging = true
+        let version = refreshVersion
+        let pages = nextPage
+        Task {
+            defer { paging = false }
+            for (source, cursor) in pages {
+                do { try await fetchSessions(connect(source), after: cursor, version: version) }
+                catch { notice = error.localizedDescription }
+            }
+        }
+    }
+
+    func setHarness(_ source: Harness) {
+        guard selected == nil, !sending, harness != source else { return }
+        harness = source
+        permission = "Ask for approval"
+        model = ""
+        applyCatalog()
+    }
+
+    func applyCatalog() {
+        models = catalog[harness] ?? []
+        let preferred = models.first { $0.id == model } ?? models.first { $0.isDefault } ?? models.first
+        model = preferred?.id ?? ""
+        if preferred?.efforts.contains(effort) != true { effort = preferred?.defaultEffort ?? "" }
+    }
+
+    func chooseModel(_ id: String) {
+        guard let choice = models.first(where: { $0.id == id }) else { return }
+        model = id
+        if !choice.efforts.contains(effort) { effort = choice.defaultEffort }
+    }
+
+    func projectEdit(_ method: String, _ params: JSONObject) {
+        Task {
+            do {
+                let peer = try await connect(.claude)
+                _ = try await peer.request(method, params)
+                try await fetchProjects(peer)
+            } catch { notice = error.localizedDescription }
+        }
+    }
+
+    func createProject(name: String, roots: [String]) {
+        projectEdit("project/create", ["name": name, "roots": roots])
+    }
+    func renameProject(_ project: DesktopProject, to name: String) {
+        projectEdit("project/rename", ["projectId": project.id, "name": name])
+    }
+    func updateProjectRoots(_ project: DesktopProject, roots: [String]) {
+        projectEdit("project/setRoots", ["projectId": project.id, "roots": roots])
+    }
+    func removeProject(_ project: DesktopProject) { projectEdit("project/delete", ["projectId": project.id]) }
+    func assign(_ session: DesktopSession, to project: DesktopProject?) {
+        projectEdit("project/assign", ["harness": session.harness.rawValue, "threadId": session.threadID, "projectId": project?.id as Any? ?? NSNull()])
+    }
+
+    func signInToCodex() {
+        guard !loginStarting else { return }
+        loginStarting = true
+        Task {
+            defer { loginStarting = false }
+            do {
+                let peer = try await connect(.codex)
+                if let loginID {
+                    _ = try await peer.request("account/login/cancel", ["loginId": loginID])
+                    self.loginID = nil
+                }
+                let reply = try await peer.request("account/login/start", ["type": "chatgpt"])
+                loginID = reply["loginId"] as? String
+                guard let link = reply["authUrl"] as? String, let url = URL(string: link),
+                      url.scheme == "https", NSWorkspace.shared.open(url) else {
+                    throw DesktopError("Could not open the Codex sign-in page.")
+                }
+            } catch { notice = error.localizedDescription }
+        }
+    }
+
+    func shutdown() {
+        for peer in peers.values { peer.shutdown() }
+        peers.removeAll()
+    }
+}
