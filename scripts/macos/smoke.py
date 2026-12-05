@@ -95,6 +95,23 @@ def main(app, launch):
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     gui = contents / "MacOS" / info["CFBundleExecutable"]
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+    resources = contents / "Resources"
+    for bundle, files in {
+        "AzelMac_AzelMac": [
+            f"{family}/{family}-{style}.ttf"
+            for family in ("Geist", "OpenSans", "Satoshi")
+            for style in ("Variable", "VariableItalic")
+        ],
+        "SwiftMath_SwiftMath": [
+            "mathFonts.bundle/latinmodern-math.otf",
+            "mathFonts.bundle/latinmodern-math.plist",
+        ],
+        "Highlightr_Highlightr": ["highlight.min.js", "atom-one-dark.min.css", "xcode.min.css"],
+    }.items():
+        for name in files:
+            resource = resources / f"{bundle}.bundle/Contents/Resources" / name
+            if not resource.is_file() or resource.stat().st_size == 0:
+                raise ValueError(f"Missing desktop resource: {resource}")
     for binary in [gui, *helpers.iterdir()]:
         linked = subprocess.check_output(["otool", "-L", binary], text=True)
         for line in linked.splitlines()[1:]:
