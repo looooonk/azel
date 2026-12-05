@@ -8,6 +8,7 @@ use azel_claude_bridge::ClaudeHost;
 use azel_claude_bridge::ClaudeThread;
 use azel_claude_bridge::PermissionMode;
 use azel_claude_bridge::ThreadSettings;
+use azel_claude_bridge::ULTRACODE_EFFORT;
 use azel_claude_bridge::Workspace;
 use codex_app_server_protocol::ThreadListResponse;
 use codex_app_server_protocol::TurnStartResponse;
@@ -26,6 +27,7 @@ struct Choices {
     model: Option<String>,
     effort: Option<String>,
     permission_mode: Option<DesktopPermission>,
+    fast_mode: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +36,8 @@ enum DesktopPermission {
     Default,
     Plan,
     AcceptEdits,
+    Auto,
+    BypassPermissions,
 }
 
 impl Choices {
@@ -45,8 +49,10 @@ impl Choices {
                 DesktopPermission::Default => PermissionMode::Default,
                 DesktopPermission::Plan => PermissionMode::Plan,
                 DesktopPermission::AcceptEdits => PermissionMode::AcceptEdits,
+                DesktopPermission::Auto => PermissionMode::Auto,
+                DesktopPermission::BypassPermissions => PermissionMode::BypassPermissions,
             }),
-            fast_mode: None,
+            fast_mode: self.fast_mode,
         }
     }
 }
@@ -85,7 +91,51 @@ fn thread_result(host: &ClaudeHost, opened: ClaudeThread) -> Value {
     thread.turns = opened.turns;
     let settings = host.thread_settings(&thread.id).unwrap_or_default();
     let model = settings.model.as_ref().or(thread.model.as_ref());
-    json!({"thread": thread, "model": model, "permissionMode": settings.permission_mode, "effort": settings.effort})
+    json!({"thread": thread, "model": model, "permissionMode": settings.permission_mode, "effort": settings.effort, "fastMode": settings.fast_mode})
+}
+
+fn picker_models(catalog: azel_claude_bridge::ClaudeCatalog) -> Vec<Value> {
+    let ultracode = catalog.commands.iter().any(|command| {
+        command.name == "effort"
+            && command
+                .argument_hint
+                .as_deref()
+                .is_some_and(|hint| hint.contains(ULTRACODE_EFFORT))
+    });
+    let mut models = Vec::new();
+    for model in catalog.models {
+        if model.value == "default" {
+            continue;
+        }
+        let mut levels = model.supported_effort_levels;
+        if ultracode
+            && levels.iter().any(|level| level == "xhigh")
+            && !levels.iter().any(|level| level == ULTRACODE_EFFORT)
+        {
+            levels.push(ULTRACODE_EFFORT.to_owned());
+        }
+        let preferred = model.display_name.eq_ignore_ascii_case("Opus 5.5");
+        let initial = if preferred { "xhigh" } else { "high" };
+        let effort = levels
+            .iter()
+            .find(|level| *level == initial)
+            .or(levels.first());
+        let efforts: Vec<_> = levels
+            .iter()
+            .map(|level| json!({"reasoningEffort": level, "description": level}))
+            .collect();
+        let tiers: Vec<_> = model
+            .supports_fast_mode
+            .then(|| json!({"id":"fast"}))
+            .into_iter()
+            .collect();
+        models.push(json!({
+            "id": model.value, "model": model.value, "displayName": model.display_name,
+            "description": model.description, "isDefault": preferred, "serviceTiers": tiers,
+            "supportedReasoningEfforts": efforts, "defaultReasoningEffort": effort
+        }));
+    }
+    models
 }
 
 pub(crate) async fn request(
@@ -97,19 +147,7 @@ pub(crate) async fn request(
     match method {
         "model/list" => {
             let catalog = host.model_catalog(cwd).await?;
-            let models: Vec<_> = catalog.models.into_iter().map(|model| {
-                let efforts: Vec<_> = model.supported_effort_levels.iter().map(|effort| {
-                    json!({"reasoningEffort": effort, "description": effort})
-                }).collect();
-                let default_effort = model.supported_effort_levels.iter().find(|value| value.as_str() == "high")
-                    .or(model.supported_effort_levels.first());
-                json!({
-                    "id": model.value, "model": model.value, "displayName": model.display_name,
-                    "description": model.description, "isDefault": model.value == "default",
-                    "supportedReasoningEfforts": efforts, "defaultReasoningEffort": default_effort
-                })
-            }).collect();
-            Ok(json!({"data": models, "nextCursor": null}))
+            Ok(json!({"data": picker_models(catalog), "nextCursor": null}))
         }
         "thread/list" => {
             let list: List = serde_json::from_value(params)?;

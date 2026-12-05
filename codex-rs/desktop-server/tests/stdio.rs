@@ -102,7 +102,7 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
     assert!(
         rpc(
             "thread/start",
-            json!({"cwd":path,"permissionMode":"bypassPermissions"})
+            json!({"cwd":path,"permissionMode":"unrecognized"})
         )
         .get("error")
         .is_some()
