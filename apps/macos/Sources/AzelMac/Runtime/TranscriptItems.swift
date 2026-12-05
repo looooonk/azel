@@ -10,8 +10,9 @@ extension ChatMessage {
         switch type {
         case "userMessage":
             role = .user; title = "You"
-            text = (raw["content"] as? [JSONObject] ?? []).compactMap {
-                ($0["text"] as? String) ?? ($0["path"] as? String) ?? ($0["name"] as? String)
+            text = (raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
+                if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
+                return (block["text"] as? String) ?? (block["path"] as? String) ?? (block["name"] as? String)
             }.joined(separator: "\n")
         case "agentMessage":
             role = .assistant; title = "Azel"; text = raw["text"] as? String ?? ""
@@ -28,7 +29,14 @@ extension ChatMessage {
                 [$0["path"], $0["diff"]].compactMap { $0 as? String }.joined(separator: "\n")
             }.joined(separator: "\n\n")
         case "subAgentActivity", "collabAgentToolCall":
-            role = .tool; title = "Agent activity"
+            role = .tool
+            switch (raw["tool"] ?? raw["kind"]) as? String {
+            case "spawnAgent", "spawn_agent", "started", "spawned": title = "Started working"
+            case "completed", "closeAgent": title = "Finished working"
+            case "interrupted": title = "Stopped working"
+            case "wait", "waitAgent": title = "Waited for agents"
+            default: title = "Agent activity"
+            }
             text = [raw["agentPath"], raw["kind"], raw["tool"], raw["prompt"]].compactMap { $0 as? String }.joined(separator: " · ")
         case "plan":
             role = .assistant; title = "Plan"; text = raw["text"] as? String ?? ""
@@ -53,7 +61,17 @@ extension ChatMessage {
             title = type.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
             text = (raw["query"] ?? raw["text"] ?? raw["status"]) as? String ?? ""
         }
-        return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind)
+        var agents: [DesktopAgent] = []
+        if kind == .agent {
+            var activity = ConversationActivity()
+            activity.record(raw)
+            agents = activity.agents.values.sorted { $0.id < $1.id }
+        }
+        let sentAt = (raw["startedAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind,
+                           assets: TranscriptAsset.extract(from: raw), toolStatus: role == .tool ? raw["status"] as? String : nil,
+                           rawCommand: raw["command"] as? String, agents: agents, sentAt: role == .user ? sentAt : nil,
+                           isAgentUpdate: type == "subAgentActivity")
     }
 
     /// Older histories can omit both precise duration and timestamps.

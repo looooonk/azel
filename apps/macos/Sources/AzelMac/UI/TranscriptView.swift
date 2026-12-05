@@ -13,16 +13,19 @@ struct TranscriptView: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     TranscriptRows(messages: store.messages, cwd: store.cwd)
                     if store.busy {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("Working…").foregroundStyle(.secondary)
-                        }.font(DesktopFont.callout)
+                        ActiveTranscriptLabel(title: store.selected.flatMap { store.threadStates[$0.id]?.activeLabel } ?? "Working")
                     }
                     Color.clear.frame(height: 1).id(bottom)
                 }
                 .padding(.horizontal, 24).padding(.vertical, 16)
                 .frame(maxWidth: 784).frame(maxWidth: .infinity)
                 .background(TrackScrollPosition(atBottom: $atBottom))
+            }
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                    Rectangle()
+                }
             }
             .overlay(alignment: .bottom) {
                 if !atBottom {

@@ -1,0 +1,300 @@
+import AppKit
+import PDFKit
+import Quartz
+import SwiftUI
+import UniformTypeIdentifiers
+
+private struct OpenTranscriptFile: EnvironmentKey {
+    static let defaultValue: (PreviewFile) -> Void = { file in NSWorkspace.shared.open(file.url) }
+}
+
+extension EnvironmentValues {
+    var openTranscriptFile: (PreviewFile) -> Void {
+        get { self[OpenTranscriptFile.self] }
+        set { self[OpenTranscriptFile.self] = newValue }
+    }
+}
+
+struct FilePreview: View {
+    let file: PreviewFile
+    let cwd: String
+    @Environment(\.openTranscriptFile) private var openFile
+    @Environment(\.colorScheme) private var scheme
+    @State private var source: PreviewSource?
+    @State private var diff: PreviewDiff?
+    @State private var scope = PreviewDiffScope.unstaged
+    @State private var changes = false
+    @State private var split = false
+    @State private var raw = false
+    @State private var files = false
+    @State private var search = false
+    @State private var workspaceSearch = false
+    @State private var query = ""
+    @FocusState private var findFocused: Bool
+    @State private var position = 0
+    @State private var error: String?
+    @State private var treeDirectory: URL?
+    @State private var revision = 0
+
+    private var markdown: Bool { ["md", "markdown", "mdown"].contains(file.ext) }
+    private var quickLook: Bool {
+        guard !file.isImage && file.ext != "pdf" else { return false }
+        return ["doc", "docx", "ppt", "pptx", "xls", "xlsx", "key", "pages", "numbers", "rtf", "mov", "mp4", "mp3", "wav"].contains(file.ext)
+    }
+    private var isText: Bool { !file.isImage && file.ext != "pdf" && !quickLook && !file.url.hasDirectoryPath }
+    private var root: URL { URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL }
+    private var matches: [Int] {
+        guard !query.isEmpty else { return [] }
+        return (source?.lines ?? []).enumerated().compactMap { index, value in
+            String(value.characters).localizedCaseInsensitiveContains(query) ? index : nil
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) { breadcrumb; Spacer(minLength: 0); toolbar }
+                VStack(spacing: 3) { HStack { breadcrumb; Spacer() }; HStack { toolbar; Spacer() } }
+            }.font(DesktopFont.font(size: 11)).padding(.horizontal, 7).padding(.vertical, 5)
+            Divider()
+            if search {
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                    TextField("Find in file", text: $query).textFieldStyle(.plain).focused($findFocused)
+                        .onAppear { findFocused = true }
+                        .onSubmit { step(1, count: matches.count) }
+                    Text("\(matches.isEmpty ? 0 : position + 1)/\(matches.count)").monospacedDigit()
+                    SymbolButton(title: "Previous match", symbol: "chevron.up", side: 21) { step(-1, count: matches.count) }
+                    SymbolButton(title: "Next match", symbol: "chevron.down", side: 21) { step(1, count: matches.count) }
+                    SymbolButton(title: "Close find", symbol: "xmark", side: 21) { search = false; query = "" }
+                }.padding(6)
+            }
+            HStack(spacing: 0) {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if files {
+                    Divider()
+                    ScrollView { FileTree(directory: root, current: file.url) { openFile(PreviewFile(url: $0)) }.padding(5) }
+                        .frame(width: 178)
+                }
+            }
+        }
+        .font(DesktopFont.callout)
+        .task(id: WatchKey(url: file.url, changes: changes)) {
+            var urls = [file.url]
+            if changes {
+                let path = await Task.detached(priority: .utility) {
+                    try? WorkspaceChanges.git(file.url.deletingLastPathComponent().path,
+                                              ["rev-parse", "--path-format=absolute", "--git-path", "index"])
+                }.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let path, !path.isEmpty { urls.append(URL(fileURLWithPath: path)) }
+            }
+            var previous = urls.map(PreviewFileVersion.init)
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                let current = urls.map(PreviewFileVersion.init)
+                if current != previous { previous = current; revision += 1 }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if changes { revision += 1 }
+        }
+        .task(id: LoadKey(url: file.url, dark: scheme == .dark, changes: changes, scope: scope, revision: revision)) {
+            let dark = scheme == .dark, currentScope = scope, showChanges = changes
+            if !showChanges && !FileManager.default.isReadableFile(atPath: file.url.path) {
+                error = "This file is missing or cannot be read."
+                return
+            }
+            error = nil
+            guard isText else { return }
+            do {
+                if showChanges {
+                    let document = try await Task.detached(priority: .userInitiated) {
+                        try PreviewDiff.load(file: file, scope: currentScope, dark: dark)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    diff = document; source = document.after
+                    position = min(position, max(0, document.hunks.count - 1))
+                } else {
+                    let document = try await Task.detached(priority: .userInitiated) {
+                        try PreviewSource(PreviewSource.read(file.url), ext: file.ext, dark: dark)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    source = document; diff = nil
+                }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+        .onChange(of: query) { position = 0 }
+        .onChange(of: changes) { position = 0 }
+        .onChange(of: scope) { position = 0 }
+        .background {
+            if isText {
+                Button("Find in file") { search = true; findFocused = true }
+                    .keyboardShortcut("f", modifiers: .command).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
+    }
+
+    private struct WatchKey: Equatable { let url: URL; let changes: Bool }
+
+    private struct LoadKey: Equatable {
+        let url: URL
+        let dark: Bool
+        let changes: Bool
+        let scope: PreviewDiffScope
+        let revision: Int
+    }
+
+    @ViewBuilder private var content: some View {
+        if let error {
+            Text(error).foregroundStyle(.secondary).padding()
+        } else if file.url.hasDirectoryPath {
+            ScrollView { FileTree(directory: file.url, current: file.url) { openFile(PreviewFile(url: $0)) }.padding(8) }
+        } else if file.isImage {
+            LocalImagePreview(url: file.url).id(revision)
+        } else if file.ext == "pdf" || quickLook {
+            SystemFilePreview(url: file.url).id(revision)
+        } else if let source {
+            if markdown && !raw && !changes && !search {
+                ScrollView { TranscriptMarkdown(text: source.text, cwd: file.url.deletingLastPathComponent().path)
+                    .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+            } else {
+                let target = search ? matches.indices.contains(position) ? matches[position] : nil : file.line.map { $0 - 1 }
+                PreviewCode(source: source, diff: diff, split: split, target: target,
+                            hunk: changes && !search ? position : nil)
+                    .id(diff == nil ? "source" : (split ? "split" : "unified"))
+            }
+        } else { ProgressView().controlSize(.small) }
+    }
+
+    @ViewBuilder private var toolbar: some View {
+        if isText {
+            if changes {
+                Menu(scope.rawValue) { ForEach(PreviewDiffScope.allCases, id: \.self) { mode in Button(mode.rawValue) { scope = mode } } }
+                    .fixedSize()
+                SymbolButton(title: "Hide changes", symbol: "xmark", side: 23) { changes = false }
+                if let count = diff?.hunks.count, count > 0 {
+                    HStack(spacing: 1) {
+                        SymbolButton(title: "Previous change", symbol: "chevron.up", side: 20) { step(-1, count: count) }
+                        Text("\(position + 1)/\(count)").font(DesktopFont.caption.monospacedDigit())
+                        SymbolButton(title: "Next change", symbol: "chevron.down", side: 20) { step(1, count: count) }
+                    }
+                }
+            } else {
+                Button { changes = true; search = false; query = "" } label: { Label("Show changes", systemImage: "plusminus.rectangle") }
+                    .buttonStyle(.borderless).fixedSize()
+            }
+            SymbolButton(title: "Search in files", symbol: "doc.text.magnifyingglass", active: workspaceSearch, side: 23) {
+                workspaceSearch.toggle()
+            }.popover(isPresented: $workspaceSearch) {
+                PreviewSearch(root: cwd) { selection in workspaceSearch = false; openFile(selection) }
+            }
+            if changes {
+                SymbolButton(title: split ? "Unified diff" : "Side-by-side diff", symbol: "rectangle.split.2x1", active: split, side: 23) { split.toggle() }
+            } else if markdown {
+                Button(raw ? "Preview" : "View source") { raw.toggle() }.buttonStyle(.borderless).fixedSize()
+            }
+        }
+        PreviewOpenMenu(url: file.url)
+        SymbolButton(title: "Show files", symbol: "folder", active: files, side: 23) { files.toggle() }
+    }
+
+    private var breadcrumb: some View {
+        let ancestors = ancestorsOfFile
+        return HStack(spacing: 2) {
+            ForEach(ancestors, id: \.self) { part in
+                if part != ancestors.first { Text("/").foregroundStyle(.tertiary) }
+                Button {
+                    treeDirectory = part == file.url ? part.deletingLastPathComponent() : part
+                } label: { Text(part.lastPathComponent).lineLimit(1) }
+                    .buttonStyle(.plain).foregroundStyle(part == file.url ? .primary : .secondary)
+                    .popover(isPresented: Binding(get: {
+                        treeDirectory != nil && treeDirectory == part && part != file.url
+                    }, set: { if !$0 { treeDirectory = nil } })) {
+                        ScrollView { FileTree(directory: part, current: file.url) { treeDirectory = nil; openFile(PreviewFile(url: $0)) }.padding(5) }
+                            .frame(width: 285, height: 265)
+                    }
+            }
+        }.padding(.horizontal, 7).padding(.vertical, 4).background(PanelColor.strip, in: Capsule())
+    }
+
+    private var ancestorsOfFile: [URL] {
+        var urls = [file.url]
+        var current = file.url.deletingLastPathComponent()
+        while current.path != "/" && urls.count < 8 {
+            urls.insert(current, at: 0)
+            if current.standardizedFileURL.path == root.path { break }
+            current = current.deletingLastPathComponent()
+        }
+        return urls
+    }
+
+    private func step(_ direction: Int, count: Int) {
+        if count > 0 { position = (position + count + direction) % count }
+    }
+}
+
+struct PreviewOpenMenu: View {
+    let url: URL
+    var primary: (() -> Void)?
+    var body: some View {
+        HStack(spacing: 0) {
+            Button("Open") { if let primary { primary() } else { NSWorkspace.shared.open(url) } }
+                .buttonStyle(.plain).padding(.leading, 8)
+            Menu {
+                Button("Open in default app") { NSWorkspace.shared.open(url) }
+                if url.isFileURL {
+                    ForEach(NSWorkspace.shared.urlsForApplications(toOpen: url).prefix(8), id: \.self) { app in
+                        Button("Open in " + app.deletingPathExtension().lastPathComponent) {
+                            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())
+                        }
+                    }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                }
+                Button(url.isFileURL ? "Copy path" : "Copy link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.isFileURL ? url.path : url.absoluteString, forType: .string)
+                }
+            } label: { Image(systemName: "chevron.down").font(.system(size: 9)).padding(5) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }.fixedSize().padding(.vertical, 3).background(PanelColor.strip, in: Capsule())
+    }
+}
+
+private struct SystemFilePreview: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> NSView {
+        if url.pathExtension.lowercased() == "pdf" {
+            let view = PDFView()
+            guard let document = PDFDocument(url: url) else {
+                return NSTextField(wrappingLabelWithString: "This PDF could not be read.")
+            }
+            view.autoScales = true
+            view.document = document
+            return view
+        }
+        let view = QLPreviewView(frame: .zero, style: .normal)!
+        view.autostarts = false; view.previewItem = url as NSURL
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private struct LocalImagePreview: View {
+    let url: URL
+    @State private var zoom = 1.0
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView([.horizontal, .vertical]) {
+                AssetImage(asset: TranscriptAsset(address: url.absoluteString), cwd: "/",
+                           pixels: Int(max(proxy.size.width, proxy.size.height) * 2 * zoom))
+                    .frame(width: max(1, proxy.size.width) * zoom, height: max(1, proxy.size.height) * zoom)
+            }.overlay(alignment: .bottomTrailing) {
+                HStack {
+                    SymbolButton(title: "Zoom out", symbol: "minus", side: 24) { zoom = max(0.5, zoom / 1.5) }
+                    Button("\(Int(zoom * 100))%") { zoom = 1 }.buttonStyle(.plain)
+                    SymbolButton(title: "Zoom in", symbol: "plus", side: 24) { zoom = min(4, zoom * 1.5) }
+                }.padding(5).panelSurface().padding(8)
+            }
+        }
+    }
+}

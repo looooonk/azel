@@ -18,9 +18,10 @@ final class TranscriptTests: XCTestCase {
         let turn: JSONObject = ["id": "t", "items": calls, "status": "completed", "durationMs": 63_000]
         let restored = ThreadViewState()
         restored.applyHistory(["turns": [turn]])
-        let expectedRead = ChatMessage(id: "read", role: .tool, text: "", title: "Read App.swift", toolKind: .read)
-        let expectedSearch = ChatMessage(id: "search", role: .tool, text: "", title: "Searched for foo", toolKind: .search)
-        let expectedImage = ChatMessage(id: "image", role: .tool, text: "/tmp/demo.png", title: "View image", toolKind: .image)
+        let expectedRead = ChatMessage(id: "read", role: .tool, text: "", title: "Read App.swift", toolKind: .read, rawCommand: "cat App.swift")
+        let expectedSearch = ChatMessage(id: "search", role: .tool, text: "", title: "Searched for foo", toolKind: .search, rawCommand: "rg foo")
+        let expectedImage = ChatMessage(id: "image", role: .tool, text: "/tmp/demo.png", title: "View image", toolKind: .image,
+                                        assets: [.init(address: "/tmp/demo.png", mime: "image/unknown")])
         let expectedRows: [TranscriptRow] = [
             .activity([expectedRead, expectedSearch]),
             .message(ChatMessage(id: "reply", role: .assistant, text: "Done", title: "Azel")),
@@ -42,6 +43,26 @@ final class TranscriptTests: XCTestCase {
             deliver("turn/completed", ["turn": turn])
             XCTAssertEqual(TranscriptRow.group(store.messages), expectedRows)
         }
+    }
+
+    @MainActor func testCompletionKeepsStreamedOutputWhenTheFinalPacketOmitsIt() throws {
+        let store = DesktopStore()
+        let thread = try XCTUnwrap(DesktopSession(["id": "active"], harness: .codex))
+        store.selected = thread
+        store.threadStates[thread.id] = ThreadViewState()
+        func send(_ method: String, _ fields: JSONObject) {
+            store.receive(["method": method, "params": fields.merging(["threadId": "active"]) { $1 }], from: .codex)
+        }
+        let item: JSONObject = ["type": "commandExecution", "id": "shell", "command": "pwd"]
+        send("item/started", ["item": item])
+        send("item/commandExecution/outputDelta", ["itemId": "shell", "delta": "/a directory"])
+        send("item/completed", ["item": item.merging(["status": "completed"]) { $1 }])
+        XCTAssertEqual(store.messages.first?.text, "/a directory")
+        send("item/agentMessage/delta", ["itemId": "reply", "delta": "Partial answer"])
+        send("item/completed", ["item": ["type": "agentMessage", "id": "reply"]])
+        XCTAssertEqual(store.messages.last?.text, "Partial answer")
+        send("item/completed", ["item": ["type": "agentMessage", "id": "reply", "text": "Authoritative final answer"]])
+        XCTAssertEqual(store.messages.last?.text, "Authoritative final answer")
     }
 
     @MainActor func testUserAndAssistantTypesetAllMathDelimitersAlongsideMarkdown() async throws {

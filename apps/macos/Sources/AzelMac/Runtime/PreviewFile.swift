@@ -1,0 +1,123 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// An atomic replacement can preserve both byte count and modification date.
+struct PreviewFileVersion: Equatable {
+    private let modified: Date?
+    private let size: UInt64?
+    private let inode: UInt64?
+
+    init(_ url: URL) {
+        let info = try? FileManager.default.attributesOfItem(atPath: url.path)
+        modified = info?[.modificationDate] as? Date
+        size = (info?[.size] as? NSNumber)?.uint64Value
+        inode = (info?[.systemFileNumber] as? NSNumber)?.uint64Value
+    }
+}
+
+struct PreviewFile: Identifiable, Hashable {
+    let url: URL
+    let line: Int?
+    var id: URL { url }
+    var name: String { url.lastPathComponent }
+    var ext: String { url.pathExtension.lowercased() }
+    var isImage: Bool { UTType(filenameExtension: ext)?.conforms(to: .image) == true }
+
+    init(url: URL, line: Int? = nil) {
+        // Both path:line and GitHub-style #Lline links occur in restored transcripts.
+        let fragment = url.fragment?.drop(while: { $0 == "L" }).prefix(while: \.isNumber)
+        let suffixLine = fragment.flatMap { Int($0) }
+        var path = url.path
+        var colonLine: Int?
+        if url.isFileURL, let colon = path.lastIndex(of: ":"), let number = Int(path[path.index(after: colon)...]),
+           !FileManager.default.fileExists(atPath: path) {
+            path = String(path[..<colon])
+            colonLine = number
+        }
+        self.url = url.isFileURL ? URL(fileURLWithPath: path).standardizedFileURL : url
+        self.line = line ?? suffixLine ?? colonLine
+    }
+}
+
+struct TranscriptAsset: Identifiable, Equatable {
+    let address: String
+    var title = ""
+    var mime = ""
+    var bytes: Data?
+    var id: String { address }
+
+    func destination(cwd: String) -> URL? {
+        if bytes != nil { return nil }
+        if address.hasPrefix("~/") {
+            return URL(fileURLWithPath: (address as NSString).expandingTildeInPath)
+        }
+        guard let url = URL(string: address, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true))?.absoluteURL,
+              url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+        return url
+    }
+
+    func isImage(cwd: String) -> Bool {
+        mime.hasPrefix("image/") || destination(cwd: cwd).map { PreviewFile(url: $0).isImage } == true
+    }
+
+    func isOutputDocument(cwd: String) -> Bool {
+        guard let url = destination(cwd: cwd) else { return false }
+        if url.isFileURL { return ["pdf", "docx", "pptx", "xlsx", "csv", "pages", "key", "numbers", "zip"].contains(url.pathExtension.lowercased()) }
+        return url.host?.lowercased() == "docs.google.com" &&
+            ["/presentation/", "/document/", "/spreadsheets/"].contains { url.path.hasPrefix($0) }
+    }
+
+    static func extract(from item: JSONObject) -> [Self] {
+        let identity = item["id"] as? String ?? ""
+        var assets: [Self] = []
+        func insert(_ asset: Self) {
+            guard !asset.address.isEmpty, !assets.contains(where: { $0.id == asset.id }) else { return }
+            assets.append(asset)
+        }
+        func content(_ blocks: [JSONObject]) {
+            for (index, block) in blocks.enumerated() {
+                let type = block["type"] as? String
+                if ["resource_link", "resourceLink"].contains(type), let uri = block["uri"] as? String {
+                    insert(Self(address: uri, title: (block["name"] ?? block["title"]) as? String ?? "",
+                                mime: block["mimeType"] as? String ?? ""))
+                } else if ["image", "input_image", "inputImage", "localImage"].contains(type) {
+                    if let path = (block["path"] ?? block["imageUrl"] ?? block["image_url"] ?? block["url"]) as? String,
+                       !path.hasPrefix("data:") {
+                        insert(Self(address: path, mime: "image/unknown"))
+                    } else if let raw = (block["data"] ?? block["imageUrl"] ?? block["image_url"] ?? block["url"]) as? String {
+                        let value = raw.hasPrefix("data:image/") ? raw.split(separator: ",", maxSplits: 1).last.map(String.init) : raw
+                        if let value, let data = Data(base64Encoded: value), !data.isEmpty {
+                            insert(Self(address: "embedded-\(identity)-\(index)", title: "Image \(index + 1)",
+                                        mime: block["mimeType"] as? String ?? "image/unknown", bytes: data))
+                        }
+                    }
+                }
+            }
+        }
+        switch item["type"] as? String {
+        case "userMessage": content(item["content"] as? [JSONObject] ?? [])
+        case "imageView", "imageGeneration":
+            if let path = (item["path"] ?? item["savedPath"]) as? String { insert(Self(address: path, mime: "image/unknown")) }
+            else if let image = item["result"] as? String { content([["type": "image", "data": image]]) }
+        case "dynamicToolCall": content(item["contentItems"] as? [JSONObject] ?? [])
+        case "functionCallOutput": content(item["output"] as? [JSONObject] ?? [])
+        case "mcpToolCall":
+            let result = item["result"] as? JSONObject
+            content(result?["content"] as? [JSONObject] ?? [])
+        case "fileChange":
+            for change in item["changes"] as? [JSONObject] ?? [] {
+                if let path = change["path"] as? String { insert(Self(address: path)) }
+            }
+        case "commandExecution":
+            for action in item["commandActions"] as? [JSONObject] ?? [] where action["type"] as? String == "read" {
+                if let path = action["path"] as? String {
+                    let cwd = item["cwd"] as? String
+                    let resolved = cwd.map { URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: $0, isDirectory: true)).standardizedFileURL }
+                    insert(Self(address: resolved?.absoluteString ?? path))
+                }
+            }
+        default: break
+        }
+        return assets
+    }
+}

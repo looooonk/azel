@@ -6,10 +6,75 @@ struct TranscriptRows: View {
     let cwd: String
 
     var body: some View {
-        ForEach(TranscriptRow.group(messages)) { row in
+        ForEach(TranscriptTurn.partition(messages)) { turn in
+            TurnRows(turn: turn, cwd: cwd)
+        }
+    }
+}
+
+struct TranscriptTurn: Identifiable {
+    var id: String { messages.first?.id ?? ending?.id ?? "" }
+    let messages: [ChatMessage]
+    let ending: ChatMessage?
+    static func partition(_ items: [ChatMessage]) -> [Self] {
+        var turns: [Self] = [], current: [ChatMessage] = []
+        for item in items {
+            if item.role == .separator {
+                turns.append(Self(messages: current, ending: item)); current = []
+            } else { current.append(item) }
+        }
+        if !current.isEmpty { turns.append(Self(messages: current, ending: nil)) }
+        return turns
+    }
+}
+
+private struct TurnRows: View {
+    @Environment(\.desktopMotion) private var motion
+    let turn: TranscriptTurn
+    let cwd: String
+    @State private var showWork = false
+
+    var body: some View {
+        let messages = turn.messages
+        let lastReply = messages.lastIndex { $0.role == .assistant }
+        let workStart = (messages.lastIndex { $0.role == .user }).map { $0 + 1 } ?? 0
+        if let end = turn.ending, let lastReply, workStart <= lastReply,
+           end.text.hasPrefix("Took ") {
+            rows(Array(messages.prefix(workStart)))
+            let earlier = Array(messages[workStart..<lastReply])
+            VStack(alignment: .leading, spacing: 8) {
+                if earlier.isEmpty {
+                    Text("Worked for " + end.text.dropFirst(5)).font(DesktopFont.callout).foregroundStyle(.secondary)
+                } else {
+                    Button {
+                        withAnimation(motion) { showWork.toggle() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Worked for " + end.text.dropFirst(5))
+                            Image(systemName: showWork ? "chevron.down" : "chevron.forward").font(.system(size: 9))
+                        }
+                    }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
+                        .accessibilityValue(showWork ? "Expanded" : "Collapsed")
+                }
+                if showWork { rows(earlier) }
+                let outputs = earlier.filter { $0.toolKind == .edit }.flatMap(\.assets)
+                    .filter { $0.isOutputDocument(cwd: cwd) }
+                MessageBubble(message: messages[lastReply], cwd: cwd, lastReply: true, turnAssets: outputs)
+            }
+            rows(Array(messages.dropFirst(lastReply + 1)))
+            Rectangle().fill(PanelColor.line).frame(height: 1).accessibilityLabel("End of turn")
+        } else {
+            rows(messages)
+            if let end = turn.ending { rows([end]) }
+        }
+    }
+
+    private func rows(_ items: [ChatMessage]) -> some View {
+        ForEach(TranscriptRow.group(items)) { row in
             switch row {
-            case .message(let item): MessageBubble(message: item, cwd: cwd)
-            case .activity(let calls): ToolGroup(calls: calls)
+            case .message(let item):
+                MessageBubble(message: item, cwd: cwd, lastReply: turn.ending != nil && item.id == turn.messages.last(where: { $0.role == .assistant })?.id)
+            case .activity(let calls): ToolGroup(calls: calls, cwd: cwd)
             }
         }
     }
@@ -31,6 +96,12 @@ enum TranscriptRow: Identifiable, Equatable {
         var calls: [ChatMessage] = []
         for message in messages {
             if message.role == .tool {
+                // Agent lifecycle notifications are independent of raw tool calls.
+                // Consecutive notifications of the same phase share a named disclosure.
+                if let previous = calls.last, previous.isAgentUpdate != message.isAgentUpdate ||
+                    (message.isAgentUpdate && message.title != previous.title) {
+                    rows.append(.activity(calls)); calls = []
+                }
                 calls.append(message)
             } else {
                 if !calls.isEmpty { rows.append(.activity(calls)); calls = [] }
@@ -45,21 +116,62 @@ enum TranscriptRow: Identifiable, Equatable {
 private struct MessageBubble: View {
     let message: ChatMessage
     let cwd: String
+    let lastReply: Bool
+    var turnAssets: [TranscriptAsset] = []
     @State private var copyMenu = false
+    @State private var expanded = false
+    @State private var textHeight: CGFloat = 0
+    @Environment(\.desktopMotion) private var motion
+
+    private static func timestamp(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: .now)).day ?? 0
+        let day: String
+        switch days {
+        case 0: day = "Today"
+        case 1: day = "Yesterday"
+        case 2...6: day = date.formatted(.dateTime.weekday(.wide))
+        default: day = date.formatted(.dateTime.month(.abbreviated).day().year())
+        }
+        return day + " " + date.formatted(.dateTime.hour().minute())
+    }
 
     var body: some View {
         Group {
             switch message.role {
             case .user:
-                HStack {
+                VStack(alignment: .trailing, spacing: 12) {
+                    if let date = message.sentAt {
+                        Text(Self.timestamp(date)).font(DesktopFont.caption)
+                            .foregroundStyle(.tertiary).frame(maxWidth: .infinity)
+                    }
+                    HStack {
                     Spacer(minLength: 40)
-                    TranscriptMarkdown(text: message.text, cwd: cwd)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !message.assets.isEmpty { AssetCards(assets: message.assets, cwd: cwd) }
+                        if !message.text.isEmpty {
+                            let limit: CGFloat = 220
+                            TranscriptMarkdown(text: message.text, cwd: cwd)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+                                .frame(maxHeight: !expanded && textHeight > limit ? limit : nil, alignment: .top)
+                                .clipped()
+                            if textHeight > limit {
+                                Button { withAnimation(motion) { expanded.toggle() } } label: {
+                                    HStack(spacing: 5) {
+                                        Text(expanded ? "Show less" : "Show more")
+                                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                                    }
+                                }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 17))
-                }.accessibilityLabel("You: \(message.text)")
+                        .frame(maxWidth: 520, alignment: .trailing)
+                    }.accessibilityLabel("You: \(message.text)")
+                }
             case .assistant:
-                TranscriptMarkdown(text: message.text, cwd: cwd)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                TranscriptResponse(message: message, cwd: cwd, lastReply: lastReply, turnAssets: turnAssets)
             case .separator:
                 HStack(spacing: 10) {
                     Rectangle().fill(PanelColor.line).frame(height: 1)
@@ -81,93 +193,6 @@ private struct MessageBubble: View {
                 NSPasteboard.general.setString(message.text, forType: .string)
                 copyMenu = false
             }.padding(5).frame(width: 160)
-        }
-    }
-}
-
-private struct ToolGroup: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @Environment(\.desktopMotion) private var motion
-    let calls: [ChatMessage]
-    @State private var expanded: Bool?
-    @State private var hovering = false
-
-    private var isExpanded: Bool { expanded ?? prefs.expandedTools }
-    private var title: String {
-        if calls.count == 1 { return calls[0].activityTitle }
-        var kinds: [ToolKind] = []
-        for call in calls where !kinds.contains(call.toolKind) { kinds.append(call.toolKind) }
-        return kinds.enumerated().map { index, kind in
-            index == 0 ? kind.summary : kind.summary.lowercased()
-        }.joined(separator: ", ")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Button {
-                withAnimation(motion) { expanded = !isExpanded }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: calls[0].toolKind.symbol).frame(width: 14)
-                    Text(verbatim: title).lineLimit(1).truncationMode(.tail)
-                }.contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(hovering ? .primary : .secondary)
-            .onHover { hovering = $0 }
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .accessibilityHint("\(calls.count) tool calls")
-
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(calls) { call in
-                        ToolDetailRow(call: call)
-                    }
-                }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) { Rectangle().fill(PanelColor.line).frame(width: 1) }
-                .padding(.leading, 6)
-            }
-        }.font(prefs.conversationTypeface.font(size: max(11, prefs.textSize - 2)))
-    }
-}
-
-private extension ChatMessage {
-    var activityTitle: String {
-        switch toolKind {
-        case .image where title == "View image": return "Viewed an image"
-        case .command, .read, .edit, .list, .search: return title
-        default: return title.isEmpty ? toolKind.summary : title
-        }
-    }
-}
-
-private struct ToolDetailRow: View {
-    let call: ChatMessage
-    @State private var details = false
-
-    var body: some View {
-        let title = call.title.isEmpty ? call.toolKind.summary : call.title
-        let preview = [.web, .image, .agent].contains(call.toolKind) && !call.text.isEmpty
-            ? title + " · " + call.text : title
-        Button {
-            details.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: call.toolKind.symbol).frame(width: 14)
-                Text(verbatim: preview.split(whereSeparator: \.isNewline).joined(separator: " "))
-                    .lineLimit(1).truncationMode(.tail)
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(.secondary)
-        .popover(isPresented: $details) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: title).font(DesktopFont.headline)
-                    if !call.text.isEmpty {
-                        Text(verbatim: call.text).font(.system(size: 12, design: .monospaced))
-                    }
-                }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
-            }.frame(width: 400, height: 210)
         }
     }
 }

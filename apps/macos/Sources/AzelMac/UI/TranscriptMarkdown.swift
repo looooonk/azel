@@ -7,10 +7,11 @@ struct TranscriptMarkdown: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
     let cwd: String
+    @State private var images: TranscriptImages?
 
     var body: some View {
         let bodyColor: Color = scheme == .dark ? Color(.sRGB, white: 196.0 / 255) : .primary
-        MarkdownView(text.trimmingCharacters(in: .newlines))
+        MarkdownView((images?.source ?? text).trimmingCharacters(in: .newlines))
             .markdownBaseURL(URL(fileURLWithPath: cwd, isDirectory: true))
             .markdownFontGroup(TranscriptFonts(face: prefs.conversationTypeface, size: prefs.textSize))
             .markdownMathRenderingEnabled()
@@ -18,6 +19,9 @@ struct TranscriptMarkdown: View {
             .markdownTableStyle(.github)
             .padding(.vertical, 0, for: .h1, .h2, .h3, .h4, .h5, .h6)
             .markdownCodeBlockStyle(TranscriptCodeStyle(size: prefs.textSize, face: prefs.conversationTypeface))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: images?.assets ?? [], cwd: cwd), urlScheme: "file"))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: images?.assets ?? [], cwd: cwd), urlScheme: "https"))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: images?.assets ?? [], cwd: cwd), urlScheme: "http"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "http"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "https"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "file"))
@@ -26,6 +30,11 @@ struct TranscriptMarkdown: View {
             .foregroundStyle(bodyColor)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
+            .task(id: text) {
+                guard text.contains("![") else { images = nil; return }
+                let parsed = await Task.detached(priority: .utility) { TranscriptImages(source: text, cwd: cwd) }.value
+                if !Task.isCancelled { images = parsed }
+            }
     }
 }
 
@@ -80,18 +89,40 @@ private struct TranscriptLink: MarkdownLinkRenderer {
 
     private struct LinkLabel: View {
         let configuration: MarkdownLinkRendererConfiguration
+        @Environment(\.openTranscriptFile) private var openFile
+        @Environment(\.openURL) private var openURL
         @State private var hovering = false
         var body: some View {
             let url = configuration.url.absoluteURL
-            Link(destination: url) {
-                configuration.label
+            Button {
+                if url.isFileURL { openFile(PreviewFile(url: url)) }
+                else { openURL(url) }
+            } label: {
+                HStack(spacing: 2) {
+                    if url.isFileURL { Image(systemName: "doc").font(.system(size: 11)) }
+                    configuration.label
+                }
                     .foregroundStyle(.blue)
                     .underline(hovering)
                     .background(hovering ? Color.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 3))
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
-            .azelHelp(url.isFileURL ? url.path : url.absoluteString)
+            .accessibilityAddTraits(.isLink)
+            .transcriptLinkHint(url)
+        }
+    }
+}
+
+extension View {
+    func transcriptLinkHint(_ url: URL) -> some View {
+        let text = url.isFileURL ? url.path : url.absoluteString
+        return accessibilityHint(text).azelHoverPanel(edge: .above) {
+            Text(verbatim: text).font(DesktopFont.font(size: 11)).lineLimit(4)
+                .padding(.horizontal, 9).padding(.vertical, 6).frame(maxWidth: 320)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(PanelColor.line) }
         }
     }
 }

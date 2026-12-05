@@ -1,0 +1,306 @@
+import AppKit
+import SwiftUI
+import Vision
+import XCTest
+@testable import AzelMac
+
+@MainActor
+final class FilePreviewTests: XCTestCase {
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func window<V: View>(_ root: V, size: CGSize = CGSize(width: 730, height: 430)) -> NSWindow {
+        _ = NSApplication.shared
+        let frame = CGRect(origin: CGPoint(x: -12_000, y: 0), size: size)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = NSHostingView(rootView: root.frame(width: size.width, height: size.height, alignment: .topLeading).background(PanelColor.canvas).environment(\.colorScheme, .dark))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        return window
+    }
+
+    private func settle(_ window: NSWindow, _ seconds: Double = 0.16) async throws {
+        try await Task.sleep(for: .seconds(seconds))
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+    }
+
+    private func descendants(of view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants(of: $0) }
+    }
+
+    private func visibleText(in window: NSWindow, snapshot: String? = nil) throws -> [(String, CGPoint)] {
+        let host = try XCTUnwrap(window.contentView)
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        if let snapshot, let folder = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
+            try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(snapshot + ".png"))
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.revision = VNRecognizeTextRequestRevision2
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: try XCTUnwrap(bitmap.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { observation in
+            guard let result = observation.topCandidates(1).first else { return nil }
+            return (result.string, CGPoint(x: observation.boundingBox.midX * host.bounds.width,
+                                           y: observation.boundingBox.midY * host.bounds.height))
+        }
+    }
+
+    private func click(_ point: CGPoint, in window: NSWindow) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            window.sendEvent(event)
+        }
+    }
+
+    private func center(_ label: String, in window: NSWindow, snapshot: String? = nil,
+                        file: StaticString = #filePath, line: UInt = #line) throws -> CGPoint {
+        let all = try visibleText(in: window, snapshot: snapshot)
+        return try XCTUnwrap(all.filter { $0.0.localizedCaseInsensitiveContains(label) }.min { $0.0.count < $1.0.count }?.1,
+                             "Missing \(label): \(all.map(\.0))", file: file, line: line)
+    }
+
+    private func bitmap(in window: NSWindow) throws -> NSBitmapImageRep {
+        let host = try XCTUnwrap(window.contentView)
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep
+    }
+
+    private func solidPNG(_ color: NSColor) throws -> Data {
+        let image = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 60, pixelsHigh: 50, bitsPerSample: 8,
+                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0))
+        let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
+        let pixels = try XCTUnwrap(image.bitmapData)
+        let channels = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, 1].map { UInt8(($0 * 255).rounded()) }
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                for (offset, channel) in channels.enumerated() { pixels[y * image.bytesPerRow + x * 4 + offset] = channel }
+            }
+        }
+        return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+    }
+
+    func testLightboxOpensPagesZoomsAndClosesFromKeyboard() async throws {
+        let root = try directory()
+        let a = root.appendingPathComponent("first.png")
+        try solidPNG(.red).write(to: a)
+        let gallery = [TranscriptAsset(address: a.path, mime: "image/png"),
+                       TranscriptAsset(address: "inline-second", mime: "image/png", bytes: try solidPNG(.blue))]
+        let view = AssetCards(assets: gallery, cwd: root.path)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .transcriptImageLightbox()
+        let window = window(view)
+        defer { window.orderOut(nil) }
+        func color() throws -> NSColor {
+            let rep = try bitmap(in: window)
+            return try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        }
+        try await settle(window)
+        try click(CGPoint(x: 60, y: 389), in: window)
+        try await settle(window)
+        XCTAssertGreaterThan(try color().redComponent, 0.85)
+        try click(CGPoint(x: 696, y: 215), in: window)
+        try await settle(window)
+        XCTAssertGreaterThan(try color().blueComponent, 0.85)
+        try click(CGPoint(x: 404, y: 33), in: window)
+        try await settle(window)
+        XCTAssertTrue(try visibleText(in: window, snapshot: "transcript-image-lightbox").contains { $0.0.contains("125") })
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        if !window.performKeyEquivalent(with: escape) { window.sendEvent(escape) }
+        try await settle(window)
+        XCTAssertLessThan(try color().blueComponent, 0.6)
+    }
+
+    func testLongUserMessageAndNamedAgentDisclosure() async throws {
+        let root = try directory(), prefs = DesktopPreferences(directory: root)
+        let messages = ThreadViewState()
+        let userText = Array(repeating: "A long paragraph of user instructions.", count: 16).joined(separator: "\n\n")
+        messages.applyHistory(["turns": [["id": "agent-turn", "status": "inProgress", "items": [
+            ["type": "userMessage", "id": "u", "content": [["type": "text", "text": userText]]],
+            ["type": "subAgentActivity", "id": "a", "kind": "started", "agentThreadId": "abc", "agentPath": "/root/Tips"],
+            ["type": "subAgentActivity", "id": "b", "kind": "started", "agentThreadId": "def", "agentPath": "/root/Ports"],
+        ]]]])
+        var selected: String?
+        let view = ScrollView { VStack(alignment: .leading) { TranscriptRows(messages: messages.items, cwd: root.path) } }
+            .padding(12).environmentObject(prefs).environment(\.openTranscriptAgent, { selected = $0 })
+        let window = window(view, size: CGSize(width: 560, height: 800))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        try click(center("Show more", in: window), in: window)
+        try await settle(window)
+        try click(center("Show less", in: window), in: window)
+        try await settle(window)
+        try click(center("Tips and Ports", in: window), in: window)
+        try await settle(window)
+        try click(center("Ports started working", in: window), in: window)
+        XCTAssertEqual(selected, "def")
+    }
+
+    func testMarkdownImageReferencesResolveWithoutChangingCodeOrUnicode() {
+        let input = "αβ ![plot](image%201.png) and `![code](no.png)`\n\n![chart][plot]\n\n[plot]: sub/report.png"
+        let parsed = TranscriptImages(source: input, cwd: "/tmp")
+        XCTAssertEqual(parsed.assets.map(\.title), ["plot", "chart"])
+        XCTAssertTrue(parsed.source.contains("αβ ![plot](<file:///tmp/image%201.png>)"))
+        XCTAssertTrue(parsed.source.contains("`![code](no.png)`"))
+        XCTAssertTrue(parsed.source.contains("![chart](<file:///tmp/sub/report.png>)"))
+    }
+
+    func testPreviewDiffHandlesStagedUnstagedAndUntrackedFiles() throws {
+        let root = try directory()
+        let file = PreviewFile(url: root.appendingPathComponent("a file.txt"))
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q"])
+        try "one\ntwo\nthree\nfour\nfive\n".write(to: file.url, atomically: true, encoding: .utf8)
+        let untracked = try PreviewDiff.load(file: file, scope: .unstaged, dark: true)
+        XCTAssertEqual(untracked.hunks.first?.after, 0..<5)
+        XCTAssertEqual(untracked.rows(split: false).count, 5)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", file.name])
+        _ = try WorkspaceChanges.git(root.path, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "initial"])
+        try "ONE\ntwo\nthree\nfour\nFIVE\n".write(to: file.url, atomically: true, encoding: .utf8)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", file.name])
+        try "ONE\ntwo\nTHREE\nfour\nFIVE\n".write(to: file.url, atomically: true, encoding: .utf8)
+        let staged = try PreviewDiff.load(file: file, scope: .staged, dark: true)
+        XCTAssertEqual(staged.hunks.map(\.after), [0..<1, 4..<5])
+        XCTAssertEqual(staged.rows(split: false).count, 7)
+        XCTAssertEqual(staged.rows(split: true).count, 5)
+        let unstaged = try PreviewDiff.load(file: file, scope: .unstaged, dark: true)
+        XCTAssertEqual(unstaged.hunks.map(\.after), [2..<3])
+        try FileManager.default.removeItem(at: file.url)
+        let removed = try PreviewDiff.load(file: file, scope: .unstaged, dark: false)
+        XCTAssertEqual(removed.hunks.first?.before, 0..<5)
+        XCTAssertEqual(removed.rows(split: true).count, 5)
+    }
+
+    func testFileTabTogglesMarkdownSourceAndDisplaysBothSidesOfChange() async throws {
+        let root = try directory(), file = root.appendingPathComponent("report.md")
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q"])
+        try "## Report\n\nOriginal answer\n".write(to: file, atomically: true, encoding: .utf8)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", "report.md"])
+        try "## Report\n\nRevised answer\n".write(to: file, atomically: true, encoding: .utf8)
+        let prefs = DesktopPreferences(directory: root)
+        let window = window(FilePreview(file: PreviewFile(url: file), cwd: root.path).environmentObject(prefs))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.4)
+        try click(center("View source", in: window, snapshot: "file-tab-markdown"), in: window)
+        try await settle(window)
+        XCTAssertTrue(try visibleText(in: window, snapshot: "file-tab-source").contains { $0.0.contains("Preview") })
+        try click(center("Show changes", in: window), in: window)
+        try await settle(window, 0.7)
+        let original = try center("Original answer", in: window, snapshot: "file-tab-unified")
+        let revised = try center("Revised answer", in: window)
+        XCTAssertLessThan(revised.y, original.y)
+        let open = try center("Open", in: window)
+        try click(CGPoint(x: open.x - 38, y: open.y), in: window)
+        try await settle(window)
+        let right = try center("Revised answer", in: window, snapshot: "file-tab-split")
+        XCTAssertGreaterThan(right.x, original.x + 150)
+    }
+
+    func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {
+        let root = try directory(), file = root.appendingPathComponent("notes.txt")
+        try "Original content".write(to: file, atomically: true, encoding: .utf8)
+        let prefs = DesktopPreferences(directory: root)
+        let view = FilePreview(file: PreviewFile(url: file), cwd: root.path).environmentObject(prefs)
+        let window = window(view)
+        defer { window.orderOut(nil) }
+        func displayed(_ text: String) throws -> Bool {
+            try visibleText(in: window).contains { $0.0.localizedCaseInsensitiveContains(text) }
+        }
+        try await settle(window, 0.4)
+        XCTAssertTrue(try displayed("Original content"))
+        try "Revised on disk".write(to: file, atomically: true, encoding: .utf8)
+        try await settle(window, 1.25)
+        XCTAssertTrue(try displayed("Revised on disk"))
+        try FileManager.default.removeItem(at: file)
+        try await settle(window, 1.1)
+        XCTAssertTrue(try displayed("This file is missing or cannot be read."))
+        try "Recovered on disk".write(to: file, atomically: true, encoding: .utf8)
+        try await settle(window, 1.1)
+        XCTAssertTrue(try displayed("Recovered on disk"))
+    }
+
+    func testCollapsedHistoricalWorkFileLinksAndGalleryOpenCorrectFiles() async throws {
+        let root = try directory(), source = root.appendingPathComponent("model report.swift")
+        let png = root.appendingPathComponent("plot.png")
+        try "let a = 1".write(to: source, atomically: true, encoding: .utf8)
+        try solidPNG(.systemTeal).write(to: png)
+        let restored = ThreadViewState()
+        restored.applyHistory(["turns": [["id": "turn", "status": "completed", "durationMs": 2_000, "items": [
+            ["id": "user", "type": "userMessage", "content": [["type": "text", "text": "Read and reply"]]],
+            ["id": "read", "type": "commandExecution", "commandActions": [["type": "read", "path": source.path, "name": source.lastPathComponent]]],
+            ["id": "image", "type": "imageView", "path": png.path],
+            ["id": "answer", "type": "agentMessage", "text": "[Go to line](model%20report.swift#L2)"],
+        ]]]])
+        var opened: [PreviewFile] = []
+        var gallery: TranscriptImageGroup?
+        let prefs = DesktopPreferences(directory: root)
+        let view = VStack(alignment: .leading, spacing: 8) { TranscriptRows(messages: restored.items, cwd: root.path) }
+            .padding().environmentObject(prefs).environment(\.openTranscriptFile, { opened.append($0) })
+            .environment(\.openTranscriptImages, { gallery = $0 })
+        let window = window(view)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("image activity") })
+        try click(center("Go to line", in: window, snapshot: "transcript-closed-work"), in: window)
+        XCTAssertEqual(opened.last, PreviewFile(url: source, line: 2))
+        try click(center("Worked for", in: window), in: window)
+        try await settle(window)
+        let header = try center("image activity", in: window, snapshot: "transcript-image-gallery")
+        try click(CGPoint(x: 65, y: header.y - 47), in: window)
+        XCTAssertEqual(gallery?.assets.first?.destination(cwd: root.path)?.path, png.path)
+        try click(header, in: window)
+        try await settle(window)
+        try click(center("model report", in: window, snapshot: "transcript-expanded-work"), in: window)
+        XCTAssertEqual(opened.last?.url, source)
+
+    }
+
+    func testNativeTranscriptScrollFollowsAppendAndSameItemStreamUntilUserScrollsAway() async throws {
+        let root = try directory(), prefs = DesktopPreferences(directory: root)
+        let store = DesktopStore()
+        let rows = (1...30).map { ChatMessage(id: "r\($0)", role: .assistant, text: "Line \($0)", title: "") }
+        store.messages = rows
+        let window = window(TranscriptView().environmentObject(store).environmentObject(prefs))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.4)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
+        func bottomDistance() -> CGFloat {
+            guard let doc = scroll.documentView else { return CGFloat.infinity }
+            return doc.isFlipped ? doc.bounds.maxY - scroll.documentVisibleRect.maxY :
+                                   scroll.documentVisibleRect.minY - doc.bounds.minY
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).bounds.height, 500)
+        XCTAssertLessThan(bottomDistance(), 45)
+        store.messages.append(ChatMessage(id: "stream", role: .assistant, text: "Starting", title: ""))
+        try await settle(window)
+        XCTAssertLessThan(bottomDistance(), 45)
+        store.messages[store.messages.count - 1].text += Array(repeating: "\n\nStreaming line", count: 22).joined()
+        try await settle(window, 0.4)
+        XCTAssertLessThan(bottomDistance(), 45)
+        let top = scroll.documentView!.isFlipped ? CGFloat.zero : scroll.documentView!.bounds.maxY
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        try await settle(window)
+        let previousOffset = scroll.documentVisibleRect.origin.y
+        store.messages.append(ChatMessage(id: "more", role: .assistant, text: "Another entry", title: ""))
+        try await settle(window)
+        XCTAssertEqual(scroll.documentVisibleRect.origin.y, previousOffset, accuracy: 10)
+        try click(CGPoint(x: window.contentView!.bounds.midX, y: 15), in: window)
+        try await settle(window)
+        XCTAssertLessThan(bottomDistance(), 45)
+    }
+}

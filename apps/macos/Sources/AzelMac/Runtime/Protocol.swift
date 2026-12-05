@@ -70,6 +70,12 @@ struct ChatMessage: Identifiable, Equatable {
     var text: String
     let title: String
     var toolKind: ToolKind = .other
+    var assets: [TranscriptAsset] = []
+    var toolStatus: String?
+    var rawCommand: String?
+    var agents: [DesktopAgent] = []
+    var sentAt: Date?
+    var isAgentUpdate = false
 }
 
 struct ApprovalQuestion: Identifiable {
