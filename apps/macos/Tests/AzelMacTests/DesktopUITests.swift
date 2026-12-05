@@ -164,6 +164,14 @@ final class DesktopUITests: XCTestCase {
                     let composer = try sample(690, 720)
                     XCTAssertGreaterThan(abs(canvas - composer), 0.009, name)
                 }
+                if dark && page == .appearance {
+                    window.setContentSize(NSSize(width: 720, height: 480))
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    let narrow = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                    host.cacheDisplay(in: host.bounds, to: narrow)
+                    try attach(narrow, name: "appearance-compact")
+                }
                 window.orderOut(nil)
             }
         }

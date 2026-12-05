@@ -170,7 +170,7 @@ struct ComposerView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Harness").font(DesktopFont.caption).foregroundStyle(.secondary).padding(7)
                         ForEach(Harness.allCases) { harness in
-                            Button {
+                            PopupMenuButton(selected: harness == store.harness) {
                                 store.setHarness(harness); open = nil
                             } label: {
                                 HStack(spacing: 8) {
@@ -196,19 +196,34 @@ private struct ProjectPicker: View {
     @EnvironmentObject private var navigation: DesktopNavigation
     @EnvironmentObject private var prefs: DesktopPreferences
     @State private var query = ""
+    @State private var searchID = UUID()
     let close: () -> Void
+    private var matches: [DesktopProject] {
+        store.projects.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+    }
+    private var showsNoProject: Bool {
+        store.currentProject != nil && (query.isEmpty || "No project".localizedCaseInsensitiveContains(query))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack { Image(systemName: "magnifyingglass"); TextField("Search projects", text: $query).textFieldStyle(.plain) }
-                .padding(8)
+            HStack {
+                Image(systemName: "magnifyingglass")
+                TextField("Search projects", text: $query).textFieldStyle(.plain)
+                    .modifier(PopupKeyboardControl(id: searchID, search: true))
+                    .onSubmit {
+                        if showsNoProject { choose(nil) }
+                        else if let project = matches.first { choose(project) }
+                    }
+            }.padding(8)
             Divider()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 1) {
-                    if store.currentProject != nil {
+                    if showsNoProject {
                         SelectRow(title: "No project", symbol: "laptopcomputer") { choose(nil) }
                     }
-                    ForEach(store.projects.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { project in
-                        Button { choose(project) } label: {
+                    ForEach(matches) { project in
+                        PopupMenuButton(selected: store.currentProject?.id == project.id) { choose(project) } label: {
                             HStack {
                                 ProjectGlyph(project: project); Text(project.name)
                                 if let root = project.roots.first {

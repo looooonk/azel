@@ -106,7 +106,8 @@ private struct PopupHost: ViewModifier {
                         Color.clear.contentShape(Rectangle()).onTapGesture { popup.dismiss() }
                         PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
                             popup.panel
-                                .font(DesktopFont.font(size: 12))
+                                .font(DesktopFont.font(size: 13))
+                                .modifier(PopupKeyboardNavigation())
                                 .panelSurface()
                                 .onExitCommand(perform: popup.dismiss)
                                 .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }

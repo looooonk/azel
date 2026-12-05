@@ -34,7 +34,7 @@ struct PermissionPicker: View {
                 if !Task.isCancelled { configured = value }
             }
             ForEach(store.permissions + (store.harness == .codex && configured != nil ? [ConfiguredPermissions.title] : []), id: \.self) { mode in
-                Button {
+                PopupMenuButton(selected: store.permission == mode) {
                     store.selectedPermissions = mode == ConfiguredPermissions.title ? configured : nil
                     store.permission = mode
                     if store.harness == .claude { store.planMode = false }

@@ -114,15 +114,25 @@ private struct AppearanceRow<Control: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title).fontWeight(.medium)
-                    Text(detail).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    description.frame(minWidth: 165, idealWidth: 260, maxWidth: .infinity, alignment: .leading)
+                    control().fixedSize(horizontal: true, vertical: false)
                 }
-                Spacer(minLength: 12)
-                control()
+                VStack(alignment: .leading, spacing: 9) {
+                    description
+                    control()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.vertical, 12)
             if divider { AppearanceDivider() }
+        }
+    }
+
+    private var description: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).fontWeight(.medium)
+            Text(detail).foregroundStyle(.secondary)
         }
     }
 }

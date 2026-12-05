@@ -77,6 +77,12 @@ final class ComposerInteractionTests: XCTestCase {
             window.sendEvent(try event(.leftMouseDown))
             window.sendEvent(try event(.leftMouseUp))
         }
+        func pressKey(_ code: UInt16, _ characters: String) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+            if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        }
         func snapshot(_ name: String) throws {
             guard let path = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] else { return }
             let directory = URL(fileURLWithPath: path, isDirectory: true)
@@ -94,6 +100,12 @@ final class ComposerInteractionTests: XCTestCase {
         try await settle()
         XCTAssertTrue(store.fastMode, "The bolt toggles fast mode without dismissing the panel.")
         try click(611, 78)
+        try await settle()
+        XCTAssertEqual(store.effort, "ultra")
+        try pressKey(123, "\u{f702}")
+        try await settle()
+        XCTAssertEqual(store.effort, "xhigh", "Clicking the slider gives it keyboard focus.")
+        try pressKey(124, "\u{f703}")
         try await settle()
         XCTAssertEqual(store.effort, "ultra")
         try snapshot("compact-fast-ultra")
@@ -114,10 +126,7 @@ final class ComposerInteractionTests: XCTestCase {
         XCTAssertFalse(store.fastMode, "Clicking the canvas dismisses the picker.")
         try click(585, 37)
         try await settle()
-        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-        if !window.performKeyEquivalent(with: escape) { window.sendEvent(escape) }
+        try pressKey(53, "\u{1b}")
         try await settle()
         try click(415, 118)
         XCTAssertFalse(store.fastMode, "Escape dismisses the picker.")
@@ -153,7 +162,7 @@ final class ComposerInteractionTests: XCTestCase {
         try click(672, 127)
         try await settle()
         try snapshot("active-goal-details")
-        if !window.performKeyEquivalent(with: escape) { window.sendEvent(escape) }
+        try pressKey(53, "\u{1b}")
         try await settle()
         try click(650, 127)
         try await settle()

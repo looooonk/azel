@@ -23,7 +23,7 @@ struct ModelPopover: View {
                 }
             } else if let selected {
                 ZStack(alignment: .top) {
-                    Button { list = true } label: {
+                    PopupMenuButton(selected: true) { list = true } label: {
                         VStack(spacing: 1) {
                             Text(store.effort.isEmpty ? "Model" : effortName(store.effort))
                                 .font(DesktopFont.font(size: 14, weight: .semibold)).ultraColor(effort: store.effort)
@@ -39,7 +39,7 @@ struct ModelPopover: View {
                     .accessibilityLabel("Choose model, \(selected.name), \(effortName(store.effort)) effort")
                     .padding(.horizontal, 31)
                     HStack(alignment: .top) {
-                        Button { store.fastMode.toggle() } label: {
+                        PopupMenuButton { store.fastMode.toggle() } label: {
                             BrandMark.image(store.fastMode ? BrandMark.filledBolt : BrandMark.bolt, size: 16)
                                 .frame(width: 27, height: 27).contentShape(Rectangle())
                         }
@@ -49,9 +49,15 @@ struct ModelPopover: View {
                         .azelHelp(selected.fastTier == nil ? "Fast mode is unavailable for this model" : "Toggle fast mode")
                         Spacer()
                         if selected.efforts.contains(selected.defaultEffort) {
-                            SymbolButton(title: "Reset to \(effortName(selected.defaultEffort)) effort", symbol: "arrow.counterclockwise", side: 24) {
+                            PopupMenuButton {
                                 store.effort = selected.defaultEffort
+                            } label: {
+                                Image(systemName: "arrow.counterclockwise").font(.system(size: 14))
+                                    .frame(width: 24, height: 24)
                             }
+                            .buttonStyle(HoverButtonStyle(radius: 8))
+                            .accessibilityLabel("Reset to \(effortName(selected.defaultEffort)) effort")
+                            .azelHelp("Reset to \(effortName(selected.defaultEffort)) effort")
                         }
                     }
                 }
@@ -99,8 +105,15 @@ private struct EffortSlider: View {
     @Binding var selection: String
     @Environment(\.desktopMotion) private var motion
     @State private var pointer: CGPoint?
+    @Environment(\.popupRowFocus) private var focus
+    @State private var id = UUID()
     private var index: Int { values.firstIndex(of: selection) ?? 0 }
-    private func step(_ offset: Int) { selection = values[min(values.count - 1, max(0, index + offset))] }
+    private func step(_ offset: Int) {
+        // AppKit can deliver an arrow or accessibility action during a SwiftUI focus update.
+        DispatchQueue.main.async {
+            selection = values[min(values.count - 1, max(0, index + offset))]
+        }
+    }
 
     var body: some View {
         GeometryReader { frame in
@@ -132,11 +145,18 @@ private struct EffortSlider: View {
                     }
                 }
                 .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                    focus?.wrappedValue = id
                     let step = Int(((event.location.x - inset) * denominator / track).rounded())
                     selection = values[min(values.count - 1, max(0, step))]
                 })
         }
         .frame(height: 26).focusable().focusEffectDisabled().textSelection(.disabled)
+        .modifier(PopupKeyboardControl(id: id))
+        .overlay {
+            if focus?.wrappedValue == id {
+                Capsule().strokeBorder(PanelColor.accent).allowsHitTesting(false)
+            }
+        }
         .onKeyPress(.leftArrow) { step(-1); return .handled }
         .onKeyPress(.rightArrow) { step(1); return .handled }
         .accessibilityElement(children: .ignore).accessibilityLabel("Reasoning effort")

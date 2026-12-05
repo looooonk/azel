@@ -106,7 +106,11 @@ def main(app, launch):
             "mathFonts.bundle/latinmodern-math.otf",
             "mathFonts.bundle/latinmodern-math.plist",
         ],
-        "Highlightr_Highlightr": ["highlight.min.js", "atom-one-dark.min.css", "xcode.min.css"],
+        "Highlightr_Highlightr": [
+            "highlight.min.js",
+            "atom-one-dark.min.css",
+            "xcode.min.css",
+        ],
     }.items():
         for name in files:
             resource = resources / f"{bundle}.bundle/Contents/Resources" / name

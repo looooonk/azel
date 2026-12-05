@@ -83,7 +83,7 @@ struct SelectRow: View {
     var selected = false
     var action: () -> Void
     var body: some View {
-        Button(action: action) {
+        PopupMenuButton(selected: selected, action: action) {
             HStack(spacing: 8) {
                 if let symbol { Image(systemName: symbol).frame(width: 16) }
                 VStack(alignment: .leading, spacing: 2) {

@@ -34,7 +34,7 @@ struct ComposerAddMenu: View {
             if !plugins.isEmpty {
                 section("Plugins")
                 ForEach(plugins) { plugin in
-                    Button {
+                    PopupMenuButton(selected: store.mentions.contains(plugin)) {
                         if !store.mentions.contains(plugin) { store.mentions.append(plugin) }
                         close()
                         navigation.composerFocus += 1
@@ -59,7 +59,7 @@ struct ComposerAddMenu: View {
 
     private func row(_ title: String, symbol: String, detail: String? = nil, selected: Bool = false,
                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        PopupMenuButton(selected: selected, action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).frame(width: 14)
                 Text(title)
