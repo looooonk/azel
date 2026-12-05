@@ -63,6 +63,33 @@ final class DesktopRuntimeTests: XCTestCase {
         XCTAssertFalse(store.busy)
     }
 
+    @MainActor func testResolvedApprovalCannotSubmitTheNextCommand() {
+        let store = DesktopStore()
+        let source = Harness.codex
+        store.peers[source] = RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
+        for id in ["first", "second"] {
+            store.handleRequest(id: id, method: "item/commandExecution/requestApproval",
+                                params: ["threadId": "one", "command": id], from: source)
+        }
+        let oldID = store.approval?.id
+        store.receive(["method": "serverRequest/resolved", "params": ["requestId": "first"]], from: source)
+        XCTAssertEqual(store.approval?.id, "codex:second")
+        store.answer(oldID ?? "", choice: "accept")
+        XCTAssertEqual(store.approval?.id, "codex:second")
+        XCTAssertEqual(store.approvals.count, 1)
+    }
+
+    func testReadingAnotherWritersSnapshotDoesNotAcquireItsRunningTurn() {
+        let state = ThreadViewState()
+        let snapshot: JSONObject = ["turns": [["id": "busy", "status": "inProgress"]]]
+        state.applyHistory(snapshot)
+        XCTAssertNil(state.turnID)
+        state.applyHistory(snapshot, subscribed: true)
+        XCTAssertEqual(state.turnID, "busy")
+        state.applyHistory(["turns": []], subscribed: true)
+        XCTAssertNil(state.turnID)
+    }
+
     func testActivityAndSourcesRebuildFromArchivedConversation() {
         let state = ThreadViewState()
         let items: [JSONObject] = [

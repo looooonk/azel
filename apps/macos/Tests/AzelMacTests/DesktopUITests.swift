@@ -1,0 +1,193 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AzelMac
+
+final class DesktopUITests: XCTestCase {
+    @MainActor
+    func testLocalProfileAndShortcutConflictsSurviveRelaunch() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let prefs = DesktopPreferences(directory: directory)
+        prefs.displayName = "Ada Example"
+        prefs.appearance = "Dark"
+        prefs.personalGreeting = true
+        prefs.togglePin("demo")
+        XCTAssertNotNil(prefs.setShortcut(Shortcut("cmd+q"), for: .search))
+        XCTAssertNotNil(prefs.setShortcut(Shortcut("cmd+n"), for: .search))
+        XCTAssertNil(prefs.setShortcut(Shortcut("cmd+shift+j"), for: .search))
+
+        let reopened = DesktopPreferences(directory: directory)
+        XCTAssertEqual(reopened.profileTitle, "Ada Example")
+        XCTAssertEqual(reopened.colorScheme, .dark)
+        XCTAssertTrue(reopened.personalGreeting)
+        XCTAssertTrue(reopened.isPinned("demo"))
+        XCTAssertEqual(reopened.shortcut(.search).label, "⌘⇧J")
+        XCTAssertEqual(reopened.defaultDirectory, directory.appendingPathComponent("workspace").path)
+        reopened.resetShortcuts()
+        XCTAssertEqual(DesktopPreferences(directory: directory).shortcut(.search).value, "cmd+k")
+    }
+
+    @MainActor
+    func testEditorSendsReturnAndCommandReturnWithoutSubmittingMarkedText() throws {
+        _ = NSApplication.shared
+        let editor = MessageEditor.Editor()
+        var submitted = 0
+        editor.send = { submitted += 1 }
+        func key(_ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                           timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: "\r", charactersIgnoringModifiers: "\r",
+                                           isARepeat: false, keyCode: 36))
+        }
+        editor.keyDown(with: try key())
+        XCTAssertEqual(submitted, 1)
+        editor.sendKey = "Command–Return"
+        editor.keyDown(with: try key())
+        XCTAssertEqual(submitted, 1)
+        editor.keyDown(with: try key(.command))
+        XCTAssertEqual(submitted, 2)
+        editor.sendKey = "Return"
+        editor.setMarkedText("仮", selectedRange: NSRange(location: 0, length: 1),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        editor.keyDown(with: try key())
+        XCTAssertEqual(submitted, 2)
+    }
+
+    @MainActor
+    func testDesktopWorkspaceAppearanceSnapshots() throws {
+        _ = NSApplication.shared
+        let store = DesktopStore()
+        // The test hosts the real workspace without launching either harness or reading local histories.
+        store.started = true
+        store.projects = [try XCTUnwrap(DesktopProject(["id": "sample", "name": "Example project", "color": "purple",
+                                                       "roots": ["/tmp/project"]]))]
+        store.models = [try XCTUnwrap(ModelChoice(["model": "example", "displayName": "Example model",
+                                                   "supportedReasoningEfforts": [["reasoningEffort": "medium"]]]))]
+        store.model = "example"
+        store.effort = "medium"
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let navigation = DesktopNavigation()
+        let size = NSSize(width: 1180, height: 775)
+
+        for dark in [false, true] {
+            for page in [nil, SettingsPage.appearance] {
+                navigation.settings = page
+                let scheme: ColorScheme = dark ? .dark : .light
+                let name = "\(page == nil ? "workspace" : "appearance")-\(dark ? "dark" : "light")"
+                let content = WorkspaceView().environmentObject(store).environmentObject(prefs)
+                    .environmentObject(navigation).environment(\.colorScheme, scheme).tint(prefs.accent)
+                let host = NSHostingView(rootView: content)
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                try attach(image, name: name)
+                if dark && page == nil { try assertDarkWorkspaceSnapshot(image, size: size) }
+                func sample(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+                    let px = Int(x / size.width * CGFloat(image.pixelsWide))
+                    let py = Int(y / size.height * CGFloat(image.pixelsHigh))
+                    let color = try XCTUnwrap(image.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB))
+                    return color.redComponent
+                }
+                let canvas = try sample(1050, 400)
+                XCTAssertTrue(dark ? canvas < 0.14 : canvas > 0.88, name)
+                if page == nil {
+                    // The composer floats above its contrasting canvas at the bottom of the window.
+                    let composer = try sample(690, 720)
+                    XCTAssertGreaterThan(abs(canvas - composer), 0.009, name)
+                }
+                window.orderOut(nil)
+            }
+        }
+    }
+    @MainActor
+    private func attach(_ image: NSBitmapImageRep, name: String) throws {
+        let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        add(attachment)
+        if let out = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
+            let folder = URL(fileURLWithPath: out, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: folder.appendingPathComponent(name + ".png"))
+        }
+    }
+
+    @MainActor
+    func testInspectorSnapshotsWithParentChildAndWorkingTreeChanges() async throws {
+        _ = NSApplication.shared
+        let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        func git(_ arguments: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-C", workspace.path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                                 "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"] + arguments
+            process.environment = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+            process.standardError = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+        let file = workspace.appendingPathComponent("Greeting.swift")
+        try git(["init", "-q", "-b", "main"])
+        try "let greeting = \"Welcome\"\n".write(to: file, atomically: true, encoding: .utf8)
+        try git(["add", "Greeting.swift"])
+        try git(["commit", "-qm", "Sample"])
+        try "let greeting = \"Hello\"\nprint(greeting)\n".write(to: file, atomically: true, encoding: .utf8)
+
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "parent", "name": "Review the greeting", "cwd": workspace.path], harness: .codex))
+        let state = ThreadViewState()
+        state.activity.record(["type": "subAgentActivity", "agentThreadId": "child", "agentPath": "/root/Review", "kind": "started"])
+        state.activity.record(["type": "collabAgentToolCall", "receiverThreadIds": ["child"], "model": "Example model",
+                               "agentsStates": ["child": ["status": "running", "message": "Reviewing the greeting."]]])
+        store.threadStates[session.id] = state
+        store.selected = session
+        store.cwd = workspace.path
+        let changes = try await WorkspaceChanges.load(at: workspace.path, scope: .worktree)
+        XCTAssertEqual(changes.files.map(\.path), ["Greeting.swift"])
+        XCTAssertEqual(changes.added, 2)
+        XCTAssertEqual(changes.removed, 1)
+
+        for tab in [InspectorTab.agents, .changes] {
+            let content = ConversationInspector(tab: .constant(tab)).environmentObject(store).environment(\.colorScheme, .dark)
+            let host = NSHostingView(rootView: content)
+            let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: 640, height: 420),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = host
+            window.alphaValue = 0
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            var hasAddedLine = false
+            var image: NSBitmapImageRep?
+            repeat {
+                try await Task.sleep(for: .milliseconds(60))
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                image = host.bitmapImageRepForCachingDisplay(in: host.bounds)
+                if let image {
+                    host.cacheDisplay(in: host.bounds, to: image)
+                    // At the far right only full-width added-line backgrounds are green.
+                    let x = image.pixelsWide - 12
+                    for y in stride(from: 0, to: image.pixelsHigh, by: 2) {
+                        if let c = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                           c.greenComponent - c.redComponent > 0.04 { hasAddedLine = true; break }
+                    }
+                }
+            } while tab == .changes && !hasAddedLine && ContinuousClock.now < deadline
+            if tab == .changes { XCTAssertTrue(hasAddedLine, "The changed file should expand to its colored patch.") }
+            try attach(XCTUnwrap(image), name: tab == .agents ? "subagents-dark" : "changes-dark")
+        }
+    }
+}
