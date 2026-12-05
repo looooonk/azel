@@ -1,0 +1,77 @@
+import Foundation
+
+/// Branches of the repository that contains a working directory.
+struct WorkspaceRefs: Equatable {
+    /// Absolute path of the repository's top-level directory.
+    var root: String
+    /// Checked-out branch, or nil when HEAD is detached.
+    var current: String?
+    /// Commit at HEAD, or nil on a branch without commits.
+    var headCommit: String?
+    /// Local branch names, most recently committed first.
+    var local: [String] = []
+    /// Remote-tracking branch names such as `origin/main`, most recently committed first.
+    var remote: [String] = []
+    /// Upstream of each local branch that has one.
+    var upstreams: [String: String] = [:]
+    /// Branch `origin/HEAD` points at, such as `origin/main`.
+    var remoteDefault: String?
+
+    /// Name shown for the checked-out head.
+    var headLabel: String { current ?? "HEAD" }
+
+    /// Base branch for comparing `head` (nil for the checked-out head): origin's default branch, then
+    /// the head's upstream, then a local `main` or `master` other than the head itself. Other remotes,
+    /// such as the original project of a fork, are never chosen implicitly.
+    func defaultBase(for head: String?) -> String? {
+        let name = head ?? current
+        let candidates = [remoteDefault, "origin/main", "origin/master", name.flatMap { upstreams[$0] }, "main", "master"]
+        return candidates.lazy.compactMap { $0 }.first { $0 != name && (local.contains($0) || remote.contains($0)) }
+    }
+
+    /// Fully qualified ref for a branch name, so a tag with the same name cannot shadow it.
+    func qualified(_ branch: String) -> String {
+        if local.contains(branch) { return "refs/heads/" + branch }
+        if remote.contains(branch) { return "refs/remotes/" + branch }
+        return branch
+    }
+
+    /// Reads the repository root, HEAD, and branches for `path`.
+    /// - Throws: `DesktopError` when `path` is not inside a Git working tree.
+    static func load(at path: String) async throws -> WorkspaceRefs {
+        try await WorkspaceChanges.background { try read(at: path) }
+    }
+
+    static func read(at path: String) throws -> WorkspaceRefs {
+        let root = (try? WorkspaceChanges.git(path, ["rev-parse", "--show-toplevel"]))?
+            .trimmingCharacters(in: .newlines) ?? ""
+        guard !root.isEmpty else { throw DesktopError("This folder is not in a Git repository.") }
+        var refs = WorkspaceRefs(root: root)
+        refs.current = (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trimmedGitOutput
+        refs.headCommit = (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
+        // Most repositories have a handful of branches; the bound only protects against mirrors.
+        let listing = try WorkspaceChanges.run(root, ["for-each-ref", "--sort=-committerdate",
+                                                      "--format=%(refname)%00%(upstream:short)%00%(symref)",
+                                                      "refs/heads", "refs/remotes"], limit: 1_000_000)
+        var lines = String(decoding: listing.data, as: UTF8.self).split(separator: "\n")
+        if listing.truncated, !lines.isEmpty { lines.removeLast() }
+        for line in lines {
+            let fields = line.split(separator: "\0", omittingEmptySubsequences: false)
+            guard fields.count == 3 else { continue }
+            if fields[0].hasPrefix("refs/heads/") {
+                let name = String(fields[0].dropFirst("refs/heads/".count))
+                refs.local.append(name)
+                if !fields[1].isEmpty { refs.upstreams[name] = String(fields[1]) }
+            } else if fields[0].hasPrefix("refs/remotes/") {
+                let name = String(fields[0].dropFirst("refs/remotes/".count))
+                if fields[2].isEmpty {
+                    refs.remote.append(name)
+                } else if name == "origin/HEAD", fields[2].hasPrefix("refs/remotes/") {
+                    refs.remoteDefault = String(fields[2].dropFirst("refs/remotes/".count))
+                }
+            }
+        }
+        if let current = refs.current, !refs.local.contains(current) { refs.local.insert(current, at: 0) }
+        return refs
+    }
+}

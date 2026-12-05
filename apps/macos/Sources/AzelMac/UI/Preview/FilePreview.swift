@@ -31,7 +31,8 @@ struct FilePreview: View {
     @State private var workspaceSearch = false
     @State private var query = ""
     @FocusState private var findFocused: Bool
-    @State private var position = 0
+    @State private var matchIndex = 0
+    @State private var hunkIndex = 0
     @State private var error: String?
     @State private var treeDirectory: URL?
     @State private var revision = 0
@@ -62,10 +63,10 @@ struct FilePreview: View {
                     Image(systemName: "magnifyingglass")
                     TextField("Find in file", text: $query).textFieldStyle(.plain).focused($findFocused)
                         .onAppear { findFocused = true }
-                        .onSubmit { step(1, count: matches.count) }
-                    Text("\(matches.isEmpty ? 0 : position + 1)/\(matches.count)").monospacedDigit()
-                    SymbolButton(title: "Previous match", symbol: "chevron.up", side: 21) { step(-1, count: matches.count) }
-                    SymbolButton(title: "Next match", symbol: "chevron.down", side: 21) { step(1, count: matches.count) }
+                        .onSubmit { step($matchIndex, 1, count: matches.count) }
+                    Text("\(matches.isEmpty ? 0 : matchIndex + 1)/\(matches.count)").monospacedDigit()
+                    SymbolButton(title: "Previous match", symbol: "chevron.up", side: 21) { step($matchIndex, -1, count: matches.count) }
+                    SymbolButton(title: "Next match", symbol: "chevron.down", side: 21) { step($matchIndex, 1, count: matches.count) }
                     SymbolButton(title: "Close find", symbol: "xmark", side: 21) { search = false; query = "" }
                 }.padding(6)
             }
@@ -113,7 +114,7 @@ struct FilePreview: View {
                     }.value
                     guard !Task.isCancelled else { return }
                     diff = document; source = document.after
-                    position = min(position, max(0, document.hunks.count - 1))
+                    hunkIndex = min(hunkIndex, max(0, document.hunks.count - 1))
                 } else {
                     let document = try await Task.detached(priority: .userInitiated) {
                         try PreviewSource(PreviewSource.read(file.url), ext: file.ext, dark: dark)
@@ -123,9 +124,9 @@ struct FilePreview: View {
                 }
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
-        .onChange(of: query) { position = 0 }
-        .onChange(of: changes) { position = 0 }
-        .onChange(of: scope) { position = 0 }
+        .onChange(of: query) { matchIndex = 0 }
+        .onChange(of: changes) { hunkIndex = 0 }
+        .onChange(of: scope) { hunkIndex = 0 }
         .background {
             if isText {
                 Button("Find in file") { search = true; findFocused = true }
@@ -158,9 +159,9 @@ struct FilePreview: View {
                 ScrollView { TranscriptMarkdown(text: source.text, cwd: file.url.deletingLastPathComponent().path)
                     .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
             } else {
-                let target = search ? matches.indices.contains(position) ? matches[position] : nil : file.line.map { $0 - 1 }
+                let target = search ? matches.indices.contains(matchIndex) ? matches[matchIndex] : nil : file.line.map { $0 - 1 }
                 PreviewCode(source: source, diff: diff, split: split, target: target,
-                            hunk: changes && !search ? position : nil)
+                            hunk: changes && !search ? hunkIndex : nil)
                     .id(diff == nil ? "source" : (split ? "split" : "unified"))
             }
         } else { ProgressView().controlSize(.small) }
@@ -174,9 +175,9 @@ struct FilePreview: View {
                 SymbolButton(title: "Hide changes", symbol: "xmark", side: 23) { changes = false }
                 if let count = diff?.hunks.count, count > 0 {
                     HStack(spacing: 1) {
-                        SymbolButton(title: "Previous change", symbol: "chevron.up", side: 20) { step(-1, count: count) }
-                        Text("\(position + 1)/\(count)").font(DesktopFont.caption.monospacedDigit())
-                        SymbolButton(title: "Next change", symbol: "chevron.down", side: 20) { step(1, count: count) }
+                        SymbolButton(title: "Previous change", symbol: "chevron.up", side: 20) { step($hunkIndex, -1, count: count) }
+                        Text("\(hunkIndex + 1)/\(count)").font(DesktopFont.caption.monospacedDigit())
+                        SymbolButton(title: "Next change", symbol: "chevron.down", side: 20) { step($hunkIndex, 1, count: count) }
                     }
                 }
             } else {
@@ -204,13 +205,13 @@ struct FilePreview: View {
             ForEach(ancestors, id: \.self) { part in
                 if part != ancestors.first { Text("/").foregroundStyle(.tertiary) }
                 Button {
-                    treeDirectory = part == file.url ? part.deletingLastPathComponent() : part
+                    treeDirectory = part
                 } label: { Text(part.lastPathComponent).lineLimit(1) }
                     .buttonStyle(.plain).foregroundStyle(part == file.url ? .primary : .secondary)
                     .popover(isPresented: Binding(get: {
-                        treeDirectory != nil && treeDirectory == part && part != file.url
+                        treeDirectory == part
                     }, set: { if !$0 { treeDirectory = nil } })) {
-                        ScrollView { FileTree(directory: part, current: file.url) { treeDirectory = nil; openFile(PreviewFile(url: $0)) }.padding(5) }
+                        ScrollView { FileTree(directory: part == file.url ? part.deletingLastPathComponent() : part, current: file.url) { treeDirectory = nil; openFile(PreviewFile(url: $0)) }.padding(5) }
                             .frame(width: 285, height: 265)
                     }
             }
@@ -228,8 +229,8 @@ struct FilePreview: View {
         return urls
     }
 
-    private func step(_ direction: Int, count: Int) {
-        if count > 0 { position = (position + count + direction) % count }
+    private func step(_ index: Binding<Int>, _ direction: Int, count: Int) {
+        if count > 0 { index.wrappedValue = (index.wrappedValue + count + direction) % count }
     }
 }
 

@@ -44,6 +44,74 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(FileDiff(patch: "diff --git a/e b/e\nnew file mode 100644\nindex 0000000..e69de29\n"),
                        .note("Empty file added."))
         XCTAssertEqual(FileDiff(patch: ""), .note("No content changes."))
+        let minified = "@@ -1 +1 @@\n+" + String(repeating: "a", count: 5_000)
+        XCTAssertEqual(FileDiff(patch: minified), .patch("@@ -1 +1 @@\n+" + String(repeating: "a", count: 3_999) + " …"))
+    }
+
+    func testRawOutputMapsPathsToObjectIDs() {
+        let output = ":100644 100644 \(String(repeating: "1", count: 40)) \(String(repeating: "0", count: 40)) M\0a b.txt\0"
+            + ":000000 100644 \(String(repeating: "0", count: 40)) \(String(repeating: "2", count: 40)) A\0new\tfile\0"
+        XCTAssertEqual(WorkspaceChanges.parseRaw(output), [
+            "a b.txt": "100644 100644 \(String(repeating: "1", count: 40)) \(String(repeating: "0", count: 40)) M",
+            "new\tfile": "000000 100644 \(String(repeating: "0", count: 40)) \(String(repeating: "2", count: 40)) A",
+        ])
+    }
+
+    func testSignaturesFollowContentEvenWhenLineCountsStayTheSame() async throws {
+        try initRepository()
+        let a = repo.appendingPathComponent("a.txt"), b = repo.appendingPathComponent("b.txt")
+        let c = repo.appendingPathComponent("c.txt"), document = repo.appendingPathComponent("doc.pdf")
+        func write(_ text: String, _ url: URL) throws { try Data(text.utf8).write(to: url) }
+        func load(_ scope: ChangeScope) async throws -> [WorkspaceFile] {
+            try await WorkspaceChanges.load(at: repo.path, scope: scope, base: scope == .branch ? "base" : nil).files
+        }
+        func assertSameCountsNewSignatures(_ before: [WorkspaceFile], _ after: [WorkspaceFile], _ scope: ChangeScope) {
+            XCTAssertEqual(before.map(\.counted), after.map(\.counted), "\(scope) line counts")
+            for (old, new) in zip(before, after) { XCTAssertNotEqual(old.signature, new.signature, "\(scope) \(new.path)") }
+        }
+        try write("one\n", a)
+        try write("b\n", b)
+        try write("%PDF-1.4\n\0one\n%%EOF", document)
+        try git(["add", "."])
+        try git(["commit", "-qm", "A"])
+        try git(["branch", "base"])
+        try write("one\ntwo\n", a)
+        try git(["commit", "-qam", "B"])
+        let branchBefore = try await load(.branch)
+        try write("one\nTwo\n", a)
+        try git(["commit", "-qa", "--amend", "-m", "B"])
+        let branchAfter = try await load(.branch)
+        assertSameCountsNewSignatures(branchBefore, branchAfter, .branch)
+
+        try write("one\nTwo\nthree\n", a)
+        try write("b\nstaged\n", b)
+        try git(["add", "b.txt"])
+        try write("x\ny", c)
+        try write("%PDF-1.4\n\0two\n%%EOF", document)
+        let before = try await load(.worktree)
+        let reread = try await load(.worktree)
+        XCTAssertEqual(before.map(\.signature), reread.map(\.signature), "Reading unchanged contents keeps every review.")
+        XCTAssertEqual(before.map(\.path), ["a.txt", "b.txt", "c.txt", "doc.pdf"])
+        let stagedBefore = try await load(.staged)
+        try write("one\nTwo\nThree\n", a)
+        try write("b\nStaged\n", b)
+        try git(["add", "b.txt"])
+        try write("x\nz", c)
+        try write("%PDF-1.4\n\0six\n%%EOF", document)
+        let after = try await load(.worktree)
+        let stagedAfter = try await load(.staged)
+        assertSameCountsNewSignatures(before, after, .worktree)
+        assertSameCountsNewSignatures(stagedBefore, stagedAfter, .staged)
+    }
+
+    func testDefaultBaseNeverPicksAnotherRemoteImplicitly() {
+        let refs = WorkspaceRefs(root: "/repo", current: "main", headCommit: "c0ffee", local: ["main", "feature", "topic"],
+                                 remote: ["upstream/main", "origin/feature"], upstreams: ["feature": "origin/feature"])
+        XCTAssertNil(refs.defaultBase(for: nil), "A fork's original project is not a default base.")
+        XCTAssertEqual(refs.defaultBase(for: "feature"), "origin/feature")
+        XCTAssertEqual(refs.defaultBase(for: "topic"), "main")
+        XCTAssertEqual(refs.qualified("feature"), "refs/heads/feature")
+        XCTAssertEqual(refs.qualified("upstream/main"), "refs/remotes/upstream/main")
     }
 
     func testLineCountsMatchGitAndDetectBinaryFiles() throws {
@@ -69,7 +137,7 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(refs.defaultBase(for: nil), "origin/main")
 
         func files(_ scope: ChangeScope, head: String? = nil, base: String? = nil) async throws -> [WorkspaceFile] {
-            try await WorkspaceChanges.load(refs: refs, scope: scope, head: head, base: base).files
+            try await WorkspaceChanges.load(refs: refs, scope: scope, head: head, base: base).files.map(\.counted)
         }
         let committed = [WorkspaceFile(path: "docs/b.txt", added: 1, removed: 0, untracked: false),
                          WorkspaceFile(path: "a.txt", added: 1, removed: 0, untracked: false)]
@@ -82,7 +150,7 @@ final class WorkspaceChangesTests: XCTestCase {
 
         // Branch compares only the head commit with its fork point; uncommitted work stays out.
         let branch = try await WorkspaceChanges.load(refs: refs, scope: .branch, head: nil, base: nil)
-        XCTAssertEqual(branch.files, committed)
+        XCTAssertEqual(branch.files.map(\.counted), committed)
         XCTAssertEqual([branch.head, branch.base], ["feature", "origin/main"])
         let mainFiles = try await files(.branch, head: "main", base: "feature")
         XCTAssertEqual(mainFiles, [])
@@ -143,11 +211,25 @@ final class WorkspaceChangesTests: XCTestCase {
         let expected = [WorkspaceFile(path: "x.txt", added: 1, removed: 0, untracked: false)]
         let staged = try await WorkspaceChanges.load(at: repo.path, scope: .staged)
         let worktree = try await WorkspaceChanges.load(at: repo.path, scope: .worktree)
-        XCTAssertEqual(staged.files, expected)
-        XCTAssertEqual(worktree.files, expected)
+        XCTAssertEqual(staged.files.map(\.counted), expected)
+        XCTAssertEqual(worktree.files.map(\.counted), expected)
         XCTAssertEqual(worktree.branch, "main")
         let patch = try await worktree.diff(for: expected[0])
         XCTAssertEqual(patch, .patch("@@ -0,0 +1 @@\n+first"))
+
+        // Untracked binary files and nested repositories get a note instead of a patch.
+        try Data([0, 1, 2]).write(to: repo.appendingPathComponent("blob.bin"))
+        try git(["init", "-q", "vendor/lib"])
+        let listed = try await WorkspaceChanges.load(at: repo.path, scope: .worktree)
+        XCTAssertEqual(listed.files.map(\.counted), [
+            WorkspaceFile(path: "vendor/lib", added: 0, removed: 0, untracked: true),
+            WorkspaceFile(path: "blob.bin", added: 0, removed: 0, untracked: true, binary: true),
+            WorkspaceFile(path: "x.txt", added: 1, removed: 0, untracked: false),
+        ])
+        let nested = try await listed.diff(for: listed.files[0])
+        let binary = try await listed.diff(for: listed.files[1])
+        XCTAssertEqual(nested, .note("This folder is a separate Git repository."))
+        XCTAssertEqual(binary, .note("Binary file not shown."))
         do {
             _ = try await WorkspaceChanges.load(at: repo.path, scope: .branch)
             XCTFail("A lone branch has nothing to compare with.")
@@ -192,6 +274,21 @@ final class WorkspaceChangesTests: XCTestCase {
         await model.loadDiff(changed)
         XCTAssertEqual(model.diffs["docs/b.txt"], .patch("@@ -1 +1,3 @@\n b\n+staged\n+again"))
 
+        // A same-size edit keeps the line counts but still clears the review; untouched files stay reviewed.
+        let edited = try XCTUnwrap(model.changes?.files.first { $0.path == "a.txt" })
+        let untouched = try XCTUnwrap(model.changes?.files.first { $0.path == "c.txt" })
+        model.toggleViewed(edited)
+        model.toggleViewed(untouched)
+        try "one\ntwo\nThree\n".write(to: repo.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        let previous = model.listID
+        model.reload()
+        try await waitUntil { model.listID > previous }
+        let reloaded = try XCTUnwrap(model.changes?.files.first { $0.path == "a.txt" })
+        XCTAssertEqual([reloaded.added, reloaded.removed], [edited.added, edited.removed])
+        XCTAssertFalse(model.isViewed(reloaded))
+        XCTAssertTrue(model.isViewed(try XCTUnwrap(model.changes?.files.first { $0.path == "c.txt" })))
+        XCTAssertEqual(model.folded, ["c.txt"])
+
         model.select(head: "main")
         XCTAssertEqual(model.scope, .branch)
         XCTAssertNil(model.changes)
@@ -212,18 +309,33 @@ final class WorkspaceChangesTests: XCTestCase {
     func testChangesTabRendersEveryFileExpandedWithColoredDiffs() async throws {
         _ = NSApplication.shared
         try makeFeatureRepository()
+        let model = ChangeBrowserModel.shared(for: repo.path)
+        let wide = try await render(width: 760, name: "changes-browser-dark") { model.diffs.count == 3 }
+        XCTAssertGreaterThanOrEqual(wide.greenRows, 8, "All three files should show their added lines without clicking.")
+
+        // The narrowest docked inspector wraps the selectors instead of clipping them.
+        model.select(scope: .branch)
+        let narrow = try await render(width: 330, name: "changes-browser-branch-narrow") {
+            model.changes?.files.count == 2 && model.diffs.count == 2
+        }
+        XCTAssertGreaterThanOrEqual(narrow.greenRows, 4)
+    }
+
+    /// Hosts the Changes tab offscreen in dark mode and returns how many sampled rows are tinted green
+    /// in the added-lines column.
+    @MainActor
+    private func render(width: CGFloat, name: String, until ready: () -> Bool) async throws -> (image: NSBitmapImageRep, greenRows: Int) {
         let content = ChangeBrowser(cwd: repo.path).environmentObject(DesktopStore())
             .environment(\.colorScheme, .dark).popupHost()
         let host = NSHostingView(rootView: content)
-        let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: 760, height: 520),
+        let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: width, height: 520),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         window.alphaValue = 0
         window.orderBack(nil)
         defer { window.orderOut(nil) }
-        let model = ChangeBrowserModel.shared(for: repo.path)
-        try await waitUntil { model.diffs.count == 3 }
+        try await waitUntil(ready)
         var image: NSBitmapImageRep?
         var greenRows = 0
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
@@ -240,14 +352,17 @@ final class WorkspaceChangesTests: XCTestCase {
                 guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
                 return color.greenComponent - color.redComponent > 0.04
             }.count
-        } while greenRows < 8 && ContinuousClock.now < deadline
-        XCTAssertGreaterThanOrEqual(greenRows, 8, "All three files should show their added lines without clicking.")
-        let png = try XCTUnwrap(XCTUnwrap(image).representation(using: .png, properties: [:]))
-        add(XCTAttachment(data: png, uniformTypeIdentifier: "public.png"))
+        } while greenRows < 4 && ContinuousClock.now < deadline
+        let rep = try XCTUnwrap(image)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        add(attachment)
         if let folder = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("changes-browser-dark.png"))
+            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
         }
+        return (rep, greenRows)
     }
 
     // MARK: Fixtures
@@ -301,5 +416,12 @@ final class WorkspaceChangesTests: XCTestCase {
             guard ContinuousClock.now < deadline else { return XCTFail("Timed out waiting for changes.") }
             try await Task.sleep(for: .milliseconds(20))
         }
+    }
+}
+
+private extension WorkspaceFile {
+    /// The file without its content fingerprint, which differs between runs.
+    var counted: WorkspaceFile {
+        WorkspaceFile(path: path, added: added, removed: removed, untracked: untracked, binary: binary)
     }
 }

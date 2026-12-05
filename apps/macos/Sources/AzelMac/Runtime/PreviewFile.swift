@@ -44,7 +44,18 @@ struct TranscriptAsset: Identifiable, Equatable {
     var title = ""
     var mime = ""
     var bytes: Data?
+    var generatedImage = false
     var id: String { address }
+
+    /// Runtime path fields are literal filenames. A hash or question mark in a tool
+    /// result must not become a URL fragment or query when the same file is opened.
+    private static func path(_ raw: String, mime: String = "") -> Self {
+        if raw.hasPrefix("~/") {
+            return Self(address: URL(fileURLWithPath: (raw as NSString).expandingTildeInPath).absoluteString, mime: mime)
+        }
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%"))
+        return Self(address: raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? raw, mime: mime)
+    }
 
     func destination(cwd: String) -> URL? {
         if bytes != nil { return nil }
@@ -81,7 +92,9 @@ struct TranscriptAsset: Identifiable, Equatable {
                     insert(Self(address: uri, title: (block["name"] ?? block["title"]) as? String ?? "",
                                 mime: block["mimeType"] as? String ?? ""))
                 } else if ["image", "input_image", "inputImage", "localImage"].contains(type) {
-                    if let path = (block["path"] ?? block["imageUrl"] ?? block["image_url"] ?? block["url"]) as? String,
+                    if let path = block["path"] as? String {
+                        insert(Self.path(path, mime: "image/unknown"))
+                    } else if let path = (block["imageUrl"] ?? block["image_url"] ?? block["url"]) as? String,
                        !path.hasPrefix("data:") {
                         insert(Self(address: path, mime: "image/unknown"))
                     } else if let raw = (block["data"] ?? block["imageUrl"] ?? block["image_url"] ?? block["url"]) as? String {
@@ -97,7 +110,7 @@ struct TranscriptAsset: Identifiable, Equatable {
         switch item["type"] as? String {
         case "userMessage": content(item["content"] as? [JSONObject] ?? [])
         case "imageView", "imageGeneration":
-            if let path = (item["path"] ?? item["savedPath"]) as? String { insert(Self(address: path, mime: "image/unknown")) }
+            if let path = (item["path"] ?? item["savedPath"]) as? String { insert(Self.path(path, mime: "image/unknown")) }
             else if let image = item["result"] as? String { content([["type": "image", "data": image]]) }
         case "dynamicToolCall": content(item["contentItems"] as? [JSONObject] ?? [])
         case "functionCallOutput": content(item["output"] as? [JSONObject] ?? [])
@@ -106,17 +119,20 @@ struct TranscriptAsset: Identifiable, Equatable {
             content(result?["content"] as? [JSONObject] ?? [])
         case "fileChange":
             for change in item["changes"] as? [JSONObject] ?? [] {
-                if let path = change["path"] as? String { insert(Self(address: path)) }
+                if let path = change["path"] as? String { insert(Self.path(path)) }
             }
         case "commandExecution":
             for action in item["commandActions"] as? [JSONObject] ?? [] where action["type"] as? String == "read" {
                 if let path = action["path"] as? String {
                     let cwd = item["cwd"] as? String
                     let resolved = cwd.map { URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: $0, isDirectory: true)).standardizedFileURL }
-                    insert(Self(address: resolved?.absoluteString ?? path))
+                    insert(resolved.map { Self(address: $0.absoluteString) } ?? Self.path(path))
                 }
             }
         default: break
+        }
+        if item["type"] as? String == "imageGeneration" || item["name"] as? String == "imagegen" || item["tool"] as? String == "imagegen" {
+            for index in assets.indices where assets[index].mime.hasPrefix("image/") { assets[index].generatedImage = true }
         }
         return assets
     }

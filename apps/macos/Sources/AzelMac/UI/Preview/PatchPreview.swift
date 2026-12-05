@@ -1,89 +1,168 @@
-import PDFKit
 import SwiftUI
 
-/// Patch content for the all-files browser. Preserve each file's own hunk coordinates.
 struct PatchPreview: View {
     let patch: String
     let split: Bool
+    var fileExtension = ""
+    var loadContext: (() async throws -> [String])?
+    @State private var width: CGFloat = 0
+    @State private var rows: [PatchLines.Row] = []
+    @State private var expanded = Set<PatchLines.Gap>()
+    @State private var context: [String]?
+    @State private var loading: PatchLines.Gap?
+    @State private var error: String?
+    @State private var highlighting: [String: AttributedString] = [:]
+    @State private var requestID: UUID?
+    @Environment(\.colorScheme) private var scheme
 
-    private struct Line { var left: String?; var right: String? }
-    private var rows: [Line] {
-        let lines = patch.components(separatedBy: "\n")
-        guard split else { return lines.map { Line(left: $0) } }
-        var result: [Line] = [], removed: [String] = [], added: [String] = []
-        func flush() {
-            for i in 0..<max(removed.count, added.count) {
-                result.append(Line(left: removed.indices.contains(i) ? removed[i] : nil,
-                                   right: added.indices.contains(i) ? added[i] : nil))
-            }
-            removed = []; added = []
-        }
-        for line in lines {
-            if line.hasPrefix("-") && !line.hasPrefix("--- ") { removed.append(line) }
-            else if line.hasPrefix("+") && !line.hasPrefix("+++ ") { added.append(line) }
-            else {
-                flush()
-                result.append(Line(left: line, right: line))
+    private let gutter: CGFloat = 36
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            column(rows, side: split ? .old : .unified)
+            if split {
+                Rectangle().fill(PanelColor.line).frame(width: 1)
+                column(rows, side: .new)
             }
         }
-        flush()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: patch) { expanded = []; context = nil; loading = nil; requestID = nil; error = nil }
+        .task(id: LayoutKey(patch: patch, split: split)) {
+            let parsed = await Task.detached(priority: .userInitiated) { PatchLines(patch, split: split).rows }.value
+            if !Task.isCancelled { rows = parsed }
+        }
+        .task(id: HighlightKey(patch: patch, ext: fileExtension, dark: scheme == .dark)) {
+            guard !fileExtension.isEmpty, patch.utf8.count < 300_000 else { highlighting = [:]; return }
+            let dark = scheme == .dark
+            let result = await Task.detached(priority: .utility) {
+                var seen = Set<String>()
+                let strings = patch.split(separator: "\n").compactMap { line -> String? in
+                    guard let prefix = line.first, " +-".contains(prefix) else { return nil }
+                    let source = String(line.dropFirst())
+                    return seen.insert(source).inserted ? source : nil
+                }
+                let formatted = PreviewSource(strings.joined(separator: "\n"), ext: fileExtension, dark: dark)
+                return Dictionary(uniqueKeysWithValues: zip(strings, formatted.lines))
+            }.value
+            if !Task.isCancelled { highlighting = result }
+        }
+        .alert("Could not load unchanged lines", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: { Text(error ?? "") }
+    }
+
+    private struct LayoutKey: Equatable { let patch: String; let split: Bool }
+    private struct HighlightKey: Equatable { let patch: String; let ext: String; let dark: Bool }
+    private enum Side { case old, new, unified }
+    private func column(_ rows: [PatchLines.Row], side: Side) -> some View {
+        ScrollView(.horizontal) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(rows.indices, id: \.self) { index in
+                    switch rows[index] {
+                    case .gap(let gap):
+                        gapRow(gap, side: side)
+                        if expanded.contains(gap), let context {
+                            ForEach(gap.old, id: \.self) { index in
+                                if context.indices.contains(index - 1) {
+                                    let new = gap.newStart + index - gap.old.lowerBound
+                                    line(context[index - 1], old: side == .new ? nil : index, new: side == .old ? nil : new,
+                                         side: side, color: nil)
+                                }
+                            }
+                        }
+                    case let .lines(old, new, changed):
+                        let item = side == .old ? old : side == .new ? new : new ?? old
+                        if let item {
+                            let color: Color? = changed ? (side == .old || (side == .unified && new == nil) ? .red : .green) : nil
+                            let other = changed && old != nil && new != nil ? (side == .old ? new?.text : old?.text) : nil
+                            line(item.text, old: old?.number, new: new?.number, side: side, color: color, comparedTo: other)
+                        } else { emptySide }
+                    case let .note(old, new, text):
+                        if side == .unified || (side == .old ? old : new) {
+                            Text(verbatim: text).foregroundStyle(PanelColor.secondaryInk)
+                                .padding(.leading, gutter + 6).frame(height: 18)
+                        } else { emptySide }
+                    }
+                }
+            }
+            .frame(minWidth: max(1, side == .unified ? width : (width - 1) / 2), alignment: .leading)
+        }
+        .font(.system(size: 11, design: .monospaced)).frame(maxWidth: .infinity)
+    }
+
+    private func line(_ text: String, old: Int?, new: Int?, side: Side, color: Color?, comparedTo other: String? = nil) -> some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(color ?? .clear).frame(width: 3)
+            if side != .new { number(old, tint: color) }
+            if side != .old { number(new, tint: color) }
+            Text(styled(text, comparedTo: other, color: color))
+                .lineLimit(1).fixedSize().textSelection(.enabled).padding(.horizontal, 6)
+            Spacer(minLength: 0)
+        }
+        .frame(height: 18).background(color?.opacity(0.14) ?? .clear)
+    }
+
+    private func styled(_ text: String, comparedTo other: String?, color: Color?) -> AttributedString {
+        var result = highlighting[text] ?? AttributedString(text.isEmpty ? " " : text)
+        guard let other, let color, !text.isEmpty, text != other else { return result }
+        let prefix = zip(text, other).prefix { $0 == $1 }.count
+        let suffix = zip(text.dropFirst(prefix).reversed(), other.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
+        let start = result.characters.index(result.startIndex, offsetBy: prefix)
+        let end = result.characters.index(result.endIndex, offsetBy: -suffix)
+        if start < end { result[start..<end].backgroundColor = color.opacity(0.24) }
         return result
     }
 
-    var body: some View {
-        let rows = rows
-        return LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(rows.indices, id: \.self) { index in
-                let row = rows[index]
-                HStack(spacing: 0) {
-                    cell(row.left)
-                    if split { Divider(); cell(row.right) }
-                }
-            }
-        }.font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+    private func number(_ value: Int?, tint: Color?) -> some View {
+        Text(value.map(String.init) ?? "").foregroundStyle(tint ?? PanelColor.secondaryInk)
+            .frame(width: gutter, alignment: .center)
     }
 
-    private func cell(_ text: String?) -> some View {
-        let value = text ?? ""
-        let added = value.hasPrefix("+") && !value.hasPrefix("+++ ")
-        let removed = value.hasPrefix("-") && !value.hasPrefix("--- ")
-        return Text(verbatim: value.isEmpty ? " " : value)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(value.hasPrefix("@@") ? .secondary : .primary)
-            .background(added ? Color.green.opacity(0.14) : removed ? Color.red.opacity(0.15) : .clear)
-    }
-}
-
-struct PDFComparison: View {
-    let before: Data?
-    let after: Data?
-    var body: some View {
-        HStack(spacing: 1) {
-            ForEach([false, true], id: \.self) { modified in
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(modified ? "After" : "Before").font(DesktopFont.caption).foregroundStyle(.secondary)
-                    if let data = modified ? after : before {
-                        PDFBytes(data: data)
-                    } else { Text("No file").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                }.frame(maxWidth: .infinity)
+    private var emptySide: some View {
+        Canvas { context, size in
+            var hatch = Path()
+            for x in stride(from: -size.height, to: size.width, by: 6) {
+                hatch.move(to: CGPoint(x: x, y: size.height))
+                hatch.addLine(to: CGPoint(x: x + size.height, y: 0))
             }
+            context.stroke(hatch, with: .color(PanelColor.line), lineWidth: 1)
+        }.frame(height: 18).accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func gapRow(_ gap: PatchLines.Gap, side: Side) -> some View {
+        let label = "\(gap.old.count) unmodified " + (gap.old.count == 1 ? "line" : "lines")
+        if loadContext != nil, side != .new {
+            Button { toggle(gap) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: expanded.contains(gap) ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 8)).frame(width: gutter)
+                    Text(label)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(loading != nil)
+                .accessibilityValue(expanded.contains(gap) ? "Expanded" : "Collapsed")
+                .foregroundStyle(PanelColor.secondaryInk).frame(height: 18).background(PanelColor.strip)
+        } else {
+            Text(side == .new ? " " : label).foregroundStyle(PanelColor.secondaryInk)
+                .padding(.leading, gutter + 6).frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 18).background(PanelColor.strip)
         }
     }
 
-    private struct PDFBytes: NSViewRepresentable {
-        let data: Data
-        final class Coordinator { var data: Data? }
-        func makeCoordinator() -> Coordinator { Coordinator() }
-        func makeNSView(context: Context) -> PDFView {
-            let view = PDFView()
-            view.autoScales = true
-            return view
-        }
-        func updateNSView(_ view: PDFView, context: Context) {
-            guard context.coordinator.data != data else { return }
-            context.coordinator.data = data
-            view.document = PDFDocument(data: data)
+    private func toggle(_ gap: PatchLines.Gap) {
+        if expanded.remove(gap) != nil { return }
+        if context != nil { expanded.insert(gap); return }
+        guard let loadContext else { return }
+        loading = gap
+        let request = UUID()
+        requestID = request
+        Task {
+            defer { if requestID == request { loading = nil } }
+            do {
+                let lines = try await loadContext()
+                guard requestID == request else { return }
+                guard lines.count >= gap.old.upperBound - 1 else { throw DesktopError("The compared file has changed.") }
+                context = lines; expanded.insert(gap)
+            } catch { if requestID == request { self.error = error.localizedDescription } }
         }
     }
 }

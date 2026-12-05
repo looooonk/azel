@@ -1,0 +1,117 @@
+import AppKit
+import SwiftUI
+
+/// A file's hunks, PDF pages, or a short note, while it is loading.
+struct ChangeFileBody: View {
+    let diff: FileDiff?
+    let split: Bool
+    /// Identifies the stored diff; the PDF views read their documents only when created.
+    let version: Int
+    let fileExtension: String
+    let loadContext: () async throws -> [String]
+    var body: some View {
+        switch diff {
+        case .patch(let patch)?:
+            PatchPreview(patch: patch, split: split, fileExtension: fileExtension, loadContext: loadContext).id(version)
+        case .pdf(let before, let after)?:
+            PDFComparison(before: before, after: after).id(version).frame(height: 420).padding(.horizontal, 8)
+        case .note(let text)?:
+            Text(text).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 6)
+        case nil:
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(10)
+        }
+    }
+}
+
+/// Pinned title row of one file: path, fold chevron, line counts, viewed box, and file actions.
+struct ChangeFileHeader: View {
+    let file: WorkspaceFile
+    let url: URL
+    let folded: Bool
+    let viewed: Bool
+    let toggleFold: () -> Void
+    let toggleViewed: () -> Void
+    let open: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let slash = file.path.lastIndex(of: "/")
+        let folder = slash.map { String(file.path[...$0]) } ?? ""
+        let name = slash.map { String(file.path[file.path.index(after: $0)...]) } ?? file.path
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        HStack(spacing: 6) {
+            Image(systemName: "doc.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+            Button(action: open) {
+                (Text(folder).foregroundStyle(.secondary) + Text(name).foregroundStyle(.primary))
+                    .lineLimit(1).truncationMode(.head)
+            }
+            .buttonStyle(.plain).disabled(!exists)
+            .azelHelp(exists ? "Open \(name)" : "\(name) is not in the working tree")
+            Button(action: toggleFold) {
+                Image(systemName: folded ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 20)
+            }
+            .buttonStyle(HoverButtonStyle(radius: 5))
+            .opacity(hover || folded ? 1 : 0)
+            .accessibilityLabel(folded ? "Expand \(name)" : "Collapse \(name)")
+            Spacer(minLength: 8)
+            if file.binary && !file.path.lowercased().hasSuffix(".pdf") {
+                Text("Binary").font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
+            } else {
+                ChangeCount(added: file.added, removed: file.removed, font: DesktopFont.font(size: 11))
+            }
+            SymbolButton(title: viewed ? "Mark as not viewed" : "Mark as viewed",
+                         symbol: viewed ? "checkmark.square.fill" : "square", side: 22, action: toggleViewed)
+                .foregroundStyle(viewed ? Color.accentColor : .secondary)
+            PopupButton(title: "File actions", width: 180, trailing: true) {
+                Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 22, height: 22)
+            } rows: { dismiss in
+                SelectRow(title: "Open file", symbol: "doc.text") { open(); dismiss() }.disabled(!exists)
+                SelectRow(title: "Copy path", symbol: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(file.path, forType: .string)
+                    dismiss()
+                }
+                SelectRow(title: "Show in Finder", symbol: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                    dismiss()
+                }.disabled(!exists)
+            }
+        }
+        .padding(.leading, 10).padding(.trailing, 6).frame(height: 32)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggleFold)
+        .background(PanelColor.canvas)
+        .onHover { hover = $0 }
+    }
+}
+
+/// A compact pop-up list used for the branch and comparison selectors.
+struct ChangeMenuPicker: View {
+    let title: String
+    let label: String
+    let choices: [String]
+    let selected: String
+    let choose: (String) -> Void
+
+    var body: some View {
+        PopupButton(title: title, width: 230) {
+            HStack(spacing: 5) {
+                Text(label).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
+            }.padding(.horizontal, 8).frame(height: 25)
+        } rows: { dismiss in
+            if choices.isEmpty {
+                Text("No branches").foregroundStyle(.secondary).padding(8)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(choices, id: \.self) { choice in
+                            SelectRow(title: choice, selected: choice == selected) { choose(choice); dismiss() }
+                        }
+                    }
+                }.frame(height: min(300, CGFloat(choices.count) * 29))
+            }
+        }
+    }
+}

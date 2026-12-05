@@ -10,7 +10,7 @@ struct PreviewSource {
         self.text = text
         let languages = ["swift": "swift", "py": "python", "rs": "rust", "js": "javascript",
                          "jsx": "javascript", "ts": "typescript", "tsx": "typescript", "sh": "bash",
-                         "zsh": "bash", "md": "markdown", "yml": "yaml", "h": "c", "m": "objectivec"]
+                         "zsh": "bash", "md": "markdown", "tex": "latex", "yml": "yaml", "h": "c", "m": "objectivec"]
         let range = NSRange(location: 0, length: (text as NSString).length)
         if text.utf8.count < 300_000, let engine = Highlightr(),
            engine.setTheme(to: dark ? "atom-one-dark" : "xcode"),
