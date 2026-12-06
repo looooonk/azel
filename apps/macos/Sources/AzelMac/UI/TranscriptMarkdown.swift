@@ -15,7 +15,8 @@ struct TranscriptMarkdown: View {
         let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks, rendersFileCitations: rendersFileCitations)
         MarkdownReader(markup.source.trimmingCharacters(in: .newlines)) { result in
             TranscriptBlocks(result: result, node: result.document,
-                             prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext))
+                             prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
+                                                   blockSpacing: prefs.textSize * (preserveLineBreaks ? 0.85 : 0.45)))
                 .font(prefs.conversationTypeface.font(size: prefs.textSize))
                 .environment(\.openURL, OpenURLAction { url in
                     if url.isFileURL { openFile(PreviewFile(url: url)); return .handled }

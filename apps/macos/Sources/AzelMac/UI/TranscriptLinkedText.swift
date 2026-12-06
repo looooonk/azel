@@ -7,6 +7,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
     let spans: [TranscriptProse.Span]
     let size: CGFloat
     let alignment: NSTextAlignment
+    let leading: CGFloat
     @EnvironmentObject private var prefs: DesktopPreferences
     @Environment(\.openURL) private var openURL
 
@@ -26,6 +27,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
         let ink: NSColor
         let accent: NSColor
         let alignment: NSTextAlignment
+        let leading: CGFloat
     }
 
     final class LinkView: NSTextView {
@@ -55,13 +57,14 @@ struct TranscriptLinkedText: NSViewRepresentable {
         context.coordinator.open = { openURL($0) }
         let palette = context.environment.themePalette
         let style = Style(spans: spans, font: prefs.conversationTypeface.appKitFont(size: size),
-                          ink: palette.ink.nsColor, accent: palette.accent.nsColor, alignment: alignment)
+                          ink: palette.ink.nsColor, accent: palette.accent.nsColor, alignment: alignment, leading: leading)
         guard context.coordinator.lastStyle != style else { return }
         context.coordinator.lastStyle = style
         text.linkTextAttributes = [.foregroundColor: style.accent, .underlineStyle: NSUnderlineStyle.single.rawValue]
         let content = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
+        paragraph.lineSpacing = leading
         for span in spans {
             let base = span.code ? NSFont.monospacedSystemFont(ofSize: size * 0.93, weight: .regular) : style.font
             let font = span.traits.isEmpty ? base : NSFontManager.shared.convert(base, toHaveTrait: span.traits)

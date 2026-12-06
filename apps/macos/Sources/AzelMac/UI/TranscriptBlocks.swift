@@ -12,7 +12,7 @@ struct TranscriptBlocks: View {
     var body: some View {
         switch node {
         case is Markdown.Document, is ListItem:
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: prose.blockSpacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
                     block(child).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
                         guard node is Markdown.Document, let messageID else { return [:] }
@@ -68,9 +68,19 @@ struct TranscriptBlocks: View {
 
     @ViewBuilder private func inlineBody(_ node: any InlineContainer, size: CGFloat?,
                                          bold: Bool, alignment: NSTextAlignment) -> some View {
-        if canUseText(node) { prose.text(node, size: size, bold: bold, alignment: alignment) }
-        else if let block = node as? any BlockMarkup { standardBlock(block) }
-        else { standardBlock(Paragraph(node.inlineChildren)) }
+        let font = prefs.conversationTypeface.appKitFont(size: size ?? prose.size)
+        // Share the same baseline distance across SwiftUI text, TextKit links and list rows.
+        // Each renderer already reserves its native font height.
+        let naturalHeight = font.ascender.rounded() - font.descender.rounded() + font.leading.rounded()
+        let leading = max(0, font.pointSize * 23 / 15 - naturalHeight)
+        Group {
+            if canUseText(node) {
+                prose.text(node, size: size, bold: bold, alignment: alignment, leading: leading, ascent: font.ascender)
+            } else if let block = node as? any BlockMarkup { standardBlock(block) }
+            else { standardBlock(Paragraph(node.inlineChildren)) }
+        }
+        .lineSpacing(leading)
+        .padding(EdgeInsets(top: leading / 2, leading: 0, bottom: leading / 2, trailing: 0))
     }
 
     private func standardBlock(_ child: any BlockMarkup) -> MarkdownView {
@@ -98,7 +108,7 @@ struct TranscriptBlocks: View {
     }
 
     private func listRows(_ items: [ListItem], start: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     if let check = item.checkbox {

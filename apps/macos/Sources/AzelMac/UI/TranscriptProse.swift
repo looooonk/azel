@@ -9,6 +9,7 @@ struct TranscriptProse {
     let cwd: String
     let size: CGFloat
     let math: MarkdownMathContext?
+    let blockSpacing: CGFloat
     private static let placeholder = #/markdownview-math\(inline:([0-9a-fA-F-]{36})\)/#
 
     struct Span: Equatable {
@@ -37,11 +38,12 @@ struct TranscriptProse {
     }
 
     @ViewBuilder func text(_ node: any Markup, size override: CGFloat? = nil, bold: Bool = false,
-                           alignment: NSTextAlignment = .left) -> some View {
+                           alignment: NSTextAlignment = .left, leading: CGFloat, ascent: CGFloat) -> some View {
         let size = override ?? self.size
         let spans = spans(node, style: Span(text: "", traits: bold ? .boldFontMask : []), size: size)
         if spans.contains(where: { $0.link != nil }) {
-            TranscriptLinkedText(spans: spans, size: size, alignment: alignment)
+            TranscriptLinkedText(spans: spans, size: size, alignment: alignment, leading: leading)
+                .alignmentGuide(.firstTextBaseline) { _ in ascent }
         } else {
             spans.reduce(SwiftUI.Text("")) { $0 + $1.label(size: size) }
         }
