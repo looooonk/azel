@@ -84,14 +84,21 @@ final class FilePreviewTests: XCTestCase {
     }
 
     private func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil,
+                                where isTarget: (CGPoint) -> Bool = { _ in true },
                                 file: StaticString = #filePath, line: UInt = #line) async throws -> CGPoint {
         let deadline = ContinuousClock.now + .seconds(4)
+        var previous: CGPoint?
         repeat {
             try await settle(window, 0.05)
-            let matches = try visibleText(in: window, snapshot: snapshot, matching: label)
-            if let match = matches.min(by: { $0.0.count < $1.0.count }) { return match.1 }
+            let matches = try visibleText(in: window, snapshot: snapshot, matching: label).filter { isTarget($0.1) }
+            let point = matches.min(by: { $0.0.count < $1.0.count })?.1
+            // Markdown measurement, disclosures and nested directory loads can move a
+            // visible control between layout passes, even with animations disabled.
+            if let point, let previous, abs(point.x - previous.x) < 1, abs(point.y - previous.y) < 1 { return point }
+            previous = point
         } while ContinuousClock.now < deadline
-        return try center(label, in: window, snapshot: snapshot, file: file, line: line)
+        let visible = try visibleText(in: window).map { "\($0.0) at \($0.1)" }
+        return try XCTUnwrap(nil, "Missing \(label) at the expected position: \(visible)", file: file, line: line)
     }
 
     private func greenThumbnailCenter(in window: NSWindow) async throws -> CGPoint {
@@ -182,20 +189,25 @@ final class FilePreviewTests: XCTestCase {
             ["type": "subAgentActivity", "id": "a", "kind": "started", "agentThreadId": "abc", "agentPath": "/root/Tips"],
             ["type": "subAgentActivity", "id": "b", "kind": "started", "agentThreadId": "def", "agentPath": "/root/Ports"],
         ]]]])
-        var selected: String?
+        let selected = XCTestExpectation(description: "Open the named child agent")
         let view = ScrollView { VStack(alignment: .leading) { TranscriptRows(messages: messages.items, cwd: root.path) } }
-            .padding(12).environmentObject(prefs).environment(\.openTranscriptAgent, { selected = $0 })
-        let window = window(view, size: CGSize(width: 560, height: 800))
+            .padding(12).environmentObject(prefs).environment(\.desktopMotion, nil)
+            .environment(\.openTranscriptAgent, { id in
+                XCTAssertEqual(id, "def")
+                selected.fulfill()
+            })
+        let window = window(view, size: CGSize(width: 560, height: 800), acceptsKeys: true)
         defer { window.orderOut(nil) }
-        try await settle(window)
-        try click(center("Show more", in: window), in: window)
-        try await settle(window)
-        try click(center("Show less", in: window), in: window)
-        try await settle(window)
-        try click(center("Tips and Ports", in: window), in: window)
-        try await settle(window)
-        try click(center("Ports started working", in: window), in: window)
-        XCTAssertEqual(selected, "def")
+        try click(await renderedCenter("Show more", in: window, snapshot: "named-agent-collapsed"), in: window)
+        try click(await renderedCenter("Show less", in: window, snapshot: "named-agent-expanded"), in: window)
+        _ = try await renderedCenter("Show more", in: window)
+        try click(await renderedCenter("Tips and Ports", in: window), in: window)
+        let firstChild = try await renderedCenter("Tips started working", in: window)
+        // The group heading also contains "Ports started working". Click the second child.
+        let child = try await renderedCenter("Ports started working", in: window, snapshot: "named-agent-disclosure",
+                                             where: { $0.y < firstChild.y })
+        try click(child, in: window)
+        await fulfillment(of: [selected], timeout: 3)
     }
 
     func testMarkdownImageReferencesResolveWithoutChangingCodeOrUnicode() {
@@ -246,18 +258,17 @@ final class FilePreviewTests: XCTestCase {
             .environment(\.openTranscriptFile, { opened.append($0.id) }).environmentObject(DesktopPreferences(directory: base))
         let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
-        try await settle(window)
-        let toolbar = try center("sample.swift", in: window)
-        let folder = CGPoint(x: 79, y: toolbar.y)
-        try click(folder, in: window)
-        try await settle(window)
-        _ = try center("feature.swift", in: window, snapshot: "breadcrumb-folder-picker")
-        try click(center("notes.md", in: window, snapshot: "breadcrumb-folder-picker"), in: window)
+        try click(await renderedCenter("Sources", in: window), in: window)
+        _ = try await renderedCenter("feature.swift", in: window)
+        try click(await renderedCenter("notes.md", in: window, snapshot: "breadcrumb-folder-picker"), in: window)
         try await settle(window)
         XCTAssertEqual(opened.last, sibling.resolvingSymlinksInPath())
         XCTAssertFalse(try visibleText(in: window).contains { $0.0 == "notes.md" })
-        try click(folder, in: window)
-        try await settle(window)
+        opened.removeAll()
+        try click(await renderedCenter("Sources", in: window), in: window)
+        // Loading the expanded directory inserts its children between Sources and notes.md.
+        // An arrow sent before the listing arrives would legitimately select the sibling instead.
+        _ = try await renderedCenter("feature.swift", in: window)
         for (code, characters) in [(UInt16(125), "\u{f701}"), (36, "\r")] {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -265,7 +276,7 @@ final class FilePreviewTests: XCTestCase {
             if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
             try await settle(window)
         }
-        XCTAssertEqual(opened.last, other.resolvingSymlinksInPath())
+        XCTAssertEqual(opened, [other.resolvingSymlinksInPath()])
     }
 
     func testLiteralToolPathsPreserveReservedCharactersAndImageOutput() throws {
@@ -358,29 +369,31 @@ final class FilePreviewTests: XCTestCase {
     }
 
     func testFileTabTogglesMarkdownSourceAndDisplaysBothSidesOfChange() async throws {
-        let root = try directory(), file = root.appendingPathComponent("report.md")
+        let base = try directory(), root = base.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let file = root.appendingPathComponent("report.md")
         _ = try WorkspaceChanges.git(root.path, ["init", "-q"])
         try "## Report\n\nOriginal answer\n".write(to: file, atomically: true, encoding: .utf8)
         _ = try WorkspaceChanges.git(root.path, ["add", "--", "report.md"])
         try "## Report\n\nRevised answer\n".write(to: file, atomically: true, encoding: .utf8)
         let prefs = DesktopPreferences(directory: root)
-        let window = window(FilePreview(file: PreviewFile(url: file), cwd: root.path).environmentObject(prefs))
+        let window = window(FilePreview(file: PreviewFile(url: file), cwd: root.path)
+            .environmentObject(prefs).environment(\.desktopMotion, nil), acceptsKeys: true)
         defer { window.orderOut(nil) }
-        try await settle(window, 0.4)
-        try click(center("View source", in: window, snapshot: "file-tab-markdown"), in: window)
-        try await settle(window)
-        XCTAssertTrue(try visibleText(in: window, snapshot: "file-tab-source").contains { $0.0.contains("Preview") })
-        try click(center("Show changes", in: window), in: window)
-        try await settle(window, 0.7)
-        let original = try center("Original answer", in: window, snapshot: "file-tab-unified")
-        let revised = try center("Revised answer", in: window)
+        try click(await renderedCenter("View source", in: window, snapshot: "file-tab-markdown"), in: window)
+        _ = try await renderedCenter("Preview", in: window, snapshot: "file-tab-source")
+        try click(await renderedCenter("Show changes", in: window), in: window)
+        let original = try await renderedCenter("Original", in: window, snapshot: "file-tab-unified")
+        let revised = try await renderedCenter("Revised", in: window)
         XCTAssertLessThan(revised.y, original.y)
         let open = try center("Open", in: window)
         let splitButton = CGPoint(x: open.x - 40, y: open.y)
         try click(splitButton, in: window)
-        try await settle(window)
-        let right = try center("Revised answer", in: window, snapshot: "file-tab-split")
-        XCTAssertGreaterThan(right.x, original.x + 150)
+        let right = try await renderedCenter("Revised", in: window, snapshot: "file-tab-split",
+                                             where: { $0.x > original.x + 150 })
+        let left = try await renderedCenter("Original", in: window)
+        XCTAssertGreaterThan(right.x - left.x, 150)
+        XCTAssertEqual(left.y, right.y, accuracy: 5)
     }
 
     func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {
