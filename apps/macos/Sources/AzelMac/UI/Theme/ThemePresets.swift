@@ -38,7 +38,7 @@ struct ThemePreset: Identifiable, Equatable, Sendable {
     static let chatGPT = ThemePreset(id: "chatgpt", title: "ChatGPT",
                                      light: c("#339cff", "#1a1c1f", "#ffffff"), dark: c("#339cff", "#ffffff", "#181818"))
     static let vercel = ThemePreset(id: "vercel", title: "Vercel",
-                                    light: c("#006aff", "#171717", "#ffffff"), dark: c("#006efe", "#ededed", "#000000"),
+                                    light: c("#006aff", "#171717", "#ffffff"), dark: c("#006efe", "#dcdcdc", "#000000"),
                                     font: DesktopFont.standardFamily)
     static let standard = vercel
 

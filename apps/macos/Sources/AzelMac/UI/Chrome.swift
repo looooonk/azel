@@ -103,7 +103,7 @@ struct ProjectGlyph: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     let project: DesktopProject
     var body: some View {
-        ProjectIconMark(icon: prefs.projectIcon(project))
+        ProjectIconMark(icon: prefs.projectIcon(project), size: 13)
             .foregroundStyle(ProjectPalette.color(project.color))
             .frame(width: 16)
     }

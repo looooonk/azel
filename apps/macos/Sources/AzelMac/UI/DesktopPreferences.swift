@@ -92,6 +92,14 @@ final class DesktopPreferences: ObservableObject {
                 persist()
             }
             migrateLegacyAccent()
+            // Older builds serialized the full preset when only the accent changed.
+            if values["theme.dark"] != nil, values["darkForegroundVersion"] == nil, themePreset(.dark) == .standard {
+                var theme = chromeTheme(.dark)
+                if theme.foreground == "#ededed" {
+                    theme.foreground = ChromeTheme.standard(.dark).foreground
+                    setChromeTheme(theme, for: .dark)
+                }
+            }
         } catch {
             fileError = "Couldn’t read desktop preferences. \(error.localizedDescription)"
         }
@@ -173,6 +181,9 @@ final class DesktopPreferences: ObservableObject {
     /// Saves one color mode's theme. Defaults are stored as absent so later releases can refine them.
     func setChromeTheme(_ theme: ChromeTheme, preset: ThemePreset? = nil, for variant: ThemeVariant) {
         var changes: [(String, String?)] = [("theme.\(variant.rawValue)", theme == .standard(variant) ? nil : theme.encoded)]
+        if variant == .dark {
+            changes.append(("darkForegroundVersion", theme == .standard(.dark) ? nil : "2"))
+        }
         if let preset { changes.append(("themePreset.\(variant.rawValue)", preset == .standard ? nil : preset.id)) }
         updateTheme(changes)
     }
@@ -186,7 +197,7 @@ final class DesktopPreferences: ObservableObject {
     }
 
     private static let systemFont = "System"
-    private static let themeKeys = ["theme.light", "theme.dark", "themePreset.light", "themePreset.dark", "uiFont"]
+    private static let themeKeys = ["theme.light", "theme.dark", "themePreset.light", "themePreset.dark", "darkForegroundVersion", "uiFont"]
 
     private func updateTheme(_ changes: [(String, String?)]) {
         for (key, value) in changes { values[key] = value }

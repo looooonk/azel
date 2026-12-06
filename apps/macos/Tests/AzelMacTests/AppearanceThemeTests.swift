@@ -13,17 +13,17 @@ final class AppearanceThemeTests: XCTestCase {
         let palette = ThemePalette.standard(.dark)
         XCTAssertEqual(palette.canvas.rgb.hex, "#000000")
         XCTAssertEqual(palette.sidebar.rgb.hex, "#000000")
-        XCTAssertEqual(palette.strip.rgb.hex, "#111111", "inspector cards")
-        XCTAssertEqual(palette.raised.rgb.hex, "#161616", "composer")
-        XCTAssertEqual(palette.ink.rgb.hex, "#ededed", "body text")
+        XCTAssertEqual(palette.strip.rgb.hex, "#101010", "inspector cards")
+        XCTAssertEqual(palette.raised.rgb.hex, "#141414", "composer")
+        XCTAssertEqual(palette.ink.rgb.hex, "#dcdcdc", "body text")
         XCTAssertEqual(palette.accent.rgb.hex, "#006efe")
         XCTAssertEqual(palette.onAccent.rgb, .white)
         // Translucent roles as drawn over the black canvas.
         func overCanvas(_ color: ThemeColor) -> Int { Int((color.rgb.red * color.alpha).rounded()) }
-        XCTAssertEqual(overCanvas(palette.line), 0x13, "dividers and selected rows")
-        XCTAssertEqual(overCanvas(palette.hover), 0x13)
-        XCTAssertEqual(overCanvas(palette.bubble), 0x09, "user message bubbles")
-        XCTAssertEqual(overCanvas(palette.tertiaryInk), 0x72, "tool rows")
+        XCTAssertEqual(overCanvas(palette.line), 0x12, "dividers and selected rows")
+        XCTAssertEqual(overCanvas(palette.hover), 0x12)
+        XCTAssertEqual(overCanvas(palette.bubble), 0x08, "user message bubbles")
+        XCTAssertEqual(overCanvas(palette.tertiaryInk), 0x6a, "tool rows")
 
         let light = ThemePalette.standard(.light)
         XCTAssertEqual(light.canvas.rgb.hex, "#ffffff")
@@ -34,7 +34,7 @@ final class AppearanceThemeTests: XCTestCase {
     }
 
     func testContrastMovesSurfacesAndTextAndKeepsTextLegible() throws {
-        func palette(contrast: Int, foreground: String = "#ededed") -> ThemePalette {
+        func palette(contrast: Int, foreground: String = "#dcdcdc") -> ThemePalette {
             var theme = ChromeTheme.standard(.dark)
             theme.contrast = contrast
             theme.foreground = foreground
@@ -73,7 +73,7 @@ final class AppearanceThemeTests: XCTestCase {
         }
         XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#202020")
         XCTAssertEqual(resolved(PanelColor.canvas, .light), "#ffffff", "Light mode keeps its own theme.")
-        XCTAssertEqual(resolved(PanelColor.ink, .dark), "#ededed")
+        XCTAssertEqual(resolved(PanelColor.ink, .dark), "#dcdcdc")
         XCTAssertEqual(resolved(PanelColor.ink, .light), "#171717")
         prefs.resetAppearance()
         XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#202020", "Each window resolves its own palette value.")
@@ -146,6 +146,23 @@ final class AppearanceThemeTests: XCTestCase {
         XCTAssertTrue(ThemePreset.codexThemes(.light).contains { $0.id == "proof" })
         XCTAssertEqual(ThemePreset.codexThemes(.dark).prefix(4).map(\.title), ["Absolutely", "Ayu", "Catppuccin", "Dracula"])
         XCTAssertEqual(Set(ThemePreset.all.map(\.id)).count, ThemePreset.all.count)
+    }
+
+    func testOldDefaultForegroundMigratesOnceAndPreservesTheAccent() throws {
+        let directory = AppearanceTestSupport.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory); AppearanceTestSupport.restoreStandardTheme() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var old = ChromeTheme.standard(.dark)
+        old.foreground = "#ededed"
+        old.accent = "#ff9000"
+        let file = directory.appendingPathComponent("preferences.json")
+        try JSONEncoder().encode(["theme.dark": old.encoded]).write(to: file)
+
+        let prefs = DesktopPreferences(directory: directory)
+        XCTAssertEqual(prefs.chromeTheme(.dark).foreground, ChromeTheme.standard(.dark).foreground)
+        XCTAssertEqual(prefs.chromeTheme(.dark).accent, old.accent)
+        prefs.setChromeTheme(old, for: .dark)
+        XCTAssertEqual(DesktopPreferences(directory: directory).chromeTheme(.dark), old)
     }
 
     func testLegacyAccentMigratesToBothColorModes() throws {
