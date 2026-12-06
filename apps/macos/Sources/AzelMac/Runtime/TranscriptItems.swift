@@ -12,7 +12,8 @@ extension ChatMessage {
             role = .user; title = "You"
             text = (raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
                 if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
-                return (block["text"] as? String) ?? (block["path"] as? String) ?? (block["name"] as? String)
+                if let text = block["text"] as? String { return TranscriptPresentation.userText(text) }
+                return (block["path"] as? String) ?? (block["name"] as? String)
             }.joined(separator: "\n")
         case "agentMessage":
             role = .assistant; title = "Azel"; text = raw["text"] as? String ?? ""
