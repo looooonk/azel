@@ -62,7 +62,7 @@ struct TranscriptAsset: Identifiable, Equatable {
 
     /// Runtime path fields are literal filenames. A hash or question mark in a tool
     /// result must not become a URL fragment or query when the same file is opened.
-    private static func path(_ raw: String, mime: String = "") -> Self {
+    static func path(_ raw: String, mime: String = "") -> Self {
         if raw.hasPrefix("~/") {
             return Self(address: URL(fileURLWithPath: (raw as NSString).expandingTildeInPath).absoluteString, mime: mime)
         }

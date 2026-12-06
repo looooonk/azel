@@ -152,30 +152,16 @@ private struct MessageBubble: View {
                             .foregroundStyle(.tertiary).frame(maxWidth: .infinity)
                     }
                     HStack {
-                    Spacer(minLength: 40)
-                    VStack(alignment: .leading, spacing: 5) {
-                        if !message.assets.isEmpty { AssetCards(assets: message.assets, cwd: cwd) }
-                        if !message.text.isEmpty {
-                            let limit: CGFloat = 220
-                            TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
-                                .frame(maxHeight: !expanded && textHeight > limit ? limit : nil, alignment: .top)
-                                .clipped()
-                                .contentShape(Rectangle())
-                            if textHeight > limit {
-                                Button { withAnimation(motion) { expanded.toggle() } } label: {
-                                    HStack(spacing: 5) {
-                                        Text(expanded ? "Show less" : "Show more")
-                                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))
-                                    }
-                                }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
-                            }
+                        Spacer(minLength: 40)
+                        VStack(alignment: .trailing, spacing: 8) {
+                            let images = message.assets.filter { $0.isImage(cwd: cwd) }
+                            if !images.isEmpty { UserImageAttachments(images: images, cwd: cwd) }
+                            let files = message.assets.filter { !$0.isImage(cwd: cwd) }
+                            if !files.isEmpty { AssetCards(assets: files, cwd: cwd) }
+                            if !message.text.isEmpty { userTextBubble }
                         }
-                    }
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(PanelColor.bubble, in: RoundedRectangle(cornerRadius: 17))
                         .frame(maxWidth: 520, alignment: .trailing)
-                    }.accessibilityLabel("You: \(message.text)")
+                    }
                 }
             case .assistant:
                 TranscriptResponse(message: message, cwd: cwd, lastReply: lastReply, turnAssets: turnAssets)
@@ -202,5 +188,27 @@ private struct MessageBubble: View {
                 copyMenu = false
             }.padding(5).frame(width: 160)
         }
+    }
+
+    private var userTextBubble: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            let limit: CGFloat = 220
+            TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+                .frame(maxHeight: !expanded && textHeight > limit ? limit : nil, alignment: .top)
+                .clipped()
+                .contentShape(Rectangle())
+            if textHeight > limit {
+                Button { withAnimation(motion) { expanded.toggle() } } label: {
+                    HStack(spacing: 5) {
+                        Text(expanded ? "Show less" : "Show more")
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                    }
+                }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(PanelColor.bubble, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityLabel("You: \(message.text)")
     }
 }

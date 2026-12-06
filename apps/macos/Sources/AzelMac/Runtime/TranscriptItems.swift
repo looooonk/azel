@@ -6,15 +6,20 @@ extension ChatMessage {
         let role: MessageRole
         let title: String
         let text: String
+        var assets = TranscriptAsset.extract(from: raw)
         let kind = ToolKind(item: raw)
         switch type {
         case "userMessage":
             role = .user; title = "You"
-            text = (raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
+            let input = (raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
                 if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
                 if let text = block["text"] as? String { return TranscriptPresentation.userText(text) }
                 return (block["path"] as? String) ?? (block["name"] as? String)
             }.joined(separator: "\n")
+            if let prompt = TranscriptAttachmentPrompt(input) {
+                text = prompt.request
+                assets = prompt.attachments(including: assets)
+            } else { text = input }
         case "agentMessage":
             role = .assistant; title = "Azel"; text = raw["text"] as? String ?? ""
         case "reasoning":
@@ -70,7 +75,7 @@ extension ChatMessage {
         }
         let sentAt = (raw["startedAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
         return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind,
-                           assets: TranscriptAsset.extract(from: raw), toolStatus: role == .tool ? raw["status"] as? String : nil,
+                           assets: assets, toolStatus: role == .tool ? raw["status"] as? String : nil,
                            rawCommand: raw["command"] as? String, agents: agents, sentAt: role == .user ? sentAt : nil,
                            isAgentUpdate: type == "subAgentActivity")
     }

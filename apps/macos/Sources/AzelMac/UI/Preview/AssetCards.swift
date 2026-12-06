@@ -7,6 +7,7 @@ struct AssetImage: View {
     let asset: TranscriptAsset
     let cwd: String
     let pixels: Int
+    var contentMode: ContentMode = .fit
     @State private var bitmap: CGImage?
     @State private var failed = false
 
@@ -14,11 +15,11 @@ struct AssetImage: View {
         Group {
             if let url = asset.destination(cwd: cwd), !url.isFileURL {
                 AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().scaledToFit() }
+                    if let image = phase.image { image.resizable().aspectRatio(contentMode: contentMode) }
                     else { placeholder(unavailable: phase.error != nil) }
                 }
             } else if let bitmap {
-                Image(decorative: bitmap, scale: 1).resizable().scaledToFit()
+                Image(decorative: bitmap, scale: 1).resizable().aspectRatio(contentMode: contentMode)
             } else { placeholder(unavailable: failed) }
         }.task(id: "\(asset.id)|\(cwd)|\(pixels)") {
             let thumbnail = await Task.detached(priority: .utility) { () -> CGImage? in
@@ -29,9 +30,17 @@ struct AssetImage: View {
                     source = CGImageSourceCreateWithURL(url as CFURL, nil)
                 } else { return nil }
                 guard let source else { return nil }
+                var maxDimension = CGFloat(min(4096, max(120, pixels)))
+                if contentMode == .fill,
+                   let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                   let width = metadata[kCGImagePropertyPixelWidth] as? CGFloat,
+                   let height = metadata[kCGImagePropertyPixelHeight] as? CGFloat, min(width, height) > 0 {
+                    // A square crop of a wide screenshot needs enough pixels on its short side.
+                    maxDimension = min(4096, maxDimension * max(width, height) / min(width, height))
+                }
                 let options: [CFString: Any] = [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceThumbnailMaxPixelSize: min(4096, max(120, pixels)),
+                    kCGImageSourceThumbnailMaxPixelSize: Int(ceil(maxDimension)),
                     kCGImageSourceCreateThumbnailWithTransform: true,
                 ]
                 return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
