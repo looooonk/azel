@@ -451,14 +451,17 @@ final class FilePreviewTests: XCTestCase {
         try await settle(window)
         XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Viewed an image") })
         try click(await renderedCenter("Go to line", in: window, snapshot: "transcript-closed-work"), in: window)
+        try await settle(window)
         XCTAssertEqual(opened.last, PreviewFile(url: source, line: 2))
         try click(await renderedCenter("Worked for 2.00s", in: window), in: window)
         _ = try await renderedCenter("Viewed an image", in: window, snapshot: "transcript-image-gallery")
         try click(await greenThumbnailCenter(in: window), in: window)
+        try await settle(window)
         XCTAssertEqual(gallery?.assets.first?.destination(cwd: root.path)?.path, png.path)
         try click(await renderedCenter("Viewed an image", in: window), in: window)
         try click(await renderedCenter("Read a file", in: window), in: window)
         try click(await renderedCenter("model report", in: window, snapshot: "transcript-expanded-work"), in: window)
+        try await settle(window)
         XCTAssertEqual(opened.last?.url, source)
 
     }
