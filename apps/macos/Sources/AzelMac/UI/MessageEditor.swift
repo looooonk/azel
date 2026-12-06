@@ -11,11 +11,14 @@ struct MessageEditor: NSViewRepresentable {
     var sendKey: String
     var onPasteImages: (([ComposerImage]) -> Void)?
     var onDictationUnavailable: () -> Void = {}
+    /// While set, Tab hands the draft to this instead of inserting a tab.
+    var onQueue: (() -> Void)?
     var onSend: () -> Void
 
     final class Editor: NSTextView {
         var sendKey = "Return"
         var send: (() -> Void)?
+        var queue: (() -> Void)?
         private var styledText: String?
         private var styledFont: NSFont?
         private var styledInk: NSColor?
@@ -59,6 +62,7 @@ struct MessageEditor: NSViewRepresentable {
             let isReturn = event.keyCode == 36 || event.keyCode == 76
             let submits = sendKey == "Return" ? flags.isEmpty : flags == .command
             if isReturn, submits, !hasMarkedText() { send?(); return }
+            if event.keyCode == 48, flags.isEmpty, let queue, !hasMarkedText() { queue(); return }
             super.keyDown(with: event)
         }
     }
@@ -119,6 +123,7 @@ struct MessageEditor: NSViewRepresentable {
         editor.isEditable = enabled
         editor.isSelectable = enabled
         editor.send = enabled ? onSend : nil
+        editor.queue = enabled ? onQueue : nil
         editor.sendKey = sendKey
         editor.pasteImages = onPasteImages
         if editor.string != text && !editor.hasMarkedText() {

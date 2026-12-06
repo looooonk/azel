@@ -16,6 +16,8 @@ final class ThreadViewState {
     var planMode = false
     var images: [ComposerImage] = []
     var mentions: [ComposerPlugin] = []
+    var queue: [QueuedMessage] = []
+    var queueRevision = 0
     var goal: ComposerGoal?
     var goalRevision = 0
     var permission = "Ask for approval"
@@ -74,7 +76,7 @@ final class ThreadViewState {
 @MainActor
 extension DesktopStore {
     func newChat(in project: DesktopProject? = nil) {
-        guard !sending else { return }
+        guard !sending, !submitting else { return }
         rememberSelection()
         selectionVersion += 1
         loading = false
@@ -95,7 +97,7 @@ extension DesktopStore {
     }
 
     func open(_ session: DesktopSession) {
-        guard !sending else { return }
+        guard !sending, !submitting else { return }
         if selected?.id == session.id && loading { return }
         rememberSelection(leaving: selected?.id != session.id)
         selectionVersion += 1
@@ -135,6 +137,8 @@ extension DesktopStore {
                 if session.harness == .codex {
                     Task { try? await readGoal(session, peer: peer) }
                 }
+                // Codex keeps a stopped turn's queue. A runtime without a queue store has nothing queued.
+                Task { try? await refreshQueue(session.threadID, from: session.harness) }
                 if state.model.isEmpty {
                     if let saved = (reply["model"] ?? raw["model"]) as? String { model = saved }
                     if let saved = (reply["effort"] ?? raw["reasoningEffort"]) as? String { effort = saved }
@@ -206,6 +210,7 @@ extension DesktopStore {
             return message
         } ?? []
         busy = startingTurn || state?.turnID != nil
+        queue = state?.queue ?? []
         approval = approvals.first { prompt in
             guard let selected, selected.harness == prompt.harness, var id = prompt.threadID else { return false }
             var visited = Set<String>()
@@ -220,7 +225,7 @@ extension DesktopStore {
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !images.isEmpty, !busy, !loading, !sending else { return }
+        guard !text.isEmpty || !images.isEmpty, !busy, !loading, !sending, !submitting else { return }
         sending = true
         startingTurn = true
         cancelStartingTurn = false
@@ -233,8 +238,8 @@ extension DesktopStore {
         let directory = cwd
         let project = currentProject
         let existing = selected
-        Task {
-            defer { startingTurn = false; sending = false; cancelStartingTurn = false; updateDisplay() }
+        turnStart = Task {
+            defer { startingTurn = false; sending = false; cancelStartingTurn = false; turnStart = nil; updateDisplay() }
             do {
                 let peer = try await connect(source)
                 if cancelStartingTurn { return }
@@ -244,18 +249,11 @@ extension DesktopStore {
                 guard state.turnID == nil else { throw DesktopError("This conversation already has a running turn.") }
                 var turn = choices.turnParameters(roots: project?.roots ?? [])
                 turn["threadId"] = thread.threadID
-                let prompt: [JSONObject] = text.isEmpty ? [] : [["type": "text", "text": text, "text_elements": []]]
-                turn["input"] = prompt + sentImages.map(\.input) + attachments.map(\.input)
+                turn["input"] = Self.turnInput(text, attachments: sentImages.map(\.input) + attachments.map(\.input))
                 let reply = try await peer.request("turn/start", turn)
                 if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
                 if cancelStartingTurn, state.turnID != nil { stop() }
-                if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
-                let sentIDs = Set(sentImages.map(\.id))
-                images.removeAll { sentIDs.contains($0.id) }
-                state.images = images
-                mentions.removeAll { attachments.contains($0) }
-                state.draft = draft
-                state.mentions = mentions
+                clearSent(text, images: sentImages, mentions: attachments, from: state)
                 savePendingProject(thread)
             } catch { notice = error.localizedDescription }
         }

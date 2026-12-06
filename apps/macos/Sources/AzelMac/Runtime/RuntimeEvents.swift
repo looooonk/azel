@@ -53,6 +53,13 @@ extension DesktopStore {
             applyGoal(ComposerGoal(params["goal"] as? JSONObject), to: key)
             return
         }
+        if method == "thread/queue/changed" {
+            Task {
+                do { try await refreshQueue(threadID, from: source) }
+                catch { notice = "Could not read the message queue: \(error.localizedDescription)" }
+            }
+            return
+        }
         if method == "thread/name/updated", let name = params["threadName"] as? String {
             sessionIndex[key]?.title = name
             rebuildSessions()

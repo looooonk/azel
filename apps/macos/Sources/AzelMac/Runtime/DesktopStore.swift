@@ -26,6 +26,8 @@ final class DesktopStore: ObservableObject {
     @Published var planMode = false
     @Published var images: [ComposerImage] = []
     @Published var mentions: [ComposerPlugin] = []
+    /// The open chat's messages waiting for its running turn to end.
+    @Published var queue: [QueuedMessage] = []
     @Published var goal: ComposerGoal?
     @Published var permission = "Ask for approval"
     @Published var busy = false
@@ -82,8 +84,11 @@ final class DesktopStore: ObservableObject {
     private var projectListVersion = 0
     var usageReadAt: [Harness: Date] = [:]
     var sending = false
+    /// A draft is on its way into the running turn or the queue.
+    var submitting = false
     var startingTurn = false
     var cancelStartingTurn = false
+    var turnStart: Task<Void, Never>?
     var renderTask: Task<Void, Never>?
     var paging = false
     var started = false

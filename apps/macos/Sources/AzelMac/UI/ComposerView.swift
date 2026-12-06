@@ -19,12 +19,19 @@ struct ComposerView: View {
     }
     private var isExisting: Bool { store.selected != nil || store.busy || store.loading }
     private var model: ModelChoice? { store.models.first { $0.id == store.model } }
-    private var canSend: Bool {
-        !store.loading && !store.sending && !store.busy && !store.model.isEmpty && (!store.images.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    private var hasDraft: Bool {
+        !store.images.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+    private var canSend: Bool {
+        !store.loading && !store.sending && !store.busy && !store.model.isEmpty && hasDraft
+    }
+    /// A draft written during a turn goes into it, or waits for it to end with Tab.
+    private var canSteer: Bool { store.busy && !store.loading && hasDraft }
+    private var stops: Bool { store.busy && !canSteer }
 
     var body: some View {
         VStack(spacing: -8) {
+            if !store.queue.isEmpty { ComposerQueue() }
             if store.selected == nil { projectStrip }
             else if let goal = store.goal {
                 ComposerGoalBanner(goal: goal, showDetails: { open = .goal })
@@ -52,7 +59,8 @@ struct ComposerView: View {
                 }
                 ZStack(alignment: .topLeading) {
                     if store.draft.isEmpty {
-                        Text("Work with \(store.harness.title)").foregroundStyle(.tertiary)
+                        Text(store.busy ? "Send now, or press Tab to queue for after this turn" : "Work with \(store.harness.title)")
+                            .foregroundStyle(.tertiary).lineLimit(1)
                             .font(DesktopFont.font(size: 14)).allowsHitTesting(false).accessibilityHidden(true)
                     }
                     MessageEditor(text: $store.draft, height: $editorHeight, focusRequest: navigation.composerFocus,
@@ -60,7 +68,10 @@ struct ComposerView: View {
                                   onPasteImages: { store.images.append(contentsOf: $0) },
                                   onDictationUnavailable: {
                                       store.notice = "Dictation is unavailable. Enable Dictation in System Settings → Keyboard."
-                                  }) { if canSend { store.send() } }
+                                  },
+                                  onQueue: store.busy ? { store.deliver(.afterTurn) } : nil) {
+                        if canSend { store.send() } else if canSteer { store.deliver(.now) }
+                    }
                         .frame(height: editorHeight)
                         .id(store.selectionVersion)
                 }.padding(.horizontal, 5).padding(.top, 4)
@@ -95,18 +106,21 @@ struct ComposerView: View {
                     .buttonStyle(HoverButtonStyle(radius: 13))
                     .accessibilityLabel("Dictate").azelHelp("Dictate ⇧⌘D")
                     .keyboardShortcut("d", modifiers: [.command, .shift])
+                    if canSteer {
+                        SymbolButton(title: "Stop response", symbol: "stop.circle", side: 26) { store.stop() }
+                    }
                     Button {
-                        if store.busy { store.stop() } else if canSend { store.send() }
+                        if canSteer { store.deliver(.now) } else if store.busy { store.stop() } else if canSend { store.send() }
                     } label: {
-                        Image(systemName: store.busy ? "stop.fill" : "arrow.up")
-                            .font(.system(size: store.busy ? 11 : 14, weight: .semibold))
+                        Image(systemName: stops ? "stop.fill" : "arrow.up")
+                            .font(.system(size: stops ? 11 : 14, weight: .semibold))
                             .frame(width: 28, height: 28)
                             .foregroundStyle(PanelColor.canvas)
                             .background(Color.primary.opacity(canSend || store.busy ? 1 : 0.38), in: Circle())
                     }.buttonStyle(.plain).disabled(!store.busy && !canSend)
                         .padding(.leading, 3)
-                        .accessibilityLabel(store.busy ? "Stop response" : "Send message")
-                        .azelHelp(store.busy ? "Stop response" : "Send message (\(prefs.sendKey))")
+                        .accessibilityLabel(stops ? "Stop response" : canSteer ? "Send now" : "Send message")
+                        .azelHelp(stops ? "Stop response" : canSteer ? "Send now (\(prefs.sendKey)) or queue (Tab)" : "Send message (\(prefs.sendKey))")
                 }
             }
             .padding(8).padding(.top, 4)
@@ -130,6 +144,7 @@ struct ComposerView: View {
         .animation(motion, value: store.fastMode)
         .animation(motion, value: store.planMode)
         .animation(motion, value: store.goal != nil)
+        .animation(motion, value: store.queue.map(\.id))
         .animation(motion, value: store.permission)
         .onChange(of: store.selectionVersion) { _, _ in open = nil }
         .onChange(of: store.harness) { _, _ in open = nil }

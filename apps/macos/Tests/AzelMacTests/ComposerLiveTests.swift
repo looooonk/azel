@@ -10,6 +10,91 @@ final class ComposerLiveTests: XCTestCase {
     func testImagePastesOnCodex() async throws { try await imageConversation(.codex) }
     func testImagePastesOnClaudeCode() async throws { try await imageConversation(.claude) }
 
+    func testSteerAndQueueOnCodex() async throws { try await steerAndQueue(.codex) }
+    func testSteerAndQueueOnClaudeCode() async throws { try await steerAndQueue(.claude) }
+
+    private func steerAndQueue(_ harness: Harness) async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
+        let store = DesktopStore()
+        defer { store.shutdown() }
+        store.started = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("azel-queue-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.cwd = folder.path
+        store.harness = harness
+        let peer = try await store.connect(harness)
+        try await store.fetchModels(peer, version: store.refreshVersion)
+        let model = try XCTUnwrap(store.models.first { harness == .codex ? $0.id == "gpt-6-luna" : ($0.name.contains("Haiku") && $0.name.contains("5.5")) })
+        store.chooseModel(model.id)
+        store.effort = "medium"
+        store.permission = "Full Access"
+        func until(_ label: String, seconds: Int = 150, _ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
+            while !condition() {
+                if let notice = store.notice { throw DesktopError("\(label): \(notice)") }
+                guard ContinuousClock.now < deadline else { store.stop(); throw DesktopError("Timed out: \(label)") }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        store.draft = "Run the shell command `sleep 15` in the current folder. After it finishes, reply with just the word cobalt."
+        store.send()
+        try await until("first turn starts") { store.selected.flatMap { store.threadStates[$0.id]?.turnID } != nil && !store.sending }
+        let session = try XCTUnwrap(store.selected)
+
+        // Tab queues two follow-ups. One is edited and the other cancelled before the turn ends.
+        for text in ["Reply with just the word basalt.", "Reply with just the word granite."] {
+            store.draft = text
+            store.deliver(.afterTurn)
+            try await until("queue \(text)") { !store.submitting }
+        }
+        XCTAssertEqual(store.queue.map(\.text), ["Reply with just the word basalt.", "Reply with just the word granite."])
+        store.editQueued(store.queue[0], text: "Reply with just the word quartz.")
+        try await until("edit") { store.queue.first?.text == "Reply with just the word quartz." }
+        store.cancelQueued(store.queue[1])
+        try await until("cancel") { store.queue.count == 1 }
+
+        // Return sends a message into the running turn.
+        store.draft = "Also end that reply with the word amber."
+        store.deliver(.now)
+        try await until("steer") { !store.submitting }
+        XCTAssertTrue(store.draft.isEmpty)
+
+        // The queued message starts on its own once the turn ends.
+        try await until("queued turn finishes", seconds: 240) {
+            !store.busy && store.queue.isEmpty
+                && store.messages.contains { $0.role == .assistant && $0.text.localizedCaseInsensitiveContains("quartz") }
+        }
+        let users = store.messages.filter { $0.role == .user }.map(\.text)
+        XCTAssertEqual(users.count, 3, "\(users)")
+        XCTAssertEqual(users.last, "Reply with just the word quartz.")
+        XCTAssertTrue(users.contains("Also end that reply with the word amber."), "\(users)")
+        XCTAssertFalse(users.contains { $0.contains("granite") || $0.contains("basalt") }, "\(users)")
+        let read = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
+        let turns = try XCTUnwrap((read["thread"] as? JSONObject)?["turns"] as? [JSONObject])
+        XCTAssertEqual(turns.count, 2, "The steer joined the first turn and the queued message started the second.")
+
+        // Codex keeps a stopped turn's queue for the user to send. Claude Code sends it once the turn stops.
+        store.draft = "Run the shell command `sleep 15`, then reply with just the word slate."
+        store.send()
+        try await until("third turn starts") { store.threadStates[session.id]?.turnID != nil && !store.sending }
+        store.draft = "Reply with just the word jasper."
+        store.deliver(.afterTurn)
+        try await until("queue after stop") { !store.submitting && store.queue.count == 1 }
+        store.stop()
+        try await until("stopped turn ends") { !store.busy || store.queue.isEmpty }
+        let leftBehind = store.queue.first
+        XCTAssertEqual(leftBehind != nil, harness == .codex)
+        if let leftBehind { store.startQueued(leftBehind) }
+        try await until("left-behind message runs", seconds: 240) {
+            !store.busy && store.queue.isEmpty
+                && store.messages.contains { $0.role == .assistant && $0.text.localizedCaseInsensitiveContains("jasper") }
+        }
+        if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
+        _ = try await peer.request("thread/archive", ["threadId": session.threadID])
+        print("Live steer and queue passed \(harness.title), \(model.name): \(users), sent after stop: \(leftBehind?.text ?? "automatically")")
+    }
+
     private func imageConversation(_ harness: Harness) async throws {
         guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
         let store = DesktopStore()
