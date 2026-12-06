@@ -59,13 +59,13 @@ struct ComposerMarkdown: MarkupWalker {
         traits = previous
     }
 
-    func visitCodeBlock(_ block: CodeBlock) { code(block) }
-    func visitInlineCode(_ inline: InlineCode) { code(inline) }
+    func visitCodeBlock(_ block: CodeBlock) { code(block, background: .backgroundColor) }
+    func visitInlineCode(_ inline: InlineCode) { code(inline, background: .inlineCodeBackground) }
 
-    private func code(_ node: any Markup) {
+    private func code(_ node: any Markup, background: NSAttributedString.Key) {
         guard let range = range(node) else { return }
         storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular),
-                               .backgroundColor: ink.withAlphaComponent(0.09)], range: range)
+                               background: ink.withAlphaComponent(0.09)], range: range)
     }
 
     mutating func visitListItem(_ item: ListItem) {

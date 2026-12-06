@@ -98,7 +98,8 @@ struct MessageEditor: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
-        let editor = Editor(frame: .zero)
+        let editor = Editor(usingTextLayoutManager: false)
+        editor.textContainer?.replaceLayoutManager(DocumentLayoutManager())
         editor.isRichText = false
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false

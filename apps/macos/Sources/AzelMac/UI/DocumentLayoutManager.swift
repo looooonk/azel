@@ -1,7 +1,19 @@
 import AppKit
 
-/// Draws a selection that spans several document text views in one color.
+extension NSAttributedString.Key {
+    /// The fill behind inline code, drawn at the code's own glyph height rather than its line's.
+    static let inlineCodeBackground = Self("AzelInlineCodeBackground")
+}
+
+/// Draws a selection that spans several document text views in one color, and
+/// fits inline code backgrounds to their glyphs instead of the line fragment,
+/// which also holds taller prose and the paragraph's line spacing.
 final class DocumentLayoutManager: NSLayoutManager {
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        drawInlineCode(in: glyphsToShow, at: origin)
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
                                           forCharacterRange charRange: NSRange, color: NSColor) {
         // TextKit draws only the first responder's selection as active. The rest
@@ -18,5 +30,26 @@ final class DocumentLayoutManager: NSLayoutManager {
               let window = view.window, window.isKeyWindow,
               let responder = window.firstResponder as? DocumentTextView else { return false }
         return responder.selection === selection
+    }
+
+    private func drawInlineCode(in glyphs: NSRange, at origin: NSPoint) {
+        guard let storage = textStorage, let container = textContainers.first else { return }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(.inlineCodeBackground, in: characters) { value, range, _ in
+            guard let color = value as? NSColor,
+                  let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
+            let code = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            color.setFill()
+            // A wrapped span gets one box per line.
+            enumerateLineFragments(forGlyphRange: code) { line, _, _, lineGlyphs, _ in
+                let run = NSIntersectionRange(lineGlyphs, code)
+                guard run.length > 0 else { return }
+                let baseline = line.minY + self.location(forGlyphAt: run.location).y
+                var box = self.boundingRect(forGlyphRange: run, in: container)
+                box.origin.y = baseline - font.ascender
+                box.size.height = font.ascender - font.descender
+                NSBezierPath(roundedRect: box.offsetBy(dx: origin.x, dy: origin.y), xRadius: 3, yRadius: 3).fill()
+            }
+        }
     }
 }

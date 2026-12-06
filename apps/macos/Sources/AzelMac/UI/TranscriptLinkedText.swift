@@ -60,7 +60,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
             var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
             if let url = span.link { attributes[.link] = url }
             if span.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            if span.code { attributes[.backgroundColor] = style.ink.withAlphaComponent(0.1) }
+            if span.code { attributes[.inlineCodeBackground] = style.ink.withAlphaComponent(0.1) }
 
             if let glyph = span.glyph {
                 attributes[.selectionReplacement] = span.text
