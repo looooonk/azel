@@ -28,6 +28,7 @@ struct PopupMenuButton<Label: View>: View {
     @Environment(\.isEnabled) private var enabled
     @State private var id = UUID()
     var selected = false
+    var showsFocusRing = true
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -43,7 +44,7 @@ struct PopupMenuButton<Label: View>: View {
                     return .handled
                 }
                 .overlay {
-                    if focus.wrappedValue == id {
+                    if showsFocusRing, focus.wrappedValue == id {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(PanelColor.accent, lineWidth: 1)
                             .allowsHitTesting(false)
                     }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ComposerImageStrip: View {
+    static let side: CGFloat = 122
     @EnvironmentObject private var store: DesktopStore
     @Environment(\.openTranscriptImages) private var open
     @Environment(\.desktopMotion) private var motion
@@ -15,7 +16,7 @@ struct ComposerImageStrip: View {
                             open?(TranscriptImageGroup(assets: store.images.map(\.asset), cwd: store.cwd, index: index))
                         } label: {
                             Image(decorative: image.thumbnail, scale: 1).resizable().scaledToFill()
-                                .frame(width: 122, height: 122)
+                                .frame(width: Self.side, height: Self.side)
                                 .overlay { if hovered == image.id { Color.white.opacity(0.09) } }
                                 .clipShape(RoundedRectangle(cornerRadius: 9))
                                 .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(PanelColor.line) }
@@ -39,6 +40,6 @@ struct ComposerImageStrip: View {
             }.padding(.horizontal, 4)
         }
         .scrollIndicators(.hidden)
-        .frame(height: 122)
+        .frame(height: Self.side)
     }
 }

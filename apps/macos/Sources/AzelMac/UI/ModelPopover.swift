@@ -23,7 +23,7 @@ struct ModelPopover: View {
                 }
             } else if let selected {
                 ZStack(alignment: .top) {
-                    PopupMenuButton(selected: true) { list = true } label: {
+                    PopupMenuButton(selected: true, showsFocusRing: false) { list = true } label: {
                         VStack(spacing: 1) {
                             Text(store.effort.isEmpty ? "Model" : effortName(store.effort))
                                 .font(DesktopFont.font(size: 14, weight: .semibold)).ultraColor(effort: store.effort)

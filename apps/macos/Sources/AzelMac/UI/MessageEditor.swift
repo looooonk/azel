@@ -16,6 +16,21 @@ struct MessageEditor: NSViewRepresentable {
     final class Editor: NSTextView {
         var sendKey = "Return"
         var send: (() -> Void)?
+        private var styledText: String?
+        private var styledFont: NSFont?
+        private var styledInk: NSColor?
+
+        func styleDraft(font: NSFont, ink: NSColor) {
+            guard !hasMarkedText(), let storage = textStorage,
+                  styledText != string || styledFont != font || styledInk != ink else { return }
+            styledText = string
+            styledFont = font
+            styledInk = ink
+            var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink)
+            markdown.apply()
+            typingAttributes = [.font: font, .foregroundColor: ink]
+        }
+
         var pasteImages: (([ComposerImage]) -> Void)?
         var canPasteImages: Bool {
             pasteImages != nil && (NSPasteboard.general.types ?? []).contains {
@@ -26,13 +41,18 @@ struct MessageEditor: NSViewRepresentable {
             if menuItem.action == #selector(paste(_:)), isEditable, canPasteImages { return true }
             return super.validateMenuItem(menuItem)
         }
-        override func paste(_ sender: Any?) {
-            guard isEditable else { return }
-            if let pasteImages {
-                let images = ComposerImage.read(.general)
-                if !images.isEmpty { pasteImages(images); return }
+        override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+            guard pasteImages != nil else { return super.readablePasteboardTypes }
+            let images = [UTType.png, .jpeg, .tiff, .gif, .webP, .heic].map { NSPasteboard.PasteboardType($0.identifier) }
+            return images + [.fileURL] + super.readablePasteboardTypes
+        }
+
+        override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+            if isEditable, let pasteImages {
+                let images = ComposerImage.read(board)
+                if !images.isEmpty { pasteImages(images); return true }
             }
-            super.paste(sender)
+            return super.readSelection(from: board, type: type)
         }
         override func keyDown(with event: NSEvent) {
             let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
@@ -106,6 +126,8 @@ struct MessageEditor: NSViewRepresentable {
             editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
             editor.undoManager?.removeAllActions(withTarget: editor)
         }
+        editor.styleDraft(font: DesktopFont.editorFont(size: 14) ?? .systemFont(ofSize: 14),
+                          ink: context.environment.themePalette.ink.nsColor)
         coordinator.measure(editor)
         if let previous = coordinator.dictationRequest, previous != dictationRequest, enabled {
             DispatchQueue.main.async { [weak editor] in

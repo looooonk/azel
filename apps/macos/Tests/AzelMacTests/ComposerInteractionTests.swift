@@ -5,6 +5,29 @@ import XCTest
 
 @MainActor
 final class ComposerInteractionTests: XCTestCase {
+    func testEditingMarkdownPreservesSourceAndCaretAndStylesNestedRuns() throws {
+        let editor = MessageEditor.Editor()
+        editor.isRichText = false
+        let source = "🟢 **bold _italic_**\n- bullet\n2. numbered\n\n```swift\nprint(1)\n```"
+        editor.string = source
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
+        editor.styleDraft(font: font, ink: .labelColor)
+        let storage = try XCTUnwrap(editor.textStorage)
+        func attr(_ key: NSAttributedString.Key, at needle: String) -> Any? {
+            storage.attribute(key, at: (source as NSString).range(of: needle).location, effectiveRange: nil)
+        }
+        let bold = try XCTUnwrap(attr(.font, at: "bold") as? NSFont)
+        let italic = try XCTUnwrap(attr(.font, at: "italic") as? NSFont)
+        XCTAssertTrue(NSFontManager.shared.traits(of: bold).contains(.boldFontMask))
+        XCTAssertTrue(NSFontManager.shared.traits(of: italic).contains([.boldFontMask, .italicFontMask]))
+        XCTAssertNotNil(attr(.glyphInfo, at: "-") as? NSGlyphInfo)
+        XCTAssertGreaterThan(try XCTUnwrap(attr(.paragraphStyle, at: "numbered") as? NSParagraphStyle).headIndent, 0)
+        XCTAssertTrue(try XCTUnwrap(attr(.font, at: "print") as? NSFont).isFixedPitch)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 0))
+        XCTAssertEqual(storage.string, source)
+    }
+
     func testModelListFitsAllShortCatalogRowsAndCapsLongCatalogs() throws {
         _ = NSApplication.shared
         let models = try (1...20).map { n in

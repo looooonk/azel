@@ -81,7 +81,7 @@ struct ComposerView: View {
                             Text(model?.name ?? "Model").lineLimit(1)
                             if !store.effort.isEmpty { Text(effortName(store.effort)).lineLimit(1).foregroundStyle(.secondary) }
                         }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
-                    }.buttonStyle(HoverButtonStyle(active: open == .model))
+                    }.buttonStyle(HoverButtonStyle()).focusEffectDisabled()
                         .accessibilityLabel("Model and effort, \(model?.name ?? "Loading models"), \(effortName(store.effort))")
                         .disabled(store.models.isEmpty || store.loading)
                         .azelPopup(isPresented: showing(.model), edge: .above, trailing: true) { ModelPopover() }
