@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// NSTextView owns the selection, undo stack, and input method composition during streaming updates.
 struct MessageEditor: NSViewRepresentable {
@@ -8,12 +9,31 @@ struct MessageEditor: NSViewRepresentable {
     var focusRequest: Int
     var dictationRequest = 0
     var sendKey: String
+    var onPasteImages: (([ComposerImage]) -> Void)?
     var onDictationUnavailable: () -> Void = {}
     var onSend: () -> Void
 
     final class Editor: NSTextView {
         var sendKey = "Return"
         var send: (() -> Void)?
+        var pasteImages: (([ComposerImage]) -> Void)?
+        var canPasteImages: Bool {
+            pasteImages != nil && (NSPasteboard.general.types ?? []).contains {
+                $0 == .fileURL || UTType($0.rawValue)?.conforms(to: .image) == true
+            }
+        }
+        override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+            if menuItem.action == #selector(paste(_:)), isEditable, canPasteImages { return true }
+            return super.validateMenuItem(menuItem)
+        }
+        override func paste(_ sender: Any?) {
+            guard isEditable else { return }
+            if let pasteImages {
+                let images = ComposerImage.read(.general)
+                if !images.isEmpty { pasteImages(images); return }
+            }
+            super.paste(sender)
+        }
         override func keyDown(with event: NSEvent) {
             let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
             let isReturn = event.keyCode == 36 || event.keyCode == 76
@@ -80,6 +100,7 @@ struct MessageEditor: NSViewRepresentable {
         editor.isSelectable = enabled
         editor.send = enabled ? onSend : nil
         editor.sendKey = sendKey
+        editor.pasteImages = onPasteImages
         if editor.string != text && !editor.hasMarkedText() {
             editor.string = text
             editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))

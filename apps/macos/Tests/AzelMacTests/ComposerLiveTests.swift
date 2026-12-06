@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import XCTest
 @testable import AzelMac
 
@@ -6,6 +6,58 @@ import XCTest
 final class ComposerLiveTests: XCTestCase {
     func testPlanAndRegularTurnsOnCodex() async throws { try await conversation(.codex) }
     func testPlanAndRegularTurnsOnClaudeCode() async throws { try await conversation(.claude) }
+
+    func testImagePastesOnCodex() async throws { try await imageConversation(.codex) }
+    func testImagePastesOnClaudeCode() async throws { try await imageConversation(.claude) }
+
+    private func imageConversation(_ harness: Harness) async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
+        let store = DesktopStore()
+        defer { store.shutdown() }
+        store.started = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("azel-images-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.cwd = folder.path
+        store.harness = harness
+        let peer = try await store.connect(harness)
+        try await store.fetchModels(peer, version: store.refreshVersion)
+        let model = try XCTUnwrap(store.models.first { harness == .codex ? $0.id == "gpt-6-luna" : ($0.name.contains("Haiku") && $0.name.contains("5.5")) })
+        store.chooseModel(model.id)
+        store.effort = "medium"
+        store.draft = "For this and subsequent messages, name each image’s solid color in order. Only color names. No tools."
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        func paste(_ colors: [NSColor]) throws {
+            board.clearContents()
+            let items = try colors.map { color in
+                let image = NSImage(size: CGSize(width: 100, height: 100), flipped: false) { rect in
+                    color.setFill(); rect.fill(); return true
+                }
+                let item = NSPasteboardItem()
+                item.setData(try XCTUnwrap(image.tiffRepresentation), forType: .tiff)
+                return item
+            }
+            XCTAssertTrue(board.writeObjects(items))
+            store.images.append(contentsOf: ComposerImage.read(board))
+            XCTAssertEqual(store.images.count, colors.count)
+        }
+        try paste([.red, .blue])
+        store.send()
+        try await settle(store)
+        let first = try XCTUnwrap(store.messages.last { $0.role == .assistant }).text.lowercased()
+        XCTAssertNotNil(first.range(of: "(?s)red.*blue", options: [.regularExpression, .caseInsensitive]), first)
+        XCTAssertTrue(store.images.isEmpty)
+        try paste([.green])
+        store.send()
+        try await settle(store)
+        let second = try XCTUnwrap(store.messages.last { $0.role == .assistant }).text.lowercased()
+        XCTAssertTrue(second.contains("green"), second)
+        XCTAssertTrue(store.images.isEmpty)
+        let thread = try XCTUnwrap(store.selected)
+        if harness == .claude { _ = try await peer.request("thread/release", ["threadId": thread.threadID]) }
+        _ = try await peer.request("thread/archive", ["threadId": thread.threadID])
+    }
 
     private func conversation(_ harness: Harness) async throws {
         guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }

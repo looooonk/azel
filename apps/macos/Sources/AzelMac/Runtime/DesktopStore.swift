@@ -24,6 +24,7 @@ final class DesktopStore: ObservableObject {
     }
     var selectedPermissions: ConfiguredPermissions?
     @Published var planMode = false
+    @Published var images: [ComposerImage] = []
     @Published var mentions: [ComposerPlugin] = []
     @Published var goal: ComposerGoal?
     @Published var permission = "Ask for approval"

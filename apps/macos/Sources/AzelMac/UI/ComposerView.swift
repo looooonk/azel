@@ -20,7 +20,7 @@ struct ComposerView: View {
     private var isExisting: Bool { store.selected != nil || store.busy || store.loading }
     private var model: ModelChoice? { store.models.first { $0.id == store.model } }
     private var canSend: Bool {
-        !store.loading && !store.sending && !store.busy && !store.model.isEmpty && !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !store.loading && !store.sending && !store.busy && !store.model.isEmpty && (!store.images.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     var body: some View {
@@ -31,6 +31,7 @@ struct ComposerView: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
+                if !store.images.isEmpty { ComposerImageStrip() }
                 if !store.mentions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
@@ -56,6 +57,7 @@ struct ComposerView: View {
                     }
                     MessageEditor(text: $store.draft, height: $editorHeight, focusRequest: navigation.composerFocus,
                                   dictationRequest: dictationRequest, sendKey: prefs.sendKey,
+                                  onPasteImages: { store.images.append(contentsOf: $0) },
                                   onDictationUnavailable: {
                                       store.notice = "Dictation is unavailable. Enable Dictation in System Settings → Keyboard."
                                   }) { if canSend { store.send() } }

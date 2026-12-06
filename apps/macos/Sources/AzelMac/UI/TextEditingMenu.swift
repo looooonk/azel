@@ -72,8 +72,11 @@ private struct TextMenus: ViewModifier {
                                         SelectRow(title: "Copy", symbol: "doc.on.doc") { editor.copy(nil); self.request = nil }
                                             .disabled(editor.selectedRange().length == 0)
                                     }
-                                    SelectRow(title: "Paste", symbol: "clipboard") { editor.pasteAsPlainText(nil); self.request = nil }
-                                        .disabled(!editor.isEditable || NSPasteboard.general.availableType(from: [.string]) == nil)
+                                    SelectRow(title: "Paste", symbol: "clipboard") {
+                                        if editor is MessageEditor.Editor { editor.paste(nil) } else { editor.pasteAsPlainText(nil) }
+                                        self.request = nil
+                                    }
+                                        .disabled(!editor.isEditable || (NSPasteboard.general.availableType(from: [.string]) == nil && (editor as? MessageEditor.Editor)?.canPasteImages != true))
                                     SelectRow(title: "Select all", symbol: "selection.pin.in.out") { editor.selectAll(nil); self.request = nil }
                                 }.padding(5).frame(width: 155)
                             }

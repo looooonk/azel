@@ -14,6 +14,7 @@ final class ThreadViewState {
     var effort = ""
     var fastMode = false
     var planMode = false
+    var images: [ComposerImage] = []
     var mentions: [ComposerPlugin] = []
     var goal: ComposerGoal?
     var goalRevision = 0
@@ -81,6 +82,7 @@ extension DesktopStore {
         draftProjectID = project?.id
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
+        images = []
         mentions = []
         goal = nil
         notice = nil
@@ -106,6 +108,7 @@ extension DesktopStore {
         let state = threadStates[session.id] ?? ThreadViewState()
         threadStates[session.id] = state
         draft = state.draft
+        images = state.images
         mentions = state.mentions
         goal = state.goal
         model = state.model
@@ -154,6 +157,7 @@ extension DesktopStore {
     private func rememberSelection(leaving: Bool = true) {
         guard let key = selected?.id, let state = threadStates[key] else { return }
         state.draft = draft
+        state.images = images
         state.mentions = mentions
         if !loading {
             state.model = model
@@ -209,7 +213,7 @@ extension DesktopStore {
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy, !loading, !sending else { return }
+        guard !text.isEmpty || !images.isEmpty, !busy, !loading, !sending else { return }
         sending = true
         startingTurn = true
         cancelStartingTurn = false
@@ -218,6 +222,7 @@ extension DesktopStore {
         let source = harness
         let choices = composerChoices
         let attachments = mentions
+        let sentImages = images
         let directory = cwd
         let project = currentProject
         let existing = selected
@@ -227,16 +232,20 @@ extension DesktopStore {
                 let peer = try await connect(source)
                 if cancelStartingTurn { return }
                 let (thread, state) = try await prepareThread(existing, peer: peer, choices: choices, directory: directory,
-                                                              project: project, title: text)
+                                                              project: project, title: text.isEmpty ? "Image" : text)
                 if cancelStartingTurn { return }
                 guard state.turnID == nil else { throw DesktopError("This conversation already has a running turn.") }
                 var turn = choices.turnParameters(roots: project?.roots ?? [])
                 turn["threadId"] = thread.threadID
-                turn["input"] = [["type": "text", "text": text, "text_elements": []] as JSONObject] + attachments.map(\.input)
+                let prompt: [JSONObject] = text.isEmpty ? [] : [["type": "text", "text": text, "text_elements": []]]
+                turn["input"] = prompt + sentImages.map(\.input) + attachments.map(\.input)
                 let reply = try await peer.request("turn/start", turn)
                 if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
                 if cancelStartingTurn, state.turnID != nil { stop() }
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+                let sentIDs = Set(sentImages.map(\.id))
+                images.removeAll { sentIDs.contains($0.id) }
+                state.images = images
                 mentions.removeAll { attachments.contains($0) }
                 state.draft = draft
                 state.mentions = mentions
