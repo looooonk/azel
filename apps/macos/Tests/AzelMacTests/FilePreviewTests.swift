@@ -541,6 +541,31 @@ final class FilePreviewTests: XCTestCase {
         }
     }
 
+    func testCodexFileCitationOpensExactWebAndLocalDestinations() async throws {
+        let folder = try directory()
+        let prefs = DesktopPreferences(directory: folder)
+        let remote = try XCTUnwrap(URL(string: "https://docs.google.com/presentation/d/deck-id/edit?x=1&y=2#slide=id.p3"))
+        let local = folder.appendingPathComponent("Notes #1 [v2].md")
+        try "Notes".write(to: local, atomically: true, encoding: .utf8)
+        let web = #":codex-file-citation{path="\#(remote.absoluteString)" purpose="output"}"#
+        let file = #"::codex-file-citation{purpose="source" path="\#(local.lastPathComponent)" title="Local notes"}"#
+        var openedWeb: URL?, openedFile: URL?
+        let message = ChatMessage(id: "cites", role: .assistant, text: web + "\n\nSee " + file + " for details.", title: "")
+        let view = TranscriptResponse(message: message, cwd: folder.path, lastReply: false)
+            .environmentObject(prefs).padding(12)
+            .environment(\.openURL, OpenURLAction { url in openedWeb = url; return .handled })
+            .environment(\.openTranscriptFile, { openedFile = $0.id })
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        try click(await renderedCenter("Google Slides", in: window, where: { $0.y > 350 }), in: window)
+        try await settle(window)
+        XCTAssertEqual(openedWeb, remote)
+        try click(await renderedCenter("Local notes", in: window), in: window)
+        try await settle(window)
+        XCTAssertEqual(openedFile, local.resolvingSymlinksInPath())
+        XCTAssertFalse(try visibleText(in: window, snapshot: "file-citation").contains { $0.0.contains("codex-file-citation") })
+    }
+
     func testComposerImagePasteKeepsDraftCaretControlsAndScrollOffset() async throws {
         let store = DesktopStore()
         store.draft = "Already typed"

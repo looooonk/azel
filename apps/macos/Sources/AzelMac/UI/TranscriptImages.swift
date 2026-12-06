@@ -42,10 +42,11 @@ struct TranscriptMarkup: MarkupWalker {
         return cache
     }()
 
-    static func cached(_ text: String, cwd: String, preserveLineBreaks: Bool) -> Self {
-        let key: NSArray = [text, cwd, preserveLineBreaks]
+    static func cached(_ text: String, cwd: String, preserveLineBreaks: Bool, rendersFileCitations: Bool) -> Self {
+        let key: NSArray = [text, cwd, preserveLineBreaks, rendersFileCitations]
         if let hit = cache.object(forKey: key) { return hit.markup }
-        let parsed = Self(source: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+        let source = rendersFileCitations ? TranscriptFileCitations.markdown(text, cwd: cwd) : text
+        let parsed = Self(source: source, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
         cache.setObject(Cached(parsed), forKey: key, cost: text.utf8.count)
         return parsed
     }

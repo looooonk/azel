@@ -7,11 +7,12 @@ struct TranscriptMarkdown: View {
     let text: String
     let cwd: String
     var preserveLineBreaks = false
+    var rendersFileCitations = false
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+        let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks, rendersFileCitations: rendersFileCitations)
         MarkdownReader(markup.source.trimmingCharacters(in: .newlines)) { result in
             TranscriptBlocks(result: result, node: result.document,
                              prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext))

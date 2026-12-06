@@ -115,11 +115,6 @@ struct AssetCards: View {
 
     private func subtitle(_ url: URL) -> String {
         if url.isFileURL { return UTType(filenameExtension: url.pathExtension)?.localizedDescription ?? "File" }
-        if url.host == "docs.google.com" {
-            if url.path.hasPrefix("/presentation/") { return "Google Slides" }
-            if url.path.hasPrefix("/document/") { return "Google Docs" }
-            if url.path.hasPrefix("/spreadsheets/") { return "Google Sheets" }
-        }
-        return url.host ?? "Link"
+        return TranscriptAsset.webLabel(url)
     }
 }

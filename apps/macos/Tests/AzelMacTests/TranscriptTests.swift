@@ -4,6 +4,18 @@ import XCTest
 @testable import AzelMac
 
 final class TranscriptTests: XCTestCase {
+    func testCodexCitationsLeaveLiteralMarkdownAndUnsupportedAddressesAlone() {
+        let citation = #":codex-file-citation{path="reports/notes (v2).md"}"#
+        let literal = [
+            "`\(citation)`", "```\n\(citation)\n```", "[\(citation)](existing.md)",
+            "\\\(citation)", ":codex-file-citation{purpose=output}", ":codex-file-citation{path=javascript:example}"
+        ].joined(separator: "\n\n")
+        XCTAssertEqual(TranscriptFileCitations.markdown(literal, cwd: "/tmp"), literal)
+        let result = TranscriptFileCitations.markdown(literal + "\n\nSee " + citation, cwd: "/tmp")
+        XCTAssertTrue(result.hasPrefix(literal + "\n\nSee ["))
+        XCTAssertTrue(result.hasSuffix("](<file:///tmp/reports/notes%20(v2).md>)"))
+    }
+
     @MainActor func testToolGroupsAndTurnEndMatchAfterReopening() throws {
         let calls: [JSONObject] = [
             ["id": "read", "type": "commandExecution", "command": "cat App.swift",

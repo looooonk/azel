@@ -84,6 +84,15 @@ struct TranscriptAsset: Identifiable, Equatable {
         mime.hasPrefix("image/") || destination(cwd: cwd).map(PreviewFile.isImage) == true
     }
 
+    static func webLabel(_ url: URL) -> String {
+        if url.host == "docs.google.com" {
+            if url.path.hasPrefix("/presentation/") { return "Google Slides" }
+            if url.path.hasPrefix("/document/") { return "Google Docs" }
+            if url.path.hasPrefix("/spreadsheets/") { return "Google Sheets" }
+        }
+        return url.host ?? "Link"
+    }
+
     func isOutputDocument(cwd: String) -> Bool {
         guard let url = destination(cwd: cwd) else { return false }
         if url.isFileURL { return ["pdf", "docx", "pptx", "xlsx", "csv", "pages", "key", "numbers", "zip"].contains(url.pathExtension.lowercased()) }

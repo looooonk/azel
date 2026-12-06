@@ -36,7 +36,7 @@ struct TranscriptResponse: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TranscriptMarkdown(text: message.text, cwd: cwd)
+            TranscriptMarkdown(text: message.text, cwd: cwd, rendersFileCitations: true)
             let assets = allOutputs
             if !assets.isEmpty { AssetCards(assets: assets, cwd: cwd) }
             if lastReply && !message.text.isEmpty {
