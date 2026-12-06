@@ -72,14 +72,18 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
         }
         return brightest
     }
-    let transcript = [brightestText(880..<1095, 60..<98), brightestText(365..<725, 112..<143),
-                      brightestText(375..<475, 180..<209), brightestText(365..<465, 218..<260)]
+    let transcript = [brightestText(880..<1095, 60..<98), brightestText(365..<725, 125..<156),
+                      brightestText(375..<475, 193..<222), brightestText(365..<465, 231..<273)]
+    let userBottom = (60..<98).last { brightestText(880..<1095, $0..<($0 + 1)) > canvas + 90 }
+    let replyTop = (105..<166).first { brightestText(365..<725, $0..<($0 + 1)) > canvas + 90 }
     let measurements = [
         Measurement(label: "Window width, height (pt)", values: [width, height], tolerance: 0),
         Measurement(label: "Rail, sidebar trailing edges (pt)", values: [dividers.first ?? -1, dividers.last ?? -1], tolerance: 3),
         Measurement(label: "Composer left, top, right, bottom (pt)", values: bounds(composer), tolerance: 12),
         Measurement(label: "Canvas, sidebar, composer grayscale (0–255)",
                     values: palette, tolerance: 12),
+        Measurement(label: "Gap below user text including hover actions (pt)",
+                    values: [(replyTop ?? 0) - (userBottom ?? 0)], tolerance: 4),
         Measurement(label: "User message, reply, code, heading grayscale (0–255)",
                     values: transcript, tolerance: 8),
     ]

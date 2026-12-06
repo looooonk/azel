@@ -126,6 +126,7 @@ private struct MessageBubble: View {
     var turnAssets: [TranscriptAsset] = []
     @State private var copyMenu = false
     @State private var expanded = false
+    @State private var hoveringUser = false
     @State private var textHeight: CGFloat = 0
     @Environment(\.desktopMotion) private var motion
 
@@ -146,13 +147,9 @@ private struct MessageBubble: View {
         Group {
             switch message.role {
             case .user:
-                VStack(alignment: .trailing, spacing: 12) {
-                    if let date = message.sentAt {
-                        Text(Self.timestamp(date)).font(DesktopFont.caption)
-                            .foregroundStyle(.tertiary).frame(maxWidth: .infinity)
-                    }
-                    HStack {
-                        Spacer(minLength: 40)
+                HStack {
+                    Spacer(minLength: 40)
+                    VStack(alignment: .trailing, spacing: 0) {
                         VStack(alignment: .trailing, spacing: 8) {
                             let images = message.assets.filter { $0.isImage(cwd: cwd) }
                             if !images.isEmpty { UserImageAttachments(images: images, cwd: cwd) }
@@ -160,8 +157,24 @@ private struct MessageBubble: View {
                             if !files.isEmpty { AssetCards(assets: files, cwd: cwd) }
                             if !message.text.isEmpty { userTextBubble }
                         }
-                        .frame(maxWidth: 520, alignment: .trailing)
+                        if message.sentAt != nil || !message.text.isEmpty {
+                            HStack(spacing: 5) {
+                                if let date = message.sentAt {
+                                    Text(Self.timestamp(date)).font(DesktopFont.caption)
+                                }
+                                if !message.text.isEmpty { CopyMessageButton(text: message.text) }
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.trailing, 5)
+                            .opacity(hoveringUser ? 1 : 0)
+                            .allowsHitTesting(hoveringUser)
+                        }
                     }
+                    .contentShape(Rectangle())
+                    .onHover { hoveringUser = $0 }
+                    // The turn already leaves space before the following row.
+                    .padding(.bottom, message.text.isEmpty && message.sentAt == nil ? 0 : -10)
+                    .frame(maxWidth: 520, alignment: .trailing)
                 }
             case .assistant:
                 TranscriptResponse(message: message, cwd: cwd, lastReply: lastReply, turnAssets: turnAssets)
@@ -183,8 +196,7 @@ private struct MessageBubble: View {
         .onSecondaryClick { copyMenu = true }
         .azelPopup(isPresented: $copyMenu) {
             SelectRow(title: "Copy message", symbol: "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(message.text, forType: .string)
+                copyMessageText(message.text)
                 copyMenu = false
             }.padding(5).frame(width: 160)
         }
@@ -210,5 +222,6 @@ private struct MessageBubble: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(PanelColor.bubble, in: RoundedRectangle(cornerRadius: 20))
         .accessibilityLabel("You: \(message.text)")
+        .accessibilityAction(named: "Copy message") { copyMessageText(message.text) }
     }
 }
