@@ -168,11 +168,12 @@ struct ConversationInspector: View {
 
 struct AgentMark: View {
     let agent: DesktopAgent
+    var size: CGFloat = 12
     var body: some View {
         let symbols = ["hexagon.fill", "ladybug.fill", "diamond.fill", "seal.fill", "hourglass", "sparkle"]
         let tints: [Color] = [.mint, .pink, .cyan, .yellow, .teal, .purple]
         let index = agent.id.utf8.reduce(0) { ($0 * 31 + Int($1)) % symbols.count }
-        Image(systemName: symbols[index]).font(.system(size: 12)).foregroundStyle(tints[index])
+        Image(systemName: symbols[index]).font(.system(size: size)).foregroundStyle(tints[index])
             .accessibilityHidden(true)
     }
 }

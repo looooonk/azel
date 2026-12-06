@@ -6,6 +6,7 @@ extension ChatMessage {
         let role: MessageRole
         let title: String
         let text: String
+        var arguments: String?
         var assets = TranscriptAsset.extract(from: raw)
         let kind = ToolKind(item: raw)
         switch type {
@@ -48,6 +49,12 @@ extension ChatMessage {
             role = .assistant; title = "Plan"; text = raw["text"] as? String ?? ""
         case "mcpToolCall", "dynamicToolCall":
             role = .tool; title = [raw["server"], raw["namespace"], raw["tool"]].compactMap { $0 as? String }.joined(separator: " · ")
+            if let input = raw["arguments"] as? String {
+                arguments = input
+            } else if let input = raw["arguments"],
+                      let data = try? JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed, .prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+                arguments = String(decoding: data, as: UTF8.self)
+            }
             let result = raw["result"] as? JSONObject
             let content = result?["content"] as? [JSONObject] ?? raw["contentItems"] as? [JSONObject] ?? []
             text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
@@ -76,7 +83,7 @@ extension ChatMessage {
         let sentAt = (raw["startedAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
         return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind,
                            assets: assets, toolStatus: role == .tool ? raw["status"] as? String : nil,
-                           rawCommand: raw["command"] as? String, agents: agents, sentAt: role == .user ? sentAt : nil,
+                           rawCommand: raw["command"] as? String, toolArguments: arguments, agents: agents, sentAt: role == .user ? sentAt : nil,
                            isAgentUpdate: type == "subAgentActivity")
     }
 

@@ -73,6 +73,7 @@ struct ChatMessage: Identifiable, Equatable {
     var assets: [TranscriptAsset] = []
     var toolStatus: String?
     var rawCommand: String?
+    var toolArguments: String?
     var agents: [DesktopAgent] = []
     var sentAt: Date?
     var isAgentUpdate = false

@@ -58,8 +58,8 @@ struct ToolGroup: View {
             } label: {
                 HStack(spacing: 8) {
                     if agentAction != nil {
-                        HStack(spacing: 3) { ForEach(agents.prefix(5)) { agent in AgentMark(agent: agent) } }
-                    } else { Image(systemName: calls[0].toolKind.symbol).frame(width: 14) }
+                        HStack(spacing: 3) { ForEach(agents.prefix(5)) { agent in AgentMark(agent: agent, size: 10.5) } }
+                    } else { ToolIcon(kind: calls[0].toolKind) }
                     Text(verbatim: title).lineLimit(1).truncationMode(.tail)
                 }
                 .modifier(ActivityShimmer(active: calls.contains { $0.toolStatus == "inProgress" }))
@@ -77,7 +77,7 @@ struct ToolGroup: View {
                         if let agentAction {
                             ForEach(agents) { agent in
                                 Button { openAgent(agent.id) } label: {
-                                    HStack(spacing: 8) { AgentMark(agent: agent); Text(agent.displayName + " " + agentAction) }
+                                    HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
                                 }.buttonStyle(.plain).foregroundStyle(.secondary)
                             }
                         } else { ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) } }
@@ -92,6 +92,34 @@ struct ToolGroup: View {
     }
 }
 
+private struct ToolIcon: View {
+    let kind: ToolKind
+    @EnvironmentObject private var prefs: DesktopPreferences
+
+    var body: some View {
+        let side = max(9, prefs.textSize - 4)
+        Group {
+            if kind == .command {
+                Canvas { context, size in
+                    let box = CGRect(origin: .zero, size: size).insetBy(dx: 0.7, dy: 0.7)
+                    var icon = Path(roundedRect: box, cornerRadius: 2)
+                    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                        CGPoint(x: x * size.width, y: y * size.height)
+                    }
+                    icon.move(to: point(0.25, 0.32))
+                    icon.addLine(to: point(0.43, 0.49))
+                    icon.addLine(to: point(0.25, 0.66))
+                    icon.move(to: point(0.53, 0.67))
+                    icon.addLine(to: point(0.73, 0.67))
+                    context.stroke(icon, with: .foreground, style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                }.frame(width: side, height: side)
+            } else {
+                Image(systemName: kind.symbol).font(.system(size: side))
+            }
+        }.frame(width: 14).accessibilityHidden(true)
+    }
+}
+
 private struct ToolDetailRow: View {
     @Environment(\.desktopMotion) private var motion
     @Environment(\.openTranscriptFile) private var openFile
@@ -103,16 +131,16 @@ private struct ToolDetailRow: View {
 
     var body: some View {
         let title = call.title.isEmpty ? call.toolKind.summary : call.title
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 0) {
             if call.toolKind == .agent && !call.agents.isEmpty {
                 ForEach(call.agents) { agent in
                     Button { openAgent(agent.id) } label: {
-                        HStack(spacing: 8) { AgentMark(agent: agent); Text(agent.displayName + " · " + call.title) }
+                        HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " · " + call.title) }
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             } else if call.toolKind == .read, let url = call.assets.first?.destination(cwd: cwd), url.isFileURL {
                 HStack(spacing: 8) {
-                    Image(systemName: call.toolKind.symbol).frame(width: 14)
+                    ToolIcon(kind: call.toolKind)
                     HStack(spacing: 3) {
                         Text("Read")
                         Button(url.lastPathComponent) { openFile(PreviewFile(url: url)) }
@@ -124,17 +152,19 @@ private struct ToolDetailRow: View {
             } else {
                 Button { withAnimation(motion) { details.toggle() } } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: call.toolKind.symbol).frame(width: 14)
+                        ToolIcon(kind: call.toolKind)
                         Text(verbatim: title.split(whereSeparator: \.isNewline).joined(separator: " "))
                             .lineLimit(1).truncationMode(.tail)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(hovered ? .primary : .secondary)
                     .onHover { hovered = $0 }
             }
-            if details {
-                ToolOutput(call: call, cwd: cwd)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
+            // Clip the disclosure slot independently of the header during layout animations.
+            VStack(spacing: 0) {
+                if details {
+                    ToolOutput(call: call, cwd: cwd).padding(.top, 5).transition(.opacity)
+                }
+            }.clipped()
         }
     }
 }
@@ -145,26 +175,24 @@ private struct ToolOutput: View {
     @State private var copied = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(call.toolKind == .command ? "Shell" : call.title).font(DesktopFont.caption)
-            if call.toolKind == .command {
-                Text(verbatim: "$ " + (call.rawCommand ?? call.title))
-                    .font(.system(size: 11, design: .monospaced)).lineLimit(2).textSelection(.enabled)
-            }
-            ScrollView([.horizontal, .vertical]) {
-                Text(verbatim: call.text)
-                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                    .padding(.trailing, 24)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: 22, maxHeight: 148)
-            .overlay(alignment: .topTrailing) {
+            HStack {
+                Text(call.toolKind == .command ? "Shell" : call.title).font(DesktopFont.caption)
+                Spacer()
                 SymbolButton(title: "Copy output", symbol: copied ? "checkmark" : "doc.on.doc", side: 20) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(call.text, forType: .string)
                     copied = true
                 }
-                .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 4))
             }
+            if let command = call.rawCommand {
+                ToolOutputText(value: "$ " + command, label: "Command", maxHeight: 64)
+            } else if let arguments = call.toolArguments {
+                ToolOutputText(value: arguments, label: "Tool arguments", maxHeight: 64)
+            } else if call.toolKind == .command {
+                ToolOutputText(value: call.title, label: "Command", maxHeight: 64)
+            }
+            Rectangle().fill(PanelColor.secondaryInk.opacity(0.35)).frame(height: 1)
+            ToolOutputText(value: call.text, label: "Tool output", maxHeight: 148)
             if call.toolKind == .edit { AssetCards(assets: call.assets, cwd: cwd) }
             if let status = call.toolStatus {
                 HStack { Spacer(); Label(status == "completed" ? "Success" : status.capitalized,
