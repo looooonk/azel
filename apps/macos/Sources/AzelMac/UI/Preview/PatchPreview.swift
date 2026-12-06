@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct PatchPreview: View {
+    @StateObject private var leftSelection = DocumentSelection()
+    @StateObject private var rightSelection = DocumentSelection()
     let patch: String
     let split: Bool
     var fileExtension = ""
@@ -20,11 +22,21 @@ struct PatchPreview: View {
     private let gutter: CGFloat = 36
 
     var body: some View {
+        // Give expanded context the same row order for layout, dragging, and copying.
+        let visible = rows.flatMap { row -> [PatchLines.Row] in
+            guard case .gap(let gap) = row, expanded.contains(gap), let context else { return [row] }
+            return [row] + gap.old.compactMap { index in
+                guard context.indices.contains(index - 1) else { return nil }
+                let text = context[index - 1]
+                return .lines(old: .init(number: index, text: text),
+                              new: .init(number: gap.newStart + index - gap.old.lowerBound, text: text), changed: false)
+            }
+        }
         HStack(alignment: .top, spacing: 0) {
-            column(rows, side: split ? .old : .unified)
+            column(visible, side: split ? .old : .unified)
             if split {
                 Rectangle().fill(PanelColor.line).frame(width: 1)
-                column(rows, side: .new)
+                column(visible, side: .new)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -64,31 +76,32 @@ struct PatchPreview: View {
     }
 
     private func column(_ rows: [PatchLines.Row], side: Side) -> some View {
-        ScrollView(.horizontal) {
+        func item(_ old: PatchLines.Line?, _ new: PatchLines.Line?) -> PatchLines.Line? {
+            side == .old ? old : side == .new ? new : new ?? old
+        }
+        let source = DocumentSelection.lines(in: rows.indices) { index in
+            switch rows[index] {
+            case let .lines(old, new, _): return item(old, new)?.text
+            case let .note(old, new, text): return side == .unified || (side == .old ? old : new) ? text : nil
+            case .gap: return nil
+            }
+        }
+        return ScrollView(.horizontal) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(rows.indices, id: \.self) { index in
                     switch rows[index] {
                     case .gap(let gap):
                         gapRow(gap, side: side)
-                        if expanded.contains(gap), let context {
-                            ForEach(gap.old, id: \.self) { index in
-                                if context.indices.contains(index - 1) {
-                                    let new = gap.newStart + index - gap.old.lowerBound
-                                    line(context[index - 1], old: side == .new ? nil : index, new: side == .old ? nil : new,
-                                         side: side, color: nil)
-                                }
-                            }
-                        }
                     case let .lines(old, new, changed):
-                        let item = side == .old ? old : side == .new ? new : new ?? old
+                        let item = item(old, new)
                         if let item {
                             let color: Color? = changed ? (side == .old || (side == .unified && new == nil) ? .red : .green) : nil
                             let other = changed && old != nil && new != nil ? (side == .old ? new?.text : old?.text) : nil
-                            line(item.text, old: old?.number, new: new?.number, side: side, color: color, comparedTo: other)
+                            line(item.text, old: old?.number, new: new?.number, side: side, color: color, comparedTo: other, rows: source).selectionPart(index)
                         } else { emptySide }
                     case let .note(old, new, text):
                         if side == .unified || (side == .old ? old : new) {
-                            Text(verbatim: text).foregroundStyle(PanelColor.secondaryInk)
+                            SelectableCodeText(content: AttributedString(text), size: 11, rows: source).selectionPart(index)
                                 .padding(.leading, gutter + 6).frame(height: 18)
                         } else { emptySide }
                     }
@@ -97,15 +110,16 @@ struct PatchPreview: View {
             .frame(minWidth: columnWidth(side), alignment: .leading)
         }
         .font(.system(size: 11, design: .monospaced)).frame(maxWidth: .infinity)
+        .environment(\.documentSelection, side == .new ? rightSelection : leftSelection)
     }
 
-    private func line(_ text: String, old: Int?, new: Int?, side: Side, color: Color?, comparedTo other: String? = nil) -> some View {
+    private func line(_ text: String, old: Int?, new: Int?, side: Side, color: Color?, comparedTo other: String?, rows: @escaping DocumentSelection.Rows) -> some View {
         HStack(spacing: 0) {
             Rectangle().fill(color ?? .clear).frame(width: 3)
             if side != .new { number(old, tint: color) }
             if side != .old { number(new, tint: color) }
-            Text(styled(text, comparedTo: other, color: color))
-                .lineLimit(1).fixedSize().textSelection(.enabled).padding(.horizontal, 6)
+            SelectableCodeText(content: styled(text, comparedTo: other, color: color), size: 11, rows: rows)
+                .fixedSize().padding(.horizontal, 6)
             Spacer(minLength: 0)
         }
         .frame(minWidth: columnWidth(side), alignment: .leading)

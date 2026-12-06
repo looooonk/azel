@@ -12,7 +12,7 @@ struct TranscriptEquation: View {
                 ScrollView(.horizontal) { formula }
             }.frame(maxWidth: .infinity)
         } else {
-            Text(verbatim: equation).textSelection(.enabled).frame(maxWidth: .infinity)
+            SelectableCodeText(content: AttributedString(equation), size: size).frame(maxWidth: .infinity)
         }
     }
 
@@ -21,19 +21,42 @@ struct TranscriptEquation: View {
     private struct EquationImage: NSViewRepresentable {
         let image: NSImage
 
-        func makeNSView(context: Context) -> NSImageView {
-            let view = NSImageView()
-            view.imageScaling = .scaleNone
-            return view
+        @Environment(\.documentSelection) private var selection
+        @Environment(\.selectionPath) private var path
+
+        final class GlyphView: NSImageView {
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
         }
 
-        func updateNSView(_ view: NSImageView, context: Context) {
-            view.image = image
-            view.contentTintColor = context.environment.themePalette.ink.nsColor
-            view.setAccessibilityLabel(image.accessibilityDescription)
+        func makeNSView(context: Context) -> DocumentTextView {
+            let text = DocumentTextView.readOnly()
+            let glyph = GlyphView(frame: text.bounds)
+            glyph.autoresizingMask = [.width, .height]
+            glyph.imageScaling = .scaleNone
+            text.addSubview(glyph)
+            return text
         }
 
-        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSImageView, context: Context) -> CGSize? {
+        func updateNSView(_ text: DocumentTextView, context: Context) {
+            guard let glyph = text.subviews.compactMap({ $0 as? GlyphView }).first else { return }
+            if glyph.image !== image {
+                glyph.image = image
+                glyph.setAccessibilityLabel(image.accessibilityDescription)
+                // The image view draws the glyph upright. The attachment gives TextKit
+                // the same selectable bounds and copies the equation as LaTeX.
+                let attachment = NSTextAttachment()
+                attachment.image = NSImage(size: image.size)
+                attachment.bounds = CGRect(origin: .zero, size: image.size)
+                let run = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+                run.addAttribute(.selectionReplacement, value: image.accessibilityDescription ?? "",
+                                 range: NSRange(location: 0, length: run.length))
+                text.textStorage?.setAttributedString(run)
+            }
+            glyph.contentTintColor = context.environment.themePalette.ink.nsColor
+            text.bind(selection, path: path)
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: DocumentTextView, context: Context) -> CGSize? {
             CGSize(width: ceil(image.size.width), height: ceil(image.size.height))
         }
     }

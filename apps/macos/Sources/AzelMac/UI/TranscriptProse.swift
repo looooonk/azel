@@ -20,33 +20,14 @@ struct TranscriptProse {
         var code = false
         var struck = false
         var fileIcon = false
-
-        func label(size: CGFloat) -> SwiftUI.Text {
-            var label = SwiftUI.Text(verbatim: text)
-            if let glyph {
-                label = SwiftUI.Text(Image(nsImage: glyph.image)).baselineOffset(-glyph.descent)
-            } else if code {
-                var attributed = AttributedString(text)
-                attributed.font = .system(size: size * 0.93, design: .monospaced)
-                attributed.backgroundColor = PanelColor.ink.opacity(0.1)
-                label = SwiftUI.Text(attributed)
-            }
-            if traits.contains(.boldFontMask) { label = label.bold() }
-            if traits.contains(.italicFontMask) { label = label.italic() }
-            return label.strikethrough(struck)
-        }
     }
 
     @ViewBuilder func text(_ node: any Markup, size override: CGFloat? = nil, bold: Bool = false,
                            alignment: NSTextAlignment = .left, leading: CGFloat, ascent: CGFloat) -> some View {
         let size = override ?? self.size
         let spans = spans(node, style: Span(text: "", traits: bold ? .boldFontMask : []), size: size)
-        if spans.contains(where: { $0.link != nil }) {
-            TranscriptLinkedText(spans: spans, size: size, alignment: alignment, leading: leading)
-                .alignmentGuide(.firstTextBaseline) { _ in ascent }
-        } else {
-            spans.reduce(SwiftUI.Text("")) { $0 + $1.label(size: size) }
-        }
+        TranscriptLinkedText(spans: spans, size: size, alignment: alignment, leading: leading)
+            .alignmentGuide(.firstTextBaseline) { _ in ascent }
     }
 
     private func spans(_ node: any Markup, style: Span, size: CGFloat) -> [Span] {

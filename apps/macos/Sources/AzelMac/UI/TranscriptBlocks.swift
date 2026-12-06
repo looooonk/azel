@@ -14,7 +14,7 @@ struct TranscriptBlocks: View {
         case is Markdown.Document, is ListItem:
             VStack(alignment: .leading, spacing: prose.blockSpacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
-                    block(child).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
+                    block(child).selectionPart(index).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
                         guard node is Markdown.Document, let messageID else { return [:] }
                         return [TranscriptReadingID(message: messageID, block: index): anchor]
                     }
@@ -26,16 +26,16 @@ struct TranscriptBlocks: View {
             HStack(spacing: 9) {
                 Rectangle().fill(PanelColor.secondaryInk).frame(width: 2)
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in block(child) }
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in block(child).selectionPart(index) }
                 }
             }
         case let table as Markdown.Table:
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 0) {
-                cells(table.head, table: table).fontWeight(.semibold)
+                cells(table.head, table: table).selectionPart(0).fontWeight(.semibold)
                 ForEach(Array(table.body.rows.enumerated()), id: \.offset) { index, row in
                     Rectangle().fill(PanelColor.ink.opacity(index == 0 ? 0.28 : 0.10))
                         .frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                    cells(row, table: table)
+                    cells(row, table: table).selectionPart(index + 1)
                 }
             }.frame(maxWidth: .infinity, alignment: .center)
         case let p as Paragraph:
@@ -56,11 +56,13 @@ struct TranscriptBlocks: View {
                                         bold: Bool = false, alignment: NSTextAlignment = .left) -> some View {
         if let parts = TranscriptDisplayMath.parts(of: node, math: result.mathContext) {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    switch part {
-                    case .prose(let p): inlineBody(p, size: size, bold: bold, alignment: alignment)
-                    case .equation(let latex): TranscriptEquation(equation: latex, size: (size ?? prose.size) * 1.1)
-                    }
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    Group {
+                        switch part {
+                        case .prose(let p): inlineBody(p, size: size, bold: bold, alignment: alignment)
+                        case .equation(let latex): TranscriptEquation(equation: latex, size: (size ?? prose.size) * 1.1)
+                        }
+                    }.selectionPart(index)
                 }
             }
         } else { inlineBody(node, size: size, bold: bold, alignment: alignment) }
@@ -75,7 +77,11 @@ struct TranscriptBlocks: View {
         let leading = max(0, font.pointSize * 23 / 15 - naturalHeight)
         Group {
             if canUseText(node) {
-                prose.text(node, size: size, bold: bold, alignment: alignment, leading: leading, ascent: font.ascender)
+                let text = prose.text(node, size: size, bold: bold, alignment: alignment, leading: leading, ascent: font.ascender)
+                if node.childCount == 1, let link = node.child(at: 0) as? Markdown.Link,
+                   let raw = link.destination, let url = URL(string: raw, relativeTo: URL(fileURLWithPath: prose.cwd, isDirectory: true)) {
+                    text.transcriptLinkHint(url.absoluteURL)
+                } else { text }
             } else if let block = node as? any BlockMarkup { standardBlock(block) }
             else { standardBlock(Paragraph(node.inlineChildren)) }
         }
@@ -95,7 +101,6 @@ struct TranscriptBlocks: View {
     }
 
     private func canUseText(_ node: any Markup) -> Bool {
-        if node.childCount == 1, node.child(at: 0) is Markdown.Link { return false }
         func requiresView(_ node: any Markup) -> Bool {
             if node is Markdown.Image { return true }
             return node.children.contains(where: requiresView)
@@ -116,7 +121,7 @@ struct TranscriptBlocks: View {
                     } else {
                         SwiftUI.Text(verbatim: start.map { "\($0 + offset)." } ?? "•")
                     }
-                    block(item)
+                    block(item).selectionPart(offset)
                 }
             }
         }.padding(.leading, 10)
@@ -131,6 +136,7 @@ struct TranscriptBlocks: View {
                 if cell.colspan > 0 {
                     formatted(cell, bold: row is Markdown.Table.Head,
                               alignment: alignment == .right ? .right : alignment == .center ? .center : .left)
+                        .selectionPart(index)
                         .multilineTextAlignment(alignment == .right ? .trailing : alignment == .center ? .center : .leading)
                         .padding(.vertical, 8).gridCellColumns(Int(cell.colspan)).gridColumnAlignment(edge)
                 }

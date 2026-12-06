@@ -4,6 +4,7 @@ import SwiftUI
 
 struct TranscriptMarkdown: View {
     @EnvironmentObject private var prefs: DesktopPreferences
+    @StateObject private var selection = DocumentSelection()
     let text: String
     let cwd: String
     var preserveLineBreaks = false
@@ -39,6 +40,7 @@ struct TranscriptMarkdown: View {
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "mailto"))
             .tint(PanelColor.ink, for: .inlineCodeBlock)
             .foregroundStyle(PanelColor.ink)
+            .environment(\.documentSelection, selection)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -86,8 +88,8 @@ private struct TranscriptCodeStyle: MarkdownCodeBlockStyle {
                     NSPasteboard.general.setString(configuration.code, forType: .string)
                 }
             }
-            Text(verbatim: configuration.code).font(.system(size: max(11, size - 2), design: .monospaced))
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            SelectableCodeText(content: AttributedString(configuration.code), size: max(11, size - 2))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(11).frame(maxWidth: .infinity, alignment: .leading)
         .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 10))

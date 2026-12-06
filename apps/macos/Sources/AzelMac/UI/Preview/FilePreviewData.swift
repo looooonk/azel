@@ -36,6 +36,11 @@ struct PreviewSource {
         }
     }
 
+    func lineText(at index: Int?) -> String? {
+        guard let index, lines.indices.contains(index) else { return nil }
+        return String(lines[index].characters)
+    }
+
     static func read(_ url: URL) throws -> String {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }

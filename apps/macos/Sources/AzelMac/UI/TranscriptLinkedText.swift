@@ -8,6 +8,8 @@ struct TranscriptLinkedText: NSViewRepresentable {
     let size: CGFloat
     let alignment: NSTextAlignment
     let leading: CGFloat
+    @Environment(\.documentSelection) private var selection
+    @Environment(\.selectionPath) private var path
     @EnvironmentObject private var prefs: DesktopPreferences
     @Environment(\.openURL) private var openURL
 
@@ -30,30 +32,16 @@ struct TranscriptLinkedText: NSViewRepresentable {
         let leading: CGFloat
     }
 
-    final class LinkView: NSTextView {
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    }
-
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSTextView {
-        let text = LinkView(usingTextLayoutManager: false)
-        text.isEditable = false
-        text.isSelectable = true
-        text.drawsBackground = false
-        text.isHorizontallyResizable = false
-        text.isVerticallyResizable = false
-        text.minSize = .zero
-        text.maxSize = CGSize(width: 1_000_000, height: 1_000_000)
-        text.textContainerInset = .zero
-        text.textContainer?.lineFragmentPadding = 0
-        text.textContainer?.widthTracksTextView = true
-        text.textContainer?.heightTracksTextView = false
+    func makeNSView(context: Context) -> DocumentTextView {
+        let text = DocumentTextView.readOnly()
         text.delegate = context.coordinator
         return text
     }
 
-    func updateNSView(_ text: NSTextView, context: Context) {
+    func updateNSView(_ text: DocumentTextView, context: Context) {
+        text.bind(selection, path: path)
         context.coordinator.open = { openURL($0) }
         let palette = context.environment.themePalette
         let style = Style(spans: spans, font: prefs.conversationTypeface.appKitFont(size: size),
@@ -75,10 +63,12 @@ struct TranscriptLinkedText: NSViewRepresentable {
             if span.code { attributes[.backgroundColor] = style.ink.withAlphaComponent(0.1) }
 
             if let glyph = span.glyph {
+                attributes[.selectionReplacement] = span.text
                 content.append(attachment(glyph.image, size: glyph.image.size, descent: glyph.descent,
                                           color: color, attributes: attributes))
             } else {
                 if span.fileIcon, let icon = NSImage(systemSymbolName: "doc", accessibilityDescription: "File") {
+                    attributes[.selectionReplacement] = ""
                     let height = size * 0.8
                     let dimensions = CGSize(width: height * icon.size.width / icon.size.height, height: height)
                     content.append(attachment(icon, size: dimensions, descent: 0, color: color, attributes: attributes))
@@ -104,11 +94,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
         return run
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-        guard let storage = nsView.textStorage else { return nil }
-        let width = min(1_000_000, max(1, proposal.width ?? 1_000_000))
-        let rect = storage.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                        options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return CGSize(width: min(width, ceil(rect.width)), height: ceil(rect.height))
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DocumentTextView, context: Context) -> CGSize? {
+        nsView.measured(proposal)
     }
 }

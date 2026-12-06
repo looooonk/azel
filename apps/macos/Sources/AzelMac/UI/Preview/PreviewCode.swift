@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct PreviewCode: View {
+    @StateObject private var leadingSelection = DocumentSelection()
+    @StateObject private var trailingSelection = DocumentSelection()
     let source: PreviewSource
     let diff: PreviewDiff?
     let split: Bool
@@ -17,28 +19,37 @@ struct PreviewCode: View {
                                 Text("No changes").foregroundStyle(.secondary).padding(8)
                             }
                             let rows = diff.rows(split: split)
+                            let before = DocumentSelection.lines(in: rows.indices) { diff.before.lineText(at: rows[$0].before) }
+                            let after = DocumentSelection.lines(in: rows.indices) { diff.after.lineText(at: rows[$0].after) }
+                            let unified = DocumentSelection.lines(in: rows.indices) { index in
+                                let row = rows[index]
+                                return row.after != nil ? diff.after.lineText(at: row.after) : diff.before.lineText(at: row.before)
+                            }
                             ForEach(rows) { row in
                                 if split {
                                     HStack(spacing: 0) {
-                                        cell(row.before, in: diff.before, kind: row.kind == .context ? .context : .removed)
+                                        cell(row.before, in: diff.before, rows: before, kind: row.kind == .context ? .context : .removed)
                                             .frame(width: max(1, (geometry.size.width - 1) / 2), alignment: .leading)
                                         Divider()
-                                        cell(row.after, in: diff.after, kind: row.kind == .context ? .context : .added)
+                                        cell(row.after, in: diff.after, rows: after, kind: row.kind == .context ? .context : .added)
+                                            .environment(\.documentSelection, trailingSelection)
                                             .frame(width: max(1, (geometry.size.width - 1) / 2), alignment: .leading)
-                                    }.id(row.id)
+                                    }.selectionPart(row.id).id(row.id)
                                 } else {
-                                    cell(row.after ?? row.before, in: row.after != nil ? diff.after : diff.before, kind: row.kind)
+                                    cell(row.after ?? row.before, in: row.after != nil ? diff.after : diff.before, rows: unified, kind: row.kind)
+                                        .selectionPart(row.id)
                                         .frame(minWidth: geometry.size.width, alignment: .leading).id(row.id)
                                 }
                             }
                         } else {
+                            let lines = DocumentSelection.lines(in: source.lines.indices) { source.lineText(at: $0) }
                             ForEach(source.lines.indices, id: \.self) { index in
-                                cell(index, in: source, kind: .context)
+                                cell(index, in: source, rows: lines, kind: .context).selectionPart(index)
                                     .frame(minWidth: geometry.size.width, alignment: .leading)
                                     .background(index == target ? Color.yellow.opacity(0.13) : .clear).id(index)
                             }
                         }
-                    }.padding(.vertical, 7)
+                    }.padding(.vertical, 7).environment(\.documentSelection, leadingSelection)
                 }
                 .task(id: "\(target ?? -1)|\(hunk ?? -1)|\(split)|\(diff?.hunks.count ?? -1)") {
                     var row = target
@@ -55,11 +66,13 @@ struct PreviewCode: View {
         }
     }
 
-    private func cell(_ number: Int?, in source: PreviewSource, kind: PreviewDiff.Row.Kind) -> some View {
+    private func cell(_ number: Int?, in source: PreviewSource, rows: @escaping DocumentSelection.Rows, kind: PreviewDiff.Row.Kind) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Text(number.map { String($0 + 1) } ?? "").foregroundStyle(.tertiary).frame(width: 37, alignment: .trailing)
             if let number, source.lines.indices.contains(number) {
-                Text(source.lines[number]).textSelection(.enabled).fixedSize(horizontal: !(diff != nil && split), vertical: true)
+                SelectableCodeText(content: source.lines[number], size: 11, rows: rows)
+                    .fixedSize(horizontal: !(diff != nil && split), vertical: true)
+                    .alignmentGuide(.firstTextBaseline) { _ in NSFont.monospacedSystemFont(ofSize: 11, weight: .regular).ascender }
             }
             Spacer(minLength: 10)
         }

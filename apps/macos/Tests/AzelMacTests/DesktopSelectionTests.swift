@@ -1,0 +1,118 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AzelMac
+
+@MainActor
+final class DesktopSelectionTests: XCTestCase {
+    private func host(_ view: some View) async throws -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: CGRect(x: -12000, y: 0, width: 540, height: 320),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view.frame(width: 540, height: 320, alignment: .topLeading))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        window.makeKey()
+        try await Task.sleep(for: .milliseconds(200))
+        window.contentView?.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private func descendants<T: NSView>(_ type: T.Type, in root: NSView) -> [T] {
+        [root as? T].compactMap { $0 } + root.subviews.flatMap { descendants(type, in: $0) }
+    }
+
+    private func drag(in window: NSWindow, from start: CGPoint, to end: CGPoint) throws {
+        func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+        }
+        let up = try event(.leftMouseUp, at: end)
+        let drag = try event(.leftMouseDragged, at: end)
+        NSApp.postEvent(up, atStart: true)
+        NSApp.postEvent(drag, atStart: true)
+        window.sendEvent(try event(.leftMouseDown, at: start))
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantPast,
+                                          inMode: .default, dequeue: true) {
+            window.sendEvent(next)
+            if next.type == .leftMouseUp { break }
+        }
+    }
+
+    private func dragText(_ window: NSWindow, first: String, last: String, reversed: Bool = false) throws -> String? {
+        let views = descendants(DocumentTextView.self, in: try XCTUnwrap(window.contentView))
+        let first = try XCTUnwrap(views.first { $0.string == first })
+        let last = try XCTUnwrap(views.first { $0.string == last })
+        let start = first.convert(CGPoint(x: 0.5, y: first.bounds.midY), to: nil)
+        let end = last.convert(CGPoint(x: last.bounds.maxX - 0.3, y: last.bounds.midY), to: nil)
+        try drag(in: window, from: reversed ? end : start, to: reversed ? start : end)
+        let responder = try XCTUnwrap(window.firstResponder as? DocumentTextView)
+        XCTAssertTrue(responder.validateMenuItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(responder.writeSelection(to: board, type: .string))
+        return board.string(forType: .string)
+    }
+
+    func testDragAcrossHeadingListLinkAndCode() async throws {
+        let markdown = "## Heading\n\n- Linked [word](https://example.com)\n- Second item\n\n```swift\na()\nb()\n```\n\nLast paragraph"
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let window = try await host(TranscriptMarkdown(text: markdown, cwd: "/tmp").environmentObject(prefs))
+        defer { window.orderOut(nil) }
+        for backwards in [false, true] {
+            let copied = try XCTUnwrap(dragText(window, first: "Heading", last: "Last paragraph", reversed: backwards))
+            XCTAssertEqual(copied.components(separatedBy: .newlines).filter { !$0.isEmpty },
+                           ["Heading", "Linked word", "Second item", "a()", "b()", "Last paragraph"])
+        }
+    }
+
+    func testTableAndEquationStayInReadingOrderWhenCopied() async throws {
+        let markdown = "First\n\n| A | B |\n|---|---|\n| α | β |\n\n$$x+y$$\n\nEnd"
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let window = try await host(TranscriptMarkdown(text: markdown, cwd: "/tmp").environmentObject(prefs))
+        defer { window.orderOut(nil) }
+        let copied = try XCTUnwrap(dragText(window, first: "First", last: "End"))
+        XCTAssertEqual(copied.split(whereSeparator: \.isWhitespace), ["First", "A", "B", "α", "β", "x+y", "End"])
+    }
+
+    func testSourceAndSplitDiffCopyAcrossLinesWithoutGutters() async throws {
+        let before = PreviewSource("old one\nold two\nold three", ext: "txt", dark: true)
+        let after = PreviewSource("new one\nnew two\nnew three", ext: "txt", dark: true)
+        let diff = PreviewDiff(before: before, after: after, hunks: [.init(before: 0..<3, after: 0..<3)])
+        for split in [false, true] {
+            let window = try await host(PreviewCode(source: after, diff: split ? diff : nil, split: split, target: nil, hunk: nil))
+            defer { window.orderOut(nil) }
+            XCTAssertEqual(try dragText(window, first: "new one", last: "new three"), after.text)
+            if split { XCTAssertEqual(try dragText(window, first: "old one", last: "old three", reversed: true), before.text) }
+        }
+    }
+
+    func testDragsWithinEitherPatchColumn() async throws {
+        let patch = "@@ -1,2 +1,2 @@\n-old first\n-old last\n+new first\n+new last"
+        let window = try await host(PatchPreview(patch: patch, split: true))
+        defer { window.orderOut(nil) }
+        XCTAssertEqual(try dragText(window, first: "old first", last: "old last"), "old first\nold last")
+        XCTAssertEqual(try dragText(window, first: "new first", last: "new last", reversed: true), "new first\nnew last")
+    }
+
+    func testToolOutputScrollersOwnBothDragLanes() async throws {
+        let output = Array(repeating: String(repeating: "word ", count: 80), count: 100).joined(separator: "\n")
+        let window = try await host(ToolOutputText(value: output, label: "Tool output", maxHeight: 148))
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        let pane = try XCTUnwrap(descendants(ToolOutputText.Pane.self, in: host).first)
+        XCTAssertGreaterThan(pane.text.frame.width, pane.contentSize.width)
+        XCTAssertGreaterThan(pane.text.frame.height, pane.contentSize.height)
+        for scroller in [try XCTUnwrap(pane.verticalScroller), try XCTUnwrap(pane.horizontalScroller)] {
+            let knob = scroller.rect(for: .knob)
+            let start = scroller.convert(CGPoint(x: knob.midX, y: knob.midY), to: nil)
+            let end = scroller.convert(CGPoint(x: scroller.bounds.midX, y: scroller.bounds.midY), to: nil)
+            let hit = host.hitTest(host.superview!.convert(start, from: nil))
+            XCTAssertTrue(hit === scroller || hit?.isDescendant(of: scroller) == true, "Hit: \(String(describing: hit))")
+            try drag(in: window, from: start, to: end)
+            XCTAssertGreaterThan(scroller.doubleValue, 0)
+            XCTAssertEqual(pane.text.selectedRange().length, 0)
+        }
+    }
+}
