@@ -55,6 +55,10 @@ final class ComposerLiveTests: XCTestCase {
         XCTAssertTrue(second.contains("green"), second)
         XCTAssertTrue(store.images.isEmpty)
         let thread = try XCTUnwrap(store.selected)
+        let history = try await peer.request("thread/read", ["threadId": thread.threadID, "includeTurns": true])
+        let restored = ThreadViewState()
+        restored.applyHistory(try XCTUnwrap(history["thread"] as? JSONObject))
+        XCTAssertEqual(restored.items.filter { $0.role == .user }.map { $0.assets.count }, [2, 1])
         if harness == .claude { _ = try await peer.request("thread/release", ["threadId": thread.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": thread.threadID])
     }

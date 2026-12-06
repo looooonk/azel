@@ -20,7 +20,6 @@ use codex_app_server_protocol::Turn;
 use codex_app_server_protocol::TurnError;
 use codex_app_server_protocol::TurnItemsView;
 use codex_app_server_protocol::TurnStatus;
-use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -183,19 +182,16 @@ impl HistoryBuilder {
         if marked("isMeta") || marked("isCompactSummary") {
             return;
         }
-        let Some(text) = prompt::prompt_text(content) else {
+        let input = prompt::inputs(content);
+        if input.is_empty() {
             return;
-        };
+        }
         self.start_turn(record_id(record), timestamp);
-        let input = UserInput::Text {
-            text,
-            text_elements: Vec::new(),
-        };
         self.push(
             ThreadItemPayload::UserMessage {
                 id: record_id(record),
                 client_id: None,
-                content: vec![input],
+                content: input,
             },
             timestamp,
         );

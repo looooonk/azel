@@ -1,5 +1,6 @@
 use super::agents::stored_agent_thread_id;
 use super::*;
+use codex_app_server_protocol::UserInput;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
@@ -602,6 +603,36 @@ fn reopened_turns_keep_how_they_ended() {
 }
 
 #[test]
+fn an_image_only_prompt_starts_its_own_turn_when_reopened() {
+    let image = json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}});
+    let records = [
+        prompt("u1", None, "Name the color."),
+        reply("a1", "u1", "Ready"),
+        json!({"type": "user", "uuid": "u2", "parentUuid": "a1", "message": {"content": [image, image]}}),
+        reply("a2", "u2", "Red and red"),
+    ];
+    let history = session_history(&records);
+    let input = UserInput::Image {
+        image: codex_app_server_protocol::ImageReference::Inline {
+            url: "data:image/png;base64,AAAA".into(),
+        },
+        detail: None,
+    };
+    assert_eq!(history.turns.len(), 2);
+    assert_eq!(
+        payloads(&history.turns[1]),
+        vec![
+            ThreadItemPayload::UserMessage {
+                id: "u2".into(),
+                client_id: None,
+                content: vec![input.clone(), input]
+            },
+            agent_message("a2:0".into(), "Red and red".into()),
+        ]
+    );
+}
+
+#[test]
 fn quoting_an_interrupt_marker_preserves_the_users_turn() {
     let content = json!([
         {"type":"text","text":"[Request interrupted by user]"},
@@ -609,8 +640,11 @@ fn quoting_an_interrupt_marker_preserves_the_users_turn() {
     ]);
     assert!(!prompt::is_interruption(&content));
     assert_eq!(
-        prompt::prompt_text(&content).as_deref(),
-        Some("Please explain this message")
+        prompt::inputs(&content),
+        vec![UserInput::Text {
+            text: "Please explain this message".into(),
+            text_elements: vec![]
+        }]
     );
 }
 

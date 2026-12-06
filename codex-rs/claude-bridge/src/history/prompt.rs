@@ -1,16 +1,52 @@
 //! Tells the prompts a user typed from the user-role text Claude Code writes
 //! into a transcript itself.
 
+use codex_app_server_protocol::ImageReference;
+use codex_app_server_protocol::UserInput;
 use serde_json::Value;
 use std::borrow::Cow;
 
-/// The text the user typed, with `/command args` for a slash command.
-///
-/// Each text block is judged on its own, because a typed prompt can follow
-/// blocks Claude Code generated, such as the file an IDE has open.
-pub(super) fn prompt_text(content: &Value) -> Option<String> {
-    let typed: Vec<Cow<'_, str>> = text_blocks(content).filter_map(typed_part).collect();
-    (!typed.is_empty()).then(|| typed.join("\n"))
+/// Restores the user's own text and images in transcript order. Adjacent text
+/// blocks share a text input, as they did in text-only histories.
+pub(super) fn inputs(content: &Value) -> Vec<UserInput> {
+    let blocks = content
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(std::slice::from_ref(content));
+    let mut inputs = Vec::new();
+    for block in blocks {
+        let text = match block {
+            Value::String(text) => Some(text.as_str()),
+            _ if block["type"] == "text" => block["text"].as_str(),
+            _ => None,
+        };
+        if let Some(part) = text.and_then(typed_part) {
+            if let Some(UserInput::Text { text, .. }) = inputs.last_mut() {
+                text.push('\n');
+                text.push_str(&part);
+            } else {
+                inputs.push(UserInput::Text {
+                    text: part.into_owned(),
+                    text_elements: Vec::new(),
+                });
+            }
+        } else if block["type"] == "image"
+            && block["source"]["type"] == "base64"
+            && let Some(media_type) = block["source"]["media_type"].as_str()
+            && media_type.starts_with("image/")
+            && let Some(data) = block["source"]["data"]
+                .as_str()
+                .filter(|data| !data.is_empty())
+        {
+            inputs.push(UserInput::Image {
+                image: ImageReference::Inline {
+                    url: format!("data:{media_type};base64,{data}"),
+                },
+                detail: None,
+            });
+        }
+    }
+    inputs
 }
 
 /// Whether a user-role message is the marker Claude Code records when the
