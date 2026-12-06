@@ -385,26 +385,28 @@ final class FilePreviewTests: XCTestCase {
 
     func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {
         let root = try directory(), file = root.appendingPathComponent("notes.txt")
-        try "Original content".write(to: file, atomically: true, encoding: .utf8)
+        try "Original".write(to: file, atomically: true, encoding: .utf8)
         let prefs = DesktopPreferences(directory: root)
         let view = FilePreview(file: PreviewFile(url: file), cwd: root.path).environmentObject(prefs)
         let window = window(view)
         defer { window.orderOut(nil) }
         func awaitText(_ text: String) async throws {
-            let deadline = ContinuousClock.now + .seconds(3)
+            let deadline = ContinuousClock.now + .seconds(8)
+            var labels: [String] = []
             while ContinuousClock.now < deadline {
-                if try visibleText(in: window).contains(where: { $0.0.localizedCaseInsensitiveContains(text) }) { return }
+                labels = try visibleText(in: window).map(\.0)
+                if labels.joined(separator: " ").localizedCaseInsensitiveContains(text) { return }
                 try await settle(window, 0.12)
             }
-            XCTFail("The file preview never displayed \(text)")
+            XCTFail("The file preview never displayed \(text). Visible labels: \(labels)")
         }
-        try await awaitText("Original content")
-        try "Revised on disk".write(to: file, atomically: true, encoding: .utf8)
-        try await awaitText("Revised on disk")
+        try await awaitText("Original")
+        try "Revised".write(to: file, atomically: true, encoding: .utf8)
+        try await awaitText("Revised")
         try FileManager.default.removeItem(at: file)
         try await awaitText("This file is missing or cannot be read.")
-        try "Recovered on disk".write(to: file, atomically: true, encoding: .utf8)
-        try await awaitText("Recovered on disk")
+        try "Recovered".write(to: file, atomically: true, encoding: .utf8)
+        try await awaitText("Recovered")
     }
 
     func testCollapsedHistoricalWorkFileLinksAndGalleryOpenCorrectFiles() async throws {

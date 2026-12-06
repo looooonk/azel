@@ -38,6 +38,7 @@ struct FilePreview: View {
     @State private var error: String?
     @State private var treeDirectory: URL?
     @State private var revision = 0
+    @State private var activation = 0
 
     private var markdown: Bool { ["md", "markdown", "mdown"].contains(file.ext) }
     private var quickLook: Bool {
@@ -82,7 +83,10 @@ struct FilePreview: View {
             }
         }
         .font(DesktopFont.callout)
-        .task(id: WatchKey(url: file.url, changes: changes)) {
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if changes { activation += 1 }
+        }
+        .task(id: LoadKey(url: file.url, dark: darkSource, changes: changes, scope: scope, activation: activation)) {
             var urls = [file.url]
             if changes {
                 let path = await Task.detached(priority: .utility) {
@@ -91,40 +95,18 @@ struct FilePreview: View {
                 }.value?.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let path, !path.isEmpty { urls.append(URL(fileURLWithPath: path)) }
             }
-            var previous = urls.map(PreviewFileVersion.init)
+
+            // Observe the file before each read so an atomic save during a load cannot be missed.
+            var previous: [PreviewFileVersion]?
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 let current = urls.map(PreviewFileVersion.init)
-                if current != previous { previous = current; revision += 1 }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if changes { revision += 1 }
-        }
-        .task(id: LoadKey(url: file.url, dark: darkSource, changes: changes, scope: scope, revision: revision)) {
-            let dark = darkSource, currentScope = scope, showChanges = changes
-            if !showChanges && !FileManager.default.isReadableFile(atPath: file.url.path) {
-                error = "This file is missing or cannot be read."
-                return
-            }
-            error = nil
-            guard isText else { return }
-            do {
-                if showChanges {
-                    let document = try await Task.detached(priority: .userInitiated) {
-                        try PreviewDiff.load(file: file, scope: currentScope, dark: dark)
-                    }.value
-                    guard !Task.isCancelled else { return }
-                    diff = document; source = document.after
-                    hunkIndex = min(hunkIndex, max(0, document.hunks.count - 1))
-                } else {
-                    let document = try await Task.detached(priority: .userInitiated) {
-                        try PreviewSource(PreviewSource.read(file.url), ext: file.ext, dark: dark)
-                    }.value
-                    guard !Task.isCancelled else { return }
-                    source = document; diff = nil
+                if current != previous {
+                    if previous != nil { revision += 1 }
+                    previous = current
+                    await loadPreview()
                 }
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
         }
         .onChange(of: query) { matchIndex = 0 }
         .onChange(of: changes) { hunkIndex = 0 }
@@ -137,14 +119,38 @@ struct FilePreview: View {
         }
     }
 
-    private struct WatchKey: Equatable { let url: URL; let changes: Bool }
-
     private struct LoadKey: Equatable {
         let url: URL
         let dark: Bool
         let changes: Bool
         let scope: PreviewDiffScope
-        let revision: Int
+        let activation: Int
+    }
+
+    private func loadPreview() async {
+        let dark = darkSource, currentScope = scope, showChanges = changes
+        if !showChanges && !FileManager.default.isReadableFile(atPath: file.url.path) {
+            error = "This file is missing or cannot be read."
+            return
+        }
+        guard isText else { error = nil; return }
+        do {
+            if showChanges {
+                let document = try await Task.detached(priority: .userInitiated) {
+                    try PreviewDiff.load(file: file, scope: currentScope, dark: dark)
+                }.value
+                guard !Task.isCancelled else { return }
+                diff = document; source = document.after
+                hunkIndex = min(hunkIndex, max(0, document.hunks.count - 1))
+            } else {
+                let document = try await Task.detached(priority: .userInitiated) {
+                    try PreviewSource(PreviewSource.read(file.url), ext: file.ext, dark: dark)
+                }.value
+                guard !Task.isCancelled else { return }
+                source = document; diff = nil
+            }
+            error = nil
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
     @ViewBuilder private var content: some View {
