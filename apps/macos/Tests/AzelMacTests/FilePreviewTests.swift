@@ -383,17 +383,23 @@ final class FilePreviewTests: XCTestCase {
         try click(await renderedCenter("View source", in: window, snapshot: "file-tab-markdown"), in: window)
         _ = try await renderedCenter("Preview", in: window, snapshot: "file-tab-source")
         try click(await renderedCenter("Show changes", in: window), in: window)
-        let original = try await renderedCenter("Original", in: window, snapshot: "file-tab-unified")
-        let revised = try await renderedCenter("Revised", in: window)
-        XCTAssertLessThan(revised.y, original.y)
+        func waitForLayout(_ layout: RenderedDiffLayout, snapshot: String) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            repeat {
+                try await settle(window, 0.08)
+                if layout.appears(in: try bitmap(in: window)) {
+                    if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+                        _ = try visibleText(in: window, snapshot: snapshot)
+                    }
+                    return
+                }
+            } while ContinuousClock.now < deadline
+            XCTFail("The displayed diff never switched to the expected layout: \(layout)")
+        }
+        try await waitForLayout(.unified, snapshot: "file-tab-unified")
         let open = try center("Open", in: window)
-        let splitButton = CGPoint(x: open.x - 40, y: open.y)
-        try click(splitButton, in: window)
-        let right = try await renderedCenter("Revised", in: window, snapshot: "file-tab-split",
-                                             where: { $0.x > original.x + 150 })
-        let left = try await renderedCenter("Original", in: window)
-        XCTAssertGreaterThan(right.x - left.x, 150)
-        XCTAssertEqual(left.y, right.y, accuracy: 5)
+        try click(CGPoint(x: open.x - 40, y: open.y), in: window)
+        try await waitForLayout(.split, snapshot: "file-tab-split")
     }
 
     func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {

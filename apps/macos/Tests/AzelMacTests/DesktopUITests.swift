@@ -250,30 +250,11 @@ final class DesktopUITests: XCTestCase {
                 image = host.bitmapImageRepForCachingDisplay(in: host.bounds)
                 if let image {
                     host.cacheDisplay(in: host.bounds, to: image)
-                    if tab == .changes { patchVisible = containsSplitDiff(in: image) }
+                    if tab == .changes { patchVisible = RenderedDiffLayout.split.appears(in: image) }
                 }
             } while tab == .changes && !patchVisible && ContinuousClock.now < deadline
             if tab == .changes { XCTAssertTrue(patchVisible, "The split diff should show the deleted and added greeting side by side.") }
             try attach(XCTUnwrap(image), name: tab == .agents ? "subagents-dark" : "changes-dark")
         }
-    }
-
-    private func containsSplitDiff(in image: NSBitmapImageRep) -> Bool {
-        // A replacement paints wide red and green bands on the same line. Sample across
-        // the pane so scroll bars, insets, and the display scale can move either band.
-        let columns = 48
-        for y in stride(from: 0, to: image.pixelsHigh, by: max(1, image.pixelsHigh / 160)) {
-            var deleted = 0
-            var added = 0
-            for column in 0..<columns {
-                let x = (2 * column + 1) * image.pixelsWide / (2 * columns)
-                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
-                if r - max(g, b) > 0.025 { deleted += 1 }
-                if deleted > 0, g - max(r, b) > 0.025 { added += 1 }
-            }
-            if deleted >= columns / 6 && added >= columns / 6 { return true }
-        }
-        return false
     }
 }
