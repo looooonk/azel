@@ -4,6 +4,7 @@
 
 mod claude;
 mod projects;
+mod queue;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -58,6 +59,9 @@ impl Runtime {
                     ),
                     _ if method.starts_with("project/") => {
                         self.projects.request(method, params).await
+                    }
+                    _ if method == "turn/steer" || method.starts_with("thread/queue/") => {
+                        queue::request(&self.claude, method, params).await
                     }
                     _ => claude::request(&self.claude, &self.cwd, method, params).await,
                 };

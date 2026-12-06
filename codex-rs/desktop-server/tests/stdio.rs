@@ -135,6 +135,27 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
             .is_some()
     );
     assert_eq!(rpc("missing", json!({}))["error"]["code"], -32601);
+    // A session that was never opened has nothing queued and cannot be steered.
+    assert_eq!(
+        rpc("thread/queue/list", json!({"threadId":thread})),
+        json!({"id":5,"result":{"data":[],"nextCursor":null}})
+    );
+    assert!(
+        rpc(
+            "turn/steer",
+            json!({"threadId":thread,"expectedTurnId":"turn","input":[{"type":"text","text":"Hi","text_elements":[]}]})
+        )
+        .get("error")
+        .is_some()
+    );
+    assert!(
+        rpc(
+            "thread/queue/delete",
+            json!({"threadId":"../example","queuedSubmissionId":"queued"})
+        )
+        .get("error")
+        .is_some()
+    );
     drop(input);
     assert!(child.wait().unwrap().success());
 }
