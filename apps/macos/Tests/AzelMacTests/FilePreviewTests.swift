@@ -59,8 +59,16 @@ final class FilePreviewTests: XCTestCase {
                       let word = try? result.boundingBox(for: match) else { return nil }
                 bounds = word.boundingBox
             } else { bounds = observation.boundingBox }
-            return (result.string, CGPoint(x: bounds.midX * host.bounds.width, y: bounds.midY * host.bounds.height))
+            return (result.string, windowPoint(x: bounds.midX, y: bounds.midY, in: host))
         }
+    }
+
+    /// Vision reports normalized, bottom-left coordinates. AppKit expects window coordinates,
+    /// including the content view's offset in titled windows and its flipped coordinate system.
+    private func windowPoint(x: CGFloat, y: CGFloat, in host: NSView) -> CGPoint {
+        let point = CGPoint(x: host.bounds.minX + x * host.bounds.width,
+                            y: host.bounds.minY + (host.isFlipped ? 1 - y : y) * host.bounds.height)
+        return host.convert(point, to: nil)
     }
 
     private func click(_ point: CGPoint, in window: NSWindow) throws {
@@ -73,6 +81,41 @@ final class FilePreviewTests: XCTestCase {
         if let match = matches.min(by: { $0.0.count < $1.0.count }) { return match.1 }
         let all = try visibleText(in: window).map(\.0)
         return try XCTUnwrap(nil, "Missing \(label): \(all)", file: file, line: line)
+    }
+
+    private func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil,
+                                file: StaticString = #filePath, line: UInt = #line) async throws -> CGPoint {
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            try await settle(window, 0.05)
+            let matches = try visibleText(in: window, snapshot: snapshot, matching: label)
+            if let match = matches.min(by: { $0.0.count < $1.0.count }) { return match.1 }
+        } while ContinuousClock.now < deadline
+        return try center(label, in: window, snapshot: snapshot, file: file, line: line)
+    }
+
+    private func greenThumbnailCenter(in window: NSWindow) async throws -> CGPoint {
+        let host = try XCTUnwrap(window.contentView)
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            try await settle(window, 0.05)
+            let image = try bitmap(in: window)
+            var bounds = CGRect.null
+            // Sample the rendered test image, independent of scale, row height and indentation.
+            for y in stride(from: 0, to: image.pixelsHigh, by: 8) {
+                for x in stride(from: 0, to: image.pixelsWide, by: 8) {
+                    if let rgb = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       rgb.greenComponent > 0.65, rgb.greenComponent - max(rgb.redComponent, rgb.blueComponent) > 0.30 {
+                        bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+                    }
+                }
+            }
+            if bounds.width > 38 && bounds.height > 30 {
+                return windowPoint(x: bounds.midX / CGFloat(image.pixelsWide),
+                                   y: 1 - bounds.midY / CGFloat(image.pixelsHigh), in: host)
+            }
+        } while ContinuousClock.now < deadline
+        return try XCTUnwrap(nil, "The green gallery thumbnail never rendered")
     }
 
     private func bitmap(in window: NSWindow) throws -> NSBitmapImageRep {
@@ -368,7 +411,7 @@ final class FilePreviewTests: XCTestCase {
         let root = try directory(), source = root.appendingPathComponent("model report.swift")
         let png = root.appendingPathComponent("plot.png")
         try "let a = 1".write(to: source, atomically: true, encoding: .utf8)
-        try solidPNG(.systemTeal).write(to: png)
+        try solidPNG(.green).write(to: png)
         let restored = ThreadViewState()
         restored.applyHistory(["turns": [["id": "turn", "status": "completed", "durationMs": 2_000, "items": [
             ["id": "user", "type": "userMessage", "content": [["type": "text", "text": "Read and reply"]]],
@@ -381,22 +424,20 @@ final class FilePreviewTests: XCTestCase {
         let prefs = DesktopPreferences(directory: root)
         let view = VStack(alignment: .leading, spacing: 8) { TranscriptRows(messages: restored.items, cwd: root.path) }
             .padding().environmentObject(prefs).environment(\.openTranscriptFile, { opened.append($0) })
-            .environment(\.openTranscriptImages, { gallery = $0 })
-        let window = window(view)
+            .environment(\.openTranscriptImages, { gallery = $0 }).environment(\.desktopMotion, nil)
+        let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
         try await settle(window)
         XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Viewed an image") })
-        try click(center("Go to line", in: window, snapshot: "transcript-closed-work"), in: window)
+        try click(await renderedCenter("Go to line", in: window, snapshot: "transcript-closed-work"), in: window)
         XCTAssertEqual(opened.last, PreviewFile(url: source, line: 2))
-        try click(center("Worked for", in: window), in: window)
-        try await settle(window)
-        let header = try center("Viewed an image", in: window, snapshot: "transcript-image-gallery")
-        try click(CGPoint(x: 65, y: header.y - 47), in: window)
+        try click(await renderedCenter("Worked for 2.00s", in: window), in: window)
+        _ = try await renderedCenter("Viewed an image", in: window, snapshot: "transcript-image-gallery")
+        try click(await greenThumbnailCenter(in: window), in: window)
         XCTAssertEqual(gallery?.assets.first?.destination(cwd: root.path)?.path, png.path)
-        try click(header, in: window)
-        try click(center("Read a file", in: window), in: window)
-        try await settle(window)
-        try click(center("model report", in: window, snapshot: "transcript-expanded-work"), in: window)
+        try click(await renderedCenter("Viewed an image", in: window), in: window)
+        try click(await renderedCenter("Read a file", in: window), in: window)
+        try click(await renderedCenter("model report", in: window, snapshot: "transcript-expanded-work"), in: window)
         XCTAssertEqual(opened.last?.url, source)
 
     }
