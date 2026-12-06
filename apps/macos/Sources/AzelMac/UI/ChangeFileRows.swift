@@ -3,18 +3,23 @@ import SwiftUI
 
 /// A file's hunks, PDF pages, or a short note, while it is loading.
 struct ChangeFileBody: View {
+    struct Revision: Hashable {
+        let path: String
+        let number: Int
+    }
+
     let diff: FileDiff?
     let split: Bool
-    /// Identifies the stored diff; the PDF views read their documents only when created.
-    let version: Int
+    /// Revisions start at one for each file. The stacked views need distinct identities.
+    let revision: Revision
     let fileExtension: String
     let loadContext: () async throws -> [String]
     var body: some View {
         switch diff {
         case .patch(let patch)?:
-            PatchPreview(patch: patch, split: split, fileExtension: fileExtension, loadContext: loadContext).id(version)
+            PatchPreview(patch: patch, split: split, fileExtension: fileExtension, loadContext: loadContext).id(revision)
         case .pdf(let before, let after)?:
-            PDFComparison(before: before, after: after).id(version).frame(height: 420).padding(.horizontal, 8)
+            PDFComparison(before: before, after: after).id(revision).frame(height: 420).padding(.horizontal, 8)
         case .note(let text)?:
             Text(text).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 6)
         case nil:

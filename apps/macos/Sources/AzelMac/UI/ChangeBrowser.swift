@@ -175,7 +175,8 @@ private struct ChangePane: View {
 
     private func fileBody(_ file: WorkspaceFile, changes: WorkspaceChanges) -> some View {
         let diff = model.diffs[file.path]
-        return ChangeFileBody(diff: diff, split: model.split, version: model.version(of: file.path),
+        return ChangeFileBody(diff: diff, split: model.split,
+                              revision: .init(path: file.path, number: model.version(of: file.path)),
                               fileExtension: (file.path as NSString).pathExtension.lowercased(),
                               loadContext: { try await changes.contextLines(for: file) })
             .padding(.bottom, 14)

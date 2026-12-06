@@ -56,6 +56,13 @@ struct PatchPreview: View {
     private struct LayoutKey: Equatable { let patch: String; let split: Bool }
     private struct HighlightKey: Equatable { let patch: String; let ext: String; let dark: Bool }
     private enum Side { case old, new, unified }
+
+    private func columnWidth(_ side: Side) -> CGFloat {
+        // The divider can leave an odd number of points. Rounding up would add a
+        // horizontal scrollbar to the narrower column even when its text fits.
+        max(1, side == .unified ? width : floor((width - 1) / 2))
+    }
+
     private func column(_ rows: [PatchLines.Row], side: Side) -> some View {
         ScrollView(.horizontal) {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -87,7 +94,7 @@ struct PatchPreview: View {
                     }
                 }
             }
-            .frame(minWidth: max(1, side == .unified ? width : (width - 1) / 2), alignment: .leading)
+            .frame(minWidth: columnWidth(side), alignment: .leading)
         }
         .font(.system(size: 11, design: .monospaced)).frame(maxWidth: .infinity)
     }
@@ -101,6 +108,7 @@ struct PatchPreview: View {
                 .lineLimit(1).fixedSize().textSelection(.enabled).padding(.horizontal, 6)
             Spacer(minLength: 0)
         }
+        .frame(minWidth: columnWidth(side), alignment: .leading)
         .frame(height: 18).background(color?.opacity(0.14) ?? .clear)
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import Vision
 import XCTest
 @testable import AzelMac
 
@@ -308,23 +309,40 @@ final class WorkspaceChangesTests: XCTestCase {
     @MainActor
     func testChangesTabRendersEveryFileExpandedWithColoredDiffs() async throws {
         _ = NSApplication.shared
-        try makeFeatureRepository()
-        let model = ChangeBrowserModel.shared(for: repo.path)
-        let wide = try await render(width: 760, name: "changes-browser-dark") { model.diffs.count == 3 }
-        XCTAssertGreaterThanOrEqual(wide.greenRows, 8, "All three files should show their added lines without clicking.")
+        try initRepository()
+        func write(_ text: String, to path: String) throws {
+            try (text + "\n").write(to: repo.appendingPathComponent(path), atomically: true, encoding: .utf8)
+        }
+        try write("Morning", to: "a.txt")
+        try git(["add", "."])
+        try git(["commit", "-qm", "Initial text"])
+        try git(["checkout", "-qb", "feature"])
+        try write("Sunrise", to: "a.txt")
+        try write("Winter", to: "b.txt")
+        try git(["add", "."])
+        try git(["commit", "-qm", "Feature text"])
+        try write("Sunset", to: "a.txt")
+        try write("Spring", to: "b.txt")
+        try git(["add", "b.txt"])
+        try write("Meadow", to: "c.txt")
 
-        // The narrowest docked inspector wraps the selectors instead of clipping them.
+        let model = ChangeBrowserModel.shared(for: repo.path)
+        // The text for each added and deleted line appears only when its own file is expanded.
+        try await checkRenderedDiff(width: 760, name: "changes-browser-dark",
+                                    expected: ["Sunrise", "Sunset", "Winter", "Spring", "Meadow"]) {
+            model.diffs.count == 3
+        }
+
+        // The narrowest docked inspector should also show both committed files against main.
         model.select(scope: .branch)
-        let narrow = try await render(width: 330, name: "changes-browser-branch-narrow") {
+        try await checkRenderedDiff(width: 330, name: "changes-browser-branch-narrow",
+                                    expected: ["Morning", "Sunrise", "Winter"]) {
             model.changes?.files.count == 2 && model.diffs.count == 2
         }
-        XCTAssertGreaterThanOrEqual(narrow.greenRows, 4)
     }
 
-    /// Hosts the Changes tab offscreen in dark mode and returns how many sampled rows are tinted green
-    /// in the added-lines column.
     @MainActor
-    private func render(width: CGFloat, name: String, until ready: () -> Bool) async throws -> (image: NSBitmapImageRep, greenRows: Int) {
+    private func checkRenderedDiff(width: CGFloat, name: String, expected: [String], ready: () -> Bool) async throws {
         let content = ChangeBrowser(cwd: repo.path).environmentObject(DesktopStore())
             .environment(\.colorScheme, .dark).popupHost()
         let host = NSHostingView(rootView: content)
@@ -337,22 +355,28 @@ final class WorkspaceChangesTests: XCTestCase {
         defer { window.orderOut(nil) }
         try await waitUntil(ready)
         var image: NSBitmapImageRep?
-        var greenRows = 0
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        var visible = ""
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
         repeat {
-            try await Task.sleep(for: .milliseconds(60))
+            try await Task.sleep(for: .milliseconds(100))
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
             image = rep
-            // Split view: added lines fill the right column with a green tint.
-            let x = rep.pixelsWide * 3 / 4
-            greenRows = stride(from: 0, to: rep.pixelsHigh, by: 2).filter { y in
-                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
-                return color.greenComponent - color.redComponent > 0.04
-            }.count
-        } while greenRows < 4 && ContinuousClock.now < deadline
+
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.revision = VNRecognizeTextRequestRevision2
+            request.recognitionLanguages = ["en-US"]
+            request.usesLanguageCorrection = true
+            request.customWords = expected
+            try VNImageRequestHandler(cgImage: try XCTUnwrap(rep.cgImage)).perform([request])
+            visible = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        } while !expected.allSatisfy(visible.localizedCaseInsensitiveContains) && ContinuousClock.now < deadline
+
+        let missing = expected.filter { !visible.localizedCaseInsensitiveContains($0) }
+        XCTAssertTrue(missing.isEmpty, "Missing expanded diff lines \(missing). Visible text:\n\(visible)")
         let rep = try XCTUnwrap(image)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
@@ -362,7 +386,6 @@ final class WorkspaceChangesTests: XCTestCase {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
         }
-        return (rep, greenRows)
     }
 
     // MARK: Fixtures
