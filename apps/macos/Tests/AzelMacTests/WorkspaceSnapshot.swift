@@ -83,7 +83,7 @@ func assertDarkWorkspaceSnapshot(_ image: NSBitmapImageRep, size: NSSize, compos
         Measurement(label: "User message, reply, code, heading grayscale (0–255)",
                     values: transcript, tolerance: 8),
     ]
-    let ordered = canvas <= sidebar && sidebar < (composer?.tone ?? 0)
+    let ordered = sidebar <= canvas && canvas < (composer?.tone ?? 0)
     let typeface = "Composer font: \(composerFont.familyName ?? "unknown"), \(Int(composerFont.pointSize)) pt"
     let projection = ([typeface] + measurements.map(\.description)).joined(separator: "\n") + "\n"
     let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

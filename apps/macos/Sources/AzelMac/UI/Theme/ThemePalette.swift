@@ -12,7 +12,7 @@ struct ThemeColor: Equatable, Sendable {
 ///
 /// Every role is the background moved toward the foreground by a fixed share, scaled by the
 /// contrast setting. The shares are measured from the reference recording, so the default dark
-/// theme draws a black canvas with subtly raised surfaces and softer foreground text.
+/// theme draws a charcoal canvas with subtly raised surfaces and softer foreground text.
 struct ThemePalette: Equatable, Sendable {
     let variant: ThemeVariant
     let canvas: ThemeColor

@@ -9,27 +9,28 @@ final class AppearanceThemeTests: XCTestCase {
     // Preferences publish to a process-wide runtime, so each test that edits a theme restores the
     // standard one for the tests after it.
 
-    func testDefaultDarkPaletteMatchesTheRecording() throws {
+    func testDefaultSurfacesSoftenContrastAndKeepTheForeground() throws {
         let palette = ThemePalette.standard(.dark)
-        XCTAssertEqual(palette.canvas.rgb.hex, "#000000")
-        XCTAssertEqual(palette.sidebar.rgb.hex, "#000000")
-        XCTAssertEqual(palette.strip.rgb.hex, "#101010", "inspector cards")
-        XCTAssertEqual(palette.raised.rgb.hex, "#141414", "composer")
+        XCTAssertEqual(palette.canvas.rgb.hex, "#181818")
+        XCTAssertEqual(palette.sidebar.rgb.hex, "#151515")
+        XCTAssertEqual(palette.strip.rgb.hex, "#262626", "inspector cards")
+        XCTAssertEqual(palette.raised.rgb.hex, "#2a2a2a", "composer")
         XCTAssertEqual(palette.ink.rgb.hex, "#dcdcdc", "body text")
         XCTAssertEqual(palette.accent.rgb.hex, "#006efe")
         XCTAssertEqual(palette.onAccent.rgb, .white)
-        // Translucent roles as drawn over the black canvas.
-        func overCanvas(_ color: ThemeColor) -> Int { Int((color.rgb.red * color.alpha).rounded()) }
-        XCTAssertEqual(overCanvas(palette.line), 0x12, "dividers and selected rows")
-        XCTAssertEqual(overCanvas(palette.hover), 0x12)
-        XCTAssertEqual(overCanvas(palette.bubble), 0x08, "user message bubbles")
-        XCTAssertEqual(overCanvas(palette.tertiaryInk), 0x6a, "tool rows")
+        XCTAssertLessThan(palette.canvas.rgb.contrastRatio(with: palette.ink.rgb), RGB.black.contrastRatio(with: palette.ink.rgb))
+        // Composite translucent roles over the actual canvas.
+        func overCanvas(_ color: ThemeColor) -> Int { Int(palette.canvas.rgb.blended(toward: color.rgb, color.alpha).red) }
+        XCTAssertEqual(overCanvas(palette.line), 0x28, "dividers and selected rows")
+        XCTAssertEqual(overCanvas(palette.hover), 0x28)
+        XCTAssertEqual(overCanvas(palette.bubble), 0x1f, "user message bubbles")
+        XCTAssertEqual(overCanvas(palette.tertiaryInk), 0x76, "tool rows")
 
         let light = ThemePalette.standard(.light)
-        XCTAssertEqual(light.canvas.rgb.hex, "#ffffff")
+        XCTAssertEqual(light.canvas.rgb.hex, "#f4f4f4")
         XCTAssertEqual(light.ink.rgb.hex, "#171717")
-        XCTAssertEqual(light.raised.rgb.hex, "#fcfcfc")
-        XCTAssertEqual(light.sidebar.rgb.hex, "#f7f7f7")
+        XCTAssertEqual(light.raised.rgb.hex, "#f1f1f1")
+        XCTAssertEqual(light.sidebar.rgb.hex, "#ececec")
         XCTAssertLessThan(light.bubble.alpha, 0.1)
     }
 
@@ -72,13 +73,13 @@ final class AppearanceThemeTests: XCTestCase {
             return RGB(NSColor(Color(color.resolve(in: environment)))).hex
         }
         XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#202020")
-        XCTAssertEqual(resolved(PanelColor.canvas, .light), "#ffffff", "Light mode keeps its own theme.")
+        XCTAssertEqual(resolved(PanelColor.canvas, .light), "#f4f4f4", "Light mode keeps its own theme.")
         XCTAssertEqual(resolved(PanelColor.ink, .dark), "#dcdcdc")
         XCTAssertEqual(resolved(PanelColor.ink, .light), "#171717")
         prefs.resetAppearance()
         XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#202020", "Each window resolves its own palette value.")
         environment.themeSnapshot = prefs.themeSnapshot
-        XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#000000")
+        XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#181818")
     }
 
     func testThemeFontAndModeSurviveRelaunchAndReset() throws {
@@ -163,6 +164,31 @@ final class AppearanceThemeTests: XCTestCase {
         XCTAssertEqual(prefs.chromeTheme(.dark).accent, old.accent)
         prefs.setChromeTheme(old, for: .dark)
         XCTAssertEqual(DesktopPreferences(directory: directory).chromeTheme(.dark), old)
+    }
+
+    func testAccentCustomizedOnOlderBuildPicksUpBothNewSurfaces() throws {
+        let directory = AppearanceTestSupport.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory); AppearanceTestSupport.restoreStandardTheme() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = ["darkForegroundVersion": "2"]
+        for variant in ThemeVariant.allCases {
+            var old = ChromeTheme.standard(variant)
+            old.background = variant == .dark ? "#000000" : "#ffffff"
+            old.accent = "#ee7c37"
+            values["theme.\(variant.rawValue)"] = old.encoded
+        }
+        try JSONEncoder().encode(values).write(to: directory.appendingPathComponent("preferences.json"))
+        let prefs = DesktopPreferences(directory: directory)
+        for variant in ThemeVariant.allCases {
+            let theme = prefs.chromeTheme(variant)
+            XCTAssertEqual(theme.background, ChromeTheme.standard(variant).background)
+            XCTAssertEqual(theme.foreground, ChromeTheme.standard(variant).foreground)
+            XCTAssertEqual(theme.accent, "#ee7c37")
+        }
+        var custom = prefs.chromeTheme(.dark)
+        custom.background = "#000000"
+        prefs.setChromeTheme(custom, for: .dark)
+        XCTAssertEqual(DesktopPreferences(directory: directory).chromeTheme(.dark), custom)
     }
 
     func testLegacyAccentMigratesToBothColorModes() throws {
