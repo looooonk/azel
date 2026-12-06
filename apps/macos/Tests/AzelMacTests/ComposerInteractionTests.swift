@@ -190,3 +190,32 @@ final class ComposerInteractionTests: XCTestCase {
         XCTAssertNil(store.goal)
     }
 }
+
+@MainActor
+final class ComposerEditorClickTests: XCTestCase {
+    func testClickOnTheEmptyLineAfterATrailingNewlinePlacesTheCaretThere() async throws {
+        _ = NSApplication.shared
+        for source in ["first\n", "first\n\n"] {
+            let host = NSHostingView(rootView: MessageEditor(text: .constant(source), height: .constant(60), focusRequest: 0,
+                                                             sendKey: "Return") {}.frame(width: 360, height: 60))
+            let window = NSWindow(contentRect: CGRect(x: -12000, y: 0, width: 360, height: 60),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            window.alphaValue = 0
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
+            func editor(in view: NSView) -> MessageEditor.Editor? {
+                view as? MessageEditor.Editor ?? view.subviews.lazy.compactMap(editor).first
+            }
+            let text = try XCTUnwrap(editor(in: host))
+            let line = try XCTUnwrap(text.layoutManager).extraLineFragmentRect
+            XCTAssertFalse(line.isEmpty)
+            // Put the caret on the first line, then click the empty last line.
+            try clickTestWindow(window, at: text.convert(CGPoint(x: 2, y: 4), to: nil))
+            try clickTestWindow(window, at: text.convert(CGPoint(x: 40, y: line.midY), to: nil))
+            XCTAssertEqual(text.selectedRange(), NSRange(location: (source as NSString).length, length: 0), source.debugDescription)
+        }
+    }
+}

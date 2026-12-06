@@ -57,6 +57,10 @@ struct MessageEditor: NSViewRepresentable {
             }
             return super.readSelection(from: board, type: type)
         }
+        /// Any override keeps NSTextView on its classic click tracking. The newer tracking it uses
+        /// otherwise puts a click on the empty line after a trailing newline at the end of the line above.
+        override func mouseDown(with event: NSEvent) { super.mouseDown(with: event) }
+
         override func keyDown(with event: NSEvent) {
             let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
             let isReturn = event.keyCode == 36 || event.keyCode == 76
