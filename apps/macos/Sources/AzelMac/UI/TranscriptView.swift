@@ -5,54 +5,44 @@ struct TranscriptView: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var prefs: DesktopPreferences
     @State private var atBottom = true
-    private let bottom = "transcript-bottom"
+    @State private var jumpRequest = 0
 
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    if store.messages.isEmpty && store.loading {
-                        TranscriptPlaceholder()
-                    } else {
-                        TranscriptRows(messages: store.messages, cwd: store.cwd)
-                    }
-                    if store.busy && !(store.messages.isEmpty && store.loading) {
-                        ActiveTranscriptLabel(title: store.selected.flatMap { store.threadStates[$0.id]?.activeLabel } ?? "Working")
-                    }
-                    Color.clear.frame(height: 1).id(bottom)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                if store.messages.isEmpty && store.loading {
+                    TranscriptPlaceholder()
+                } else {
+                    TranscriptRows(messages: store.messages, cwd: store.cwd)
                 }
-                .padding(.horizontal, 24).padding(.vertical, 16)
-                .frame(maxWidth: 784).frame(maxWidth: .infinity)
-                .background(TrackScrollPosition(atBottom: $atBottom, follows: prefs.followReplies))
-            }
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
-                    Rectangle()
+                if store.busy && !(store.messages.isEmpty && store.loading) {
+                    ActiveTranscriptLabel(title: store.selected.flatMap { store.threadStates[$0.id]?.activeLabel } ?? "Working")
                 }
             }
-            .overlay(alignment: .bottom) {
-                if !atBottom {
-                    Button {
-                        atBottom = true
-                        reader.scrollTo(bottom, anchor: .bottom)
-                    } label: {
-                        JumpToLatestMark(working: store.busy)
-                    }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
-                }
-            }
-            .onChange(of: store.selected?.id, initial: true) { _, _ in
-                atBottom = true
-                DispatchQueue.main.async { reader.scrollTo(bottom, anchor: .bottom) }
-            }
-            .onChange(of: store.loading) { _, loading in if !loading && atBottom { reader.scrollTo(bottom, anchor: .bottom) } }
-            .onChange(of: store.busy) { _, _ in
-                if prefs.followReplies && atBottom { reader.scrollTo(bottom, anchor: .bottom) }
-            }
-            .onChange(of: store.messages.last) { _, _ in
-                if prefs.followReplies && atBottom { reader.scrollTo(bottom, anchor: .bottom) }
+            .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
+            .frame(maxWidth: 784).frame(maxWidth: .infinity)
+            .background(TranscriptScrollPosition(atBottom: $atBottom, follows: prefs.followReplies, jumpRequest: jumpRequest))
+        }
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                Rectangle()
             }
         }
+        .overlay(alignment: .bottom) {
+            if !atBottom {
+                Button(action: jumpToLatest) {
+                    JumpToLatestMark(working: store.busy)
+                }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
+            }
+        }
+        .onChange(of: store.selected?.id) { jumpToLatest() }
+        .onChange(of: store.loading) { _, loading in if !loading && atBottom { jumpToLatest() } }
+    }
+
+    private func jumpToLatest() {
+        atBottom = true
+        jumpRequest += 1
     }
 }
 
@@ -97,62 +87,6 @@ private struct JumpToLatestMark: View {
         .overlay { Circle().strokeBorder(PanelColor.line) }
         .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         .contentShape(Circle())
-    }
-}
-
-/// Only user scrolling detaches the transcript from its newest message.
-private struct TrackScrollPosition: NSViewRepresentable {
-    @Binding var atBottom: Bool
-    let follows: Bool
-    final class Probe: NSView {
-        var moved: ((Bool) -> Void)?
-        var follows = true
-        weak var observed: NSScrollView?
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); observe() }
-        override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); observe() }
-        private func observe() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                let scroll = self.enclosingScrollView
-                guard self.observed !== scroll else { return }
-                NotificationCenter.default.removeObserver(self)
-                self.observed = scroll
-                if let scroll {
-                    scroll.contentView.postsBoundsChangedNotifications = true
-                    NotificationCenter.default.addObserver(self, selector: #selector(self.viewportChanged),
-                                                           name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-                    if let doc = scroll.documentView {
-                        doc.postsFrameChangedNotifications = true
-                        NotificationCenter.default.addObserver(self, selector: #selector(self.viewportChanged),
-                                                               name: NSView.frameDidChangeNotification, object: doc)
-                    }
-                    NotificationCenter.default.addObserver(self, selector: #selector(self.scrolled),
-                                                           name: NSScrollView.didLiveScrollNotification, object: scroll)
-                    NotificationCenter.default.addObserver(self, selector: #selector(self.scrolled),
-                                                           name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-                }
-            }
-        }
-        @objc private func viewportChanged() {
-            let event = NSApp.currentEvent
-            let navigating = event?.type == .keyDown && [115, 116, 119, 121, 125, 126].contains(event?.keyCode)
-            if !follows || event?.type == .leftMouseDragged || navigating {
-                DispatchQueue.main.async { [weak self] in self?.scrolled() }
-            }
-        }
-
-        @objc private func scrolled() {
-            guard let scroll = observed, let doc = scroll.documentView else { return }
-            let visible = scroll.documentVisibleRect
-            let distance = doc.isFlipped ? doc.bounds.maxY - visible.maxY : visible.minY - doc.bounds.minY
-            moved?(distance < 50)
-        }
-        deinit { NotificationCenter.default.removeObserver(self) }
-    }
-    func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) {
-        view.follows = follows
-        view.moved = { nearBottom in if atBottom != nearBottom { atBottom = nearBottom } }
     }
 }
 

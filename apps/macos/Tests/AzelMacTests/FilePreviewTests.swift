@@ -503,6 +503,21 @@ final class FilePreviewTests: XCTestCase {
         _ = try visibleText(in: window, snapshot: "working-jump-to-latest")
         try click(CGPoint(x: window.contentView!.bounds.midX, y: 15), in: window)
         try await settle(window)
-        XCTAssertLessThan(bottomDistance(), 45)
+        XCTAssertEqual(bottomDistance(), 0, accuracy: 2, "The jump reaches the native document edge after lazy layout.")
+        store.messages[store.messages.count - 1].text += "\n\nAnother streamed paragraph"
+        try await settle(window)
+        XCTAssertEqual(bottomDistance(), 0, accuracy: 2, "Jumping resumes following the active reply.")
+
+        prefs.followReplies = false
+        try await settle(window)
+        let readingPosition = scroll.documentVisibleRect.origin.y
+        store.messages.append(ChatMessage(id: "unfollowed", role: .assistant,
+                                         text: Array(repeating: "A new paragraph", count: 12).joined(separator: "\n\n"), title: ""))
+        try await settle(window)
+        XCTAssertEqual(scroll.documentVisibleRect.origin.y, readingPosition, accuracy: 10)
+        XCTAssertGreaterThan(bottomDistance(), 50)
+        try click(CGPoint(x: window.contentView!.bounds.midX, y: 15), in: window)
+        try await settle(window)
+        XCTAssertEqual(bottomDistance(), 0, accuracy: 2, "A manual jump works with automatic following disabled.")
     }
 }
