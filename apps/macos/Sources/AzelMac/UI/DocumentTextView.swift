@@ -103,6 +103,21 @@ final class DocumentTextView: NSTextView {
         super.keyDown(with: event)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        let changes = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification]
+        for name in changes { center.removeObserver(self, name: name, object: nil) }
+        guard let window else { return }
+        for name in changes { center.addObserver(self, selector: #selector(windowKeyChanged), name: name, object: window) }
+    }
+
+    /// The views of a shared selection draw in the first responder's color, which
+    /// follows the window's key status.
+    @objc private func windowKeyChanged(_ notification: Notification) {
+        if selectedRange().length > 0 { needsDisplay = true }
+    }
+
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
@@ -116,6 +131,9 @@ final class DocumentTextView: NSTextView {
 extension DocumentTextView {
     static func readOnly() -> DocumentTextView {
         let text = DocumentTextView(usingTextLayoutManager: false)
+        text.textContainer?.replaceLayoutManager(DocumentLayoutManager())
+        // Selected text keeps its own color, as it does in the views that are not first responder.
+        text.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor]
         text.isEditable = false
         text.isSelectable = true
         text.drawsBackground = false

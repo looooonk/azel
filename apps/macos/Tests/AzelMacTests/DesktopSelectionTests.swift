@@ -67,6 +67,39 @@ final class DesktopSelectionTests: XCTestCase {
         }
     }
 
+    func testSelectionDrawsInTheActiveColorAcrossEveryParagraph() async throws {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
+        _ = NSApplication.shared
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let window = KeyWindow(contentRect: CGRect(x: -12000, y: 0, width: 540, height: 320), styleMask: .titled,
+                               backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: TranscriptMarkdown(text: "First paragraph\n\nSecond paragraph", cwd: "/tmp")
+            .environmentObject(prefs).frame(width: 540, height: 320, alignment: .topLeading))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(200))
+        window.contentView?.layoutSubtreeIfNeeded()
+        _ = try dragText(window, first: "First paragraph", last: "Second paragraph")
+
+        let colors = try ["First paragraph", "Second paragraph"].map { string in
+            let view = try XCTUnwrap(descendants(DocumentTextView.self, in: try XCTUnwrap(window.contentView)).first { $0.string == string })
+            let layout = try XCTUnwrap(view.layoutManager)
+            let glyphs = layout.glyphRange(forCharacterRange: view.selectedRange(), actualCharacterRange: nil)
+            let selected = layout.boundingRect(forGlyphRange: glyphs, in: try XCTUnwrap(view.textContainer))
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+            // Glyphs leave the top edge of the line clear.
+            return try XCTUnwrap(bitmap.colorAt(x: Int(selected.midX * scale), y: Int((selected.minY + 0.5) * scale))?.usingColorSpace(.sRGB))
+        }
+        XCTAssertGreaterThan(colors[0].alphaComponent, 0.5, "The first paragraph is selected.")
+        for (first, second) in zip([colors[0].redComponent, colors[0].greenComponent, colors[0].blueComponent, colors[0].alphaComponent],
+                                   [colors[1].redComponent, colors[1].greenComponent, colors[1].blueComponent, colors[1].alphaComponent]) {
+            XCTAssertEqual(first, second, accuracy: 0.02, "\(colors)")
+        }
+    }
+
     func testTableAndEquationStayInReadingOrderWhenCopied() async throws {
         let markdown = "First\n\n| A | B |\n|---|---|\n| α | β |\n\n$$x+y$$\n\nEnd"
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
