@@ -54,16 +54,31 @@ struct TranscriptView: View {
     }
 }
 
+/// Conversation turns in the transcript's own geometry while a chat's history loads.
 struct TranscriptPlaceholder: View {
+    /// The share of the width each user bubble covers, its height, and the lines of the reply after it.
+    private static let turns: [(bubble: CGFloat, height: CGFloat, reply: [CGFloat])] = [
+        (0.44, 40, [0.97, 0.93, 0.99, 0.56]),
+        (0.3, 40, [0.95, 0.9, 0.97, 0.94, 0.38]),
+        (0.52, 62, [0.9, 0.96, 0.5]),
+    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Capsule().frame(maxWidth: 300)
-            Capsule().frame(maxWidth: 260)
+        Skeleton {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(Self.turns.indices, id: \.self) { index in
+                    let turn = Self.turns[index]
+                    SkeletonBar(fraction: turn.bubble, height: turn.height, radius: 20, trailing: true)
+                    VStack(alignment: .leading, spacing: 13) {
+                        SkeletonBar(width: 92, height: 9).padding(.bottom, 2)
+                        ForEach(turn.reply.indices, id: \.self) { line in
+                            SkeletonBar(fraction: turn.reply[line], height: 10)
+                        }
+                    }
+                }
+            }
         }
-        .foregroundStyle(PanelColor.ink.opacity(0.065))
-        .frame(height: 28)
-        .frame(maxWidth: 736, alignment: .leading)
-        .padding(.top, 44)
+        .frame(maxWidth: 736)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore).accessibilityLabel("Loading messages")
     }

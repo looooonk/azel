@@ -35,6 +35,15 @@ final class DesktopStore: ObservableObject {
     @Published var approval: ApprovalPrompt?
     @Published var draftProjectID: String?
     @Published var usage: [Harness: AccountUsage] = [:]
+    /// Sidebar lists whose first read hasn't finished. The sidebar draws skeleton rows in their place.
+    @Published var pendingLists: Set<SidebarList> = []
+    /// Harnesses whose model catalog failed to load, so the composer stops showing it as loading.
+    @Published var catalogFailures: Set<Harness> = []
+
+    enum SidebarList: Hashable {
+        case chats(Harness)
+        case projects
+    }
 
     static var defaultWorkspace: URL {
         let override = ProcessInfo.processInfo.environment["AZEL_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil }
@@ -44,6 +53,11 @@ final class DesktopStore: ObservableObject {
 
     var permissions: [String] {
         harness == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] : ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
+    }
+    /// Whether the composer can't name a model yet: the catalog, or the open chat's saved settings, are still loading.
+    var modelPending: Bool {
+        if models.isEmpty { return catalog[harness] == nil && !catalogFailures.contains(harness) }
+        return loading && selected.flatMap { threadStates[$0.id]?.model.isEmpty } == true
     }
     var currentProject: DesktopProject? {
         let id = selected.map { $0.projectID } ?? draftProjectID
@@ -82,6 +96,7 @@ final class DesktopStore: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        pendingLists = Set(Harness.allCases.map(SidebarList.chats)).union([.projects])
         refresh()
     }
 
@@ -126,6 +141,7 @@ final class DesktopStore: ObservableObject {
     func refresh() {
         refreshVersion += 1
         let version = refreshVersion
+        catalogFailures = []
         for source in Harness.allCases {
             Task {
                 do {
@@ -137,6 +153,9 @@ final class DesktopStore: ObservableObject {
                     try await threads
                     await limits
                 } catch {
+                    pendingLists.remove(.chats(source))
+                    if source == .claude { pendingLists.remove(.projects) }
+                    if catalog[source] == nil { catalogFailures.insert(source) }
                     if version == refreshVersion { notice = "\(source.title): \(error.localizedDescription)" }
                 }
             }
@@ -158,6 +177,7 @@ final class DesktopStore: ObservableObject {
         guard version == projectListVersion else { return }
         projects = (reply["data"] as? [JSONObject] ?? []).compactMap(DesktopProject.init)
         rebuildSessions()
+        pendingLists.remove(.projects)
     }
 
     func fetchSessions(_ peer: RuntimePeer, after cursor: String?, version: Int) async throws {
@@ -175,6 +195,7 @@ final class DesktopStore: ObservableObject {
         let listed = (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: peer.harness) }
         mergeListedSessions(listed, requestedAt: atStart)
         rebuildSessions()
+        if cursor == nil { pendingLists.remove(.chats(peer.harness)) }
     }
 
     func mergeListedSessions(_ sessions: [DesktopSession], requestedAt revision: Int) {
@@ -228,9 +249,13 @@ final class DesktopStore: ObservableObject {
 
     func loadCatalogIfNeeded(_ source: Harness) {
         guard catalog[source] == nil else { return }
+        catalogFailures.remove(source)
         Task {
             do { try await fetchModels(connect(source), version: refreshVersion) }
-            catch { if harness == source { notice = error.localizedDescription } }
+            catch {
+                if catalog[source] == nil { catalogFailures.insert(source) }
+                if harness == source { notice = error.localizedDescription }
+            }
         }
     }
 

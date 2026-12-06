@@ -73,7 +73,8 @@ struct ChatWorkspace: View {
                         .azelHelp(selected.title)
                 }
                 Spacer()
-                if store.loading { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
+                // An empty transcript draws its own skeleton while the history loads.
+                if store.loading && !store.messages.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
                 if store.selected != nil {
                     ConversationActions()
                 }

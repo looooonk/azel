@@ -71,7 +71,7 @@ struct ProjectSidebar: View {
                                         Image(systemName: "arrow.clockwise").font(.system(size: 10.5)).frame(width: 22, height: 22)
                                     }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Refresh chats").azelHelp("Refresh chats \(prefs.shortcut(.refresh).label)")
                                 }.padding(.leading, 9).padding(.trailing, 4).padding(.top, 17)
-                                if recentsVisible { chatList(chats) }
+                                if recentsVisible { chatList(chats, listing: listingChats(from: filter)) }
                             }
                         }
                     }.padding(.horizontal, 7).padding(.bottom, 12)
@@ -99,6 +99,8 @@ struct ProjectSidebar: View {
 
     @ViewBuilder private var groupedProjects: some View {
         switch prefs.sidebarOptions.grouping {
+        case .project where store.pendingLists.contains(.projects):
+            SidebarSkeleton(rows: 3, kind: .project)
         case .project:
             let options = prefs.sidebarOptions
             let grouped = Dictionary(grouping: chats, by: \.projectID)
@@ -115,21 +117,32 @@ struct ProjectSidebar: View {
             }
         case .connection:
             ForEach(Harness.allCases.filter { filter == nil || filter == $0 }) { source in
-                DisclosureGroup(source.title) { chatList(chats.filter { $0.harness == source }) }.padding(.horizontal, 8)
+                DisclosureGroup(source.title) {
+                    chatList(chats.filter { $0.harness == source }, listing: listingChats(from: source))
+                }.padding(.horizontal, 8)
             }
         case .list:
-            chatList(chats)
+            chatList(chats, listing: listingChats(from: filter))
         }
     }
 
-    private var priorityList: some View {
+    /// Whether the first chat list of a harness shown under `source` (all harnesses when nil) hasn't arrived.
+    private func listingChats(from source: Harness?) -> Bool {
+        Harness.allCases.contains { (source == nil || source == $0) && store.pendingLists.contains(.chats($0)) }
+    }
+
+    @ViewBuilder private var priorityList: some View {
         let active = chats.filter { $0.active || prefs.isPinned($0.id) }
         let rest = chats.filter { !$0.active && !prefs.isPinned($0.id) }
-        return VStack(alignment: .leading, spacing: 1) {
-            prioritySection("Priority", sessions: active)
-            prioritySection("Today", sessions: rest.filter { Calendar.current.isDateInToday($0.updatedAt) })
-            prioritySection("Yesterday", sessions: rest.filter { Calendar.current.isDateInYesterday($0.updatedAt) })
-            prioritySection("Earlier", sessions: rest.filter { !Calendar.current.isDateInToday($0.updatedAt) && !Calendar.current.isDateInYesterday($0.updatedAt) })
+        if listingChats(from: filter) {
+            SidebarSkeleton(rows: 6, kind: .preview).padding(.top, 13)
+        } else {
+            VStack(alignment: .leading, spacing: 1) {
+                prioritySection("Priority", sessions: active)
+                prioritySection("Today", sessions: rest.filter { Calendar.current.isDateInToday($0.updatedAt) })
+                prioritySection("Yesterday", sessions: rest.filter { Calendar.current.isDateInYesterday($0.updatedAt) })
+                prioritySection("Earlier", sessions: rest.filter { !Calendar.current.isDateInToday($0.updatedAt) && !Calendar.current.isDateInYesterday($0.updatedAt) })
+            }
         }
     }
 
@@ -140,7 +153,17 @@ struct ProjectSidebar: View {
         }
     }
 
-    @ViewBuilder private func chatList(_ sessions: [DesktopSession]) -> some View {
+    /// Chat rows, or skeleton rows while `listing`. Waiting for every harness in view keeps a
+    /// faster harness's chats from appearing first and then being reordered.
+    @ViewBuilder private func chatList(_ sessions: [DesktopSession], listing: Bool) -> some View {
+        if listing {
+            SidebarSkeleton(rows: 8, kind: .chat)
+        } else {
+            loadedChatList(sessions)
+        }
+    }
+
+    @ViewBuilder private func loadedChatList(_ sessions: [DesktopSession]) -> some View {
         ForEach(sessions.prefix(recentLimit)) { chat in ChatRow(session: chat) }
         if sessions.count > recentLimit || store.hasMore {
             Button("Show more") {
@@ -180,5 +203,35 @@ struct ProjectSidebar: View {
                 }.frame(width: 154)
             }
         }.fixedSize().padding(5)
+    }
+}
+
+/// Sidebar rows in the geometry of project and chat rows while their first lists load.
+private struct SidebarSkeleton: View {
+    enum Kind { case project, chat, preview }
+    private static let fractions: [CGFloat] = [0.74, 0.52, 0.86, 0.63, 0.45, 0.79, 0.58, 0.68]
+
+    let rows: Int
+    let kind: Kind
+
+    var body: some View {
+        Skeleton {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(0..<rows, id: \.self) { index in
+                    let fraction = Self.fractions[index % Self.fractions.count]
+                    HStack(spacing: 7) {
+                        if kind == .project { SkeletonBar(width: 13, height: 13, radius: 4).frame(width: 16) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            SkeletonBar(fraction: fraction, height: 8)
+                            if kind == .preview { SkeletonBar(fraction: min(1, fraction + 0.15), height: 6) }
+                        }
+                    }
+                    .padding(.leading, kind == .project ? 8 : 9).padding(.trailing, 28)
+                    .frame(height: kind == .preview ? 45 : kind == .project ? 30 : 29)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind == .project ? "Loading projects" : "Loading chats")
     }
 }

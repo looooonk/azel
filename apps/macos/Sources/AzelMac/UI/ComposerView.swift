@@ -77,12 +77,16 @@ struct ComposerView: View {
                     Spacer(minLength: 2)
                     Button { open = .model } label: {
                         HStack(spacing: 3) {
-                            if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12).offset(y: 1) }
-                            Text(model?.name ?? "Model").lineLimit(1)
-                            if !store.effort.isEmpty { Text(effortName(store.effort)).lineLimit(1).foregroundStyle(.secondary) }
+                            if store.modelPending {
+                                Skeleton { SkeletonBar(width: 104, height: 8) }
+                            } else {
+                                if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12).offset(y: 1) }
+                                Text(model?.name ?? "Model").lineLimit(1)
+                                if !store.effort.isEmpty { Text(effortName(store.effort)).lineLimit(1).foregroundStyle(.secondary) }
+                            }
                         }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
                     }.buttonStyle(HoverButtonStyle()).focusEffectDisabled()
-                        .accessibilityLabel("Model and effort, \(model?.name ?? "Loading models"), \(effortName(store.effort))")
+                        .accessibilityLabel(store.modelPending ? "Model and effort, loading" : "Model and effort, \(model?.name ?? "Model"), \(effortName(store.effort))")
                         .disabled(store.models.isEmpty || store.loading)
                         .azelPopup(isPresented: showing(.model), edge: .above, trailing: true) { ModelPopover() }
                     Button { dictationRequest += 1 } label: {

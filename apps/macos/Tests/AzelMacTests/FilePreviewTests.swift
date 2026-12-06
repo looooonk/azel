@@ -538,27 +538,59 @@ final class FilePreviewTests: XCTestCase {
 
     }
 
-    func testEmptyTranscriptDrawsLoadingBarsUntilHistoryArrives() async throws {
+    /// Rows of `image` whose pixel at `x` points stands out from the background at the left margin.
+    private func skeletonRows(in image: NSBitmapImageRep, width: CGFloat, x: CGFloat, rows: Range<CGFloat>? = nil) -> Set<Int> {
+        let scale = CGFloat(image.pixelsWide) / width
+        let span = rows.map { Int($0.lowerBound * scale)..<Int($0.upperBound * scale) } ?? 0..<image.pixelsHigh
+        return Set(span.filter { row in
+            guard let shape = image.colorAt(x: Int(x * scale), y: row)?.usingColorSpace(.sRGB),
+                  let background = image.colorAt(x: 2, y: row)?.usingColorSpace(.sRGB) else { return false }
+            return abs(shape.redComponent - background.redComponent) > 0.02
+        })
+    }
+
+    func testEmptyTranscriptDrawsConversationSkeletonUntilHistoryArrives() async throws {
         let store = DesktopStore()
         store.loading = true
         let root = try directory()
         let window = window(TranscriptView().environmentObject(store).environmentObject(DesktopPreferences(directory: root)))
         defer { window.orderOut(nil) }
         try await settle(window)
-        _ = try visibleText(in: window, snapshot: "transcript-loading-history")
+        XCTAssertTrue(try visibleText(in: window, snapshot: "transcript-loading-history").isEmpty)
         let image = try bitmap(in: window)
         let scale = CGFloat(image.pixelsWide) / 730
-        let left = Int(100 * scale), right = Int(400 * scale)
-        let bars = (0..<image.pixelsHigh).filter { row in
-            guard let bar = image.colorAt(x: left, y: row)?.usingColorSpace(.sRGB),
-                  let background = image.colorAt(x: right, y: row)?.usingColorSpace(.sRGB) else { return false }
-            return abs(bar.redComponent - background.redComponent) > 0.02
-        }
-        XCTAssertGreaterThan(bars.count, Int(10 * scale))
+        // Reply lines start at the left text edge; user bubbles sit on the right without reaching it.
+        let replies = skeletonRows(in: image, width: 730, x: 100)
+        let bubbles = skeletonRows(in: image, width: 730, x: 650).subtracting(replies)
+        XCTAssertGreaterThan(replies.count, Int(40 * scale))
+        XCTAssertGreaterThan(bubbles.count, Int(60 * scale))
         store.messages = [ChatMessage(id: "restored", role: .assistant, text: "Restored message", title: "")]
         store.loading = false
         try await settle(window)
         _ = try center("Restored message", in: window)
+    }
+
+    func testSidebarDrawsSkeletonRowsUntilItsFirstListsArrive() async throws {
+        let store = DesktopStore()
+        store.pendingLists = [.chats(.codex), .chats(.claude), .projects]
+        let size = CGSize(width: 240, height: 430)
+        let view = ProjectSidebar().environmentObject(store).environmentObject(DesktopPreferences(directory: try directory()))
+            .environmentObject(DesktopNavigation())
+        let window = window(view, size: size)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let loading = try visibleText(in: window, snapshot: "sidebar-loading").map(\.0)
+        XCTAssertFalse(loading.contains { $0.contains("No recent chats") || $0.contains("Add project") }, "\(loading)")
+        let image = try bitmap(in: window)
+        // Eight-point bars for three projects and the chats that fit below them.
+        let rows = skeletonRows(in: image, width: size.width, x: 60, rows: 110..<size.height)
+        XCTAssertGreaterThan(rows.count, Int(60 * CGFloat(image.pixelsWide) / size.width))
+
+        store.sessions = [try XCTUnwrap(DesktopSession(["id": "notes", "name": "Quarterly notes"], harness: .codex))]
+        store.pendingLists = []
+        try await settle(window, 0.4)
+        _ = try center("Quarterly notes", in: window, snapshot: "sidebar-loaded")
+        _ = try center("Add project", in: window)
     }
 
     func testInlineMathCodeAndLinksShareTheirSentenceBaseline() async throws {
