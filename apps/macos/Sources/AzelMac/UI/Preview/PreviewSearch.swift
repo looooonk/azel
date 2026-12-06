@@ -15,7 +15,11 @@ struct PreviewSearch: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
-                    if searching { ProgressView().controlSize(.small).padding(8) }
+                    if searching {
+                        // Results from the previous query stay visible while it is refined.
+                        if results.isEmpty { SearchSkeleton(rows: 4, context: true) }
+                        else { ProgressView().controlSize(.small).padding(8) }
+                    }
                     if !query.isEmpty && !searching && results.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(8) }
                     ForEach(results) { hit in
                         Button { choose(PreviewFile(url: hit.url, line: hit.line)) } label: {

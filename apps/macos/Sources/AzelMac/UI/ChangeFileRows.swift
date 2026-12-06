@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// A file's hunks, PDF pages, or a short note, while it is loading.
+/// A file's hunks, PDF pages, or a short note, with skeleton lines while its diff loads.
 struct ChangeFileBody: View {
     struct Revision: Hashable {
         let path: String
@@ -23,7 +23,7 @@ struct ChangeFileBody: View {
         case .note(let text)?:
             Text(text).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 6)
         case nil:
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(10)
+            CodeSkeleton(lines: 6)
         }
     }
 }

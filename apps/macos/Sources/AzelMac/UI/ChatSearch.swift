@@ -73,7 +73,7 @@ struct ChatSearch: View {
                                 .onHover { if $0 { selection = row.id } }.id(row.id)
                         }
                         if rows.isEmpty {
-                            if searching { ProgressView().controlSize(.small).padding() }
+                            if searching { SearchSkeleton(rows: 6, detail: true) }
                             else { Text(category == .text && query.isEmpty ? "Enter text to search project files." : "No matches")
                                 .foregroundStyle(.secondary).padding(14) }
                         }

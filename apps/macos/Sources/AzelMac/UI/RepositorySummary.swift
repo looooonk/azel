@@ -15,8 +15,15 @@ struct RepositorySummary: View {
 
     var body: some View {
         Group {
-            if repositories.isEmpty {
-                Text(loading ? "Reading repository…" : "No repository")
+            if repositories.isEmpty && loading {
+                Skeleton {
+                    HStack(spacing: 12) {
+                        SkeletonBar(width: 14, height: 14, radius: 4)
+                        SkeletonBar(fraction: 0.55, height: 8)
+                    }.padding(6)
+                }.accessibilityElement(children: .ignore).accessibilityLabel("Reading repository")
+            } else if repositories.isEmpty {
+                Text("No repository")
                     .foregroundStyle(.tertiary).padding(6).frame(maxWidth: .infinity, alignment: .leading)
             } else if repositories.count > 5 {
                 ScrollView { rows }.scrollIndicators(.hidden).frame(height: 142)

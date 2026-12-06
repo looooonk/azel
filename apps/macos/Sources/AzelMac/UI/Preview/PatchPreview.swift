@@ -8,7 +8,8 @@ struct PatchPreview: View {
     var fileExtension = ""
     var loadContext: (() async throws -> [String])?
     @State private var width: CGFloat = 0
-    @State private var rows: [PatchLines.Row] = []
+    /// Nil until the patch is first laid out off the main thread.
+    @State private var rows: [PatchLines.Row]?
     @State private var expanded = Set<PatchLines.Gap>()
     @State private var context: [String]?
     @State private var loading: PatchLines.Gap?
@@ -23,7 +24,7 @@ struct PatchPreview: View {
 
     var body: some View {
         // Give expanded context the same row order for layout, dragging, and copying.
-        let visible = rows.flatMap { row -> [PatchLines.Row] in
+        let visible = (rows ?? []).flatMap { row -> [PatchLines.Row] in
             guard case .gap(let gap) = row, expanded.contains(gap), let context else { return [row] }
             return [row] + gap.old.compactMap { index in
                 guard context.indices.contains(index - 1) else { return nil }
@@ -32,11 +33,17 @@ struct PatchPreview: View {
                               new: .init(number: gap.newStart + index - gap.old.lowerBound, text: text), changed: false)
             }
         }
-        HStack(alignment: .top, spacing: 0) {
-            column(visible, side: split ? .old : .unified)
-            if split {
-                Rectangle().fill(PanelColor.line).frame(width: 1)
-                column(visible, side: .new)
+        Group {
+            if rows == nil {
+                CodeSkeleton(lines: min(12, patch.utf8.count { $0 == UInt8(ascii: "\n") } + 1))
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    column(visible, side: split ? .old : .unified)
+                    if split {
+                        Rectangle().fill(PanelColor.line).frame(width: 1)
+                        column(visible, side: .new)
+                    }
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

@@ -41,6 +41,7 @@ struct FilePreview: View {
     @State private var activation = 0
 
     private var markdown: Bool { ["md", "markdown", "mdown"].contains(file.ext) }
+    private var rendersMarkdown: Bool { markdown && !raw && !changes && !search }
     private var quickLook: Bool {
         guard !file.isImage && file.ext != "pdf" else { return false }
         return ["doc", "docx", "ppt", "pptx", "xls", "xlsx", "key", "pages", "numbers", "rtf", "mov", "mp4", "mp3", "wav"].contains(file.ext)
@@ -163,7 +164,7 @@ struct FilePreview: View {
         } else if file.ext == "pdf" || quickLook {
             SystemFilePreview(url: file.url).id(revision)
         } else if let source {
-            if markdown && !raw && !changes && !search {
+            if rendersMarkdown {
                 ScrollView { TranscriptMarkdown(text: source.text, cwd: file.url.deletingLastPathComponent().path)
                     .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
             } else {
@@ -172,7 +173,12 @@ struct FilePreview: View {
                             hunk: changes && !search ? hunkIndex : nil)
                     .id(diff == nil ? "source" : (split ? "split" : "unified"))
             }
-        } else { ProgressView().controlSize(.small) }
+        } else if rendersMarkdown {
+            ProseSkeleton(lines: 16).frame(maxWidth: 820, alignment: .leading).padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
+        } else {
+            CodeSkeleton(lines: 48, rowHeight: 16).frame(maxHeight: .infinity, alignment: .top).clipped()
+        }
     }
 
     @ViewBuilder private var toolbar: some View {

@@ -68,10 +68,7 @@ struct UsageSettings: View {
                 Button("Open Connections") { navigation.settings = .connections }
             }
         } else if settling {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Loading usage…").foregroundStyle(.secondary)
-            }
+            LimitMeterSkeleton()
         } else {
             Text("\(harness.title) hasn’t reported usage limits for this account.").foregroundStyle(.secondary)
         }
@@ -146,6 +143,28 @@ private struct LimitMeter: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(["\(window.remaining)% left", reset].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// Two limit meters' geometry while a harness's first usage read is pending.
+private struct LimitMeterSkeleton: View {
+    var body: some View {
+        Skeleton {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(0..<2, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 9) {
+                        SkeletonBar(width: index == 0 ? 118 : 104, height: 9)
+                        HStack {
+                            SkeletonBar(width: index == 0 ? 132 : 150, height: 7)
+                            Spacer(minLength: 8)
+                            SkeletonBar(width: 52, height: 7)
+                        }
+                        SkeletonBar(height: 4).padding(.top, 2)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading usage")
     }
 }
 

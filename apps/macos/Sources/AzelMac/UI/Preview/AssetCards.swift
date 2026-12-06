@@ -50,11 +50,17 @@ struct AssetImage: View {
         }
     }
 
-    private func placeholder(unavailable: Bool) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: unavailable ? "photo.badge.exclamationmark" : "photo")
-            if unavailable && pixels > 300 { Text("Image unavailable").font(DesktopFont.callout) }
-        }.foregroundStyle(.secondary)
+    @ViewBuilder private func placeholder(unavailable: Bool) -> some View {
+        if unavailable {
+            VStack(spacing: 5) {
+                Image(systemName: "photo.badge.exclamationmark")
+                if pixels > 300 { Text("Image unavailable").font(DesktopFont.callout) }
+            }.foregroundStyle(.secondary)
+        } else {
+            // Fill the frame the image will take, so it doesn't grow into place when decoded.
+            Skeleton { SkeletonBar(height: nil, radius: 7) }
+                .accessibilityElement(children: .ignore).accessibilityLabel("Loading image")
+        }
     }
 }
 

@@ -15,6 +15,11 @@ struct ComposerGoalEditor: View {
         (budget.isEmpty && store.goal?.tokenBudget == nil) || (Int(budget) ?? 0) > 0
     }
 
+    private var budgetPrompt: String {
+        if loading { return "" }
+        return store.goal?.tokenBudget == nil ? "Token budget (optional)" : "Token budget"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
@@ -24,12 +29,15 @@ struct ComposerGoalEditor: View {
                 SymbolButton(title: "Close goal", symbol: "xmark", side: 22, action: close)
             }
             Group {
-                TextField("What should Codex keep working toward?", text: $objective, axis: .vertical)
+                // Skeletons stand in for the saved goal until it is read; prompts would suggest an empty one.
+                TextField(loading ? "" : "What should Codex keep working toward?", text: $objective, axis: .vertical)
                     .textFieldStyle(.plain).lineLimit(1...5).focused($focused)
+                    .overlay(alignment: .leading) { if loading { Skeleton { SkeletonBar(fraction: 0.62) } } }
                     .padding(8).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 7))
                 HStack {
-                    TextField(store.goal?.tokenBudget == nil ? "Token budget (optional)" : "Token budget", text: $budget).textFieldStyle(.plain)
-                    if let goal = store.goal { Text("\(goal.tokensUsed.formatted()) tokens used").foregroundStyle(.secondary) }
+                    TextField(budgetPrompt, text: $budget).textFieldStyle(.plain)
+                        .overlay(alignment: .leading) { if loading { Skeleton { SkeletonBar(width: 112) } } }
+                    if let goal = store.goal, !loading { Text("\(goal.tokensUsed.formatted()) tokens used").foregroundStyle(.secondary) }
                 }.padding(.horizontal, 8)
             }.disabled(loading || loadFailed)
             if !budgetIsValid && !loading {

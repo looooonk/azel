@@ -169,7 +169,7 @@ private struct ChangePane: View {
                 .scrollPosition(id: $model.anchor, anchor: .top)
             }
         } else {
-            ProgressView().controlSize(.small)
+            ChangeListSkeleton().frame(maxHeight: .infinity, alignment: .top).clipped()
         }
     }
 
@@ -194,5 +194,26 @@ private struct ChangePane: View {
 
     private func message(_ text: String) -> some View {
         Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(20)
+    }
+}
+
+/// File headers and diff lines while the first list of changed files loads.
+private struct ChangeListSkeleton: View {
+    private static let paths: [CGFloat] = [0.46, 0.32, 0.58]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Self.paths.indices, id: \.self) { index in
+                Skeleton {
+                    HStack(spacing: 6) {
+                        SkeletonBar(width: 10, height: 12, radius: 2)
+                        SkeletonBar(fraction: Self.paths[index], height: 8)
+                        SkeletonBar(width: 46, height: 7)
+                    }.padding(.leading, 10).padding(.trailing, 56).frame(height: 32)
+                }
+                CodeSkeleton(lines: 6 + index * 2).padding(.bottom, 14)
+            }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading changes")
     }
 }
