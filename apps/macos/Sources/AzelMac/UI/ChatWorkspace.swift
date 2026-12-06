@@ -104,7 +104,7 @@ struct ChatWorkspace: View {
                             .font(DesktopFont.font(size: 25, weight: .regular))
                             .multilineTextAlignment(.center).padding(.horizontal, 16)
                             .id(store.currentProject?.id).transition(.opacity)
-                    }
+                    }.animation(motion, value: store.currentProject?.id)
                     ViewThatFits(in: .vertical) {
                         // Opening the thumbnail strip grows the composer upward.
                         // Keep the greeting stationary while there is room for both.
@@ -114,7 +114,7 @@ struct ChatWorkspace: View {
                 } else {
                     TranscriptView()
                         .id(store.selected?.id)
-                        .transition(.opacity)
+                        .transition(.identity)
                 }
                 if let prompt = store.approval {
                     ApprovalCard(prompt: prompt).id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
@@ -133,8 +133,6 @@ struct ChatWorkspace: View {
                 }
             }
         }
-        .animation(motion, value: store.currentProject?.id)
-        .animation(motion, value: store.selected?.id)
         .animation(motion, value: store.approval?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(PanelColor.canvas)
     }

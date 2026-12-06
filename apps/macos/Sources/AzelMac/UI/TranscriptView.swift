@@ -5,6 +5,7 @@ struct TranscriptView: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var prefs: DesktopPreferences
     @State private var atBottom = true
+    @State private var indicatorReady = false
     @State private var jumpRequest = 0
 
     var body: some View {
@@ -23,7 +24,7 @@ struct TranscriptView: View {
             .frame(maxWidth: 784).frame(maxWidth: .infinity)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
-                    TranscriptScrollPosition(atBottom: $atBottom, follows: prefs.followReplies, jumpRequest: jumpRequest,
+                    TranscriptScrollPosition(indicatorReady: $indicatorReady, loading: store.loading, atBottom: $atBottom, follows: prefs.followReplies, jumpRequest: jumpRequest,
                                              width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
                 }
             }
@@ -33,6 +34,9 @@ struct TranscriptView: View {
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
                 Rectangle()
             }
+            // Keep the native gutter at its final width throughout history layout.
+            // In particular, the macOS Always preference can override scrollIndicators(.hidden).
+            .padding(.trailing, indicatorReady ? 0 : NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
         }
         .overlay(alignment: .bottom) {
             if !atBottom {
@@ -41,7 +45,6 @@ struct TranscriptView: View {
                 }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
             }
         }
-        .onChange(of: store.selected?.id) { jumpToLatest() }
         .onChange(of: store.loading) { _, loading in if !loading && atBottom { jumpToLatest() } }
     }
 

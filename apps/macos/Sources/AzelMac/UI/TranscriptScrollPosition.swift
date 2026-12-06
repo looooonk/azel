@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Keep the visible end aligned with the native document as lazy rows and streamed text acquire their final height.
 struct TranscriptScrollPosition: NSViewRepresentable {
+    @Binding var indicatorReady: Bool
+    let loading: Bool
     @Binding var atBottom: Bool
     let follows: Bool
     let jumpRequest: Int
@@ -12,11 +14,14 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     func makeNSView(context: Context) -> Probe { Probe() }
 
     func updateNSView(_ view: Probe, context: Context) {
+        view.onSettled = indicatorReady || loading ? nil : { indicatorReady = true }
+        if loading { view.settleTask?.cancel(); view.settleTask = nil }
         view.follows = follows
         view.updateLayout(width: width, frames: frames)
         view.reportPosition = { nearBottom in
             if atBottom != nearBottom { atBottom = nearBottom }
         }
+        if view.onSettled != nil && view.settleTask == nil { view.schedule() }
         if view.request != jumpRequest {
             view.request = jumpRequest
             view.requestJump()
@@ -28,6 +33,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var request: Int?
         fileprivate var reportPosition: ((Bool) -> Void)?
         private weak var scroll: NSScrollView?
+        fileprivate var onSettled: (() -> Void)?
+        fileprivate var settleTask: Task<Void, Never>?
         private var pinned = true
         private var explicitJump = false
         private var scheduled = false
@@ -91,12 +98,17 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             let scroller = scroll?.verticalScroller
             let draggingScroller = event?.type == .leftMouseDragged && scroller?.window === event?.window &&
                 scroller.map { $0.bounds.contains($0.convert(event?.locationInWindow ?? .zero, from: nil)) } == true
-            if liveScrolling || draggingScroller || navigationKey {
+            let text = scroll?.window?.firstResponder as? DocumentTextView
+            let selecting = text?.trackingSelection == true && text?.enclosingScrollView === scroll
+            if liveScrolling || draggingScroller || navigationKey || selecting {
                 userScrolled()
             } else { schedule() }
         }
 
-        @objc private func beginScroll() { liveScrolling = true }
+        @objc private func beginScroll() {
+            liveScrolling = true
+            onSettled?()
+        }
         @objc private func endScroll() {
             userScrolled()
             liveScrolling = false
@@ -118,7 +130,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             reportPosition?(pinned)
         }
 
-        private func schedule() {
+        fileprivate func schedule() {
             guard scroll != nil, !scheduled else { return }
             scheduled = true
             DispatchQueue.main.async { [weak self] in self?.reconcile() }
@@ -127,6 +139,16 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func reconcile() {
             scheduled = false
             guard let scroll, !liveScrolling else { return }
+            // Lazy rows revise the document height several times when opening history.
+            // Reveal the indicator once the initial scroll position and knob size settle.
+            settleTask?.cancel()
+            if onSettled != nil {
+                settleTask = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                    self?.onSettled?()
+                    self?.settleTask = nil
+                }
+            } else { settleTask = nil }
             if restoring, let reading {
                 let clip = scroll.contentView
                 if let delta = reading.delta(frames: frames, viewport: convert(clip.bounds, from: clip)) {

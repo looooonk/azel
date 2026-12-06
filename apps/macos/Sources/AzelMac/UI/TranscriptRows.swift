@@ -171,7 +171,7 @@ private struct MessageBubble: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .onHover { hoveringUser = $0 }
+                    .background { MessageHoverRegion(hovering: $hoveringUser) }
                     // The turn already leaves space before the following row.
                     .padding(.bottom, message.text.isEmpty && message.sentAt == nil ? 0 : -10)
                     .frame(maxWidth: 520, alignment: .trailing)
@@ -224,4 +224,28 @@ private struct MessageBubble: View {
         .accessibilityLabel("You: \(message.text)")
         .accessibilityAction(named: "Copy message") { copyMessageText(message.text) }
     }
+}
+
+/// Track the bubble and footer as one area, including native text and attachment views.
+struct MessageHoverRegion: NSViewRepresentable {
+    @Binding var hovering: Bool
+
+    final class Region: NSView {
+        var update: ((Bool) -> Void)?
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            clipsToBounds = true
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func mouseEntered(with event: NSEvent) { update?(true) }
+        override func mouseExited(with event: NSEvent) { update?(false) }
+    }
+
+    func makeNSView(context: Context) -> Region { Region(frame: .zero) }
+    func updateNSView(_ view: Region, context: Context) { view.update = { hovering = $0 } }
 }

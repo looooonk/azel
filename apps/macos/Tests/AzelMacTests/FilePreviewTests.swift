@@ -6,14 +6,14 @@ import XCTest
 
 @MainActor
 final class FilePreviewTests: XCTestCase {
-    private func directory() throws -> URL {
+    func directory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
 
-    private func window<V: View>(_ root: V, size: CGSize = CGSize(width: 730, height: 430), acceptsKeys: Bool = false) -> NSWindow {
+    func window<V: View>(_ root: V, size: CGSize = CGSize(width: 730, height: 430), acceptsKeys: Bool = false) -> NSWindow {
         _ = NSApplication.shared
         let frame = CGRect(origin: CGPoint(x: -12_000, y: 0), size: size)
         let window = NSWindow(contentRect: frame, styleMask: acceptsKeys ? [.titled] : [.borderless], backing: .buffered, defer: false)
@@ -25,17 +25,17 @@ final class FilePreviewTests: XCTestCase {
         return window
     }
 
-    private func settle(_ window: NSWindow, _ seconds: Double = 0.16) async throws {
+    func settle(_ window: NSWindow, _ seconds: Double = 0.16) async throws {
         try await Task.sleep(for: .seconds(seconds))
         window.contentView?.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
     }
 
-    private func descendants(of view: NSView) -> [NSView] {
+    func descendants(of view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { descendants(of: $0) }
     }
 
-    private func visibleText(in window: NSWindow, snapshot: String? = nil, matching label: String? = nil) throws -> [(String, CGPoint)] {
+    func visibleText(in window: NSWindow, snapshot: String? = nil, matching label: String? = nil) throws -> [(String, CGPoint)] {
         let host = try XCTUnwrap(window.contentView)
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -71,11 +71,11 @@ final class FilePreviewTests: XCTestCase {
         return host.convert(point, to: nil)
     }
 
-    private func click(_ point: CGPoint, in window: NSWindow) throws {
+    func click(_ point: CGPoint, in window: NSWindow) throws {
         try clickTestWindow(window, at: point)
     }
 
-    private func center(_ label: String, in window: NSWindow, snapshot: String? = nil,
+    func center(_ label: String, in window: NSWindow, snapshot: String? = nil,
                         file: StaticString = #filePath, line: UInt = #line) throws -> CGPoint {
         let matches = try visibleText(in: window, snapshot: snapshot, matching: label)
         if let match = matches.min(by: { $0.0.count < $1.0.count }) { return match.1 }
@@ -83,7 +83,7 @@ final class FilePreviewTests: XCTestCase {
         return try XCTUnwrap(nil, "Missing \(label): \(all)", file: file, line: line)
     }
 
-    private func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil,
+    func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil,
                                 where isTarget: (CGPoint) -> Bool = { _ in true },
                                 file: StaticString = #filePath, line: UInt = #line) async throws -> CGPoint {
         let deadline = ContinuousClock.now + .seconds(4)
@@ -125,7 +125,7 @@ final class FilePreviewTests: XCTestCase {
         return try XCTUnwrap(nil, "The green gallery thumbnail never rendered")
     }
 
-    private func bitmap(in window: NSWindow) throws -> NSBitmapImageRep {
+    func bitmap(in window: NSWindow) throws -> NSBitmapImageRep {
         let host = try XCTUnwrap(window.contentView)
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -162,13 +162,19 @@ final class FilePreviewTests: XCTestCase {
             let rep = try bitmap(in: window)
             return try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
         }
+        func waitForImage(_ component: KeyPath<NSColor, CGFloat>) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                try await settle(window, 0.05)
+                if try color()[keyPath: component] > 0.85 { return }
+            } while ContinuousClock.now < deadline
+            XCTFail("The selected lightbox image did not finish rendering.")
+        }
         try await settle(window)
         try click(CGPoint(x: 60, y: 389), in: window)
-        try await settle(window)
-        XCTAssertGreaterThan(try color().redComponent, 0.85)
+        try await waitForImage(\.redComponent)
         try click(CGPoint(x: 696, y: 215), in: window)
-        try await settle(window)
-        XCTAssertGreaterThan(try color().blueComponent, 0.85)
+        try await waitForImage(\.blueComponent)
         try click(CGPoint(x: 404, y: 33), in: window)
         try await settle(window)
         XCTAssertTrue(try visibleText(in: window, snapshot: "transcript-image-lightbox").contains { $0.0.contains("125") })
