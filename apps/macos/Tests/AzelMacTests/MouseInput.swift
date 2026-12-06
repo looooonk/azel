@@ -1,0 +1,28 @@
+import AppKit
+import XCTest
+
+@MainActor
+func clickTestWindow(_ window: NSWindow, at point: CGPoint, dispatch: ((NSEvent) -> Void)? = nil) throws {
+    func event(_ type: NSEvent.EventType) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+            pressure: type == .leftMouseDown ? 1 : 0
+        ))
+    }
+
+    let send = dispatch ?? window.sendEvent
+    let down = try event(.leftMouseDown)
+    let up = try event(.leftMouseUp)
+    // AppKit controls may synchronously track the mouse until they dequeue its release.
+    NSApp.postEvent(up, atStart: true)
+    send(down)
+
+    // SwiftUI can return immediately. Deliver the release if it is still waiting.
+    if let pending = window.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false),
+       pending.windowNumber == up.windowNumber, pending.locationInWindow == point,
+       abs(pending.timestamp - up.timestamp) < 0.000001 {
+        _ = window.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+        send(up)
+    }
+}

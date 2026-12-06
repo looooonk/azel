@@ -64,12 +64,7 @@ final class FilePreviewTests: XCTestCase {
     }
 
     private func click(_ point: CGPoint, in window: NSWindow) throws {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            window.sendEvent(event)
-        }
+        try clickTestWindow(window, at: point)
     }
 
     private func center(_ label: String, in window: NSWindow, snapshot: String? = nil,

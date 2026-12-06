@@ -389,11 +389,6 @@ final class SidebarTests: XCTestCase {
     }
 
     private func click(_ point: CGPoint, in window: NSWindow) throws {
-        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-            let input = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            NSApp.sendEvent(input)
-        }
+        try clickTestWindow(window, at: point, dispatch: NSApp.sendEvent)
     }
 }

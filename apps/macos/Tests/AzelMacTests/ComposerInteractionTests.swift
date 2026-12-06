@@ -69,13 +69,7 @@ final class ComposerInteractionTests: XCTestCase {
             window.displayIfNeeded()
         }
         func click(_ x: CGFloat, _ y: CGFloat) throws {
-            func event(_ type: NSEvent.EventType) throws -> NSEvent {
-                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            }
-            window.sendEvent(try event(.leftMouseDown))
-            window.sendEvent(try event(.leftMouseUp))
+            try clickTestWindow(window, at: CGPoint(x: x, y: y))
         }
         func pressKey(_ code: UInt16, _ characters: String) throws {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],

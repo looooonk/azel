@@ -89,11 +89,7 @@ final class WorkspacePresentationTests: XCTestCase {
             window.displayIfNeeded()
         }
         func click(_ point: CGPoint) throws {
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
-            }
+            try clickTestWindow(window, at: point)
         }
         func snapshot(_ name: String) throws {
             let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

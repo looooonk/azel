@@ -122,12 +122,7 @@ private final class KeyboardTestWindow {
     }
 
     func click(_ x: CGFloat, _ y: CGFloat) async throws {
-        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            window.sendEvent(event)
-        }
+        try clickTestWindow(window, at: CGPoint(x: x, y: y))
         try await settle()
     }
 
