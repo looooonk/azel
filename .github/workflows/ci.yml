@@ -23,9 +23,36 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/macos/prepare_fonts.py
-      - run: swift test --package-path apps/macos
+      # Stream XCTest's output directly so a stalled test can be identified.
+      # Sample the test process if a native control is still blocking after five minutes.
+      - name: Build and test the macOS app
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          NSUnbufferedIO: "YES"
+        run: |
+          swift build --package-path apps/macos --build-tests
+          products=$(swift build --package-path apps/macos --show-bin-path)
+          python3 - "$products" <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          bundles = list(Path(sys.argv[1]).glob("AzelMac*Tests.xctest"))
+          if len(bundles) != 1:
+              sys.exit(f"Expected one Azel XCTest bundle, found {bundles}")
+          with subprocess.Popen(["xcrun", "xctest", bundles[0]]) as tests:
+              try:
+                  sys.exit(tests.wait(timeout=300))
+              except subprocess.TimeoutExpired:
+                  trace = Path(os.environ["RUNNER_TEMP"]) / "azel-xctest.sample"
+                  try:
+                      subprocess.run(["sample", str(tests.pid), "2", "-file", trace], timeout=15, check=True)
+                      print("\n".join(trace.read_text().splitlines()[:200]), flush=True)
+                  finally:
+                      tests.kill()
+                  sys.exit("The macOS test process timed out.")
+          PY
 
   rust-format:
     name: Rust formatting
