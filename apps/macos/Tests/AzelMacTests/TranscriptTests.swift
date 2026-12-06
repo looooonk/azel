@@ -134,8 +134,8 @@ final class TranscriptTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             labels = mathLabels(host)
-        } while labels.count < 8 && ContinuousClock.now < deadline
-        let expected = ["x^2", #"\sqrt{x}"#, #"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#,
+        } while labels.count < 4 && ContinuousClock.now < deadline
+        let expected = [#"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#,
                         #"\frac{\sum_{i=1}^{n} x_i}{\left\lVert\mathbf{x}\right\rVert_2}"#]
         let rendered = labels.map { $0.latex.trimmingCharacters(in: .whitespacesAndNewlines) }
         XCTAssertEqual(rendered.sorted(), (expected + expected).sorted())

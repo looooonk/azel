@@ -6,11 +6,14 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     @Binding var atBottom: Bool
     let follows: Bool
     let jumpRequest: Int
+    let width: CGFloat
+    let frames: [TranscriptReadingID: CGRect]
 
     func makeNSView(context: Context) -> Probe { Probe() }
 
     func updateNSView(_ view: Probe, context: Context) {
         view.follows = follows
+        view.updateLayout(width: width, frames: frames)
         view.reportPosition = { nearBottom in
             if atBottom != nearBottom { atBottom = nearBottom }
         }
@@ -29,6 +32,20 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var explicitJump = false
         private var scheduled = false
         private var liveScrolling = false
+        private var layoutWidth: CGFloat?
+        private var frames: [TranscriptReadingID: CGRect] = [:]
+        private var reading: TranscriptReadingPosition?
+        private var restoring = false
+        override var isFlipped: Bool { true }
+
+        fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect]) {
+            if let previous = layoutWidth, abs(previous - width) > 0.5 {
+                restoring = !pinned && reading != nil
+            }
+            layoutWidth = width
+            self.frames = frames
+            if restoring { schedule() }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -59,6 +76,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate func requestJump() {
             pinned = true
             explicitJump = true
+            restoring = false
+            reading = nil
             schedule()
         }
 
@@ -67,7 +86,12 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         @objc private func viewportChanged() {
             let event = NSApp.currentEvent
             let navigationKey = event?.type == .keyDown && [115, 116, 119, 121, 125, 126].contains(event?.keyCode)
-            if liveScrolling || event?.type == .leftMouseDragged || navigationKey {
+            // A drag on the split divider also sends bounds changes while text
+            // reflows. Only a drag on this scroll view's scrollbar is navigation.
+            let scroller = scroll?.verticalScroller
+            let draggingScroller = event?.type == .leftMouseDragged && scroller?.window === event?.window &&
+                scroller.map { $0.bounds.contains($0.convert(event?.locationInWindow ?? .zero, from: nil)) } == true
+            if liveScrolling || draggingScroller || navigationKey {
                 userScrolled()
             } else { schedule() }
         }
@@ -79,7 +103,11 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         }
         @objc private func userScrolled() {
             explicitJump = false
+            restoring = false
             updatePosition()
+            if let clip = scroll?.contentView {
+                reading = TranscriptReadingPosition(frames: frames, viewport: convert(clip.bounds, from: clip))
+            }
         }
 
         private func updatePosition() {
@@ -99,6 +127,16 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func reconcile() {
             scheduled = false
             guard let scroll, !liveScrolling else { return }
+            if restoring, let reading {
+                let clip = scroll.contentView
+                if let delta = reading.delta(frames: frames, viewport: convert(clip.bounds, from: clip)) {
+                    restoring = false
+                    var target = clip.bounds
+                    target.origin.y += clip.isFlipped ? delta : -delta
+                    clip.scroll(to: clip.constrainBoundsRect(target).origin)
+                    scroll.reflectScrolledClipView(clip)
+                }
+            }
             guard explicitJump || (follows && pinned) else { updatePosition(); return }
             explicitJump = false
             let clip = scroll.contentView

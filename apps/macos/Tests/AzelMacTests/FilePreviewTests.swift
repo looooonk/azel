@@ -201,7 +201,7 @@ final class FilePreviewTests: XCTestCase {
         try click(await renderedCenter("Show more", in: window, snapshot: "named-agent-collapsed"), in: window)
         try click(await renderedCenter("Show less", in: window, snapshot: "named-agent-expanded"), in: window)
         _ = try await renderedCenter("Show more", in: window)
-        try click(await renderedCenter("Tips and Ports", in: window), in: window)
+        try click(await renderedCenter("Tips and Ports started working", in: window), in: window)
         let firstChild = try await renderedCenter("Tips started working", in: window)
         // The group heading also contains "Ports started working". Click the second child.
         let child = try await renderedCenter("Ports started working", in: window, snapshot: "named-agent-disclosure",
@@ -484,6 +484,129 @@ final class FilePreviewTests: XCTestCase {
         store.loading = false
         try await settle(window)
         _ = try center("Restored message", in: window)
+    }
+
+    func testInlineMathCodeAndLinksShareTheirSentenceBaseline() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let source = #"A threshold $q \ge 2$, then \(n/\ln n\), `code`, and a [link](notes.md) followed by prose."#
+        for width in [CGFloat(475), 730] {
+            var opened: PreviewFile?
+            let view = TranscriptMarkdown(text: source, cwd: "/tmp").environmentObject(prefs).padding(12)
+                .environment(\.openTranscriptFile, { opened = $0 })
+            let window = window(view, size: CGSize(width: width, height: 140), acceptsKeys: true)
+            defer { window.orderOut(nil) }
+            try await settle(window)
+            let beginning = try center("threshold", in: window)
+            let code = try center("code", in: window)
+            XCTAssertEqual(beginning.y, code.y, accuracy: 4, "Inline math should leave the rest of the line available.")
+            if width > 500 {
+                let end = try center("followed by prose", in: window, snapshot: "transcript-inline-flow")
+                XCTAssertEqual(beginning.y, end.y, accuracy: 4)
+                let link = try center("link", in: window)
+                try click(link, in: window)
+                try await settle(window)
+                XCTAssertEqual(opened?.id.lastPathComponent, "notes.md")
+            }
+        }
+    }
+
+    func testComposerImagePasteKeepsDraftCaretControlsAndScrollOffset() async throws {
+        let store = DesktopStore()
+        store.draft = "Already typed"
+        let navigation = DesktopNavigation()
+        let prefs = DesktopPreferences(directory: try directory())
+        let root = ChatWorkspace(inspector: navigation.inspector).environmentObject(store)
+            .environmentObject(navigation).environmentObject(prefs)
+        let window = window(root, size: CGSize(width: 1000, height: 640))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageEditor.Editor }.first)
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        let editorY = editor.convert(.zero, to: nil).y
+        let greetingY = try center("What should we build", in: window).y
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let bytes = try solidPNG(.green)
+        let items = (0..<7).map { _ in
+            let item = NSPasteboardItem()
+            item.setData(bytes, forType: .png)
+            return item
+        }
+        XCTAssertTrue(board.writeObjects(items))
+        XCTAssertTrue(editor.readSelection(from: board))
+        try await settle(window)
+        XCTAssertEqual(store.images.count, 7)
+        XCTAssertEqual(Set(store.images.map(\.id)).count, 7)
+        XCTAssertEqual(editor.string, "Already typed")
+        XCTAssertEqual(editor.selectedRange().location, 2)
+        XCTAssertEqual(editor.convert(.zero, to: nil).y, editorY, accuracy: 1)
+        XCTAssertEqual(try center("What should we build", in: window).y, greetingY, accuracy: 2)
+        let strip = try XCTUnwrap(descendants(of: host).compactMap { $0 as? NSScrollView }.first { scroll in
+            guard let document = scroll.documentView else { return false }
+            return document.frame.width > scroll.contentSize.width + 30
+        })
+        XCTAssertEqual(strip.documentVisibleRect.minX, 0, accuracy: 1)
+        strip.contentView.scroll(to: CGPoint(x: 75, y: 0))
+        strip.reflectScrolledClipView(strip.contentView)
+        let offset = strip.documentVisibleRect.minX
+        XCTAssertGreaterThan(offset, 10)
+        XCTAssertTrue(editor.readSelection(from: board))
+        try await settle(window)
+        XCTAssertEqual(strip.documentVisibleRect.minX, offset, accuracy: 1)
+        _ = try visibleText(in: window, snapshot: "pasted-images")
+    }
+
+    func testPanelReflowKeepsLatestOrCurrentReadingPosition() async throws {
+        try await checkPanelReflow(singleReply: false)
+        try await checkPanelReflow(singleReply: true)
+    }
+
+    private func checkPanelReflow(singleReply: Bool) async throws {
+        let store = DesktopStore()
+        store.started = true
+        let navigation = DesktopNavigation()
+        let prefs = DesktopPreferences(directory: try directory())
+        store.messages = (1...45).flatMap { n in
+            [ChatMessage(id: "r\(n)", role: .assistant,
+                         text: "Passage \(n) begins. " + String(repeating: "A sentence with inline $q \\ge 2$ and more words. ", count: 4),
+                         title: ""), ChatMessage(id: "s\(n)", role: .separator, text: "", title: "")]
+        }
+        if singleReply {
+            let paragraphs = store.messages.filter { $0.role == .assistant }.map(\.text)
+            store.messages = [ChatMessage(id: "long-reply", role: .assistant, text: paragraphs.joined(separator: "\n\n"), title: "")]
+        }
+        let root = ChatWorkspace(inspector: navigation.inspector)
+            .environmentObject(store).environmentObject(prefs).environmentObject(navigation)
+        let window = window(root, size: CGSize(width: 1020, height: 600))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.4)
+        let probe = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? TranscriptScrollPosition.Probe }.first)
+        let scroll = try XCTUnwrap(probe.enclosingScrollView)
+        navigation.inspector.open(.sources)
+        try await settle(window)
+        _ = try center("Passage 45", in: window)
+        navigation.inspector.pages.toggleVisibility()
+        try await settle(window)
+        _ = try center("Passage 45", in: window)
+        let document = try XCTUnwrap(scroll.documentView)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: document.bounds.height / 2))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        try await settle(window)
+        let reference = try XCTUnwrap(visibleText(in: window).compactMap { text, point -> String? in
+            guard point.y > 240, point.y < 475, let range = text.range(of: #"Passage [0-9]+"#, options: .regularExpression) else { return nil }
+            return String(text[range])
+        }.first)
+        navigation.inspector.open(.sources)
+        try await settle(window)
+        _ = try center(reference, in: window)
+        navigation.inspector.pages.maximized = true
+        try await settle(window)
+        navigation.inspector.pages.toggleVisibility()
+        try await settle(window)
+        _ = try center(reference, in: window)
+        XCTAssertTrue(probe.enclosingScrollView === scroll)
     }
 
     func testNativeTranscriptScrollFollowsAppendAndSameItemStreamUntilUserScrollsAway() async throws {

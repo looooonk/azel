@@ -7,7 +7,11 @@ struct TranscriptRows: View {
 
     var body: some View {
         ForEach(TranscriptTurn.partition(messages)) { turn in
-            TurnRows(turn: turn, cwd: cwd)
+            VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+                    anchors[TranscriptReadingID(message: turn.id, block: -1)] = anchor
+                }
         }
     }
 }
@@ -157,6 +161,7 @@ private struct MessageBubble: View {
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
                                 .frame(maxHeight: !expanded && textHeight > limit ? limit : nil, alignment: .top)
                                 .clipped()
+                                .contentShape(Rectangle())
                             if textHeight > limit {
                                 Button { withAnimation(motion) { expanded.toggle() } } label: {
                                     HStack(spacing: 5) {
@@ -188,6 +193,7 @@ private struct MessageBubble: View {
             case .tool: EmptyView()
             }
         }
+        .environment(\.transcriptMessageID, message.id)
         .onSecondaryClick { copyMenu = true }
         .azelPopup(isPresented: $copyMenu) {
             SelectRow(title: "Copy message", symbol: "doc.on.doc") {

@@ -7,20 +7,30 @@ struct TranscriptMarkdown: View {
     let text: String
     let cwd: String
     var preserveLineBreaks = false
-    @State private var markup: TranscriptMarkup?
+    @Environment(\.openTranscriptFile) private var openFile
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        MarkdownView((markup?.source ?? text).trimmingCharacters(in: .newlines))
+        let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+        MarkdownReader(markup.source.trimmingCharacters(in: .newlines)) { result in
+            TranscriptBlocks(result: result, node: result.document,
+                             prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext))
+                .font(prefs.conversationTypeface.font(size: prefs.textSize))
+                .environment(\.openURL, OpenURLAction { url in
+                    if url.isFileURL { openFile(PreviewFile(url: url)); return .handled }
+                    openURL(url)
+                    return .handled
+                })
+        }
             .markdownBaseURL(URL(fileURLWithPath: cwd, isDirectory: true))
             .markdownFontGroup(TranscriptFonts(face: prefs.conversationTypeface, size: prefs.textSize))
             .markdownMathRenderingEnabled()
             .markdownLinksUnderlined()
-            .markdownTableStyle(.github)
             .padding(.vertical, 0, for: .h1, .h2, .h3, .h4, .h5, .h6)
-            .markdownCodeBlockStyle(TranscriptCodeStyle(size: prefs.textSize, equations: markup?.equations ?? [:]))
-            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup?.assets ?? [], cwd: cwd), urlScheme: "file"))
-            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup?.assets ?? [], cwd: cwd), urlScheme: "https"))
-            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup?.assets ?? [], cwd: cwd), urlScheme: "http"))
+            .markdownCodeBlockStyle(TranscriptCodeStyle(size: prefs.textSize, equations: markup.equations))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup.assets, cwd: cwd), urlScheme: "file"))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup.assets, cwd: cwd), urlScheme: "https"))
+            .markdownElementRenderer(.image(TranscriptInlineImage(assets: markup.assets, cwd: cwd), urlScheme: "http"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "http"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "https"))
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "file"))
@@ -29,13 +39,6 @@ struct TranscriptMarkdown: View {
             .foregroundStyle(PanelColor.ink)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-            .task(id: text) {
-                guard TranscriptMarkup.needsParsing(text, preserveLineBreaks: preserveLineBreaks) else { markup = nil; return }
-                let parsed = await Task.detached(priority: .utility) {
-                    TranscriptMarkup(source: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
-                }.value
-                if !Task.isCancelled { markup = parsed }
-            }
     }
 }
 

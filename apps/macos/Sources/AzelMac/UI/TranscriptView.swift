@@ -21,7 +21,12 @@ struct TranscriptView: View {
             }
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
             .frame(maxWidth: 784).frame(maxWidth: .infinity)
-            .background(TranscriptScrollPosition(atBottom: $atBottom, follows: prefs.followReplies, jumpRequest: jumpRequest))
+            .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
+                GeometryReader { geometry in
+                    TranscriptScrollPosition(atBottom: $atBottom, follows: prefs.followReplies, jumpRequest: jumpRequest,
+                                             width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
+                }
+            }
         }
         .mask {
             VStack(spacing: 0) {

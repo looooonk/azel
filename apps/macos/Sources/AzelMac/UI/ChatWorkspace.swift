@@ -17,21 +17,27 @@ struct ChatWorkspace: View {
             let docked = inspector.pages.visible
             let focused = docked && (inspector.pages.maximized || width < 720)
             let rightWidth = focused ? width : min(max(324, width * fraction), max(324, width - 365))
-            HStack(spacing: 0) {
-                if !focused {
-                    conversation(width: docked ? width - rightWidth - 1 : width)
-                        .frame(maxWidth: .infinity)
+            let chatWidth = docked && !focused ? width - rightWidth - 1 : width
+            ZStack(alignment: .trailing) {
+                // Keep the same transcript and editor alive behind a full-width inspector.
+                // Resolve the new text width once, outside the panel's transition.
+                conversation(width: chatWidth)
+                    .frame(width: chatWidth)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(focused ? 0 : 1)
+                    .allowsHitTesting(!focused)
+                    .accessibilityHidden(focused)
+                HStack(spacing: 0) {
+                    if docked {
+                        if !focused { resizeHandle(width: width, right: rightWidth) }
+                        ConversationInspector(navigation: inspector, canExpand: width >= 720)
+                            .id(store.selected?.id)
+                            .frame(width: rightWidth)
+                            .transition(.opacity)
+                    }
                 }
-                if docked {
-                    if !focused { resizeHandle(width: width, right: rightWidth) }
-                    ConversationInspector(navigation: inspector, canExpand: width >= 720)
-                        .id(store.selected?.id)
-                        .frame(width: rightWidth)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+                .animation(motion, value: docked)
             }
-            .animation(motion, value: docked)
-            .animation(motion, value: inspector.pages.maximized)
         }
         .environment(\.openTranscriptFile, { inspector.open(.file($0)) })
         .environment(\.openTranscriptAgent, { inspector.open(.agents, agent: $0) })
@@ -92,12 +98,18 @@ struct ChatWorkspace: View {
                 }
 
                 if store.messages.isEmpty && !store.busy && !store.loading {
-                    VStack(spacing: 18) {
+                    let greeting = VStack(spacing: 18) {
                         OrbitLogo().foregroundStyle(.primary)
                         Text(store.currentProject.map { "What should we build in \($0.name)?" } ?? "What should we build?")
                             .font(DesktopFont.font(size: 25, weight: .regular))
                             .multilineTextAlignment(.center).padding(.horizontal, 16)
                             .id(store.currentProject?.id).transition(.opacity)
+                    }
+                    ViewThatFits(in: .vertical) {
+                        // Opening the thumbnail strip grows the composer upward.
+                        // Keep the greeting stationary while there is room for both.
+                        greeting.padding(.top, store.images.isEmpty ? 0 : ComposerImageStrip.side + 7)
+                        greeting
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     TranscriptView()
@@ -121,7 +133,6 @@ struct ChatWorkspace: View {
                 }
             }
         }
-        .animation(motion, value: inspector.summaryVisible)
         .animation(motion, value: store.currentProject?.id)
         .animation(motion, value: store.selected?.id)
         .animation(motion, value: store.approval?.id)

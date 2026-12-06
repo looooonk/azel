@@ -30,6 +30,26 @@ struct TranscriptMarkup: MarkupWalker {
         original = []; edits = []; starts = []
     }
 
+    private final class Cached {
+        let markup: TranscriptMarkup
+        init(_ markup: TranscriptMarkup) { self.markup = markup }
+    }
+
+    private static let cache: NSCache<NSArray, Cached> = {
+        let cache = NSCache<NSArray, Cached>()
+        cache.totalCostLimit = 4 * 1024 * 1024
+        cache.countLimit = 256
+        return cache
+    }()
+
+    static func cached(_ text: String, cwd: String, preserveLineBreaks: Bool) -> Self {
+        let key: NSArray = [text, cwd, preserveLineBreaks]
+        if let hit = cache.object(forKey: key) { return hit.markup }
+        let parsed = Self(source: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+        cache.setObject(Cached(parsed), forKey: key, cost: text.utf8.count)
+        return parsed
+    }
+
     static func needsParsing(_ text: String, preserveLineBreaks: Bool = false) -> Bool {
         text.contains("![") || text.contains("$$") || text.contains("\\[") || (preserveLineBreaks && text.utf8.contains(10))
     }

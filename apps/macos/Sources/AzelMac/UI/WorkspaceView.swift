@@ -74,7 +74,6 @@ struct WorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .animation(animate, value: navigation.sidebar)
         .animation(animate, value: navigation.settings)
     }
 
