@@ -241,7 +241,7 @@ final class DesktopUITests: XCTestCase {
             window.orderBack(nil)
             defer { window.orderOut(nil) }
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-            var hasAddedLine = false
+            var patchVisible = false
             var image: NSBitmapImageRep?
             repeat {
                 try await Task.sleep(for: .milliseconds(60))
@@ -250,16 +250,30 @@ final class DesktopUITests: XCTestCase {
                 image = host.bitmapImageRepForCachingDisplay(in: host.bounds)
                 if let image {
                     host.cacheDisplay(in: host.bounds, to: image)
-                    // At the far right only full-width added-line backgrounds are green.
-                    let x = image.pixelsWide - 12
-                    for y in stride(from: 0, to: image.pixelsHigh, by: 2) {
-                        if let c = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                           c.greenComponent - c.redComponent > 0.04 { hasAddedLine = true; break }
-                    }
+                    if tab == .changes { patchVisible = containsSplitDiff(in: image) }
                 }
-            } while tab == .changes && !hasAddedLine && ContinuousClock.now < deadline
-            if tab == .changes { XCTAssertTrue(hasAddedLine, "The changed file should expand to its colored patch.") }
+            } while tab == .changes && !patchVisible && ContinuousClock.now < deadline
+            if tab == .changes { XCTAssertTrue(patchVisible, "The split diff should show the deleted and added greeting side by side.") }
             try attach(XCTUnwrap(image), name: tab == .agents ? "subagents-dark" : "changes-dark")
         }
+    }
+
+    private func containsSplitDiff(in image: NSBitmapImageRep) -> Bool {
+        // A replacement paints wide red and green bands on the same line. Sample across
+        // the pane so scroll bars, insets, and the display scale can move either band.
+        let columns = 48
+        for y in stride(from: 0, to: image.pixelsHigh, by: max(1, image.pixelsHigh / 160)) {
+            var deleted = 0
+            var added = 0
+            for column in 0..<columns {
+                let x = (2 * column + 1) * image.pixelsWide / (2 * columns)
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let r = color.redComponent, g = color.greenComponent, b = color.blueComponent
+                if r - max(g, b) > 0.025 { deleted += 1 }
+                if deleted > 0, g - max(r, b) > 0.025 { added += 1 }
+            }
+            if deleted >= columns / 6 && added >= columns / 6 { return true }
+        }
+        return false
     }
 }
