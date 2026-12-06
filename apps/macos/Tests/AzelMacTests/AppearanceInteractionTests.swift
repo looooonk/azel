@@ -139,7 +139,7 @@ final class AppearanceInteractionTests: XCTestCase {
             Rectangle().fill(PanelColor.canvas)
             // AppKit's offscreen bitmap can use a calibrated backing space. Compare to an
             // explicit sRGB fill in the same render rather than assuming a display profile.
-            ForEach([0, 32, 255], id: \.self) { value in
+            ForEach([24, 32, 244], id: \.self) { value in
                 let channel = Double(value) / 255
                 Rectangle().fill(Color(.sRGB, red: channel, green: channel, blue: channel))
             }
