@@ -1,5 +1,4 @@
 import AppKit
-import SwiftMath
 import SwiftUI
 import XCTest
 @testable import AzelMac
@@ -74,8 +73,8 @@ final class TranscriptTests: XCTestCase {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host; window.alphaValue = 0; window.orderBack(nil)
         defer { window.orderOut(nil) }
-        func equation(in view: NSView) -> MTMathUILabel? {
-            if let label = view as? MTMathUILabel, label.latex == "x^2 + y^2 = z^2" { return label }
+        func equation(in view: NSView) -> NSImageView? {
+            if let label = view as? NSImageView, label.image?.accessibilityDescription == "x^2 + y^2 = z^2" { return label }
             return view.subviews.lazy.compactMap { equation(in: $0) }.first
         }
         try await Task.sleep(for: .milliseconds(250))
@@ -83,8 +82,9 @@ final class TranscriptTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         host.layoutSubtreeIfNeeded()
         let label = try XCTUnwrap(equation(in: host))
-        XCTAssertGreaterThan(label.preferredMaxLayoutWidth, 1000)
-        XCTAssertGreaterThanOrEqual(label.bounds.width, floor(label.fittingSize.width))
+        let natural = try XCTUnwrap(label.image?.size)
+        XCTAssertGreaterThanOrEqual(label.bounds.width, natural.width)
+        XCTAssertGreaterThanOrEqual(label.bounds.height, natural.height)
         XCTAssertLessThan(label.bounds.height, prefs.textSize * 2)
     }
 
@@ -125,23 +125,23 @@ final class TranscriptTests: XCTestCase {
         defer { window.orderOut(nil) }
 
         let deadline = ContinuousClock.now.advanced(by: .seconds(4))
-        func mathLabels(_ view: NSView) -> [MTMathUILabel] {
-            (view as? MTMathUILabel).map { [$0] } ?? view.subviews.flatMap { mathLabels($0) }
+        func mathImages(_ view: NSView) -> [NSImageView] {
+            if let image = view as? NSImageView, image.image?.accessibilityDescription != nil { return [image] }
+            return view.subviews.flatMap { mathImages($0) }
         }
-        var labels: [MTMathUILabel] = []
+        var labels: [NSImageView] = []
         repeat {
             try await Task.sleep(for: .milliseconds(50))
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            labels = mathLabels(host)
+            labels = mathImages(host)
         } while labels.count < 4 && ContinuousClock.now < deadline
         let expected = [#"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#,
                         #"\frac{\sum_{i=1}^{n} x_i}{\left\lVert\mathbf{x}\right\rVert_2}"#]
-        let rendered = labels.map { $0.latex.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let rendered = labels.compactMap { $0.image?.accessibilityDescription }
         XCTAssertEqual(rendered.sorted(), (expected + expected).sorted())
         for label in labels {
-            XCTAssertNil(label.error, label.latex)
-            XCTAssertGreaterThan(label.fittingSize.height, 0)
+            XCTAssertGreaterThan(try XCTUnwrap(label.image).size.height, 0)
         }
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)

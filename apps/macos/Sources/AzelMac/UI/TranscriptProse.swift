@@ -102,19 +102,21 @@ final class FormulaGlyph: NSObject {
     private static let cache: NSCache<NSString, FormulaGlyph> = {
         let cache = NSCache<NSString, FormulaGlyph>()
         cache.countLimit = 512
+        cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
 
-    static func render(_ formula: String, size: CGFloat) -> FormulaGlyph? {
-        let key = "\(size)|\(formula)" as NSString
+    static func render(_ formula: String, size: CGFloat, mode: MTMathUILabelMode = .text) -> FormulaGlyph? {
+        let key = "\(mode)|\(size)|\(formula)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        var renderer = MathImage(latex: formula, fontSize: size, textColor: .black, labelMode: .text)
+        var renderer = MathImage(latex: formula, fontSize: size, textColor: .black, labelMode: mode)
         let (_, image, metrics) = renderer.asImage()
         guard let image, let metrics, image.size.width > 0, image.size.height > 0 else { return nil }
         image.isTemplate = true
         image.accessibilityDescription = formula
         let glyph = FormulaGlyph(image: image, descent: metrics.descent)
-        cache.setObject(glyph, forKey: key)
+        let cost = image.representations.reduce(0) { $0 + max(0, $1.pixelsWide) * max(0, $1.pixelsHigh) * 4 }
+        cache.setObject(glyph, forKey: key, cost: cost)
         return glyph
     }
 }

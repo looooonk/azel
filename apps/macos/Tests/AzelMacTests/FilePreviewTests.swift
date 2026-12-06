@@ -510,6 +510,37 @@ final class FilePreviewTests: XCTestCase {
         }
     }
 
+    func testMixedDisplayMathKeepsBothSurroundingSentencesInFlow() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let source = #"""
+        A **bipartite** graph has parts \(A\) and \(B\) and
+        \[
+        \left|B\right|\ge 1+\log_2\!\left(\left|A\right|!\right).
+        \]
+        Write \(k=\left|A\right|\) and \(n=\left|A\right|+\left|B\right|\). Then \(A\) is a vertex cover. [Source](notes.md)
+        $$x+y$$
+        Another sentence.
+        """#
+        let root = TranscriptMarkdown(text: source, cwd: "/tmp").environmentObject(prefs).padding(12)
+        for width in [CGFloat(400), 730] {
+            let window = window(root, size: CGSize(width: width, height: 260))
+            defer { window.orderOut(nil) }
+            try await settle(window)
+            let labels = descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSImageView }.filter { $0.image?.accessibilityDescription != nil }
+            XCTAssertEqual(labels.compactMap { $0.image?.accessibilityDescription }, [#"\left|B\right|\ge 1+\log_2\!\left(\left|A\right|!\right)."#, "x+y"])
+            for label in labels {
+                XCTAssertGreaterThanOrEqual(label.bounds.width, try XCTUnwrap(label.image).size.width)
+                XCTAssertLessThan(label.bounds.height, prefs.textSize * 2)
+            }
+            let before = try center("bipartite", in: window)
+            XCTAssertEqual(before.y, try center("parts", in: window).y, accuracy: 3)
+            let after = try center("Write", in: window)
+            XCTAssertEqual(after.y, try center("Then", in: window).y, accuracy: 3)
+            XCTAssertLessThan(after.y, before.y - prefs.textSize)
+            _ = try center("Another sentence", in: window, snapshot: "mixed-display-\(Int(width))")
+        }
+    }
+
     func testComposerImagePasteKeepsDraftCaretControlsAndScrollOffset() async throws {
         let store = DesktopStore()
         store.draft = "Already typed"

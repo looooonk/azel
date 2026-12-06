@@ -38,10 +38,10 @@ struct TranscriptBlocks: View {
                     cells(row, table: table)
                 }
             }.frame(maxWidth: .infinity, alignment: .center)
-        case let p as Paragraph where canUseText(p):
-            prose.text(p)
-        case let h as Heading where canUseText(h):
-            prose.text(h, size: headingSize(h.level), bold: true)
+        case let p as Paragraph:
+            formatted(p)
+        case let h as Heading:
+            formatted(h, size: headingSize(h.level), bold: true)
                 .font(prefs.conversationTypeface.font(size: headingSize(h.level), weight: .bold)).accessibilityAddTraits(.isHeader)
         default:
             // Keep the existing interactive image galleries, code blocks, display math
@@ -51,6 +51,27 @@ struct TranscriptBlocks: View {
     }
 
     @EnvironmentObject private var prefs: DesktopPreferences
+
+    @ViewBuilder private func formatted(_ node: any InlineContainer, size: CGFloat? = nil,
+                                        bold: Bool = false, alignment: NSTextAlignment = .left) -> some View {
+        if let parts = TranscriptDisplayMath.parts(of: node, math: result.mathContext) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    switch part {
+                    case .prose(let p): inlineBody(p, size: size, bold: bold, alignment: alignment)
+                    case .equation(let latex): TranscriptEquation(equation: latex, size: (size ?? prose.size) * 1.1)
+                    }
+                }
+            }
+        } else { inlineBody(node, size: size, bold: bold, alignment: alignment) }
+    }
+
+    @ViewBuilder private func inlineBody(_ node: any InlineContainer, size: CGFloat?,
+                                         bold: Bool, alignment: NSTextAlignment) -> some View {
+        if canUseText(node) { prose.text(node, size: size, bold: bold, alignment: alignment) }
+        else if let block = node as? any BlockMarkup { standardBlock(block) }
+        else { standardBlock(Paragraph(node.inlineChildren)) }
+    }
 
     private func standardBlock(_ child: any BlockMarkup) -> MarkdownView {
         var parsed = result
@@ -67,7 +88,6 @@ struct TranscriptBlocks: View {
         if node.childCount == 1, node.child(at: 0) is Markdown.Link { return false }
         func requiresView(_ node: any Markup) -> Bool {
             if node is Markdown.Image { return true }
-            if let text = node as? Markdown.Text, text.string.contains("markdownview-math(display:") { return true }
             return node.children.contains(where: requiresView)
         }
         return !requiresView(node)
@@ -99,13 +119,8 @@ struct TranscriptBlocks: View {
                 let alignment = alignments.indices.contains(index) ? alignments[index] : nil
                 let edge: HorizontalAlignment = alignment == .right ? .trailing : alignment == .center ? .center : .leading
                 if cell.colspan > 0 {
-                    Group {
-                        if canUseText(cell) {
-                            prose.text(cell, bold: row is Markdown.Table.Head,
-                                       alignment: alignment == .right ? .right : alignment == .center ? .center : .left)
-                        }
-                        else { standardBlock(Paragraph(cell.inlineChildren)) }
-                    }
+                    formatted(cell, bold: row is Markdown.Table.Head,
+                              alignment: alignment == .right ? .right : alignment == .center ? .center : .left)
                         .multilineTextAlignment(alignment == .right ? .trailing : alignment == .center ? .center : .leading)
                         .padding(.vertical, 8).gridCellColumns(Int(cell.colspan)).gridColumnAlignment(edge)
                 }
