@@ -7,12 +7,10 @@ import SwiftUI
 struct AppearanceSettings: View {
     @EnvironmentObject private var prefs: DesktopPreferences
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.themeVariant) private var shownVariant
     @Environment(\.desktopMotion) private var motion
     @State private var advanced = false
 
-    // Not `scheme` alone: it inverts for a moment while a theme change redraws the window.
-    private var variant: ThemeVariant { shownVariant ?? ThemeVariant(scheme) }
+    private var variant: ThemeVariant { ThemeVariant(scheme) }
 
     var body: some View {
         let theme = prefs.chromeTheme(variant)

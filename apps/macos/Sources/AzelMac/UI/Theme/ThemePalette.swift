@@ -108,7 +108,7 @@ struct ThemePalette: Equatable, Sendable {
 }
 
 /// Theme colors that static, appearance-independent call sites resolve at draw time.
-enum ThemeRole: Sendable {
+enum ThemeRole: Hashable, Sendable {
     case canvas, sidebar, panel, strip, raised, line, hover, bubble
     case ink, secondaryInk, tertiaryInk, accent, onAccent
 }

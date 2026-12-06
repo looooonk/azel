@@ -133,7 +133,8 @@ final class AppearanceInteractionTests: XCTestCase {
         }
         let prefs = DesktopPreferences(directory: directory)
         prefs.appearance = "Dark"
-        let size = CGSize(width: 240, height: 120)
+        let size = CGSize(width: 240, height: 200)
+        var choseOpenItem = false
         let content = HStack(spacing: 0) {
             Rectangle().fill(PanelColor.canvas)
             // AppKit's offscreen bitmap can use a calibrated backing space. Compare to an
@@ -142,12 +143,18 @@ final class AppearanceInteractionTests: XCTestCase {
                 let channel = Double(value) / 255
                 Rectangle().fill(Color(.sRGB, red: channel, green: channel, blue: channel))
             }
-        }.themeHost(prefs)
+        }
+        .overlay(alignment: .topLeading) {
+            PopupButton(title: "Palette", width: 100) { Text("Palette").frame(width: 80, height: 24) } rows: { dismiss in
+                SelectRow(title: "Done") { choseOpenItem = true; dismiss() }
+            }
+        }
+        .popupHost().themeHost(prefs)
         let window = TestWindow(content, size: size, appearance: nil)
         defer { window.close() }
         func assertCanvas(referenceX: CGFloat, _ message: String) throws {
-            let pixel = try window.pixel(30, 60)
-            let expected = try window.pixel(referenceX, 60)
+            let pixel = try window.pixel(30, 150)
+            let expected = try window.pixel(referenceX, 150)
             for (channel, reference) in zip([pixel.red, pixel.green, pixel.blue], [expected.red, expected.green, expected.blue]) {
                 XCTAssertEqual(channel, reference, accuracy: 2, message)
             }
@@ -156,12 +163,15 @@ final class AppearanceInteractionTests: XCTestCase {
         XCTAssertEqual(NSApp.appearance?.name, .darkAqua)
         try assertCanvas(referenceX: 90, "dark canvas")
 
-        // A theme edit redraws views that were already on screen.
+        // A theme edit redraws existing views and preserves controls that are open.
+        try await window.click(40, 12)
         var dark = prefs.chromeTheme(.dark)
         dark.background = "#202020"
         prefs.setChromeTheme(dark, for: .dark)
         try await window.settle()
         try assertCanvas(referenceX: 150, "edited dark canvas")
+        try await window.click(40, 48)
+        XCTAssertTrue(choseOpenItem, "The same menu remains usable across the palette change.")
 
         prefs.appearance = "Light"
         try await window.settle()

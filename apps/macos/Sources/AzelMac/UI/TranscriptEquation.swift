@@ -30,7 +30,7 @@ struct TranscriptEquation: View {
         func updateNSView(_ label: MTMathUILabel, context: Context) {
             if label.latex != equation { label.latex = equation }
             if label.fontSize != size { label.fontSize = size }
-            label.textColor = ThemeRuntime.nsColor(.ink)
+            label.textColor = context.environment.themePalette.ink.nsColor
             label.setAccessibilityLabel(equation)
         }
         func sizeThatFits(_ proposal: ProposedViewSize, nsView label: MTMathUILabel, context: Context) -> CGSize? {

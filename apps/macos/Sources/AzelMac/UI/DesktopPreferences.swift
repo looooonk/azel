@@ -176,8 +176,7 @@ final class DesktopPreferences: ObservableObject {
         if let preset { changes.append(("themePreset.\(variant.rawValue)", preset == .standard ? nil : preset.id)) }
         updateTheme(changes)
     }
-    /// Changes whenever the active palettes or interface font change.
-    var themeSignature: String { ["theme.light", "theme.dark", "uiFont"].map { values[$0] ?? "" }.joined(separator: "\n") }
+    private(set) var themeSnapshot = ThemeRuntime.Snapshot.standard
     var hasAppearanceChanges: Bool {
         Self.themeKeys.contains { values[$0] != nil } || conversationTypeface != .interface || textSize != 15 || reduceMotion
     }
@@ -196,8 +195,9 @@ final class DesktopPreferences: ObservableObject {
     }
 
     private func publishTheme() {
-        ThemeRuntime.shared.apply(.init(light: ThemePalette(theme: chromeTheme(.light), variant: .light),
-                                        dark: ThemePalette(theme: chromeTheme(.dark), variant: .dark), uiFont: uiFont))
+        themeSnapshot = .init(light: ThemePalette(theme: chromeTheme(.light), variant: .light),
+                              dark: ThemePalette(theme: chromeTheme(.dark), variant: .dark), uiFont: uiFont)
+        ThemeRuntime.shared.apply(themeSnapshot)
     }
 
     /// Earlier builds saved one accent name for both color modes; keep the named accents.

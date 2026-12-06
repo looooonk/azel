@@ -254,8 +254,7 @@ struct HexColorField: View {
     static func display(_ hex: String) -> String { hex.uppercased() }
 }
 
-/// A saturation and brightness square over a hue bar. A drag commits when it ends, because
-/// every theme change redraws the whole window.
+/// A saturation and brightness square over a hue bar. A drag commits the selected color when it ends.
 struct ColorPlane: View {
     let commit: (String) -> Void
     @State private var hue: Double
@@ -411,12 +410,14 @@ struct ThemeCopyButton: View {
 
 /// A miniature window in the light or dark theme, or both side by side for System.
 struct ColorModeCard: View {
+    @Environment(\.themeSnapshot) private var theme
     let mode: String
 
     var body: some View {
+        let palette = theme ?? ThemeRuntime.shared.snapshot
         HStack(spacing: 0) {
-            if mode != "Dark" { Miniature(palette: ThemeRuntime.shared.palette(.light)) }
-            if mode != "Light" { Miniature(palette: ThemeRuntime.shared.palette(.dark)) }
+            if mode != "Dark" { Miniature(palette: palette.light) }
+            if mode != "Light" { Miniature(palette: palette.dark) }
         }
         .frame(width: 80, height: 58)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

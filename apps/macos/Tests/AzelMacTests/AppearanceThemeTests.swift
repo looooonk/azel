@@ -65,19 +65,20 @@ final class AppearanceThemeTests: XCTestCase {
         dark.background = "#202020"
         prefs.setChromeTheme(dark, for: .dark)
 
-        func resolved(_ role: ThemeRole, _ name: NSAppearance.Name) throws -> String {
-            var color = NSColor.clear
-            try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
-                color = ThemeRuntime.nsColor(role).usingColorSpace(.sRGB) ?? .clear
-            }
-            return RGB(color).hex
+        var environment = EnvironmentValues()
+        environment.themeSnapshot = prefs.themeSnapshot
+        func resolved(_ color: Color, _ scheme: ColorScheme) -> String {
+            environment.colorScheme = scheme
+            return RGB(NSColor(Color(color.resolve(in: environment)))).hex
         }
-        XCTAssertEqual(try resolved(.canvas, .darkAqua), "#202020")
-        XCTAssertEqual(try resolved(.canvas, .aqua), "#ffffff", "Light mode keeps its own theme.")
-        XCTAssertEqual(try resolved(.ink, .darkAqua), "#ededed")
-        XCTAssertEqual(try resolved(.ink, .aqua), "#171717")
+        XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#202020")
+        XCTAssertEqual(resolved(PanelColor.canvas, .light), "#ffffff", "Light mode keeps its own theme.")
+        XCTAssertEqual(resolved(PanelColor.ink, .dark), "#ededed")
+        XCTAssertEqual(resolved(PanelColor.ink, .light), "#171717")
         prefs.resetAppearance()
-        XCTAssertEqual(try resolved(.canvas, .darkAqua), "#000000")
+        XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#202020", "Each window resolves its own palette value.")
+        environment.themeSnapshot = prefs.themeSnapshot
+        XCTAssertEqual(resolved(PanelColor.canvas, .dark), "#000000")
     }
 
     func testThemeFontAndModeSurviveRelaunchAndReset() throws {
