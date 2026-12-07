@@ -178,3 +178,55 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testScrollingUpPastLongRequestsKeepsTheConversationInPlace() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        // Each request is cut to its first lines only once measured, so rows realized above the
+        // viewport change height after the stack has placed them.
+        store.messages = (0..<40).flatMap { turn -> [ChatMessage] in
+            let request = (["Question \(turn) about the module."] + (0..<30).map { "- Requirement \($0) for turn \(turn)" })
+            let reply = ["Reply \(turn) begins here."] + (0..<(turn.isMultiple(of: 2) ? 0 : 40)).map {
+                "- **Item \($0)** of reply \(turn): a line that says what changed and why it matters here."
+            }
+            return [ChatMessage(id: "u\(turn)", role: .user, text: request.joined(separator: "\n"), title: "You"),
+                    ChatMessage(id: "a\(turn)", role: .assistant, text: reply.joined(separator: "\n"), title: "Azel"),
+                    ChatMessage(id: "s\(turn)", role: .separator, text: "Took 42s", title: "")]
+        }
+        let height: CGFloat = 700
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: height))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.8)
+        let content = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func visible() -> [String: CGFloat] {
+            var result: [String: CGFloat] = [:], repeated = Set<String>()
+            for case let text as DocumentTextView in descendants(of: content) where !text.isHiddenOrHasHiddenAncestor {
+                let frame = text.convert(text.bounds, to: nil)
+                guard frame.maxY > 0, frame.minY < height, frame.height > 0 else { continue }
+                if result.updateValue(frame.minY, forKey: text.string) != nil { repeated.insert(text.string) }
+            }
+            return result.filter { !repeated.contains($0.key) }
+        }
+        for step in 0..<12 {
+            let before = visible()
+            let start = clip.bounds.origin.y
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            clip.scroll(to: CGPoint(x: 0, y: start - 300))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            // Window coordinates grow upward, so scrolling up moves the text down by the same amount.
+            let scrolled = clip.bounds.origin.y - start
+            try await settle(window, 0.3)
+            let after = visible()
+            let kept = before.keys.filter { after[$0] != nil }
+            XCTAssertFalse(kept.isEmpty, "step \(step): nothing stayed in view")
+            for text in kept {
+                XCTAssertEqual(try XCTUnwrap(after[text]) - (before[text] ?? 0), scrolled, accuracy: 1.5,
+                               "step \(step): \(text.prefix(40))")
+            }
+        }
+    }
+}

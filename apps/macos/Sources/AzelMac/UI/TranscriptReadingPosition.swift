@@ -33,17 +33,22 @@ struct TranscriptReadingPosition {
     var viewportFraction: CGFloat
 
     init?(frames: [TranscriptReadingID: CGRect], viewport: CGRect) {
-        let center = viewport.midY
-        let visible = frames.filter { $0.value.height > 0 && $0.value.intersects(viewport) }
-        func distance(_ rect: CGRect) -> CGFloat { max(rect.minY - center, center - rect.maxY, 0) }
-        guard viewport.height > 0, let nearest = visible.min(by: {
-            (distance($0.value), $0.value.height) < (distance($1.value), $1.value.height)
-        }) else { return nil }
-        let rect = nearest.value
-        let point = min(rect.maxY, max(rect.minY, center))
-        id = nearest.key
+        guard viewport.height > 0,
+              let nearest = Self.nearest(in: frames.filter { $0.value.intersects(viewport) }, to: viewport) else { return nil }
+        let rect = nearest.frame
+        let point = min(rect.maxY, max(rect.minY, viewport.midY))
+        id = nearest.id
         blockFraction = (point - rect.minY) / rect.height
         viewportFraction = (point - viewport.minY) / viewport.height
+    }
+
+    /// The block in `frames` nearest the middle of `viewport`, and the shorter of two equally near.
+    static func nearest(in frames: [TranscriptReadingID: CGRect], to viewport: CGRect) -> (id: TranscriptReadingID, frame: CGRect)? {
+        let center = viewport.midY
+        func distance(_ rect: CGRect) -> CGFloat { max(rect.minY - center, center - rect.maxY, 0) }
+        return frames.lazy.filter { $0.value.height > 0 }
+            .min { (distance($0.value), $0.value.height) < (distance($1.value), $1.value.height) }
+            .map { ($0.key, $0.value) }
     }
 
     func delta(frames: [TranscriptReadingID: CGRect], viewport: CGRect) -> CGFloat? {

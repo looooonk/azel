@@ -57,6 +57,10 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var frames: [TranscriptReadingID: CGRect] = [:]
         private var reading: TranscriptReadingPosition?
         private var restoring = false
+        /// The blocks the reader last saw placed, and the viewport they saw them in.
+        private var onScreen: (frames: [TranscriptReadingID: CGRect], viewport: CGRect)?
+        /// Set while a new layout's frames wait for SwiftUI to place it. Scrolling until then is the layout's.
+        private var placing = false
         override var isFlipped: Bool { true }
 
         fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect], turnEnded: Bool) {
@@ -74,8 +78,47 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 reading = TranscriptReadingPosition(frames: before, viewport: convert(clip.bounds, from: clip))
                 restoring = reading != nil
                 restore(in: scroll)
+            } else if frames != before, !restoring {
+                // SwiftUI places this layout, and may scroll for it, before AppKit lays out this view.
+                placing = true
+                needsLayout = true
             }
             if restoring { schedule() }
+        }
+
+        override func layout() {
+            super.layout()
+            guard placing else { return }
+            placing = false
+            holdOnScreen()
+        }
+
+        /// Scrolls the block being read back to where the reader last saw it, if a layout moved it.
+        ///
+        /// Rows above the reader take their measured height only as they scroll into view. SwiftUI scrolls
+        /// to make up for some of them but not all, and each one it misses would push the conversation
+        /// down or pull it up mid-scroll. This runs once SwiftUI has placed the layout, before it is drawn.
+        private func holdOnScreen() {
+            guard let scroll else { return }
+            let clip = scroll.contentView
+            defer { capture() }
+            // Following the end, jumping to it, and folds the reader asked for place the view themselves.
+            guard !explicitJump, !(follows && pinned), folding?.active != true, let seen = onScreen else { return }
+            // A layout can drop the rows the reader saw along with the shift, so hold the nearest one it still places.
+            guard let held = TranscriptReadingPosition.nearest(in: seen.frames.filter { frames[$0.key] != nil }, to: seen.viewport),
+                  let frame = frames[held.id] else { return }
+            let viewport = convert(clip.bounds, from: clip)
+            let drift = (frame.minY - viewport.minY) - (held.frame.minY - seen.viewport.minY)
+            guard abs(drift) > 0.5 else { return }
+            var target = clip.bounds
+            target.origin.y += clip.isFlipped ? drift : -drift
+            clip.scroll(to: clip.constrainBoundsRect(target).origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+
+        private func capture() {
+            guard let clip = scroll?.contentView else { onScreen = nil; return }
+            onScreen = (frames, convert(clip.bounds, from: clip))
         }
 
         override func viewDidMoveToWindow() {
@@ -128,6 +171,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         @objc private func documentChanged() { schedule() }
 
         @objc private func viewportChanged() {
+            // The reader scrolled, or the view was scrolled for them: what they see now is what to hold.
+            if !placing { capture() }
             let event = NSApp.currentEvent
             let navigationKey = event?.type == .keyDown && [115, 116, 119, 121, 125, 126].contains(event?.keyCode)
             // A drag on the split divider also sends bounds changes while text
