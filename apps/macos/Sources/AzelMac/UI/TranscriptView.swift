@@ -23,7 +23,7 @@ struct TranscriptView: View {
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
                     TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, atBottom: $atBottom,
-                                             follows: prefs.followReplies, jumpRequest: jumpRequest,
+                                             follows: prefs.followReplies, working: store.busy, jumpRequest: jumpRequest,
                                              width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
                 }
             }

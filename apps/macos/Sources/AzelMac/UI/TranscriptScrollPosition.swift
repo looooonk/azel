@@ -9,6 +9,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     let loading: Bool
     @Binding var atBottom: Bool
     let follows: Bool
+    /// Whether a turn is running. When it finishes, its work folds away above the reply.
+    let working: Bool
     let jumpRequest: Int
     let width: CGFloat
     let frames: [TranscriptReadingID: CGRect]
@@ -19,7 +21,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         view.onSettled = indicatorReady || loading ? nil : { indicatorReady = true }
         if loading { view.settleTask?.cancel(); view.settleTask = nil }
         view.follows = follows
-        view.updateLayout(width: width, frames: frames)
+        view.updateLayout(width: width, frames: frames, turnEnded: view.working && !working)
+        view.working = working
         view.reportPosition = { nearBottom in
             if atBottom != nearBottom { atBottom = nearBottom }
         }
@@ -35,6 +38,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 
     final class Probe: NSView {
         fileprivate var follows = true
+        fileprivate var working = false
         fileprivate var request: Int?
         fileprivate var reportPosition: ((Bool) -> Void)?
         fileprivate var reportGutter: ((CGFloat) -> Void)?
@@ -52,12 +56,22 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var restoring = false
         override var isFlipped: Bool { true }
 
-        fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect]) {
+        fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect], turnEnded: Bool) {
+            let before = self.frames
             if let previous = layoutWidth, abs(previous - width) > 0.5 {
                 restoring = !pinned && reading != nil
             }
             layoutWidth = width
             self.frames = frames
+            // The finished turn's tools and progress notes fold above its reply. Hold the text the reader
+            // had in view, measured in the layout before the fold, and do it before this layout is drawn.
+            // A reflow instead waits for layout to settle, since its text keeps rewrapping until then.
+            if turnEnded, !pinned, !liveScrolling, let scroll {
+                let clip = scroll.contentView
+                reading = TranscriptReadingPosition(frames: before, viewport: convert(clip.bounds, from: clip))
+                restoring = reading != nil
+                restore(in: scroll)
+            }
             if restoring { schedule() }
         }
 
@@ -169,16 +183,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                     self?.settleTask = nil
                 }
             } else { settleTask = nil }
-            if restoring, let reading {
-                let clip = scroll.contentView
-                if let delta = reading.delta(frames: frames, viewport: convert(clip.bounds, from: clip)) {
-                    restoring = false
-                    var target = clip.bounds
-                    target.origin.y += clip.isFlipped ? delta : -delta
-                    clip.scroll(to: clip.constrainBoundsRect(target).origin)
-                    scroll.reflectScrolledClipView(clip)
-                }
-            }
+            if restoring { restore(in: scroll) }
             guard explicitJump || (follows && pinned) else { updatePosition(); return }
             explicitJump = false
             let clip = scroll.contentView
@@ -189,6 +194,17 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 clip.scroll(to: origin)
                 scroll.reflectScrolledClipView(clip)
             }
+        }
+
+        /// Scrolls the saved reading position back to its place in the viewport, once its block has a frame.
+        private func restore(in scroll: NSScrollView) {
+            let clip = scroll.contentView
+            guard let reading, let delta = reading.delta(frames: frames, viewport: convert(clip.bounds, from: clip)) else { return }
+            restoring = false
+            var target = clip.bounds
+            target.origin.y += clip.isFlipped ? delta : -delta
+            clip.scroll(to: clip.constrainBoundsRect(target).origin)
+            scroll.reflectScrolledClipView(clip)
         }
 
         deinit { NotificationCenter.default.removeObserver(self) }

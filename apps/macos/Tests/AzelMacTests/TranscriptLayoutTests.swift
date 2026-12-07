@@ -89,3 +89,58 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testFinishingATurnKeepsTheReplyBeingReadInPlace() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        var items = [ChatMessage(id: "user", role: .user, text: "Explain everything.", title: "You")]
+        for call in 0..<6 {
+            var tool = ChatMessage(id: "tool-\(call)", role: .tool, text: "output", title: "rg pattern\(call)", toolKind: .command)
+            tool.toolStatus = "completed"
+            items.append(tool)
+            if call == 2 {
+                items.append(ChatMessage(id: "note", role: .assistant, text: "I found the loader.\n\nNext I will check its callers.", title: "Azel"))
+            }
+        }
+        let reply = (0..<30).map { "Reply paragraph \($0) explains part of the change." }.joined(separator: "\n\n")
+        items.append(ChatMessage(id: "reply", role: .assistant, text: reply, title: "Azel"))
+        store.messages = items
+        store.busy = true
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 600))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView))
+            .compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        clip.scroll(to: CGPoint(x: 0, y: clip.bounds.origin.y - 400))
+        scroll.reflectScrolledClipView(clip)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window, 0.3)
+        func paragraphs() -> [String: CGFloat] {
+            var result: [String: CGFloat] = [:]
+            for case let text as DocumentTextView in descendants(of: try! XCTUnwrap(window.contentView))
+            where text.string.hasPrefix("Reply paragraph") {
+                let frame = text.convert(text.bounds, to: nil)
+                if frame.maxY > 0, frame.minY < 600 { result[text.string] = frame.minY }
+            }
+            return result
+        }
+        let reading = paragraphs()
+        XCTAssertGreaterThan(reading.count, 5)
+
+        // The tools and the progress note fold into "Worked for" above the reply.
+        store.messages = items + [ChatMessage(id: "end", role: .separator, text: "Took 42s", title: "")]
+        store.busy = false
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let drawn = paragraphs()
+        try await settle(window, 0.3)
+        let settled = paragraphs()
+        for (text, y) in reading {
+            XCTAssertEqual(try XCTUnwrap(drawn[text]), y, accuracy: 1.5, "first frame: " + text)
+            XCTAssertEqual(try XCTUnwrap(settled[text]), y, accuracy: 1.5, text)
+        }
+    }
+}
