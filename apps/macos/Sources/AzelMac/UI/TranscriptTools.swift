@@ -208,14 +208,39 @@ private struct ToolOutput: View {
 /// The filmed active label has a short sweep followed by a longer dim interval.
 struct ActiveTranscriptLabel: View {
     let title: String
-    var symbol = "sparkle"
     var body: some View {
-        Label(title, systemImage: symbol).font(DesktopFont.callout).foregroundStyle(.secondary)
-            .modifier(ActivityShimmer(active: true))
+        HStack(spacing: 6) {
+            ActivityOrbit()
+            Text(title)
+        }
+        .font(DesktopFont.callout).foregroundStyle(.secondary)
+        .modifier(ActivityShimmer(active: true))
+    }
+}
+
+/// Azel's orbit mark at the label's size. Its planet circles once per sweep of the label's glint.
+private struct ActivityOrbit: View {
+    @Environment(\.desktopMotion) private var motion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Bolder than the large logo, so the ring, planet and gap stay legible at text size.
+    private static let mark = OrbitMark(major: 6.4, ring: 1.3, planet: 1.9, clearance: 1)
+
+    var body: some View {
+        let moving = motion != nil && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { clock in
+            Canvas { context, size in
+                // The glint's clock keeps the planet in step with every sweep.
+                let elapsed = moving ? clock.date.timeIntervalSinceReferenceDate : 0
+                Self.mark.clip(&context, in: size, angle: OrbitMark.angle(after: elapsed, period: ActivityShimmer.period))
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .foreground)
+            }
+        }
+        .frame(width: 15, height: 15).accessibilityHidden(true)
     }
 }
 
 private struct ActivityShimmer: ViewModifier {
+    static let period: TimeInterval = 2.5
     @Environment(\.desktopMotion) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let active: Bool
@@ -225,7 +250,7 @@ private struct ActivityShimmer: ViewModifier {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { clock in
                     GeometryReader { geometry in
                         let width = geometry.size.width
-                        let phase = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.5)
+                        let phase = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period)
                         let band = max(18, width * 0.34)
                         LinearGradient(colors: [.clear, .primary.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: band)

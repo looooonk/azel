@@ -6,34 +6,13 @@ struct OrbitLogo: View {
     @Environment(\.scenePhase) private var scene
     @State private var start = Date()
     @State private var pointer: CGPoint?
-    private static let startPhase: Double = {
-        let angle = 41.4 * Double.pi / 180
-        return (0..<12).reduce(angle) { phase, _ in angle + 0.25 * sin(2 * phase) }
-    }()
+    private static let mark = OrbitMark(major: 32, ring: 2.8, planet: 5.4, clearance: 2.4)
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: motion == nil || scene != .active)) { frame in
             let elapsed = motion == nil ? 0 : frame.date.timeIntervalSince(start)
             Canvas { context, size in
-                let major: CGFloat = 32
-                let minor = major * 0.443
-                let radius: CGFloat = 5.4
-                let phase = Self.startPhase + elapsed.truncatingRemainder(dividingBy: 4.4) * 2 * .pi / 4.4
-                let angle = phase - 0.25 * sin(2 * phase)
-                let planet = CGPoint(x: major * cos(angle), y: -minor * sin(angle))
-                context.clipToLayer { mark in
-                    mark.translateBy(x: size.width / 2, y: size.height / 2)
-                    mark.rotate(by: .degrees(-35))
-                    mark.stroke(Path(ellipseIn: CGRect(x: -major, y: -minor, width: 2 * major, height: 2 * minor)),
-                                with: .color(.white), lineWidth: 2.8)
-                    let gap = radius + 2.4
-                    mark.blendMode = .destinationOut
-                    mark.fill(Path(ellipseIn: CGRect(x: planet.x - gap, y: planet.y - gap,
-                                                     width: 2 * gap, height: 2 * gap)), with: .color(.white))
-                    mark.blendMode = .normal
-                    mark.fill(Path(ellipseIn: CGRect(x: planet.x - radius, y: planet.y - radius,
-                                                     width: 2 * radius, height: 2 * radius)), with: .color(.white))
-                }
+                Self.mark.clip(&context, in: size, angle: OrbitMark.angle(after: elapsed, period: 4.4))
                 let bounds = Path(CGRect(origin: .zero, size: size))
                 context.fill(bounds, with: .color(.primary.opacity(0.76)))
                 if motion != nil {
@@ -56,5 +35,46 @@ struct OrbitLogo: View {
             case .ended: pointer = nil
             }
         }.accessibilityHidden(true)
+    }
+}
+
+/// Azel's orbit: a tilted ring with a planet that cuts a gap where it crosses.
+struct OrbitMark {
+    /// The ring's semi-major axis, before its 35° tilt.
+    let major: CGFloat
+    let ring: CGFloat
+    let planet: CGFloat
+    /// The gap between the planet's edge and the ring on either side of it.
+    let clearance: CGFloat
+
+    private static let startPhase: Double = {
+        let angle = 41.4 * Double.pi / 180
+        return (0..<12).reduce(angle) { phase, _ in angle + 0.25 * sin(2 * phase) }
+    }()
+
+    /// The planet's eccentric angle after `elapsed` seconds of orbits lasting `period` seconds.
+    /// The planet starts where the static logo draws it and quickens along the near side of the ring.
+    static func angle(after elapsed: TimeInterval, period: TimeInterval) -> Double {
+        let phase = startPhase + elapsed.truncatingRemainder(dividingBy: period) * 2 * .pi / period
+        return phase - 0.25 * sin(2 * phase)
+    }
+
+    /// Restricts later drawing in `context` to the mark, centered in `size`.
+    func clip(_ context: inout GraphicsContext, in size: CGSize, angle: Double) {
+        let minor = major * 0.443
+        let center = CGPoint(x: major * cos(angle), y: -minor * sin(angle))
+        func disc(_ radius: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        context.clipToLayer { mark in
+            mark.translateBy(x: size.width / 2, y: size.height / 2)
+            mark.rotate(by: .degrees(-35))
+            mark.stroke(Path(ellipseIn: CGRect(x: -major, y: -minor, width: 2 * major, height: 2 * minor)),
+                        with: .color(.white), lineWidth: ring)
+            mark.blendMode = .destinationOut
+            mark.fill(disc(planet + clearance), with: .color(.white))
+            mark.blendMode = .normal
+            mark.fill(disc(planet), with: .color(.white))
+        }
     }
 }
