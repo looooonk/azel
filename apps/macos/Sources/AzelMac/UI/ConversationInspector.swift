@@ -195,18 +195,7 @@ private struct AgentDetail: View {
                 Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(DesktopFont.caption).foregroundStyle(.secondary)
             }.padding(8)
             Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if !readHistory {
-                        TranscriptPlaceholder()
-                    } else {
-                        if !agent.summary.isEmpty { Text(agent.summary).foregroundStyle(.secondary) }
-                        TranscriptRows(messages: items, cwd: parent.cwd)
-                        if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
-                        if let error { Text(error).foregroundStyle(.secondary) }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            }
+            SubagentTranscript(agent: agent, messages: readHistory ? items : nil, cwd: parent.cwd, error: error)
         }.task(id: agent.status) {
             repeat {
                 do {
@@ -220,6 +209,40 @@ private struct AgentDetail: View {
                 if !agent.active { break }
                 do { try await Task.sleep(for: .seconds(2)) } catch { break }
             } while !Task.isCancelled
+        }
+    }
+}
+
+/// A subagent's conversation below the task it was given, or placeholder turns until its history is read.
+struct SubagentTranscript: View {
+    let agent: DesktopAgent
+    /// The conversation so far, or nil until its history is read.
+    let messages: [ChatMessage]?
+    let cwd: String
+    let error: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if let messages {
+                    if !agent.summary.isEmpty {
+                        // A row the recovery sees, so a viewport within a long task is never taken for a blank one.
+                        Text(agent.summary).foregroundStyle(.secondary)
+                            .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
+                                [TranscriptReadingID(message: agent.id, block: -1): $0]
+                            }
+                    }
+                    TranscriptRows(messages: messages, cwd: cwd)
+                    if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
+                    if let error { Text(error).foregroundStyle(.secondary) }
+                } else {
+                    TranscriptPlaceholder()
+                }
+            }
+            .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
+                GeometryReader { geometry in LazyStackRows(frames: anchors.values.map { geometry[$0] }) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }
     }
 }

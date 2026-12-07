@@ -222,6 +222,63 @@ extension FilePreviewTests {
         XCTAssertTrue(ask.map { clip.bounds.contains($0.convert($0.bounds, to: clip)) } == true)
     }
 
+    func testDraggingASubagentsScrollerToTheEndShowsTheEnd() async throws {
+        let answer = (0..<60).map { "Earlier paragraph \($0) of the answer." }.joined(separator: "\n\n")
+        let messages = [
+            ChatMessage(id: "u0", role: .user, text: "Explain everything.", title: "You"),
+            ChatMessage(id: "r0", role: .assistant, text: answer, title: "Azel"),
+            ChatMessage(id: "end0", role: .separator, text: "Took 3s", title: ""),
+            ChatMessage(id: "u1", role: .user, text: "Thanks.", title: "You"),
+            ChatMessage(id: "r1", role: .assistant, text: "You're welcome.", title: "Azel"),
+            ChatMessage(id: "end1", role: .separator, text: "Took 1s", title: ""),
+            ChatMessage(id: "ask", role: .user, text: "One more thing.", title: "You"),
+        ]
+        let agent = DesktopAgent(id: "agent", status: "completed", summary: "Review the loader.")
+        let view = SubagentTranscript(agent: agent, messages: messages, cwd: "/", error: nil)
+        let prefs = DesktopPreferences(directory: try directory())
+        let window = window(view.environment(DesktopStore()).environment(prefs), size: CGSize(width: 420, height: 500))
+        defer { window.orderOut(nil) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window, 0.5)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
+        let clip = scroll.contentView
+        // The knob jumps across the long reply to the estimated end of the turns SwiftUI has yet to lay out.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        for fraction in [0.3, 0.6, 0.9, 1] {
+            let y = (clip.documentRect.height - clip.bounds.height) * fraction
+            clip.scroll(to: CGPoint(x: 0, y: clip.isFlipped ? y : clip.documentRect.height - clip.bounds.height - y))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            try await settle(window, 0.1)
+        }
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window, 0.3)
+        let ask = descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? DocumentTextView }
+            .first { $0.string == "One more thing." && !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertTrue(ask.map { clip.bounds.contains($0.convert($0.bounds, to: clip)) } == true)
+    }
+
+    func testScrollingWithinASubagentsLongTaskKeepsItsPlace() async throws {
+        let task = (0..<80).map { "Line \($0) of the task the subagent was given." }.joined(separator: "\n")
+        let agent = DesktopAgent(id: "agent", status: "completed", summary: task)
+        let messages = [ChatMessage(id: "r0", role: .assistant, text: "Reviewed it.", title: "Azel")]
+        let prefs = DesktopPreferences(directory: try directory())
+        let view = SubagentTranscript(agent: agent, messages: messages, cwd: "/", error: nil)
+        let window = window(view.environment(DesktopStore()).environment(prefs), size: CGSize(width: 420, height: 300))
+        defer { window.orderOut(nil) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window, 0.3)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
+        let clip = scroll.contentView
+        // The reply at the end gives the recovery rows to go back to.
+        for y in [clip.documentRect.height - clip.bounds.height, 400] {
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            try await settle(window, 0.3)
+        }
+        XCTAssertEqual(clip.bounds.origin.y, 400, accuracy: 0.5)
+    }
+
     func testFollowingTheEndDrawsEachNewRowAlreadyInView() async throws {
         let prefs = DesktopPreferences(directory: try directory())
         let store = DesktopStore()
