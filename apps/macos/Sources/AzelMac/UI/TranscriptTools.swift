@@ -4,7 +4,7 @@ import SwiftUI
 struct ToolGroup: View {
     @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.desktopMotion) private var motion
-    @Environment(\.transcriptFolding) private var folding
+    @Environment(\.foldingHold) private var folding
     @Environment(\.openTranscriptAgent) private var openAgent
     let calls: [ChatMessage]
     let cwd: String
@@ -128,7 +128,7 @@ private struct ToolIcon: View {
 
 private struct ToolDetailRow: View {
     @Environment(\.desktopMotion) private var motion
-    @Environment(\.transcriptFolding) private var folding
+    @Environment(\.foldingHold) private var folding
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.openTranscriptAgent) private var openAgent
     let call: ChatMessage

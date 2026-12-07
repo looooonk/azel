@@ -34,7 +34,7 @@ struct TranscriptTurn: Identifiable {
 
 private struct TurnRows: View {
     @Environment(\.desktopMotion) private var motion
-    @Environment(\.transcriptFolding) private var folding
+    @Environment(\.foldingHold) private var folding
     let turn: TranscriptTurn
     let cwd: String
     @State private var showWork = false
@@ -135,7 +135,7 @@ private struct MessageBubble: View {
     @State private var hoveringUser = false
     @State private var textHeight: CGFloat = 0
     @Environment(\.desktopMotion) private var motion
-    @Environment(\.transcriptFolding) private var folding
+    @Environment(\.foldingHold) private var folding
 
     private static func timestamp(_ date: Date) -> String {
         let calendar = Calendar.current
