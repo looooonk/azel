@@ -9,6 +9,7 @@ struct TranscriptView: View {
     @State private var jumpRequest = 0
     @State private var gutter = TranscriptColumn.systemGutter
     @State private var folding = FoldingHold()
+    @State private var turnWindow = TranscriptWindow()
 
     var body: some View {
         GeometryReader { viewport in
@@ -17,16 +18,20 @@ struct TranscriptView: View {
     }
 
     private func transcript(_ column: TranscriptColumn) -> some View {
-        ScrollView {
-            // Rows leave their own space below them, so the rows of folded work take none.
-            LazyVStack(alignment: .leading, spacing: 0) { TranscriptContent() }
+        let layout = TranscriptWindow.Layout(width: column.width - 48, textSize: prefs.textSize,
+                                             typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools)
+        return ScrollView {
+            // The window lays out only the turns near the viewport, and holds the others' room.
+            VStack(alignment: .leading, spacing: 18) { TranscriptContent(layout: layout) }
             .environment(\.foldingHold, folding)
-            .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 17)
+            .environment(\.transcriptWindow, turnWindow)
+            .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
             .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
                     TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, atBottom: $atBottom,
                                              follows: prefs.followReplies, working: store.busy, jumpRequest: jumpRequest, folding: folding,
+                                             turnWindow: turnWindow,
                                              width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
                 }
             }
@@ -63,15 +68,16 @@ struct TranscriptView: View {
 /// viewport's geometry reader nor the scroll position around them.
 private struct TranscriptContent: View {
     @Environment(DesktopStore.self) private var store
+    let layout: TranscriptWindow.Layout
 
     var body: some View {
         if store.messages.isEmpty && store.loading {
             TranscriptPlaceholder()
         } else {
-            TranscriptRows(turns: store.turns, cwd: store.cwd)
+            TranscriptRows(turns: store.turns, cwd: store.cwd, layout: layout)
         }
         if store.busy && !(store.messages.isEmpty && store.loading) {
-            ActiveTranscriptLabel(title: store.activeLabel).padding(.bottom, 18)
+            ActiveTranscriptLabel(title: store.activeLabel)
         }
     }
 }

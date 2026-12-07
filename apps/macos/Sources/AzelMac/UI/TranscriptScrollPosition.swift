@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Keep the visible end aligned with the native document as lazy rows and streamed text acquire their final height.
+/// Keep the visible end aligned with the native document as rows and streamed text acquire their final height.
 struct TranscriptScrollPosition: NSViewRepresentable {
     @Binding var indicatorReady: Bool
     /// The width the native vertical scroller takes from the document when it shows.
@@ -13,6 +13,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     let working: Bool
     let jumpRequest: Int
     let folding: FoldingHold
+    let turnWindow: TranscriptWindow
     let width: CGFloat
     let frames: [TranscriptReadingID: CGRect]
 
@@ -20,6 +21,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 
     func updateNSView(_ view: Probe, context: Context) {
         view.folding = folding
+        view.turnWindow = turnWindow
         view.onSettled = indicatorReady || loading ? nil : { indicatorReady = true }
         if loading { view.settleTask?.cancel(); view.settleTask = nil }
         view.follows = follows
@@ -42,6 +44,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var follows = true
         fileprivate var working = false
         fileprivate var folding: FoldingHold?
+        fileprivate var turnWindow: TranscriptWindow?
         fileprivate var request: Int?
         fileprivate var reportPosition: ((Bool) -> Void)?
         fileprivate var reportGutter: ((CGFloat) -> Void)?
@@ -54,6 +57,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var lastGap: CGFloat?
         private var explicitJump = false
         private var scheduled = false
+        private var choosingTurns = false
         private var liveScrolling = false
         private var layoutWidth: CGFloat?
         private var frames: [TranscriptReadingID: CGRect] = [:]
@@ -88,6 +92,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 needsLayout = true
             }
             if restoring { schedule() }
+            scheduleTurns()
         }
 
         override func layout() {
@@ -106,9 +111,9 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 
         /// Scrolls the block being read back to where the reader last saw it, if a layout moved it.
         ///
-        /// Rows above the reader take their measured height only as they scroll into view. SwiftUI scrolls
-        /// to make up for some of them but not all, and each one it misses would push the conversation
-        /// down or pull it up mid-scroll. This runs once SwiftUI has placed the layout, before it is drawn.
+        /// A row above the reader can change height after it is placed, as its images and text finish laying
+        /// out. SwiftUI scrolls to make up for some of that but not all, and what it misses would push the
+        /// conversation down or pull it up mid-scroll. This runs once SwiftUI has placed the layout, before it is drawn.
         private func holdOnScreen() {
             guard let scroll else { return }
             let clip = scroll.contentView
@@ -125,6 +130,35 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             target.origin.y += clip.isFlipped ? drift : -drift
             clip.scroll(to: clip.constrainBoundsRect(target).origin)
             scroll.reflectScrolledClipView(clip)
+        }
+
+        /// Chooses the turns to lay out once the current update is done, since the choice updates the view.
+        private func scheduleTurns() {
+            guard turnWindow != nil, !choosingTurns else { return }
+            choosingTurns = true
+            DispatchQueue.main.async { [weak self] in self?.chooseTurns() }
+        }
+
+        /// Lays out the turns within a viewport of the reader's, and keeps those already laid out until they
+        /// are three away, so scrolling back and forth over a boundary leaves the turns in place.
+        private func chooseTurns() {
+            choosingTurns = false
+            guard let turnWindow, let clip = scroll?.contentView else { return }
+            var viewport = convert(clip.bounds, from: clip)
+            // A view that follows the end shows it next, if it does not already.
+            if following { viewport.origin.y = max(0, bounds.maxY - viewport.height) }
+            let reach = max(viewport.height, 600)
+            func within(_ distance: CGFloat, _ frame: CGRect) -> Bool {
+                frame.maxY >= viewport.minY - distance && frame.minY <= viewport.maxY + distance
+            }
+            var near = Set<String>(), newest: (id: String, top: CGFloat)?
+            for (id, frame) in frames where id.block == -1 {
+                if within(reach, frame) || (turnWindow.laidOut.contains(id.message) && within(3 * reach, frame)) {
+                    near.insert(id.message)
+                }
+                if newest.map({ frame.minY > $0.top }) ?? true { newest = (id.message, frame.minY) }
+            }
+            turnWindow.move(near: near, newest: newest?.id)
         }
 
         private func capture() {
@@ -163,6 +197,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 MainActor.assumeIsolated { self?.updateGutter() }
             }
             schedule()
+            scheduleTurns()
         }
 
         private func updateGutter() {
@@ -179,6 +214,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             explicitJump = true
             restoring = false
             reading = nil
+            scheduleTurns()
             schedule()
         }
 
@@ -187,6 +223,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         /// Keeps the end in view as the viewport changes size, as it does from below when the composer grows.
         /// Following in the same pass keeps the last line from hiding behind the composer for a frame.
         @objc private func viewportResized() {
+            scheduleTurns()
             guard following, !liveScrolling, let scroll else { return }
             rows.scrollToEnd(from: self, in: scroll, verifying: false)
             schedule()
@@ -195,6 +232,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         @objc private func viewportChanged() {
             // The reader scrolled, or the view was scrolled for them: what they see now is what to hold.
             if !placing { capture() }
+            scheduleTurns()
             let event = NSApp.currentEvent
             let navigationKey = event?.type == .keyDown && [115, 116, 119, 121, 125, 126].contains(event?.keyCode)
             // A drag on the split divider also sends bounds changes while text
@@ -254,8 +292,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         /// Decides whether the view follows the end: near it once the end comes closer, and no longer once
         /// the reader scrolls away from it.
         ///
-        /// Rows take their measured height as they scroll in, and following lays the view out at the end again.
-        /// A reader scrolling up from the end a little at a time stayed within reach of it and was pulled back.
+        /// A reader scrolling up from the end a little at a time, as a mouse wheel does, stayed within reach of
+        /// the end and was pulled back to it.
         private func updatePosition(scrolledByReader: Bool = false) {
             guard let gap else { return }
             let previous = lastGap
@@ -279,7 +317,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func reconcile() {
             scheduled = false
             guard let scroll, !liveScrolling else { return }
-            // Lazy rows revise the document height several times when opening history.
+            // The document height changes as opening history lays out and its images load.
             // Reveal the indicator once the initial scroll position and knob size settle.
             settleTask?.cancel()
             if onSettled != nil {

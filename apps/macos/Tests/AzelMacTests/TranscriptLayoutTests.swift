@@ -435,6 +435,63 @@ extension FilePreviewTests {
     }
 }
 
+extension FilePreviewTests {
+    /// A lazy stack guessed the height of the rows it had yet to lay out from those it had, and guessed again as
+    /// the reader scrolled, so the document grew and shrank under them and the scroller's knob left the pointer.
+    func testTranscriptKeepsItsHeightWhereverTheReaderScrolls() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        // Turns of very different heights, which the lazy stack estimated from one another.
+        store.messages = (0..<36).flatMap { turn -> [ChatMessage] in
+            let items = [30, 2, 10][turn % 3]
+            let reply = ["Reply \(turn) begins here."] + (0..<items).map { "- Item \($0) of reply \(turn) says what changed." }
+            return [ChatMessage(id: "u\(turn)", role: .user, text: "Question \(turn)", title: "You"),
+                    ChatMessage(id: "a\(turn)", role: .assistant, text: reply.joined(separator: "\n"), title: "Azel"),
+                    ChatMessage(id: "s\(turn)", role: .separator, text: "Took 4s", title: "")]
+        }
+        let height: CGFloat = 700
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: height))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.8)
+        let content = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func replies() -> Set<String> {
+            Set(descendants(of: content).compactMap { ($0 as? DocumentTextView)?.string }.filter { $0.hasPrefix("Reply ") })
+        }
+        func shown() -> Set<String> {
+            Set(descendants(of: content).compactMap { view -> String? in
+                guard let text = view as? DocumentTextView, !text.isHiddenOrHasHiddenAncestor else { return nil }
+                let frame = text.convert(text.bounds, to: nil)
+                return frame.maxY > 0 && frame.minY < height && frame.height > 0 ? text.string : nil
+            })
+        }
+        func read(at y: CGFloat) async throws {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            clip.scroll(to: CGPoint(x: 0, y: min(max(0, y), clip.documentRect.height - clip.bounds.height)))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            try await settle(window, 0.1)
+        }
+        XCTAssertTrue(replies().contains("Reply 35 begins here."))
+        XCTAssertLessThan(replies().count, 15, "Turns far from the viewport lay out")
+
+        // Landing among turns yet to lay out, as dragging the knob does, shows them.
+        try await read(at: clip.documentRect.height / 2)
+        XCTAssertFalse(shown().isEmpty)
+
+        // The first pass over each turn replaces its estimate with its height.
+        try await read(at: .infinity)
+        while clip.bounds.minY > 0.5 { try await read(at: clip.bounds.minY - 600) }
+        let measured = clip.documentRect.height
+        for pass in [0.5, 1, 0.25, 0.75, 0] {
+            try await read(at: pass * (measured - clip.bounds.height))
+            XCTAssertEqual(clip.documentRect.height, measured, accuracy: 0.5, "at \(pass)")
+            XCTAssertFalse(shown().isEmpty, "at \(pass)")
+        }
+    }
+}
+
 /// A view below the transcript whose height a test changes, as typing a line grows the composer.
 private struct ComposerStandIn: View {
     @Observable final class Height { var value: CGFloat = 80 }
