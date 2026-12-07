@@ -110,17 +110,21 @@ final class DocumentTextView: NSTextView, NSTextStorageDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        let center = NotificationCenter.default
-        let changes = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification]
-        for name in changes { center.removeObserver(self, name: name, object: nil) }
-        guard let window else { return }
-        for name in changes { center.addObserver(self, selector: #selector(windowKeyChanged), name: name, object: window) }
+        if window != nil { _ = Self.keyObservers }
     }
 
-    /// The views of a shared selection draw in the first responder's color, which
-    /// follows the window's key status.
-    @objc private func windowKeyChanged(_ notification: Notification) {
-        if selectedRange().length > 0 { needsDisplay = true }
+    /// The views of a shared selection draw in the first responder's color, which follows the window's
+    /// key status. One observer for every window, since registering each of thousands of text views made
+    /// adding and removing them slower the more there were.
+    private static let keyObservers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { notification in
+            MainActor.assumeIsolated {
+                // Other views draw their own selection the same way whether or not the window is key.
+                guard let window = notification.object as? NSWindow,
+                      let responder = window.firstResponder as? DocumentTextView else { return }
+                responder.selection?.redrawSelected(in: window)
+            }
+        }
     }
 
     override func resignFirstResponder() -> Bool {

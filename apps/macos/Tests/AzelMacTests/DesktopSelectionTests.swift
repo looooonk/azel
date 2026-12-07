@@ -113,6 +113,27 @@ final class DesktopSelectionTests: XCTestCase {
         }
     }
 
+    func testSharedSelectionRedrawsWhenTheWindowChangesKeyStatus() async throws {
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let window = try await host(TranscriptMarkdown(text: "First paragraph\n\nSecond paragraph\n\nThird paragraph", cwd: "/tmp")
+            .environment(prefs))
+        defer { window.orderOut(nil) }
+        _ = try dragText(window, first: "First paragraph", last: "Second paragraph")
+        let views = descendants(DocumentTextView.self, in: try XCTUnwrap(window.contentView))
+        let responder = try XCTUnwrap(window.firstResponder as? DocumentTextView)
+        let sibling = try XCTUnwrap(views.first { $0 !== responder && $0.selectedRange().length > 0 })
+        let unselected = try XCTUnwrap(views.first { $0.string == "Third paragraph" })
+        // Text views draw into their layers, so only the layer records that it must draw again.
+        func needsDisplay(_ view: NSView) throws -> Bool { try XCTUnwrap(view.layer).needsDisplay() }
+        for name in [NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification] {
+            for view in [sibling, unselected] { view.layer?.displayIfNeeded() }
+            XCTAssertFalse(try needsDisplay(sibling))
+            NotificationCenter.default.post(name: name, object: window)
+            XCTAssertTrue(try needsDisplay(sibling), "\(name.rawValue)")
+            XCTAssertFalse(try needsDisplay(unselected), "\(name.rawValue)")
+        }
+    }
+
     func testTableAndEquationStayInReadingOrderWhenCopied() async throws {
         let markdown = "First\n\n| A | B |\n|---|---|\n| α | β |\n\n$$x+y$$\n\nEnd"
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

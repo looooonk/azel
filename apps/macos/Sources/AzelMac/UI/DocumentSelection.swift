@@ -102,6 +102,13 @@ final class DocumentSelection: ObservableObject {
 
     var hasSelection: Bool { bounds != nil }
 
+    /// Marks this selection's highlighted views in `window` to be drawn again.
+    func redrawSelected(in window: NSWindow) {
+        for view in views.allObjects where view.selection === self && view.window === window && view.selectedRange().length > 0 {
+            view.needsDisplay = true
+        }
+    }
+
     func clear(except retained: DocumentTextView? = nil) {
         guard anchor != nil else { return }
         anchor = nil
