@@ -177,6 +177,41 @@ extension FilePreviewTests {
         let gap = clip.isFlipped ? clip.documentRect.maxY - clip.bounds.maxY : clip.bounds.minY - clip.documentRect.minY
         XCTAssertEqual(gap, 0, accuracy: 1)
     }
+
+    func testFollowingTheEndDrawsEachNewRowAlreadyInView() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        var items = (0..<20).map { ChatMessage(id: "p\($0)", role: .assistant, text: "Earlier paragraph \($0) of the answer.", title: "Azel") }
+        items.append(ChatMessage(id: "ask", role: .user, text: "Explain the loader.", title: "You"))
+        store.messages = items
+        store.busy = true
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 500))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView))
+            .compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func gapBelowViewport() -> CGFloat {
+            clip.isFlipped ? clip.documentRect.maxY - clip.bounds.maxY : clip.bounds.minY - clip.documentRect.minY
+        }
+        XCTAssertEqual(gapBelowViewport(), 0, accuracy: 1)
+        var tool = ChatMessage(id: "tool", role: .tool, text: "", title: "rg -n loader Sources", toolKind: .command)
+        tool.toolStatus = "inProgress"
+        let rows = [
+            tool,
+            ChatMessage(id: "note", role: .assistant, text: "I'll check its callers next.", title: "Azel"),
+            ChatMessage(id: "reply", role: .assistant, text: "The loader reads each entry once.", title: "Azel"),
+        ]
+        for row in rows {
+            items.append(row)
+            store.messages = items
+            // The frame drawn right after the update, before anything the run loop schedules for later.
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            XCTAssertEqual(gapBelowViewport(), 0, accuracy: 1, row.id)
+            try await settle(window)
+        }
+    }
 }
 
 extension FilePreviewTests {

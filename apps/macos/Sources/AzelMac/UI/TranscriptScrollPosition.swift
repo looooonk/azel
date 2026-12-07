@@ -90,8 +90,15 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             super.layout()
             guard placing else { return }
             placing = false
-            holdOnScreen()
+            guard following else { holdOnScreen(); return }
+            // Following in the same pass draws the new rows already scrolled into view. Scrolling afterwards
+            // drew one frame with the end pushed below the viewport, the working label jumping down and back.
+            if let scroll, !scrollToEnd(in: scroll, verifying: false) { schedule() }
+            capture()
         }
+
+        /// Whether the view keeps the end of the transcript in view, by the reader's choice or a jump they asked for.
+        private var following: Bool { explicitJump || (follows && pinned && folding?.active != true) }
 
         /// Scrolls the block being read back to where the reader last saw it, if a layout moved it.
         ///
@@ -234,7 +241,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             if restoring { restore(in: scroll) }
             // A fold the reader asked for stays under the pointer. Whether the reader is still at the end is
             // decided afterwards, from where the fold left the viewport.
-            guard explicitJump || (follows && pinned && folding?.active != true) else { updatePosition(); return }
+            guard following else { updatePosition(); return }
             explicitJump = false
             scrollToEnd(in: scroll)
         }
@@ -245,16 +252,24 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         /// SwiftUI lays out nothing and the transcript stays blank, as it did when opening a chat whose earlier
         /// turn was much taller than the later ones. Backing up to the last rows it knew has it lay out the
         /// rows after them, which corrects the estimate. This all happens before the transcript is drawn.
-        private func scrollToEnd(in scroll: NSScrollView) {
+        /// - Parameter verifying: Whether to scroll past the laid-out rows and lay out what is there, which
+        ///   cannot happen during layout. Without it, that scroll is left undone.
+        /// - Returns: Whether the end is in view.
+        @discardableResult
+        private func scrollToEnd(in scroll: NSScrollView, verifying: Bool = true) -> Bool {
             let clip = scroll.contentView
             for _ in 0..<8 {
                 var target = clip.bounds
                 target.origin.y = clip.isFlipped ? clip.documentRect.maxY - target.height : clip.documentRect.minY
                 target.origin = clip.constrainBoundsRect(target).origin
-                guard abs(target.origin.y - clip.bounds.origin.y) > 0.5 else { return }
+                guard abs(target.origin.y - clip.bounds.origin.y) > 0.5 else { return true }
                 let laidOut = frames.values.lazy.map(\.maxY).max()
+                if let laidOut, convert(target, from: clip).minY < laidOut {
+                    move(scroll, to: target.origin)
+                    return true
+                }
+                guard verifying else { return false }
                 move(scroll, to: target.origin)
-                if let laidOut, convert(target, from: clip).minY < laidOut { return }
                 scroll.window?.contentView?.layoutSubtreeIfNeeded()
                 let viewport = convert(clip.bounds, from: clip)
                 guard let laidOut, !frames.values.contains(where: { $0.intersects(viewport) }) else { continue }
@@ -263,6 +278,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 move(scroll, to: clip.constrainBoundsRect(back).origin)
                 scroll.window?.contentView?.layoutSubtreeIfNeeded()
             }
+            return false
         }
 
         private func move(_ scroll: NSScrollView, to origin: CGPoint) {
