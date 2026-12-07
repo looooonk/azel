@@ -73,8 +73,7 @@ struct ChatWorkspace: View {
                         .azelHelp(selected.title)
                 }
                 Spacer()
-                // An empty transcript draws its own skeleton while the history loads.
-                if store.loading && !store.messages.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
+                HistoryLoadingIndicator()
                 if store.selected != nil {
                     ConversationActions()
                 }
@@ -98,25 +97,7 @@ struct ChatWorkspace: View {
                     .padding(.horizontal, 20).frame(maxWidth: 790)
                 }
 
-                if store.messages.isEmpty && !store.busy && !store.loading {
-                    let greeting = VStack(spacing: 18) {
-                        OrbitLogo().foregroundStyle(.primary)
-                        Text(store.currentProject.map { "What should we build in \($0.name)?" } ?? "What should we build?")
-                            .font(DesktopFont.font(size: 25, weight: .regular))
-                            .multilineTextAlignment(.center).padding(.horizontal, 16)
-                            .id(store.currentProject?.id).transition(.opacity)
-                    }.animation(motion, value: store.currentProject?.id)
-                    ViewThatFits(in: .vertical) {
-                        // Opening the thumbnail strip grows the composer upward.
-                        // Keep the greeting stationary while there is room for both.
-                        greeting.padding(.top, store.images.isEmpty ? 0 : ComposerImageStrip.side + 7)
-                        greeting
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    TranscriptView()
-                        .id(store.selected?.id)
-                        .transition(.identity)
-                }
+                ConversationContent()
                 if let prompt = store.approval {
                     ApprovalCard(prompt: prompt).id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
                 }
@@ -136,5 +117,44 @@ struct ChatWorkspace: View {
         }
         .animation(motion, value: store.approval?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(PanelColor.canvas)
+    }
+}
+
+/// The transcript, or the greeting of an empty chat. Its own view, because it reads the messages,
+/// which change with every streamed update, while the rest of the conversation column does not.
+private struct ConversationContent: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.desktopMotion) private var motion
+
+    var body: some View {
+        if store.messages.isEmpty && !store.busy && !store.loading {
+            let greeting = VStack(spacing: 18) {
+                OrbitLogo().foregroundStyle(.primary)
+                Text(store.currentProject.map { "What should we build in \($0.name)?" } ?? "What should we build?")
+                    .font(DesktopFont.font(size: 25, weight: .regular))
+                    .multilineTextAlignment(.center).padding(.horizontal, 16)
+                    .id(store.currentProject?.id).transition(.opacity)
+            }.animation(motion, value: store.currentProject?.id)
+            ViewThatFits(in: .vertical) {
+                // Opening the thumbnail strip grows the composer upward.
+                // Keep the greeting stationary while there is room for both.
+                greeting.padding(.top, store.images.isEmpty ? 0 : ComposerImageStrip.side + 7)
+                greeting
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            TranscriptView()
+                .id(store.selected?.id)
+                .transition(.identity)
+        }
+    }
+}
+
+/// A spinner beside the title while a chat that already shows messages rereads its history.
+/// An empty transcript draws its own skeleton instead.
+private struct HistoryLoadingIndicator: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if store.loading && !store.messages.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
     }
 }

@@ -17,16 +17,7 @@ struct TranscriptView: View {
 
     private func transcript(_ column: TranscriptColumn) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                if store.messages.isEmpty && store.loading {
-                    TranscriptPlaceholder()
-                } else {
-                    TranscriptRows(messages: store.messages, cwd: store.cwd)
-                }
-                if store.busy && !(store.messages.isEmpty && store.loading) {
-                    ActiveTranscriptLabel(title: store.activeLabel)
-                }
-            }
+            LazyVStack(alignment: .leading, spacing: 18) { TranscriptContent() }
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
             .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
@@ -61,6 +52,23 @@ struct TranscriptView: View {
     private func jumpToLatest() {
         atBottom = true
         jumpRequest += 1
+    }
+}
+
+/// The transcript's rows. They read the store themselves, so a streamed update re-runs neither the
+/// viewport's geometry reader nor the scroll position around them.
+private struct TranscriptContent: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if store.messages.isEmpty && store.loading {
+            TranscriptPlaceholder()
+        } else {
+            TranscriptRows(messages: store.messages, cwd: store.cwd)
+        }
+        if store.busy && !(store.messages.isEmpty && store.loading) {
+            ActiveTranscriptLabel(title: store.activeLabel)
+        }
     }
 }
 
