@@ -267,11 +267,15 @@ final class FilePreviewTests: XCTestCase {
         try await settle(window)
         XCTAssertEqual(opened?.index, 1)
         XCTAssertEqual(opened?.assets, user.assets)
-        for lines in [["Cedar", "Maple", "with another line", "Birch"],
-                      ["First reply", "Second reply", "Third reply", "Fourth reply", "Fifth reply"]] {
-            let positions = try lines.map { try center($0, in: window).y }
-            for (higher, lower) in zip(positions, positions.dropFirst()) {
-                XCTAssertEqual(higher - lower, 23, accuracy: 2, "\(lines): \(positions)")
+        // Each line's distance below the one before it: one line within an item,
+        // plus the list's extra gap where a new item starts.
+        let line: CGFloat = 23, item: CGFloat = 28.5
+        for lines in [[("Cedar", line), ("Maple", item), ("with another line", line), ("Birch", item)],
+                      [("First reply", line), ("Second reply", line), ("Third reply", item), ("Fourth reply", line),
+                       ("Fifth reply", item)]] {
+            let positions = try lines.map { try center($0.0, in: window).y }
+            for (index, (higher, lower)) in zip(positions, positions.dropFirst()).enumerated() {
+                XCTAssertEqual(higher - lower, lines[index + 1].1, accuracy: 2, "\(lines.map(\.0)): \(positions)")
             }
         }
         XCTAssertFalse(try visibleText(in: window, snapshot: "user-attachments-and-spacing").contains { $0.0.contains("attachment:") })

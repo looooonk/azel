@@ -74,7 +74,7 @@ struct TranscriptBlocks: View {
         // Share the same baseline distance across SwiftUI text, TextKit links and list rows.
         // Each renderer already reserves its native font height.
         let naturalHeight = font.ascender.rounded() - font.descender.rounded() + font.leading.rounded()
-        let leading = max(0, font.pointSize * 23 / 15 - naturalHeight)
+        let leading = max(0, Self.linePitch(font) - naturalHeight)
         Group {
             if canUseText(node) {
                 let text = prose.text(node, size: size, bold: bold, alignment: alignment, leading: leading, ascent: font.ascender)
@@ -88,6 +88,9 @@ struct TranscriptBlocks: View {
         .lineSpacing(leading)
         .padding(EdgeInsets(top: leading / 2, leading: 0, bottom: leading / 2, trailing: 0))
     }
+
+    /// The baseline-to-baseline distance of conversation text.
+    private static func linePitch(_ font: NSFont) -> CGFloat { font.pointSize * 23 / 15 }
 
     private func standardBlock(_ child: any BlockMarkup) -> MarkdownView {
         var parsed = result
@@ -113,7 +116,11 @@ struct TranscriptBlocks: View {
     }
 
     private func listRows(_ items: [ListItem], start: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let font = prefs.conversationTypeface.appKitFont(size: prose.size)
+        // Rows already sit one line apart. Widen the blank band between them,
+        // from one line's baseline to the next line's capitals, by 40%.
+        let gap = 0.4 * max(0, Self.linePitch(font) - font.capHeight)
+        return VStack(alignment: .leading, spacing: gap) {
             ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     if let check = item.checkbox {
