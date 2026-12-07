@@ -7,8 +7,15 @@ struct TranscriptView: View {
     @State private var atBottom = true
     @State private var indicatorReady = false
     @State private var jumpRequest = 0
+    @State private var gutter = TranscriptColumn.systemGutter
 
     var body: some View {
+        GeometryReader { viewport in
+            transcript(TranscriptColumn(viewport: viewport.size.width, gutter: gutter))
+        }
+    }
+
+    private func transcript(_ column: TranscriptColumn) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 if store.messages.isEmpty && store.loading {
@@ -21,13 +28,16 @@ struct TranscriptView: View {
                 }
             }
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
-            .frame(maxWidth: 784).frame(maxWidth: .infinity)
+            .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
-                    TranscriptScrollPosition(indicatorReady: $indicatorReady, loading: store.loading, atBottom: $atBottom, follows: prefs.followReplies, jumpRequest: jumpRequest,
+                    TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, atBottom: $atBottom,
+                                             follows: prefs.followReplies, jumpRequest: jumpRequest,
                                              width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
                 }
             }
+            .padding(.leading, column.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .mask {
             VStack(spacing: 0) {
@@ -51,6 +61,31 @@ struct TranscriptView: View {
     private func jumpToLatest() {
         atBottom = true
         jumpRequest += 1
+    }
+}
+
+/// Places the transcript column the same way whether or not a legacy scroller currently narrows the document,
+/// so opening or closing a disclosure never moves the conversation sideways.
+struct TranscriptColumn {
+    /// The width of the column, including its horizontal padding.
+    let width: CGFloat
+    /// The column's distance from the leading edge of the scroll view.
+    let leading: CGFloat
+
+    /// The vertical scroller's share of the document width under the current system setting.
+    static var systemGutter: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+
+    /// - Parameters:
+    ///   - viewport: The scroll view's full width.
+    ///   - gutter: The width a visible legacy scroller takes from the document, or zero for overlay scrollers.
+    ///   - maxWidth: The widest the column grows.
+    init(viewport: CGFloat, gutter: CGFloat, maxWidth: CGFloat = 784) {
+        let lane = max(0, viewport - gutter)
+        width = min(maxWidth, lane)
+        // Center under the composer, which ignores the scroller, unless that would reach under the scroller.
+        leading = min((viewport - width) / 2, lane - width)
     }
 }
 

@@ -4,6 +4,8 @@ import SwiftUI
 /// Keep the visible end aligned with the native document as lazy rows and streamed text acquire their final height.
 struct TranscriptScrollPosition: NSViewRepresentable {
     @Binding var indicatorReady: Bool
+    /// The width the native vertical scroller takes from the document when it shows.
+    @Binding var gutter: CGFloat
     let loading: Bool
     @Binding var atBottom: Bool
     let follows: Bool
@@ -21,6 +23,9 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         view.reportPosition = { nearBottom in
             if atBottom != nearBottom { atBottom = nearBottom }
         }
+        view.reportGutter = { width in
+            if gutter != width { gutter = width }
+        }
         if view.onSettled != nil && view.settleTask == nil { view.schedule() }
         if view.request != jumpRequest {
             view.request = jumpRequest
@@ -32,7 +37,9 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var follows = true
         fileprivate var request: Int?
         fileprivate var reportPosition: ((Bool) -> Void)?
+        fileprivate var reportGutter: ((CGFloat) -> Void)?
         private weak var scroll: NSScrollView?
+        private var styleObservation: NSKeyValueObservation?
         fileprivate var onSettled: (() -> Void)?
         fileprivate var settleTask: Task<Void, Never>?
         private var pinned = true
@@ -77,7 +84,18 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             center.addObserver(self, selector: #selector(beginScroll), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
             center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.didLiveScrollNotification, object: scroll)
             center.addObserver(self, selector: #selector(endScroll), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            // The style follows the system's scroll bar setting, which can change while the app runs.
+            styleObservation = scroll.observe(\.scrollerStyle, options: [.initial]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateGutter() }
+            }
             schedule()
+        }
+
+        private func updateGutter() {
+            guard let scroll else { return }
+            let legacy = scroll.scrollerStyle == .legacy && scroll.hasVerticalScroller
+            reportGutter?(legacy ? NSScroller.scrollerWidth(for: scroll.verticalScroller?.controlSize ?? .regular,
+                                                            scrollerStyle: .legacy) : 0)
         }
 
         fileprivate func requestJump() {
