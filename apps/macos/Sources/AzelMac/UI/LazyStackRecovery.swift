@@ -30,6 +30,10 @@ final class LazyStackRecovery {
     /// - Returns: Whether it moved.
     @discardableResult
     func reveal(from probe: NSView, in scroll: NSScrollView) -> Bool {
+        // Rows already laid out in view rule out a blank one without laying out again after every scroll.
+        let clip = scroll.contentView
+        let viewport = probe.convert(clip.bounds, from: clip)
+        guard !frames.contains(where: { $0.intersects(viewport) }) else { return false }
         scroll.window?.contentView?.layoutSubtreeIfNeeded()
         guard backUp(from: probe, in: scroll) else { return false }
         scrollToEnd(from: probe, in: scroll)
