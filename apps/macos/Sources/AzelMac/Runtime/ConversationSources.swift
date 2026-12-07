@@ -88,7 +88,10 @@ struct SourceProvider: Identifiable, Equatable {
                 }
                 token = index + 1
                 linkable = false
-            case 0x2E, 0x3A: linkable = true // Period, colon.
+            case 0x2E: linkable = true // Period.
+            // A colon before "//". The one in a data URI starts no link, and its base64 is slow to scan.
+            case 0x3A where index + 2 < units.count && units[index + 1] == 0x2F && units[index + 2] == 0x2F:
+                linkable = true
             default: break
             }
         }

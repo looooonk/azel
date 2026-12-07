@@ -134,10 +134,11 @@ final class InspectorNavigationTests: XCTestCase {
     func testLongToolResultsKeepEveryLinkAroundBinaryData() {
         let image = String(repeating: "/9j/4AAQSkZJRgABAQ", count: 4_000)
         let prose = (0..<400).map { "Line \($0) of the página reads normally." }.joined(separator: "\n")
+        let path = String(repeating: "segment/", count: 40)
         let text = """
-        {"url": "https://first.example/a", "data": "\(image)"}
+        {"url": "https://first.example/a", "data": "\(image)", "preview": "data:image/jpeg;base64,\(image)"}
         \(prose) See https://middle.example/ü?q=1 and docs.example.org.
-        \(prose)
+        \(prose) A long one: (https://long.example/\(path)end).
         Last: https://last.example/z
         """
         var sources = ConversationSources()
@@ -145,6 +146,6 @@ final class InspectorNavigationTests: XCTestCase {
                         "result": ["content": [["type": "text", "text": text]]]])
         let links = Set(sources.providers["browser"]?.links.keys.map(\.absoluteString) ?? [])
         XCTAssertEqual(links, ["https://first.example/a", "https://middle.example/%C3%BC?q=1",
-                               "https://docs.example.org", "https://last.example/z"])
+                               "https://docs.example.org", "https://long.example/\(path)end", "https://last.example/z"])
     }
 }
