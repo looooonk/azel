@@ -61,3 +61,31 @@ final class TranscriptColumnTests: XCTestCase {
         XCTAssertEqual(overlay.leading, 0)
     }
 }
+
+extension FilePreviewTests {
+    func testCollapsingToolGroupNeverDrawsOverTheReplyBelow() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        prefs.expandedTools = true
+        let calls = try (1...6).map { index in
+            try XCTUnwrap(ChatMessage.fromItem(["id": "call-\(index)", "type": "commandExecution", "command": "step\(index)",
+                                                "aggregatedOutput": "", "status": "completed"]))
+        }
+        let reply = ChatMessage(id: "reply", role: .assistant, text: "Marker sentence for alignment", title: "")
+        let rows = VStack(alignment: .leading, spacing: 18) { TranscriptRows(messages: calls + [reply], cwd: "/tmp") }
+            .padding(16).environmentObject(prefs).environment(\.desktopMotion, .linear(duration: 2))
+        let window = window(rows, size: CGSize(width: 600, height: 400))
+        defer { window.orderOut(nil) }
+        let expanded = try await renderedCenter("Marker sentence", in: window)
+        XCTAssertNotNil(try visibleText(in: window).first { $0.0.contains("step6") })
+
+        try click(try center("Ran commands", in: window), in: window)
+        try await settle(window, 1)
+        let text = try visibleText(in: window, snapshot: "tool-group-collapsing")
+        let marker = try XCTUnwrap(text.first { $0.0.contains("Marker sentence") }?.1)
+        XCTAssertGreaterThan(marker.y, expanded.y + 20, "The reply is moving up.")
+        // Window coordinates grow upward. Any step still visible stays above the reply.
+        for (label, point) in text where label.contains("step") {
+            XCTAssertGreaterThan(point.y, marker.y + 12, "\(label) overlaps the reply")
+        }
+    }
+}

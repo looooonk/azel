@@ -52,7 +52,7 @@ struct ToolGroup: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 withAnimation(motion) { expanded = !isExpanded }
             } label: {
@@ -71,22 +71,26 @@ struct ToolGroup: View {
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             .accessibilityHint("\(calls.count) tool calls")
 
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 7) {
-                    if !gallery {
-                        if let agentAction {
-                            ForEach(agents) { agent in
-                                Button { openAgent(agent.id) } label: {
-                                    HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
-                                }.buttonStyle(.plain).foregroundStyle(.secondary)
-                            }
-                        } else { ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) } }
+            // Collapsing rows fade inside the shrinking slot instead of over the rows that follow.
+            DisclosureSlot {
+                if isExpanded {
+                    VStack(alignment: .leading, spacing: 7) {
+                        if !gallery {
+                            if let agentAction {
+                                ForEach(agents) { agent in
+                                    Button { openAgent(agent.id) } label: {
+                                        HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
+                                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                                }
+                            } else { ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) } }
+                        }
+                        if !media.isEmpty { AssetCards(assets: media, cwd: cwd) }
                     }
-                    if !media.isEmpty { AssetCards(assets: media, cwd: cwd) }
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) { Rectangle().fill(PanelColor.line).frame(width: 1) }
+                    .padding(.leading, 6)
+                    .padding(.top, 7)
                 }
-                .padding(.leading, 14)
-                .overlay(alignment: .leading) { Rectangle().fill(PanelColor.line).frame(width: 1) }
-                .padding(.leading, 6)
             }
         }.font(prefs.conversationTypeface.font(size: max(11, prefs.textSize - 2)))
     }
@@ -159,13 +163,22 @@ private struct ToolDetailRow: View {
                 }.buttonStyle(.plain).foregroundStyle(hovered ? .primary : .secondary)
                     .onHover { hovered = $0 }
             }
-            // Clip the disclosure slot independently of the header during layout animations.
-            VStack(spacing: 0) {
+            DisclosureSlot {
                 if details {
                     ToolOutput(call: call, cwd: cwd).padding(.top, 5).transition(.opacity)
                 }
-            }.clipped()
+            }
         }
+    }
+}
+
+/// Clips disclosed content to its own animated height, independently of the header above it,
+/// so content fading in or out never draws over the rows below.
+struct DisclosureSlot<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }.clipped()
     }
 }
 

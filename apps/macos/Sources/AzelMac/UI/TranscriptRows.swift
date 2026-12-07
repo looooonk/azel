@@ -46,7 +46,7 @@ private struct TurnRows: View {
            end.text.hasPrefix("Took ") {
             rows(Array(messages.prefix(workStart)))
             let earlier = Array(messages[workStart..<lastReply])
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 if earlier.isEmpty {
                     Text("Worked for " + end.text.dropFirst(5)).font(DesktopFont.callout).foregroundStyle(.secondary)
                 } else {
@@ -60,11 +60,15 @@ private struct TurnRows: View {
                     }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
                         .accessibilityValue(showWork ? "Expanded" : "Collapsed")
                 }
-                if showWork { rows(earlier) }
+                DisclosureSlot {
+                    if showWork {
+                        VStack(alignment: .leading, spacing: 8) { rows(earlier) }.padding(.top, 8)
+                    }
+                }
                 let outputs = earlier.flatMap { call in
                     call.assets.filter { $0.generatedImage || (call.toolKind == .edit && $0.isOutputDocument(cwd: cwd)) }
                 }
-                MessageBubble(message: messages[lastReply], cwd: cwd, lastReply: true, turnAssets: outputs)
+                MessageBubble(message: messages[lastReply], cwd: cwd, lastReply: true, turnAssets: outputs).padding(.top, 8)
             }
             rows(Array(messages.dropFirst(lastReply + 1)))
             rows([end])
