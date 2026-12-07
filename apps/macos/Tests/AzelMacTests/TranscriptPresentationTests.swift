@@ -78,4 +78,12 @@ final class TranscriptPresentationTests: XCTestCase {
         XCTAssertEqual(TranscriptPresentation.assistantText(example, streaming: false), example)
         XCTAssertEqual(TranscriptPresentation.userText("Example:\n" + envelope), "Example:\n" + envelope)
     }
+
+    func testAssistantTextKeepsOtherDoubleColonsAndHidesAPartialDirectiveAfterACRLF() {
+        let code = "Use `std::fs::read` here:\n\n    let x = a::b;\nNote:"
+        XCTAssertEqual(TranscriptPresentation.assistantText(code, streaming: false), code)
+        XCTAssertEqual(TranscriptPresentation.assistantText(code, streaming: true), code)
+        XCTAssertEqual(TranscriptPresentation.assistantText("Checked.\r\n::brow", streaming: true), "Checked.")
+        XCTAssertEqual(TranscriptPresentation.assistantText("Checked.\r\n::brow", streaming: false), "Checked.\r\n::brow")
+    }
 }

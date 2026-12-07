@@ -19,11 +19,14 @@ enum TranscriptPresentation {
         }.joined(separator: "\n\n")
     }
 
+    private static let browserComplete = #/::browser-complete\{title="(?:\\.|[^"\\])*"\}/#
+
     /// Browser completion is a desktop control message. Keep literal examples
     /// inside code fences and leave other colon-prefixed prose alone.
     static func assistantText(_ text: String, streaming: Bool) -> String {
         let prefix = "::browser-complete{"
-        guard text.containsBytes("::") || (streaming && text.hasSuffix(":")) else { return text }
+        // Every streamed update shows every reply again, so most must return before splitting into lines.
+        guard text.containsBytes("::browser-complete{") || (streaming && mayEnd(text, inPrefixOf: prefix)) else { return text }
         let lines = text.components(separatedBy: "\n")
         var result: [String] = []
         var fence: (Character, Int)?
@@ -36,7 +39,7 @@ enum TranscriptPresentation {
                 } else if run >= 3 { fence = (first, run) }
             }
             if fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") {
-                if trimmed.wholeMatch(of: #/::browser-complete\{title="(?:\\.|[^"\\])*"\}/#) != nil { continue }
+                if trimmed.hasPrefix(prefix), trimmed.wholeMatch(of: browserComplete) != nil { continue }
                 if streaming, index == lines.count - 1, !trimmed.isEmpty,
                    prefix.hasPrefix(trimmed) || (trimmed.hasPrefix(prefix) && !trimmed.contains("}")) { continue }
             }
@@ -44,5 +47,14 @@ enum TranscriptPresentation {
         }
         guard result.count != lines.count else { return text }
         return result.joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
+    /// Whether the last line of `text`, without surrounding spaces, is the start of `directive`.
+    private static func mayEnd(_ text: String, inPrefixOf directive: String) -> Bool {
+        // Scalars, as `components(separatedBy:)` splits a CRLF that a `Character` would keep whole.
+        let scalars = text.unicodeScalars
+        let start = scalars.lastIndex(of: "\n").map(scalars.index(after:)) ?? scalars.startIndex
+        let last = String(scalars[start...]).trimmingCharacters(in: .whitespaces)
+        return !last.isEmpty && directive.hasPrefix(last)
     }
 }
