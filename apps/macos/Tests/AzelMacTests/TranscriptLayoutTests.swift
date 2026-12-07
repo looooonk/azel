@@ -369,12 +369,15 @@ extension FilePreviewTests {
         defer { window.orderOut(nil) }
         try await settle(window, 0.5)
 
-        // Both open below the row that was clicked, while the conversation sits at its end.
+        // Both open below the row that was clicked, while the conversation sits at its end. Earlier turns
+        // show the same labels, so the last turn's is the lowest, and after opening, the one nearest it.
         for header in ["Worked for", "Ran commands"] {
-            let before = try center(header, in: window)
+            let before = try XCTUnwrap(try visibleText(in: window, matching: header).map(\.1).min { $0.y < $1.y }, header)
             try click(before, in: window)
             try await settle(window, 0.5)
-            let after = try center(header, in: window)
+            let after = try XCTUnwrap(try visibleText(in: window, matching: header).map(\.1).min {
+                abs($0.y - before.y) < abs($1.y - before.y)
+            }, header)
             XCTAssertEqual(after.y, before.y, accuracy: 2, header)
         }
     }

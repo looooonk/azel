@@ -18,9 +18,10 @@ struct TranscriptView: View {
 
     private func transcript(_ column: TranscriptColumn) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) { TranscriptContent() }
+            // Rows leave their own space below them, so the rows of folded work take none.
+            LazyVStack(alignment: .leading, spacing: 0) { TranscriptContent() }
             .environment(\.foldingHold, folding)
-            .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
+            .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 17)
             .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
@@ -70,7 +71,7 @@ private struct TranscriptContent: View {
             TranscriptRows(turns: store.turns, cwd: store.cwd)
         }
         if store.busy && !(store.messages.isEmpty && store.loading) {
-            ActiveTranscriptLabel(title: store.activeLabel)
+            ActiveTranscriptLabel(title: store.activeLabel).padding(.bottom, 18)
         }
     }
 }

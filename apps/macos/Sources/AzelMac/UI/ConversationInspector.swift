@@ -223,7 +223,8 @@ struct SubagentTranscript: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            // Rows leave their own space below them.
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if let messages {
                     if !agent.summary.isEmpty {
                         // A row the recovery sees, so a viewport within a long task is never taken for a blank one.
@@ -231,10 +232,11 @@ struct SubagentTranscript: View {
                             .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
                                 [TranscriptReadingID(message: agent.id, block: -1): $0]
                             }
+                            .padding(.bottom, 18)
                     }
                     TranscriptRows(messages: messages, cwd: cwd)
-                    if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
-                    if let error { Text(error).foregroundStyle(.secondary) }
+                    if agent.active && error == nil { ActiveTranscriptLabel(title: "Working").padding(.bottom, 18) }
+                    if let error { Text(error).foregroundStyle(.secondary).padding(.bottom, 18) }
                 } else {
                     TranscriptPlaceholder()
                 }
@@ -242,7 +244,8 @@ struct SubagentTranscript: View {
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in LazyStackRows(frames: anchors.values.map { geometry[$0] }) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            // The last row's own space stands in for padding below it.
+            .frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .top], 16)
         }
     }
 }

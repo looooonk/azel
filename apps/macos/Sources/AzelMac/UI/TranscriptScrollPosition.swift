@@ -50,6 +50,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var onSettled: (() -> Void)?
         fileprivate var settleTask: Task<Void, Never>?
         private var pinned = true
+        /// How far the end of the transcript was below the viewport after its last change.
+        private var lastGap: CGFloat?
         private var explicitJump = false
         private var scheduled = false
         private var liveScrolling = false
@@ -202,11 +204,16 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 scroller.map { $0.bounds.contains($0.convert(event?.locationInWindow ?? .zero, from: nil)) } == true
             let text = scroll?.window?.firstResponder as? DocumentTextView
             let selecting = text?.trackingSelection == true && text?.enclosingScrollView === scroll
-            if liveScrolling || draggingScroller || navigationKey || selecting {
+            // A mouse wheel scrolls without live scroll notifications.
+            let wheel = event?.type == .scrollWheel && event?.window === scroll?.window
+            if liveScrolling || draggingScroller || navigationKey || selecting || wheel {
                 userScrolled()
                 // End and Page Down jump past rows SwiftUI has yet to lay out.
                 if navigationKey { showRowsAfterLayout() }
-            } else { schedule() }
+            } else {
+                lastGap = gap
+                schedule()
+            }
         }
 
         @objc private func beginScroll() {
@@ -231,17 +238,35 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         @objc private func userScrolled() {
             explicitJump = false
             restoring = false
-            updatePosition()
+            updatePosition(scrolledByReader: true)
             if let clip = scroll?.contentView {
                 reading = TranscriptReadingPosition(frames: frames, viewport: convert(clip.bounds, from: clip))
             }
         }
 
-        private func updatePosition() {
-            guard let scroll, let document = scroll.documentView else { return }
+        /// How far the end of the transcript is below the viewport.
+        private var gap: CGFloat? {
+            guard let scroll, let document = scroll.documentView else { return nil }
             let visible = scroll.documentVisibleRect
-            let gap = document.isFlipped ? document.bounds.maxY - visible.maxY : visible.minY - document.bounds.minY
-            pinned = gap < 50
+            return document.isFlipped ? document.bounds.maxY - visible.maxY : visible.minY - document.bounds.minY
+        }
+
+        /// Decides whether the view follows the end: near it once the end comes closer, and no longer once
+        /// the reader scrolls away from it.
+        ///
+        /// Rows take their measured height as they scroll in, and following lays the view out at the end again.
+        /// A reader scrolling up from the end a little at a time stayed within reach of it and was pulled back.
+        private func updatePosition(scrolledByReader: Bool = false) {
+            guard let gap else { return }
+            let previous = lastGap
+            lastGap = gap
+            if previous.map({ gap < $0 - 0.5 }) ?? true {
+                pinned = gap < 50
+            } else if scrolledByReader, let previous, gap > previous + 0.5 {
+                pinned = gap < 1
+            } else {
+                pinned = pinned && gap < 50
+            }
             reportPosition?(pinned)
         }
 

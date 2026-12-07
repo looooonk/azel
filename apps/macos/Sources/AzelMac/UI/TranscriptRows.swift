@@ -1,17 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// The rows of `turns`, each message and tool group a child of the enclosing stack, which adds no spacing of its own.
+///
+/// A lazy stack estimates the height of rows it has yet to lay out from those it has. Whole turns differ by
+/// thousands of points, so scrolling up through them kept correcting the estimate by as much and threw the
+/// scroll position back down. Rows of single messages keep each correction small.
 struct TranscriptRows: View {
     let turns: [TranscriptTurn]
     let cwd: String
+    @State private var folds = TranscriptFolds()
 
     var body: some View {
-        ForEach(turns) { turn in
-            VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd) }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-                    anchors[TranscriptReadingID(message: turn.id, block: -1)] = anchor
-                }
+        let open = folds.open
+        ForEach(turns.flatMap { TranscriptEntry.rows(of: $0, cwd: cwd, open: open.contains($0.id)) }) { entry in
+            TranscriptEntryRow(entry: entry, cwd: cwd, folds: folds)
         }
     }
 }
@@ -70,62 +73,140 @@ struct TranscriptTurn: Identifiable, Equatable {
     }
 }
 
-private struct TurnRows: View {
-    @Environment(\.desktopMotion) private var motion
-    @Environment(\.foldingHold) private var folding
-    let turn: TranscriptTurn
-    let cwd: String
-    @State private var showWork = false
+/// The finished turns whose work the reader opened.
+@MainActor @Observable final class TranscriptFolds {
+    var open: Set<String> = []
+}
 
-    var body: some View {
+/// A row of the transcript: a message, a run of tool calls, or where a turn's work folds.
+struct TranscriptEntry: Identifiable, Equatable {
+    enum Content: Equatable {
+        case row(TranscriptRow)
+        /// Where the work of `turn` folds once it finishes, under how long it took. Empty while the turn runs.
+        case work(turn: String, took: Substring?, hasWork: Bool, open: Bool)
+    }
+
+    let id: String
+    let content: Content
+    /// The space below the row.
+    var gap: CGFloat = 18
+    /// Whether the row belongs to work its finished turn folds, and is shown only while open.
+    var folded = false
+    var shown = true
+    var lastReply = false
+    /// What the folded work produced, shown with the reply after it.
+    var outputs: [TranscriptAsset] = []
+
+    /// The rows of `turn` in order. A finished turn folds the work before its reply under how long it took.
+    ///
+    /// A lazy stack keeps the row at the same position in its list where the reader saw it, so a turn has the
+    /// same rows running, finished, folded and open. Removing the folded rows put the row after them where the
+    /// reader was, and the reply they were reading jumped.
+    static func rows(of turn: TranscriptTurn, cwd: String, open: Bool) -> [Self] {
         let messages = turn.messages
-        let lastReply = messages.lastIndex { $0.role == .assistant }
         let workStart = (messages.lastIndex { $0.role == .user }).map { $0 + 1 } ?? 0
-        if let end = turn.ending, let lastReply, workStart <= lastReply,
-           end.text.hasPrefix("Took ") {
-            rows(Array(messages.prefix(workStart)))
-            let earlier = Array(messages[workStart..<lastReply])
-            VStack(alignment: .leading, spacing: 0) {
-                if earlier.isEmpty {
-                    Text("Worked for " + end.text.dropFirst(5)).font(DesktopFont.callout).foregroundStyle(.secondary)
-                } else {
-                    Button {
-                        folding?.hold()
-                        withAnimation(motion) { showWork.toggle() }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("Worked for " + end.text.dropFirst(5))
-                            Image(systemName: showWork ? "chevron.down" : "chevron.forward").font(.system(size: 9))
-                        }
-                    }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
-                        .accessibilityValue(showWork ? "Expanded" : "Collapsed")
-                }
-                DisclosureSlot {
-                    if showWork {
-                        VStack(alignment: .leading, spacing: 8) { rows(earlier) }.padding(.top, 8)
-                    }
-                }
-                let outputs = earlier.flatMap { call in
+        let reply = messages.lastIndex { $0.role == .assistant }.flatMap { $0 >= workStart ? $0 : nil }
+        let took = turn.ending.flatMap { $0.text.hasPrefix("Took ") ? $0.text.dropFirst(5) : nil }
+        let folds = took != nil && reply != nil
+        func rows(_ items: ArraySlice<ChatMessage>) -> [Self] {
+            TranscriptRow.group(Array(items)).map { row in
+                var entry = Self(id: row.id, content: .row(row))
+                if case .message(let item) = row { entry.lastReply = item.id == turn.finalReply }
+                return entry
+            }
+        }
+        let work = messages[workStart..<(reply ?? messages.endIndex)]
+        var entries = rows(messages[..<workStart])
+        entries.append(Self(id: "\(turn.id)-work", content: .work(turn: turn.id, took: folds ? took : nil, hasWork: !work.isEmpty, open: open),
+                            gap: folds ? 8 : 0))
+        entries += rows(work).map { row in
+            guard folds else { return row }
+            var entry = row
+            entry.folded = true
+            entry.shown = open
+            entry.gap = 8
+            return entry
+        }
+        if let reply {
+            var entry = rows(messages[reply...reply])[0]
+            if folds {
+                entry.outputs = work.flatMap { call in
                     call.assets.filter { $0.generatedImage || (call.toolKind == .edit && $0.isOutputDocument(cwd: cwd)) }
                 }
-                MessageBubble(message: messages[lastReply], cwd: cwd, lastReply: true, turnAssets: outputs).padding(.top, 8)
             }
-            rows(Array(messages.dropFirst(lastReply + 1)))
-            rows([end])
-        } else {
-            rows(messages)
-            if let end = turn.ending { rows([end]) }
+            entries.append(entry)
+            entries += rows(messages[(reply + 1)...])
+        }
+        if let end = turn.ending { entries += rows([end]) }
+        return entries
+    }
+}
+
+private struct TranscriptEntryRow: View {
+    let entry: TranscriptEntry
+    let cwd: String
+    let folds: TranscriptFolds
+
+    var body: some View {
+        switch entry.content {
+        case .work(let turn, let took?, let hasWork, let open):
+            WorkHeader(took: took, hasWork: hasWork, open: open) {
+                if folds.open.remove(turn) == nil { folds.open.insert(turn) }
+            }.padding(.bottom, entry.gap).transcriptRow(entry.id)
+        case .work:
+            Color.clear.frame(height: 0)
+        case .row(let row) where entry.folded:
+            DisclosureSlot {
+                if entry.shown { content(row).padding(.bottom, entry.gap).transcriptRow(entry.id) }
+            }
+        case .row(let row):
+            content(row).padding(.bottom, entry.gap).transcriptRow(entry.id)
         }
     }
 
-    private func rows(_ items: [ChatMessage]) -> some View {
-        ForEach(TranscriptRow.group(items)) { row in
-            switch row {
-            case .message(let item):
-                MessageBubble(message: item, cwd: cwd, lastReply: item.id == turn.finalReply)
-            case .activity(let calls): ToolGroup(calls: calls, cwd: cwd)
-            }
+    @ViewBuilder private func content(_ row: TranscriptRow) -> some View {
+        switch row {
+        case .message(let item): MessageBubble(message: item, cwd: cwd, lastReply: entry.lastReply, turnAssets: entry.outputs)
+        case .activity(let calls): ToolGroup(calls: calls, cwd: cwd)
         }
+    }
+}
+
+/// How long a finished turn worked, which opens onto the tools and progress notes before its reply.
+private struct WorkHeader: View {
+    @Environment(\.desktopMotion) private var motion
+    @Environment(\.foldingHold) private var folding
+    let took: Substring
+    let hasWork: Bool
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        if hasWork {
+            Button {
+                folding?.hold()
+                withAnimation(motion) { toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Worked for " + took)
+                    Image(systemName: open ? "chevron.down" : "chevron.forward").font(.system(size: 9))
+                }
+            }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+        } else {
+            Text("Worked for " + took).font(DesktopFont.callout).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private extension View {
+    /// Fills the transcript's width and reports the row's bounds, which keep the reader's place as rows
+    /// above it take their measured height.
+    func transcriptRow(_ id: String) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+                anchors[TranscriptReadingID(message: id, block: -1)] = anchor
+            }
     }
 }
 
