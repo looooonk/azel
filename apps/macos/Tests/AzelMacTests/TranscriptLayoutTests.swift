@@ -178,6 +178,50 @@ extension FilePreviewTests {
         XCTAssertEqual(gap, 0, accuracy: 1)
     }
 
+    func testDraggingTheScrollerToTheEndShowsTheEnd() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        let answer = (0..<60).map { "Earlier paragraph \($0) of the answer." }.joined(separator: "\n\n")
+        store.messages = [
+            ChatMessage(id: "u0", role: .user, text: "Explain everything.", title: "You"),
+            ChatMessage(id: "r0", role: .assistant, text: answer, title: "Azel"),
+            ChatMessage(id: "end0", role: .separator, text: "Took 3s", title: ""),
+            ChatMessage(id: "u1", role: .user, text: "Thanks.", title: "You"),
+            ChatMessage(id: "r1", role: .assistant, text: "You're welcome.", title: "Azel"),
+            ChatMessage(id: "end1", role: .separator, text: "Took 1s", title: ""),
+            ChatMessage(id: "ask", role: .user, text: "One more thing.", title: "You"),
+        ]
+        store.busy = true
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 500))
+        defer { window.orderOut(nil) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await settle(window, 0.5)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView))
+            .compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func drag(to fraction: CGFloat) {
+            let y = (clip.documentRect.height - clip.bounds.height) * fraction
+            clip.scroll(to: CGPoint(x: 0, y: clip.isFlipped ? y : clip.documentRect.height - clip.bounds.height - y))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        }
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        drag(to: 0)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window, 0.3)
+        // The knob jumps across the long turn to the estimated end of the rows SwiftUI has yet to lay out.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        for fraction in [0.3, 0.6, 0.9, 1] {
+            drag(to: fraction)
+            try await settle(window, 0.03)
+        }
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window, 0.3)
+        let ask = descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? DocumentTextView }
+            .first { $0.string == "One more thing." && !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertTrue(ask.map { clip.bounds.contains($0.convert($0.bounds, to: clip)) } == true)
+    }
+
     func testFollowingTheEndDrawsEachNewRowAlreadyInView() async throws {
         let prefs = DesktopPreferences(directory: try directory())
         let store = DesktopStore()

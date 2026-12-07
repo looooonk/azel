@@ -61,6 +61,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var onScreen: (frames: [TranscriptReadingID: CGRect], viewport: CGRect)?
         /// Set while a new layout's frames wait for SwiftUI to place it. Scrolling until then is the layout's.
         private var placing = false
+        /// Where the rows SwiftUI last laid out end. Kept while it lays out none, which it does past their real end.
+        private var laidOutEnd: CGFloat?
         override var isFlipped: Bool { true }
 
         fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect], turnEnded: Bool) {
@@ -70,6 +72,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             }
             layoutWidth = width
             self.frames = frames
+            if let end = frames.values.lazy.map(\.maxY).max() { laidOutEnd = end }
             // The finished turn's tools and progress notes fold above its reply. Hold the text the reader
             // had in view, measured in the layout before the fold, and do it before this layout is drawn.
             // A reflow instead waits for layout to settle, since its text keeps rewrapping until then.
@@ -191,6 +194,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             let selecting = text?.trackingSelection == true && text?.enclosingScrollView === scroll
             if liveScrolling || draggingScroller || navigationKey || selecting {
                 userScrolled()
+                // End and Page Down jump past rows SwiftUI has yet to lay out.
+                if navigationKey { showRowsAfterLayout() }
             } else { schedule() }
         }
 
@@ -201,6 +206,19 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         @objc private func endScroll() {
             userScrolled()
             liveScrolling = false
+            // Dragging the scroller can skip over rows SwiftUI has yet to lay out.
+            showRowsAfterLayout()
+        }
+
+        /// Once SwiftUI has laid out where the reader scrolled, backs up if it found no rows there.
+        private func showRowsAfterLayout() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let scroll = self.scroll, !self.liveScrolling else { return }
+                var moves = 0
+                while moves < 8, self.showLaidOutRows(in: scroll) { moves += 1 }
+                // The rows SwiftUI now lays out correct its estimate of where the end is.
+                if moves > 0 { self.schedule() }
+            }
         }
         @objc private func userScrolled() {
             explicitJump = false
@@ -248,10 +266,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 
         /// Scrolls to the end of the document, checking that SwiftUI lays out rows there.
         ///
-        /// Past the rows a lazy stack has laid out, its height is an estimate. Scrolled wholly past its real end,
-        /// SwiftUI lays out nothing and the transcript stays blank, as it did when opening a chat whose earlier
-        /// turn was much taller than the later ones. Backing up to the last rows it knew has it lay out the
-        /// rows after them, which corrects the estimate. This all happens before the transcript is drawn.
+        /// Past the rows a lazy stack has laid out, its height is an estimate, so a scroll there is checked
+        /// with `showLaidOutRows(in:)`. This all happens before the transcript is drawn.
         /// - Parameter verifying: Whether to scroll past the laid-out rows and lay out what is there, which
         ///   cannot happen during layout. Without it, that scroll is left undone.
         /// - Returns: Whether the end is in view.
@@ -259,26 +275,41 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func scrollToEnd(in scroll: NSScrollView, verifying: Bool = true) -> Bool {
             let clip = scroll.contentView
             for _ in 0..<8 {
+                if verifying, showLaidOutRows(in: scroll) { continue }
                 var target = clip.bounds
                 target.origin.y = clip.isFlipped ? clip.documentRect.maxY - target.height : clip.documentRect.minY
                 target.origin = clip.constrainBoundsRect(target).origin
                 guard abs(target.origin.y - clip.bounds.origin.y) > 0.5 else { return true }
-                let laidOut = frames.values.lazy.map(\.maxY).max()
-                if let laidOut, convert(target, from: clip).minY < laidOut {
+                if let laidOut = frames.values.lazy.map(\.maxY).max(), convert(target, from: clip).minY < laidOut {
                     move(scroll, to: target.origin)
                     return true
                 }
                 guard verifying else { return false }
                 move(scroll, to: target.origin)
                 scroll.window?.contentView?.layoutSubtreeIfNeeded()
-                let viewport = convert(clip.bounds, from: clip)
-                guard let laidOut, !frames.values.contains(where: { $0.intersects(viewport) }) else { continue }
-                var back = clip.bounds
-                back.origin.y += (clip.isFlipped ? 1 : -1) * (laidOut - viewport.height / 2 - viewport.minY)
-                move(scroll, to: clip.constrainBoundsRect(back).origin)
-                scroll.window?.contentView?.layoutSubtreeIfNeeded()
             }
             return false
+        }
+
+        /// Backs up toward the rows SwiftUI last laid out, if the viewport shows none of them.
+        ///
+        /// Scrolled wholly past a lazy stack's real end, SwiftUI lays out nothing and the transcript stays blank,
+        /// as it did when opening a chat whose earlier turn was much taller than the later ones. With the end of
+        /// the laid-out rows back in view, SwiftUI lays out the rows after them, which corrects its estimate.
+        /// - Returns: Whether it moved.
+        private func showLaidOutRows(in scroll: NSScrollView) -> Bool {
+            let clip = scroll.contentView
+            let viewport = convert(clip.bounds, from: clip)
+            guard let laidOutEnd, !frames.values.contains(where: { $0.intersects(viewport) }) else { return false }
+            // A viewport up instead, if a new estimate has since moved those rows out of reach.
+            let top = laidOutEnd < viewport.minY ? laidOutEnd - viewport.height / 2 : viewport.minY - viewport.height
+            var back = clip.bounds
+            back.origin.y += (clip.isFlipped ? 1 : -1) * (top - viewport.minY)
+            let origin = clip.constrainBoundsRect(back).origin
+            guard abs(origin.y - clip.bounds.origin.y) > 0.5 else { return false }
+            move(scroll, to: origin)
+            scroll.window?.contentView?.layoutSubtreeIfNeeded()
+            return true
         }
 
         private func move(_ scroll: NSScrollView, to origin: CGPoint) {
