@@ -10,15 +10,21 @@ use azel_claude_code::TranscriptFile;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::io;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::sync::watch;
 
 type ScanResult = Option<Result<(), Arc<io::Error>>>;
+
+/// Transcript reads are mostly I/O and JSON parsing; a few threads saturate
+/// the disk without crowding out the rest of the machine.
+const MAX_SCAN_WORKERS: usize = 4;
 
 #[derive(Default)]
 pub(super) struct SummaryIndex {
@@ -84,32 +90,23 @@ impl SummaryIndex {
     fn refresh(&self, home: &ClaudeHome) -> io::Result<()> {
         let mut files = home.transcripts()?;
         files.sort_unstable_by_key(|file| std::cmp::Reverse(file.modified));
-        let mut seen = HashSet::with_capacity(files.len());
-        for file in files {
-            seen.insert(file.path.clone());
-            let mut scan = match lock(&self.entries).get(&file.path) {
-                Some((known, _)) if known == &file => continue,
-                Some((_, scan)) => scan.clone(),
-                None => SessionScan::new(file.path.clone()),
-            };
-            // Never hold the entries lock across transcript I/O. Readers can
-            // take a snapshot between files, including while a huge file parses.
-            match scan.refresh() {
-                Ok(_) => {
-                    lock(&self.entries).insert(file.path.clone(), (file, scan));
-                    self.revision.fetch_add(1, Ordering::Release);
-                }
-                Err(error) => {
-                    tracing::debug!(
-                        "skipping unreadable Claude transcript {}: {error}",
-                        file.path.display()
-                    );
-                    if lock(&self.entries).remove(&file.path).is_some() {
-                        self.revision.fetch_add(1, Ordering::Release);
+        // Transcripts parse independently. Workers take them newest first, so
+        // the rows a dashboard draws before the scan ends are the recent ones.
+        let next = AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism()
+            .map_or(1, NonZeroUsize::get)
+            .min(MAX_SCAN_WORKERS)
+            .min(files.len());
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        self.refresh_file(file);
                     }
-                }
+                });
             }
-        }
+        });
+        let seen: HashSet<&PathBuf> = files.iter().map(|file| &file.path).collect();
         let mut entries = lock(&self.entries);
         let previous = entries.len();
         entries.retain(|path, _| seen.contains(path));
@@ -117,6 +114,31 @@ impl SummaryIndex {
             self.revision.fetch_add(1, Ordering::Release);
         }
         Ok(())
+    }
+
+    fn refresh_file(&self, file: &TranscriptFile) {
+        let mut scan = match lock(&self.entries).get(&file.path) {
+            Some((known, _)) if known == file => return,
+            Some((_, scan)) => scan.clone(),
+            None => SessionScan::new(file.path.clone()),
+        };
+        // Never hold the entries lock across transcript I/O. Readers can
+        // take a snapshot between files, including while a huge file parses.
+        match scan.refresh() {
+            Ok(_) => {
+                lock(&self.entries).insert(file.path.clone(), (file.clone(), scan));
+                self.revision.fetch_add(1, Ordering::Release);
+            }
+            Err(error) => {
+                tracing::debug!(
+                    "skipping unreadable Claude transcript {}: {error}",
+                    file.path.display()
+                );
+                if lock(&self.entries).remove(&file.path).is_some() {
+                    self.revision.fetch_add(1, Ordering::Release);
+                }
+            }
+        }
     }
 }
 
