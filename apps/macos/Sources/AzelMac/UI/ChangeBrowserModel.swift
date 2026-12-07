@@ -43,11 +43,17 @@ final class ChangeBrowserModel {
     private(set) var folded: Set<String> = []
     /// Signature of each file when it was marked as viewed.
     private(set) var viewed: [String: String] = [:]
-    var split = true
+    var split = true {
+        didSet { folding.hold() }
+    }
     var finding = false
-    var filter = ""
-    /// File at the top of the list, so returning to the tab restores the scroll position.
-    var anchor: String?
+    var filter = "" {
+        didSet { folding.hold() }
+    }
+    /// File at the top of the list when the tab was last left, so returning restores the scroll position.
+    @ObservationIgnored var anchor: String?
+    /// Set while the reader's own folds, filters, and layout changes reshape the list.
+    @ObservationIgnored let folding = FoldingHold()
     @ObservationIgnored private var loadedIn: [String: Int] = [:]
     private var revisions: [String: Int] = [:]
     @ObservationIgnored private var recency: [String] = []
@@ -153,15 +159,18 @@ final class ChangeBrowserModel {
     }
 
     func toggleFold(_ path: String) {
+        folding.hold()
         if folded.remove(path) == nil { folded.insert(path) }
     }
 
     func setAllFolded(_ value: Bool) {
+        folding.hold()
         folded = value ? Set(changes?.files.map(\.path) ?? []) : []
     }
 
     /// Marking a file as viewed folds it; un-marking unfolds it.
     func toggleViewed(_ file: WorkspaceFile) {
+        folding.hold()
         if isViewed(file) {
             viewed[file.path] = nil
             folded.remove(file.path)

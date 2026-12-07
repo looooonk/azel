@@ -154,19 +154,28 @@ private struct ChangePane: View {
             } else if files.isEmpty {
                 message("No changed files match “\(model.filter)”.")
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        ForEach(files) { file in
-                            Section {
-                                if !model.folded.contains(file.path) { fileBody(file, changes: changes) }
-                            } header: {
-                                header(file, root: changes.root)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                            ForEach(files) { file in
+                                Section {
+                                    if !model.folded.contains(file.path) { fileBody(file, changes: changes) }
+                                } header: {
+                                    header(file, root: changes.root)
+                                }
+                            }
+                        }
+                        .backgroundPreferenceValue(ChangeBodyAnchors.self) { anchors in
+                            GeometryReader { geometry in
+                                ChangeReadingAnchor(frames: anchors.mapValues { geometry[$0] }, model: model)
                             }
                         }
                     }
-                    .scrollTargetLayout()
+                    .environment(\.foldingHold, model.folding)
+                    // A one-time scroll: a bound scroll position would also re-anchor every refresh, one
+                    // pinned header off whenever files are added or removed above.
+                    .onAppear { if let anchor = model.anchor { proxy.scrollTo(anchor, anchor: .top) } }
                 }
-                .scrollPosition(id: $model.anchor, anchor: .top)
             }
         } else {
             ChangeListSkeleton().frame(maxHeight: .infinity, alignment: .top).clipped()
@@ -180,6 +189,7 @@ private struct ChangePane: View {
                               fileExtension: (file.path as NSString).pathExtension.lowercased(),
                               loadContext: { try await changes.contextLines(for: file) })
             .padding(.bottom, 14)
+            .anchorPreference(key: ChangeBodyAnchors.self, value: .bounds) { [file.path: $0] }
             .task(id: DiffRequest(list: model.listID, path: file.path, present: diff != nil)) {
                 await model.loadDiff(file)
             }

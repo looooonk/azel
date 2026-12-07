@@ -18,6 +18,7 @@ struct PatchPreview: View {
     @State private var requestID: UUID?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.themeVariant) private var shownVariant
+    @Environment(\.foldingHold) private var folding
     private var darkSource: Bool { (shownVariant ?? ThemeVariant(scheme)) == .dark }
 
     private let gutter: CGFloat = 36
@@ -180,6 +181,7 @@ struct PatchPreview: View {
     }
 
     private func toggle(_ gap: PatchLines.Gap) {
+        folding?.hold()
         if expanded.remove(gap) != nil { return }
         if context != nil { expanded.insert(gap); return }
         guard let loadContext else { return }
@@ -192,6 +194,7 @@ struct PatchPreview: View {
                 let lines = try await loadContext()
                 guard requestID == request else { return }
                 guard lines.count >= gap.old.upperBound - 1 else { throw DesktopError("The compared file has changed.") }
+                folding?.hold()
                 context = lines; expanded.insert(gap)
             } catch { if requestID == request { self.error = error.localizedDescription } }
         }
