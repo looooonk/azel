@@ -123,25 +123,24 @@ struct WorkspaceChanges {
             changes.comparison = .treeToTree(fork, headCommit)
         }
         let revisions = changes.comparison.revisions + ["--"]
-        let stats = try git(root, diffOptions + ["--numstat", "-z"] + revisions)
-        // Object IDs only identify contents; a cut-off listing leaves the rest unidentified, never wrong.
-        let raw = try run(root, diffOptions + ["--raw", "--no-abbrev", "-z"] + revisions, limit: 4_000_000)
-        guard raw.truncated || raw.status == 0 else { throw DesktopError("Git could not read changes in this working directory.") }
-        let objects = parseRaw(String(decoding: raw.data, as: UTF8.self))
+        let (listing, untracked) = try concurrently({
+            try git(root, diffOptions + ["--raw", "--numstat", "--no-abbrev", "-z"] + revisions, limit: 16_000_000)
+        }, {
+            scope == .worktree ? try untracked(in: root) : []
+        })
+        let (listed, objects) = parseListing(listing)
         let directory = URL(fileURLWithPath: root, isDirectory: true)
         let worktree = changes.comparison.newObject == nil
-        var files = parseNumstat(stats).map { listed in
+        var files = listed.map { listed in
             var file = listed
             // A working tree side has no object ID until it is staged, so its file status stands in.
             let contents = worktree ? statFingerprint(directory.appendingPathComponent(file.path)) : ""
             file.fingerprint = (objects[file.path] ?? UUID().uuidString) + "|" + contents
             return file
         }
-        if scope == .worktree {
-            // A path removed from the index but kept on disk is both deleted and untracked; keep the tracked entry.
-            let tracked = Set(files.map(\.path))
-            files += try untracked(in: root).filter { !tracked.contains($0.path) }
-        }
+        // A path removed from the index but kept on disk is both deleted and untracked; keep the tracked entry.
+        let tracked = Set(files.map(\.path))
+        files += untracked.filter { !tracked.contains($0.path) }
         changes.files = files.sorted { treeOrder($0.path, $1.path) }
         return changes
     }
@@ -183,6 +182,19 @@ struct WorkspaceChanges {
             return WorkspaceFile(path: String(fields[2]), added: Int(fields[0]) ?? 0, removed: Int(fields[1]) ?? 0,
                                  untracked: false, binary: fields[0] == "-")
         }
+    }
+
+    /// Parses `git diff --raw --numstat -z` output without renames, which lists every raw record first.
+    static func parseListing(_ output: String) -> (files: [WorkspaceFile], objects: [String: String]) {
+        let utf8 = output.utf8
+        var numstat = utf8.startIndex
+        // Each raw record is a header starting with a colon, then a path.
+        while numstat < utf8.endIndex, utf8[numstat] == UInt8(ascii: ":"),
+              let header = utf8[numstat...].firstIndex(of: 0),
+              let path = utf8[utf8.index(after: header)...].firstIndex(of: 0) {
+            numstat = utf8.index(after: path)
+        }
+        return (parseNumstat(String(output[numstat...])), parseRaw(String(output[..<numstat])))
     }
 
     /// Maps each path of `git diff --raw -z` output without renames to its modes, object IDs, and status.

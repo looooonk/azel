@@ -47,12 +47,20 @@ struct WorkspaceRefs: Equatable {
             .trimmingCharacters(in: .newlines) ?? ""
         guard !root.isEmpty else { throw DesktopError("This folder is not in a Git repository.") }
         var refs = WorkspaceRefs(root: root)
-        refs.current = (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trimmedGitOutput
-        refs.headCommit = (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
-        // Most repositories have a handful of branches; the bound only protects against mirrors.
-        let listing = try WorkspaceChanges.run(root, ["for-each-ref", "--sort=-committerdate",
-                                                      "--format=%(refname)%00%(upstream:short)%00%(symref)",
-                                                      "refs/heads", "refs/remotes"], limit: 1_000_000)
+        let ((current, headCommit), listing) = try WorkspaceChanges.concurrently({
+            try WorkspaceChanges.concurrently({
+                (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trimmedGitOutput
+            }, {
+                (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
+            })
+        }, {
+            // Most repositories have a handful of branches; the bound only protects against mirrors.
+            try WorkspaceChanges.run(root, ["for-each-ref", "--sort=-committerdate",
+                                            "--format=%(refname)%00%(upstream:short)%00%(symref)",
+                                            "refs/heads", "refs/remotes"], limit: 1_000_000)
+        })
+        refs.current = current
+        refs.headCommit = headCommit
         var lines = String(decoding: listing.data, as: UTF8.self).split(separator: "\n")
         if listing.truncated, !lines.isEmpty { lines.removeLast() }
         for line in lines {

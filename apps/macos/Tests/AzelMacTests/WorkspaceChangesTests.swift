@@ -49,6 +49,20 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(FileDiff(patch: minified), .patch("@@ -1 +1 @@\n+" + String(repeating: "a", count: 3_999) + " …"))
     }
 
+    func testCombinedListingSeparatesRawRecordsFromCounts() {
+        let one = String(repeating: "1", count: 40), zero = String(repeating: "0", count: 40)
+        // A raw path with tabs must not read as a count record.
+        let output = ":100644 100644 \(one) \(zero) M\0a\tb\tc.txt\0:100644 000000 \(one) \(zero) D\0:odd\0"
+            + "2\t1\ta\tb\tc.txt\0" + "0\t4\t:odd\0"
+        let (files, objects) = WorkspaceChanges.parseListing(output)
+        XCTAssertEqual(files, [
+            WorkspaceFile(path: "a\tb\tc.txt", added: 2, removed: 1, untracked: false),
+            WorkspaceFile(path: ":odd", added: 0, removed: 4, untracked: false),
+        ])
+        XCTAssertEqual(objects, ["a\tb\tc.txt": "100644 100644 \(one) \(zero) M", ":odd": "100644 000000 \(one) \(zero) D"])
+        XCTAssertTrue(WorkspaceChanges.parseListing("").files.isEmpty)
+    }
+
     func testRawOutputMapsPathsToObjectIDs() {
         let output = ":100644 100644 \(String(repeating: "1", count: 40)) \(String(repeating: "0", count: 40)) M\0a b.txt\0"
             + ":000000 100644 \(String(repeating: "0", count: 40)) \(String(repeating: "2", count: 40)) A\0new\tfile\0"

@@ -38,6 +38,18 @@ extension WorkspaceChanges {
         func cancel() { lock.withLock { flag = true } }
     }
 
+    /// Runs `first` and `second` at once and returns both results, or the first error. Each Git read
+    /// mostly waits on a process launch, so independent reads overlap.
+    static func concurrently<A, B, Failure: Error>(_ first: () throws(Failure) -> A,
+                                                  _ second: () throws(Failure) -> B) throws(Failure) -> (A, B) {
+        var a: Result<A, Failure>?
+        var b: Result<B, Failure>?
+        DispatchQueue.concurrentPerform(iterations: 2) { index in
+            if index == 0 { a = Result(catching: first) } else { b = Result(catching: second) }
+        }
+        return (try a!.get(), try b!.get())
+    }
+
     /// Runs Git without pagers, optional locks, or pathspec magic and captures at most `limit` bytes.
     static func run(_ cwd: String, _ args: [String], limit: Int) throws -> GitOutput {
         let task = Process()
