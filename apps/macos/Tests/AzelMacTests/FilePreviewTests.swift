@@ -529,7 +529,7 @@ final class FilePreviewTests: XCTestCase {
         try click(await renderedCenter("Go to line", in: window, snapshot: "transcript-closed-work"), in: window)
         try await settle(window)
         XCTAssertEqual(opened.last, PreviewFile(url: source, line: 2))
-        try click(await renderedCenter("Worked for 2.00s", in: window), in: window)
+        try click(await renderedCenter("Worked for", in: window), in: window)
         _ = try await renderedCenter("Viewed an image", in: window, snapshot: "transcript-image-gallery")
         try click(await greenThumbnailCenter(in: window), in: window)
         try await settle(window)

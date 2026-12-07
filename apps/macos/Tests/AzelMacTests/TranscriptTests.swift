@@ -56,6 +56,18 @@ final class TranscriptTests: XCTestCase {
         }
     }
 
+    func testTurnDurationRoundsToWholeSecondsAndStopsAtHours() {
+        let cases: [(Int, String)] = [
+            (499, "0s"), (22_340, "22s"), (22_680, "23s"), (59_499, "59s"), (59_500, "1m 00s"),
+            (63_000, "1m 03s"), (3_599_499, "59m 59s"), (3_599_500, "1h 0m 00s"),
+            (7_376_000, "2h 2m 56s"), (90_061_000, "25h 1m 01s"),
+        ]
+        for (milliseconds, label) in cases {
+            let turn: JSONObject = ["id": "t", "status": "completed", "durationMs": milliseconds]
+            XCTAssertEqual(ChatMessage.turnEnding(turn).map(\.text), ["Took " + label], "\(milliseconds)ms")
+        }
+    }
+
     @MainActor func testCompletionKeepsStreamedOutputWhenTheFinalPacketOmitsIt() throws {
         let store = DesktopStore()
         let thread = try XCTUnwrap(DesktopSession(["id": "active"], harness: .codex))

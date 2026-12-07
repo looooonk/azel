@@ -105,11 +105,11 @@ extension ChatMessage {
         }
         var labels: [String] = status == "interrupted" ? ["Interrupted"] : []
         if let duration {
-            let time: String
-            switch duration {
-            case ..<1000: time = "\(duration)ms"
-            case ..<60_000: time = String(format: "%.2fs", Double(duration) / 1000)
-            default: time = String(format: "%dm %02ds", duration / 60_000, duration % 60_000 / 1000)
+            let seconds = (duration + 500) / 1000
+            let time = switch seconds {
+            case ..<60: "\(seconds)s"
+            case ..<3600: String(format: "%dm %02ds", seconds / 60, seconds % 60)
+            default: String(format: "%dh %dm %02ds", seconds / 3600, seconds / 60 % 60, seconds % 60)
             }
             labels.append("Took " + time)
         }
