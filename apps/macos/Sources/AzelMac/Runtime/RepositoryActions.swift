@@ -15,27 +15,42 @@ struct DesktopRepository: Identifiable, Equatable {
     let ahead: Int
     let branches: [String]
 
+    /// The repositories that contain `paths`, in order, once each.
     static func discover(_ paths: [String]) async -> [Self] {
-        var repositories: [Self] = []
+        // Each repository takes about a dozen Git launches, so read them all at once.
         var seen = Set<String>()
-        for path in paths where !Task.isCancelled {
-            guard let refs = try? await WorkspaceRefs.load(at: path), seen.insert(refs.root).inserted,
-                  let stats = try? await WorkspaceChanges.load(refs: refs, scope: .worktree, head: nil, base: nil) else { continue }
-            let root = refs.root
-            let entry = await Task.detached(priority: .utility) {
-                let remote = try? git(root, ["config", "--get", "branch.\(stats.branch).remote"])
-                let ref = try? git(root, ["config", "--get", "branch.\(stats.branch).merge"])
-                let count = (try? git(root, ["rev-list", "--count", "@{upstream}..HEAD"])).flatMap(Int.init) ?? 0
-                // Do not enumerate every staged pathname just to enable the commit button.
-                let hasStaged = (try? git(root, ["diff", "--cached", "--quiet", "--exit-code"])) == nil
-                return Self(root: root, branch: stats.branch, added: stats.added, removed: stats.removed,
-                            changedFiles: stats.files.count, hasStaged: hasStaged, remote: remote,
-                            remoteBranch: ref?.hasPrefix("refs/heads/") == true ? ref : nil,
-                            ahead: count, branches: refs.local)
-            }.value
-            repositories.append(entry)
+        let roots = await concurrentMap(paths) { try? await WorkspaceRefs.load(at: $0) }
+            .compactMap { $0 }.filter { seen.insert($0.root).inserted }
+        return await concurrentMap(roots) { await read($0) }.compactMap { $0 }
+    }
+
+    private static func read(_ refs: WorkspaceRefs) async -> Self? {
+        guard let stats = try? await WorkspaceChanges.load(refs: refs, scope: .worktree, head: nil, base: nil) else { return nil }
+        let root = refs.root
+        return await Task.detached(priority: .utility) {
+            let ((remote, ref), (count, hasStaged)) = WorkspaceChanges.concurrently({
+                (try? git(root, ["config", "--get", "branch.\(stats.branch).remote"]),
+                 try? git(root, ["config", "--get", "branch.\(stats.branch).merge"]))
+            }, {
+                ((try? git(root, ["rev-list", "--count", "@{upstream}..HEAD"])).flatMap(Int.init) ?? 0,
+                 // Do not enumerate every staged pathname just to enable the commit button.
+                 (try? git(root, ["diff", "--cached", "--quiet", "--exit-code"])) == nil)
+            })
+            return Self(root: root, branch: stats.branch, added: stats.added, removed: stats.removed,
+                        changedFiles: stats.files.count, hasStaged: hasStaged, remote: remote,
+                        remoteBranch: ref?.hasPrefix("refs/heads/") == true ? ref : nil,
+                        ahead: count, branches: refs.local)
+        }.value
+    }
+
+    /// `transform` of each element, run concurrently, in the elements' order.
+    private static func concurrentMap<T: Sendable, R: Sendable>(_ items: [T], _ transform: @escaping @Sendable (T) async -> R) async -> [R] {
+        await withTaskGroup(of: (Int, R).self) { group in
+            for (index, item) in items.enumerated() { group.addTask { (index, await transform(item)) } }
+            var results = [R?](repeating: nil, count: items.count)
+            for await (index, result) in group { results[index] = result }
+            return results.map { $0! }
         }
-        return repositories
     }
 
     var canPush: Bool {
