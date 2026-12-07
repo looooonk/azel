@@ -13,6 +13,8 @@ final class DocumentTextView: NSTextView, NSTextStorageDelegate {
     /// Sizes measured for the current text, by proposed width. SwiftUI asks again on every layout pass,
     /// and typesetting a paragraph each time made long transcripts slow to update.
     private var measurements: [CGFloat: CGSize] = [:]
+    /// A text view made around an existing container does not keep its text system alive.
+    private var storage: NSTextStorage?
 
     func bind(_ group: DocumentSelection?, path: IndexPath) {
         guard group !== selection || path != self.path else { return }
@@ -133,9 +135,16 @@ final class DocumentTextView: NSTextView, NSTextStorageDelegate {
 
 extension DocumentTextView {
     static func readOnly() -> DocumentTextView {
-        let text = DocumentTextView(usingTextLayoutManager: false)
-        text.textContainer?.replaceLayoutManager(DocumentLayoutManager())
-        text.textStorage?.delegate = text
+        // Building the text system first skips the layout manager a plain text view would make and
+        // discard. Each discarded one unregisters observers, which grows slower with every text view.
+        let storage = NSTextStorage()
+        let manager = DocumentLayoutManager()
+        storage.addLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: 1_000_000, height: 1_000_000))
+        manager.addTextContainer(container)
+        let text = DocumentTextView(frame: .zero, textContainer: container)
+        text.storage = storage
+        storage.delegate = text
         // Selected text keeps its own color, as it does in the views that are not first responder.
         text.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor]
         text.isEditable = false
