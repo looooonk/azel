@@ -22,7 +22,7 @@ struct ChatRow: View {
                     if preview, let project {
                         Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(0.7) }
+                    if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(1.05) }
                     else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                 }
                 if preview, !session.preview.isEmpty {

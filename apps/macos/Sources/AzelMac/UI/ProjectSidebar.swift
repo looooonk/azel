@@ -33,7 +33,7 @@ struct ProjectRow: View {
                         Text(project.name).lineLimit(1)
                         Spacer(minLength: 0)
                         if !hover && !menu {
-                            if sessions.contains(where: \.active) { ProgressView().controlSize(.mini).scaleEffect(0.72) }
+                            if sessions.contains(where: \.active) { ProgressView().controlSize(.mini).scaleEffect(1.08) }
                             else if prefs.isPinned(project.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                         }
                     }.padding(.leading, 8).padding(.trailing, hover || menu ? 47 : 8)
