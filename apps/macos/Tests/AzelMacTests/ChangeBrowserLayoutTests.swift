@@ -37,9 +37,15 @@ extension FilePreviewTests {
         func changedLines() -> [String: CGFloat] {
             let viewport = clip.convert(clip.bounds, to: nil)
             var result: [String: CGFloat] = [:]
-            for case let text as DocumentTextView in descendants(of: content) where text.string.hasPrefix("changed line") {
-                let frame = text.convert(text.bounds, to: nil)
-                if viewport.contains(frame) { result[text.string] = frame.minY }
+            for case let text as DocumentTextView in descendants(of: content) {
+                guard let layout = text.layoutManager, let container = text.textContainer else { continue }
+                let string = text.string as NSString
+                string.enumerateSubstrings(in: NSRange(location: 0, length: string.length), options: .byLines) { line, range, _, _ in
+                    guard let line, line.hasPrefix("changed line") else { return }
+                    let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                    let frame = text.convert(layout.boundingRect(forGlyphRange: glyphs, in: container), to: nil)
+                    if viewport.contains(frame) { result[line] = frame.minY }
+                }
             }
             return result
         }

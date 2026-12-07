@@ -84,81 +84,100 @@ struct PatchPreview: View {
     }
 
     private func column(_ rows: [PatchLines.Row], side: Side) -> some View {
-        func item(_ old: PatchLines.Line?, _ new: PatchLines.Line?) -> PatchLines.Line? {
-            side == .old ? old : side == .new ? new : new ?? old
-        }
-        let source = DocumentSelection.lines(in: rows.indices) { index in
-            switch rows[index] {
-            case let .lines(old, new, _): return item(old, new)?.text
-            case let .note(old, new, text): return side == .unified || (side == .old ? old : new) ? text : nil
-            case .gap: return nil
+        let segments = segments(rows, side: side)
+        var texts: [Int: String] = [:]
+        for segment in segments {
+            if case .lines(let row, let lines) = segment.kind {
+                texts[row] = lines.map { String($0.text.characters) }.joined(separator: "\n")
             }
         }
+        let source = DocumentSelection.lines(in: rows.indices) { texts[$0] }
+        let minWidth = columnWidth(side)
+        // Inside a horizontal scroll view a lazy stack would lay out every row anyway, and a block holds a
+        // hundred of them, so a plain stack has few children.
         return ScrollView(.horizontal) {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(rows.indices, id: \.self) { index in
-                    switch rows[index] {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(segments) { segment in
+                    switch segment.kind {
                     case .gap(let gap):
                         gapRow(gap, side: side)
-                    case let .lines(old, new, changed):
-                        let item = item(old, new)
-                        if let item {
-                            let color: Color? = changed ? (side == .old || (side == .unified && new == nil) ? .red : .green) : nil
-                            let other = changed && old != nil && new != nil ? (side == .old ? new?.text : old?.text) : nil
-                            line(item.text, old: old?.number, new: new?.number, side: side, color: color, comparedTo: other, rows: source).selectionPart(index)
-                        } else { emptySide }
-                    case let .note(old, new, text):
-                        if side == .unified || (side == .old ? old : new) {
-                            SelectableCodeText(content: AttributedString(text), size: 11, rows: source).selectionPart(index)
-                                .padding(.leading, gutter + 6).frame(height: 18)
-                        } else { emptySide }
+                    case .lines(let row, let lines):
+                        PatchBlock(content: .lines(lines), numberColumns: side == .unified ? 2 : 1, minWidth: minWidth, rows: source)
+                            .selectionPart(row)
+                    case .hatch(let count):
+                        PatchBlock(content: .hatch(count), numberColumns: 1, minWidth: minWidth)
                     }
                 }
             }
-            .frame(minWidth: columnWidth(side), alignment: .leading)
+            .frame(minWidth: minWidth, alignment: .leading)
         }
         .font(.system(size: 11, design: .monospaced)).frame(maxWidth: .infinity)
         .environment(\.documentSelection, side == .new ? rightSelection : leftSelection)
     }
 
-    private func line(_ text: String, old: Int?, new: Int?, side: Side, color: Color?, comparedTo other: String?, rows: @escaping DocumentSelection.Rows) -> some View {
-        HStack(spacing: 0) {
-            Rectangle().fill(color ?? .clear).frame(width: 3)
-            if side != .new { number(old, tint: color) }
-            if side != .old { number(new, tint: color) }
-            SelectableCodeText(content: styled(text, comparedTo: other, color: color), size: 11, rows: rows)
-                .fixedSize().padding(.horizontal, 6)
-            Spacer(minLength: 0)
+    private struct Segment: Identifiable {
+        enum Kind {
+            case gap(PatchLines.Gap)
+            /// Rows with text on this side, starting at `row`.
+            case lines(row: Int, [PatchBlock.Line])
+            case hatch(Int)
         }
-        .frame(minWidth: columnWidth(side), alignment: .leading)
-        .frame(height: 18).background(color?.opacity(0.14) ?? .clear)
+
+        /// The first row of the segment.
+        let id: Int
+        var kind: Kind
     }
 
-    private func styled(_ text: String, comparedTo other: String?, color: Color?) -> AttributedString {
-        var result = highlighting[text] ?? AttributedString(text.isEmpty ? " " : text)
-        guard let other, let color, !text.isEmpty, text != other else { return result }
+    /// Groups one side's rows into gaps, runs of rows without a line on this side, and blocks of lines.
+    private func segments(_ rows: [PatchLines.Row], side: Side) -> [Segment] {
+        var segments: [Segment] = []
+        func add(_ line: PatchBlock.Line?, at index: Int) {
+            switch (line, segments.last?.kind) {
+            case (let line?, .lines(let row, var lines)?) where lines.count < PatchBlock.maximumRows:
+                lines.append(line)
+                segments[segments.count - 1].kind = .lines(row: row, lines)
+            case (nil, .hatch(let count)?) where count < PatchBlock.maximumRows:
+                segments[segments.count - 1].kind = .hatch(count + 1)
+            case (let line?, _):
+                segments.append(Segment(id: index, kind: .lines(row: index, [line])))
+            case (nil, _):
+                segments.append(Segment(id: index, kind: .hatch(1)))
+            }
+        }
+        for (index, row) in rows.enumerated() {
+            switch row {
+            case .gap(let gap):
+                segments.append(Segment(id: index, kind: .gap(gap)))
+            case let .lines(old, new, changed):
+                guard let item = side == .old ? old : side == .new ? new : new ?? old else { add(nil, at: index); continue }
+                let change: PatchBlock.Change? = changed ? (side == .old || (side == .unified && new == nil) ? .removed : .added) : nil
+                let other = changed && old != nil && new != nil ? (side == .old ? new?.text : old?.text) : nil
+                add(PatchBlock.Line(first: side == .new ? new?.number : old?.number, second: side == .unified ? new?.number : nil,
+                                    change: change, text: styled(item.text, comparedTo: other, change: change)), at: index)
+            case let .note(old, new, text):
+                add(side == .unified || (side == .old ? old : new) ? PatchBlock.Line(text: AttributedString(text)) : nil, at: index)
+            }
+        }
+        return segments
+    }
+
+    private func styled(_ text: String, comparedTo other: String?, change: PatchBlock.Change?) -> AttributedString {
+        var result = code(text)
+        guard let other, let change, !text.isEmpty, text != other else { return result }
         let prefix = zip(text, other).prefix { $0 == $1 }.count
         let suffix = zip(text.dropFirst(prefix).reversed(), other.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
         let start = result.characters.index(result.startIndex, offsetBy: prefix)
         let end = result.characters.index(result.endIndex, offsetBy: -suffix)
-        if start < end { result[start..<end].backgroundColor = color.opacity(0.24) }
+        if start < end { result[start..<end].backgroundColor = (change == .removed ? Color.red : .green).opacity(0.24) }
         return result
     }
 
-    private func number(_ value: Int?, tint: Color?) -> some View {
-        Text(value.map(String.init) ?? "").foregroundStyle(tint ?? PanelColor.secondaryInk)
-            .frame(width: gutter, alignment: .center)
-    }
-
-    private var emptySide: some View {
-        Canvas { context, size in
-            var hatch = Path()
-            for x in stride(from: -size.height, to: size.width, by: 6) {
-                hatch.move(to: CGPoint(x: x, y: size.height))
-                hatch.addLine(to: CGPoint(x: x + size.height, y: 0))
-            }
-            context.stroke(hatch, with: .color(PanelColor.line), lineWidth: 1)
-        }.frame(height: 18).accessibilityHidden(true)
+    /// The highlighted line when it has exactly the line's characters, which selection and copying count.
+    private func code(_ text: String) -> AttributedString {
+        guard var styled = highlighting[text] else { return AttributedString(text) }
+        // Highlighting drops the carriage return of a Windows line ending.
+        if text.last == "\r" { styled.append(AttributedString("\r")) }
+        return styled.characters.elementsEqual(text) ? styled : AttributedString(text)
     }
 
     @ViewBuilder private func gapRow(_ gap: PatchLines.Gap, side: Side) -> some View {

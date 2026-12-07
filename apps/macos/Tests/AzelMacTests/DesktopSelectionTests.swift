@@ -40,12 +40,25 @@ final class DesktopSelectionTests: XCTestCase {
         }
     }
 
+    /// Where `line` starts or ends in the window, whether it fills a text view or is one line of several.
+    private func point(of line: String, atEnd: Bool, in views: [DocumentTextView]) throws -> CGPoint {
+        if let view = views.first(where: { $0.string == line }) {
+            return view.convert(CGPoint(x: atEnd ? view.bounds.maxX - 0.3 : 0.5, y: view.bounds.midY), to: nil)
+        }
+        let view = try XCTUnwrap(views.first { $0.string.components(separatedBy: "\n").contains(line) }, line)
+        let lines = view.string.components(separatedBy: "\n")
+        let offset = lines.prefix { $0 != line }.reduce(0) { $0 + ($1 as NSString).length + 1 }
+        let layout = try XCTUnwrap(view.layoutManager)
+        let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: offset, length: (line as NSString).length), actualCharacterRange: nil)
+        let rect = layout.boundingRect(forGlyphRange: glyphs, in: try XCTUnwrap(view.textContainer))
+        let origin = view.textContainerOrigin
+        return view.convert(CGPoint(x: origin.x + (atEnd ? rect.maxX - 0.3 : rect.minX + 0.5), y: origin.y + rect.midY), to: nil)
+    }
+
     private func dragText(_ window: NSWindow, first: String, last: String, reversed: Bool = false) throws -> String? {
         let views = descendants(DocumentTextView.self, in: try XCTUnwrap(window.contentView))
-        let first = try XCTUnwrap(views.first { $0.string == first })
-        let last = try XCTUnwrap(views.first { $0.string == last })
-        let start = first.convert(CGPoint(x: 0.5, y: first.bounds.midY), to: nil)
-        let end = last.convert(CGPoint(x: last.bounds.maxX - 0.3, y: last.bounds.midY), to: nil)
+        let start = try point(of: first, atEnd: false, in: views)
+        let end = try point(of: last, atEnd: true, in: views)
         try drag(in: window, from: reversed ? end : start, to: reversed ? start : end)
         let responder = try XCTUnwrap(window.firstResponder as? DocumentTextView)
         XCTAssertTrue(responder.validateMenuItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")))
@@ -127,6 +140,31 @@ final class DesktopSelectionTests: XCTestCase {
         defer { window.orderOut(nil) }
         XCTAssertEqual(try dragText(window, first: "old first", last: "old last"), "old first\nold last")
         XCTAssertEqual(try dragText(window, first: "new first", last: "new last", reversed: true), "new first\nnew last")
+    }
+
+    func testDragsAcrossPatchBlocksCopyEveryLine() async throws {
+        let removed = (0..<150).map { "-old \($0)" }, added = (0..<150).map { "+new \($0)" }
+        let patch = "@@ -1,150 +1,150 @@\n" + (removed + added).joined(separator: "\n")
+        for split in [true, false] {
+            let window = try await host(ScrollView { PatchPreview(patch: patch, split: split) })
+            defer { window.orderOut(nil) }
+            let root = try XCTUnwrap(window.contentView)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while descendants(DocumentTextView.self, in: root).isEmpty && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+                root.layoutSubtreeIfNeeded()
+            }
+            // Lines 98 and 103 sit in different blocks of a hundred rows.
+            let scroll = try XCTUnwrap(descendants(NSScrollView.self, in: root).first { $0.hasVerticalScroller || $0.verticalScrollElasticity != .none })
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: 95 * PatchBlock.rowHeight))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            root.layoutSubtreeIfNeeded()
+            let blocks = descendants(DocumentTextView.self, in: root).filter { $0.string.hasPrefix("old ") }
+            XCTAssertGreaterThan(blocks.count, 1, "split: \(split)")
+            let expected = (98...103).map { "old \($0)" }.joined(separator: "\n")
+            XCTAssertEqual(try dragText(window, first: "old 98", last: "old 103"), expected, "split: \(split)")
+            XCTAssertEqual(try dragText(window, first: "old 98", last: "old 103", reversed: true), expected, "split: \(split)")
+        }
     }
 
     func testToolOutputScrollersOwnBothDragLanes() async throws {
