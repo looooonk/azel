@@ -1,10 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// Bounds of each file's diff in the Changes list, keyed by path.
-struct ChangeBodyAnchors: PreferenceKey {
-    static let defaultValue: [String: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+/// A file's header or diff in the Changes list.
+struct ChangeRow: Hashable {
+    let path: String
+    let isHeader: Bool
+}
+
+/// Bounds of each file's header and diff in the Changes list.
+struct ChangeRowAnchors: PreferenceKey {
+    static let defaultValue: [ChangeRow: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [ChangeRow: Anchor<CGRect>], nextValue: () -> [ChangeRow: Anchor<CGRect>]) {
         value.merge(nextValue()) { _, next in next }
     }
 }
@@ -15,8 +21,8 @@ struct ChangeBodyAnchors: PreferenceKey {
 /// Lazily loaded diffs start as short skeletons. Scrolling up reveals them above the reader, and
 /// without this each one that loads pushes everything below it down by most of a file.
 struct ChangeReadingAnchor: NSViewRepresentable {
-    /// Diff frames in the list's coordinate space, which is the scroll view's document.
-    let frames: [String: CGRect]
+    /// Header and diff frames in the list's coordinate space, which is the scroll view's document.
+    let frames: [ChangeRow: CGRect]
     let model: ChangeBrowserModel
 
     func makeNSView(context: Context) -> Probe { Probe() }
@@ -29,8 +35,18 @@ struct ChangeReadingAnchor: NSViewRepresentable {
 
     final class Probe: NSView {
         fileprivate weak var model: ChangeBrowserModel?
+        /// Diff frames, keyed by path.
         private var frames: [String: CGRect] = [:]
+        private let rows = LazyStackRecovery()
+        private weak var scroll: NSScrollView?
+        private var liveScrolling = false
+        private var revealScheduled = false
         override var isFlipped: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.observe() }
+        }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
@@ -40,7 +56,10 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             if let top { model?.anchor = top.key }
         }
 
-        fileprivate func update(_ next: [String: CGRect], holding: Bool) {
+        fileprivate func update(_ laidOut: [ChangeRow: CGRect], holding: Bool) {
+            rows.record(laidOut.values)
+            var next: [String: CGRect] = [:]
+            for (row, frame) in laidOut where !row.isHeader { next[row.path] = frame }
             defer { frames = next }
             guard !holding, let scroll = enclosingScrollView else { return }
             let clip = scroll.contentView
@@ -70,5 +89,43 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             return frames.filter { $0.value.height > 0 && $0.value.intersects(viewport) }
                 .min { distance($0.value) < distance($1.value) }?.key
         }
+
+        private func observe() {
+            let enclosing = enclosingScrollView
+            guard scroll !== enclosing else { return }
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            scroll = enclosing
+            guard let scroll else { return }
+            scroll.contentView.postsBoundsChangedNotifications = true
+            center.addObserver(self, selector: #selector(viewportChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+            center.addObserver(self, selector: #selector(beginScroll), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            center.addObserver(self, selector: #selector(endScroll), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        }
+
+        @objc private func viewportChanged() {
+            // Dragging the scroller, End, and Page Down can all land past the rows SwiftUI has yet to lay out.
+            // A drag is checked once the reader lets go, so the list never moves under the pointer.
+            if !liveScrolling { revealRows() }
+        }
+        @objc private func beginScroll() { liveScrolling = true }
+        @objc private func endScroll() {
+            liveScrolling = false
+            revealRows()
+        }
+
+        /// Once SwiftUI has laid out where the list scrolled, backs up if it found no rows there.
+        private func revealRows() {
+            guard !revealScheduled else { return }
+            revealScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                revealScheduled = false
+                guard !liveScrolling, let scroll else { return }
+                rows.reveal(from: self, in: scroll)
+            }
+        }
+
+        deinit { NotificationCenter.default.removeObserver(self) }
     }
 }

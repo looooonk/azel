@@ -165,7 +165,7 @@ private struct ChangePane: View {
                                 }
                             }
                         }
-                        .backgroundPreferenceValue(ChangeBodyAnchors.self) { anchors in
+                        .backgroundPreferenceValue(ChangeRowAnchors.self) { anchors in
                             GeometryReader { geometry in
                                 ChangeReadingAnchor(frames: anchors.mapValues { geometry[$0] }, model: model)
                             }
@@ -189,7 +189,7 @@ private struct ChangePane: View {
                               fileExtension: (file.path as NSString).pathExtension.lowercased(),
                               loadContext: { try await changes.contextLines(for: file) })
             .padding(.bottom, 14)
-            .anchorPreference(key: ChangeBodyAnchors.self, value: .bounds) { [file.path: $0] }
+            .anchorPreference(key: ChangeRowAnchors.self, value: .bounds) { [ChangeRow(path: file.path, isHeader: false): $0] }
             .task(id: DiffRequest(list: model.listID, path: file.path, present: diff != nil)) {
                 await model.loadDiff(file)
             }
@@ -200,6 +200,7 @@ private struct ChangePane: View {
         return ChangeFileHeader(file: file, url: url, folded: model.folded.contains(file.path), viewed: model.isViewed(file),
                                 toggleFold: { model.toggleFold(file.path) }, toggleViewed: { model.toggleViewed(file) },
                                 open: { openFile(PreviewFile(url: url)) })
+            .anchorPreference(key: ChangeRowAnchors.self, value: .bounds) { [ChangeRow(path: file.path, isHeader: true): $0] }
     }
 
     private func message(_ text: String) -> some View {

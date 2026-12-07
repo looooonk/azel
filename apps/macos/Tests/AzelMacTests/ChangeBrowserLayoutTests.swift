@@ -65,4 +65,47 @@ extension FilePreviewTests {
             }
         }
     }
+
+    func testDraggingTheScrollerPastALongDiffShowsTheFilesAfterIt() async throws {
+        let root = try directory()
+        let names = ["a-long.txt"] + (0..<12).map { String(format: "b%02d.txt", $0) }
+        func write(_ line: (String, Int) -> String) throws {
+            for name in names {
+                try (0..<(name == names[0] ? 1500 : 3)).map { line(name, $0) }.joined(separator: "\n")
+                    .write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            }
+        }
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q", "-b", "main"])
+        try write { _, line in "line \(line)" }
+        _ = try WorkspaceChanges.git(root.path, ["add", "."])
+        _ = try WorkspaceChanges.git(root.path, ["-c", "user.name=Test", "-c", "user.email=test@example.test",
+                                                 "-c", "commit.gpgSign=false", "commit", "-qm", "base"])
+        try write { name, line in "changed line \(line) of \(name)" }
+
+        let window = window(ChangeBrowser(cwd: root.path).environment(DesktopStore()).popupHost(), size: CGSize(width: 700, height: 700))
+        defer { window.orderOut(nil) }
+        let model = ChangeBrowserModel.shared(for: root.path)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(7))
+        while model.diffs[names[0]] == nil && ContinuousClock.now < deadline { try await settle(window, 0.1) }
+        try await settle(window, 0.5)
+        let content = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSScrollView }.first)
+        let clip = scroll.contentView
+        // The long diff is all SwiftUI has measured, so it estimates the short ones after it far too tall, and
+        // the knob reaches past their real end.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        for fraction in [0.3, 0.6, 0.9, 1] {
+            clip.scroll(to: CGPoint(x: 0, y: (clip.documentRect.height - clip.bounds.height) * fraction))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            try await settle(window, 0.4)
+        }
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window, 0.5)
+        let viewport = clip.convert(clip.bounds, to: nil)
+        let shown = descendants(of: content).compactMap { $0 as? DocumentTextView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.convert($0.bounds, to: nil).intersects(viewport) }
+        XCTAssertTrue(shown.contains { $0.string.hasPrefix("changed line 0 of \(names[names.count - 1])") },
+                      "showing \(shown.map { $0.string.prefix(30) })")
+    }
 }
