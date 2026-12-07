@@ -79,14 +79,21 @@ struct MessageEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? Editor else { return }
             parent.text = editor.string
-            measure(editor)
+            // An edit is not a view update, so the editor grows in the pass that draws the new line. Growing
+            // later drew a frame with the draft scrolled up a line to show the caret, then dropped it back.
+            measure(editor, deferred: false)
         }
-        func measure(_ editor: Editor) {
+        /// Reports the height the draft needs.
+        /// - Parameter deferred: Whether to report it after the current view update, which must not change state.
+        func measure(_ editor: Editor, deferred: Bool = true) {
             guard let layout = editor.layoutManager, let container = editor.textContainer else { return }
             layout.ensureLayout(for: container)
             let measured = min(166, max(38, ceil(layout.usedRect(for: container).height) + 4))
-            if abs(parent.height - measured) > 0.9 {
+            guard abs(parent.height - measured) > 0.9 else { return }
+            if deferred {
                 DispatchQueue.main.async { [weak self] in self?.parent.height = measured }
+            } else {
+                parent.height = measured
             }
         }
     }
