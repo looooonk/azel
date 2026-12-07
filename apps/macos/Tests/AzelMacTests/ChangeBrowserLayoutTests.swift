@@ -108,4 +108,19 @@ extension FilePreviewTests {
         XCTAssertTrue(shown.contains { $0.string.hasPrefix("changed line 0 of \(names[names.count - 1])") },
                       "showing \(shown.map { $0.string.prefix(30) })")
     }
+
+    func testChangedLinesHighlightTheCharactersThatDiffer() async throws {
+        let patch = "@@ -1 +1 @@\n-let value = 1\n+let value = 2"
+        let window = window(ScrollView { PatchPreview(patch: patch, split: true) })
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.35)
+        let texts = descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? DocumentTextView }
+        for side in ["let value = 1", "let value = 2"] {
+            let storage = try XCTUnwrap(texts.first { $0.string == side }?.textStorage, side)
+            XCTAssertNil(storage.attribute(.backgroundColor, at: 0, effectiveRange: nil), side)
+            var span = NSRange()
+            XCTAssertTrue(storage.attribute(.backgroundColor, at: 12, effectiveRange: &span) is NSColor, side)
+            XCTAssertEqual(span, NSRange(location: 12, length: 1), side)
+        }
+    }
 }

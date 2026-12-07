@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct PatchPreview: View {
@@ -168,7 +169,9 @@ struct PatchPreview: View {
         let suffix = zip(text.dropFirst(prefix).reversed(), other.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
         let start = result.characters.index(result.startIndex, offsetBy: prefix)
         let end = result.characters.index(result.endIndex, offsetBy: -suffix)
-        if start < end { result[start..<end].backgroundColor = (change == .removed ? Color.red : .green).opacity(0.24) }
+        if start < end {
+            result[start..<end].appKit.backgroundColor = (change == .removed ? NSColor.systemRed : .systemGreen).withAlphaComponent(0.24)
+        }
         return result
     }
 

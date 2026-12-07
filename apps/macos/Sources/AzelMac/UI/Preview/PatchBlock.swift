@@ -139,21 +139,35 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
             longestLine = 0
             return
         }
-        let styled = NSMutableAttributedString()
-        for (index, line) in lines.enumerated() {
-            if index > 0 { styled.append(NSAttributedString(string: "\n")) }
-            styled.append(NSAttributedString(line.text))
-        }
-        let range = NSRange(location: 0, length: styled.length)
-        styled.addAttribute(.font, value: Self.font, range: range)
-        styled.enumerateAttribute(.foregroundColor, in: range) { color, span, _ in
-            if color == nil { styled.addAttribute(.foregroundColor, value: ink, range: span) }
-        }
-        replaceBreaks(in: styled)
+        let texts = lines.map { Self.withoutBreaks(String($0.text.characters)) }
         let view = text ?? makeTextView()
-        view.textStorage?.setAttributedString(styled)
-        lineWidths = measureLines(in: view, count: lines.count)
+        view.textStorage?.setAttributedString(Self.code(lines, texts: texts, ink: ink))
+        lineWidths = laidOutWidths(in: view)
         longestLine = lineWidths.max() ?? 0
+    }
+
+    /// The lines' code as one AppKit string, in the block's font, with `ink` wherever highlighting gives no color.
+    ///
+    /// It is built from each line's runs. Converting the lines with Foundation took most of the time to show a
+    /// diff, and it kept SwiftUI colors in attributes that AppKit ignores.
+    /// - Parameter texts: The lines' characters, with the same UTF-16 offsets.
+    private static func code(_ lines: [PatchBlock.Line], texts: [String], ink: NSColor) -> NSMutableAttributedString {
+        let styled = NSMutableAttributedString(string: texts.joined(separator: "\n"), attributes: [.font: font, .foregroundColor: ink])
+        styled.beginEditing()
+        var start = 0
+        for (line, text) in zip(lines, texts) {
+            for run in line.text.runs {
+                let foreground = run.appKit.foregroundColor, background = run.appKit.backgroundColor
+                guard foreground != nil || background != nil else { continue }
+                var range = NSRange(run.range, in: line.text)
+                range.location += start
+                if let foreground { styled.addAttribute(.foregroundColor, value: foreground, range: range) }
+                if let background { styled.addAttribute(.backgroundColor, value: background, range: range) }
+            }
+            start += text.utf16.count + 1
+        }
+        styled.endEditing()
+        return styled
     }
 
     private func makeTextView() -> DocumentTextView {
@@ -166,19 +180,18 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
         return view
     }
 
-    /// Swaps characters that would break a line for spaces, keeping every offset in place.
-    private func replaceBreaks(in styled: NSMutableAttributedString) {
-        let string = styled.mutableString
-        for index in 0..<string.length where Self.breaks.contains(string.character(at: index)) {
-            string.replaceCharacters(in: NSRange(location: index, length: 1), with: " ")
-        }
+    /// `text` with each character that would break a line swapped for a space, keeping every offset in place.
+    private static func withoutBreaks(_ text: String) -> String {
+        func breaks(_ unit: UInt16) -> Bool { (unit < 0x20 || unit >= 0x85) && Self.breaks.contains(unit) }
+        guard text.utf16.contains(where: breaks) else { return text }
+        return String(decoding: text.utf16.map { breaks($0) ? 0x20 : $0 }, as: UTF16.self)
     }
 
-    private func measureLines(in view: DocumentTextView, count: Int) -> [CGFloat] {
+    /// Each line's width from TextKit's layout.
+    private func laidOutWidths(in view: DocumentTextView) -> [CGFloat] {
         guard let manager = view.layoutManager, let container = view.textContainer else { return [] }
         manager.ensureLayout(for: container)
         var widths: [CGFloat] = []
-        widths.reserveCapacity(count)
         manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, used, _, _, _ in
             widths.append(ceil(used.width))
         }
