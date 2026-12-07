@@ -11,7 +11,7 @@ struct MessageEditor: NSViewRepresentable {
     var sendKey: String
     var onPasteImages: (([ComposerImage]) -> Void)?
     var onDictationUnavailable: () -> Void = {}
-    /// While set, Tab hands the draft to this instead of inserting a tab.
+    /// While set, Tab outside a list hands the draft to this instead of inserting a tab.
     var onQueue: (() -> Void)?
     var onSend: () -> Void
 
@@ -66,8 +66,40 @@ struct MessageEditor: NSViewRepresentable {
             let isReturn = event.keyCode == 36 || event.keyCode == 76
             let submits = sendKey == "Return" ? flags.isEmpty : flags == .command
             if isReturn, submits, !hasMarkedText() { send?(); return }
-            if event.keyCode == 48, flags.isEmpty, let queue, !hasMarkedText() { queue(); return }
+            // In a list, Tab nests the item instead.
+            if event.keyCode == 48, flags.isEmpty, let queue, !hasMarkedText(), !lists.selectsItem { queue(); return }
             super.keyDown(with: event)
+        }
+
+        override func insertNewline(_ sender: Any?) {
+            if !editList({ $0.newline() }) { super.insertNewline(sender) }
+        }
+        override func deleteBackward(_ sender: Any?) {
+            if !editList({ $0.deleteBackward() }) { super.deleteBackward(sender) }
+        }
+        override func insertTab(_ sender: Any?) {
+            guard !hasMarkedText(), lists.selectsItem else { return super.insertTab(sender) }
+            editList { $0.nest() }
+        }
+        override func insertBacktab(_ sender: Any?) {
+            guard !hasMarkedText(), lists.selectsItem else { return super.insertBacktab(sender) }
+            editList { $0.unnest() }
+        }
+
+        private var lists: ComposerLists { ComposerLists(string, selection: selectedRange()) }
+
+        /// Makes the list edit `change` returns for the selection as one undoable change.
+        /// - Returns: Whether there was an edit to make.
+        @discardableResult
+        private func editList(_ change: (ComposerLists) -> ComposerListEdit?) -> Bool {
+            guard isEditable, !hasMarkedText(), let edit = change(lists) else { return false }
+            breakUndoCoalescing()
+            guard shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return true }
+            replaceCharacters(in: edit.range, with: edit.replacement)
+            didChangeText()
+            setSelectedRange(edit.selection)
+            scrollRangeToVisible(edit.selection)
+            return true
         }
     }
 

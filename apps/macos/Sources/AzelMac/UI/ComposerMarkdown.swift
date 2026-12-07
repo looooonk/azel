@@ -69,21 +69,28 @@ struct ComposerMarkdown: MarkupWalker {
     }
 
     mutating func visitListItem(_ item: ListItem) {
+        let text = storage.string as NSString
         if let itemRange = range(item), let content = item.child(at: 0), let body = range(content),
            body.location > itemRange.location {
             let marker = NSRange(location: itemRange.location, length: body.location - itemRange.location)
-            let paragraph = NSMutableParagraphStyle()
-            let prefix = (storage.string as NSString).substring(with: marker) as NSString
-            paragraph.headIndent = ceil(prefix.size(withAttributes: [.font: font]).width)
-            if item.parent is UnorderedList, let first = (prefix as String).first, "-+*".contains(first) {
+            var prefix = text.substring(with: marker)
+            if item.parent is UnorderedList, let first = prefix.first, "-+*".contains(first) {
                 var bullet: UniChar = 0x2022
                 var glyph = CGGlyph()
                 if CTFontGetGlyphsForCharacters(font, &bullet, &glyph, 1),
                    let info = NSGlyphInfo(cgGlyph: glyph, for: font, baseString: String(first)) {
                     storage.addAttribute(.glyphInfo, value: info, range: NSRange(location: marker.location, length: 1))
+                    prefix = "\u{2022}" + prefix.dropFirst()
                 }
             }
-            storage.addAttribute(.paragraphStyle, value: paragraph, range: itemRange)
+            // Wrapped lines of a nested item align with its text, past the indent before its marker too. A line
+            // takes the paragraph style of its first character, so the style starts with the line.
+            let lineStart = text.lineRange(for: NSRange(location: itemRange.location, length: 0)).location
+            let lead = text.substring(with: NSRange(location: lineStart, length: itemRange.location - lineStart))
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.headIndent = ceil(((lead + prefix) as NSString).size(withAttributes: [.font: font]).width)
+            storage.addAttribute(.paragraphStyle, value: paragraph,
+                                 range: NSRange(location: lineStart, length: NSMaxRange(itemRange) - lineStart))
             storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.65), range: marker)
         }
         descendInto(item)

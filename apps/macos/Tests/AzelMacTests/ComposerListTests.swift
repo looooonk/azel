@@ -1,0 +1,153 @@
+import AppKit
+import XCTest
+@testable import AzelMac
+
+/// Drafts are written with `|` at the caret, or `[` and `]` around the selection.
+@MainActor
+final class ComposerListTests: XCTestCase {
+    func testReturnContinuesBulletedAndNumberedItems() {
+        XCTAssertEqual(newline("- one|"), "- one\n- |")
+        XCTAssertEqual(newline("* one|"), "* one\n* |")
+        XCTAssertEqual(newline("- one\n  + sub|"), "- one\n  + sub\n  + |")
+        XCTAssertEqual(newline("- on|e"), "- on\n- |e")
+        XCTAssertEqual(newline("- 🙂 face|"), "- 🙂 face\n- |")
+        XCTAssertEqual(newline("1. one|\n2. two"), "1. one\n2. |\n3. two")
+        XCTAssertEqual(newline("3) three|"), "3) three\n4) |")
+        XCTAssertEqual(newline("9. nine|\n10. ten"), "9. nine\n10. |\n11. ten")
+        XCTAssertEqual(newline("1. one\n   - sub|\n2. two"), "1. one\n   - sub\n   - |\n2. two")
+    }
+
+    func testReturnAtAnEmptyItemUnnestsItOrEndsTheList() {
+        XCTAssertEqual(newline("- one\n- |"), "- one\n|")
+        XCTAssertEqual(newline("- one\n  - |"), "- one\n- |")
+        XCTAssertEqual(newline("1. one\n   1. |\n2. two"), "1. one\n2. |\n3. two")
+    }
+
+    func testReturnOutsideAnItemsTextIsLeftToTheEditor() {
+        XCTAssertNil(newline("plain|"))
+        XCTAssertNil(newline("|- one"))
+        XCTAssertNil(newline("-| one"))
+        XCTAssertNil(newline("- [on]e"))
+        XCTAssertNil(newline("```\n- one|\n```"))
+        XCTAssertNil(newline("1.5 apples|"))
+        XCTAssertNil(newline("**bold**|"))
+    }
+
+    func testTabNestsItemsWithTheItemsNestedInThem() {
+        XCTAssertEqual(nest("- one\n- tw|o"), "- one\n  - tw|o")
+        XCTAssertEqual(nest("1. one\n2. two|\n3. three"), "1. one\n   1. two|\n2. three")
+        XCTAssertEqual(nest("1. one\n   1. sub\n2. two|"), "1. one\n   1. sub\n   2. two|")
+        XCTAssertEqual(nest("- one\n- two|\n  - child\n- three"), "- one\n  - two|\n    - child\n- three")
+        XCTAssertEqual(nest("- one\n- [two\n- three]"), "- one\n  - [two\n  - three]")
+        XCTAssertEqual(nest("- one\n\n- two|"), "- one\n\n  - two|")
+    }
+
+    func testTabStaysWithAListItemItCannotNest() {
+        let first = ComposerLists("- one", selection: NSRange(location: 5, length: 0))
+        XCTAssertTrue(first.selectsItem)
+        XCTAssertNil(first.nest())
+        XCTAssertNil(nest("para\n- one|"))
+        XCTAssertFalse(ComposerLists("plain", selection: NSRange(location: 2, length: 0)).selectsItem)
+        XCTAssertFalse(ComposerLists("```\n- code\n```", selection: NSRange(location: 6, length: 0)).selectsItem)
+    }
+
+    func testShiftTabUnnestsItemsAndRenumbersBothLevels() {
+        XCTAssertEqual(unnest("1. one\n   1. two|\n2. three"), "1. one\n2. two|\n3. three")
+        XCTAssertEqual(unnest("1. one\n   1. two|\n   2. sub"), "1. one\n2. two|\n   1. sub")
+        XCTAssertEqual(unnest("- one\n  - two|\n    - child"), "- one\n- two|\n  - child")
+        XCTAssertEqual(unnest("- one\n  - [two\n  - three]"), "- one\n- [two\n- three]")
+        XCTAssertNil(unnest("- one|"))
+    }
+
+    func testBackspaceAfterAMarkerUnnestsTheItemOrRemovesTheMarker() {
+        XCTAssertEqual(deleteBackward("- |one"), "|one")
+        XCTAssertEqual(deleteBackward("- one\n  - |two"), "- one\n- |two")
+        // A blank line keeps the list going, so the item after it follows the one before.
+        XCTAssertEqual(deleteBackward("1. one\n2. |\n3. three"), "1. one\n|\n2. three")
+        XCTAssertNil(deleteBackward("- o|ne"))
+        XCTAssertNil(deleteBackward("-| one"))
+        XCTAssertNil(deleteBackward("- [one]"))
+    }
+
+    func testListKeysEditTheDraftAndUndoInOneStep() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.close() }
+        window.isReleasedWhenClosed = false
+        let editor = MessageEditor.Editor(frame: window.contentLayoutRect)
+        editor.allowsUndo = true
+        window.contentView = editor
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        var queued = 0
+        editor.queue = { queued += 1 }
+        func press(_ keyCode: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                       charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+            editor.keyDown(with: event)
+            // Undo groups the changes of each turn of the run loop, as it does each key a person presses.
+            RunLoop.current.run(until: Date())
+        }
+        editor.insertText("1. one", replacementRange: editor.selectedRange())
+        RunLoop.current.run(until: Date())
+        try press(36, "\r", .shift)
+        XCTAssertEqual(editor.string, "1. one\n2. ")
+        editor.insertText("two", replacementRange: editor.selectedRange())
+        RunLoop.current.run(until: Date())
+        try press(48, "\t")
+        XCTAssertEqual(editor.string, "1. one\n   1. two")
+        XCTAssertEqual(queued, 0, "Tab in a list nests the item instead of queueing the draft.")
+        try press(48, "\u{19}", .shift)
+        XCTAssertEqual(editor.string, "1. one\n2. two")
+        editor.undoManager?.undo()
+        XCTAssertEqual(editor.string, "1. one\n   1. two")
+        editor.setSelectedRange(NSRange(location: 13, length: 0))
+        try press(51, "\u{7f}")
+        XCTAssertEqual(editor.string, "1. one\n2. two")
+        editor.selectAll(nil)
+        editor.insertText("plain", replacementRange: editor.selectedRange())
+        try press(48, "\t")
+        XCTAssertEqual(queued, 1)
+    }
+
+    func testWrappedLinesOfANestedItemAlignWithItsText() throws {
+        let editor = MessageEditor.Editor()
+        editor.string = "- one\n  - two"
+        let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
+        editor.styleDraft(font: font, ink: .labelColor)
+        let storage = try XCTUnwrap(editor.textStorage)
+        func indent(at location: Int) -> CGFloat {
+            (storage.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0
+        }
+        let outer = indent(at: 2), inner = indent(at: 10)
+        XCTAssertGreaterThan(outer, 0)
+        XCTAssertEqual(inner, ceil(("  \u{2022} " as NSString).size(withAttributes: [.font: font]).width), accuracy: 0.5)
+        XCTAssertGreaterThan(inner, outer)
+    }
+
+    private func newline(_ draft: String) -> String? { edit(draft) { $0.newline() } }
+    private func nest(_ draft: String) -> String? { edit(draft) { $0.nest() } }
+    private func unnest(_ draft: String) -> String? { edit(draft) { $0.unnest() } }
+    private func deleteBackward(_ draft: String) -> String? { edit(draft) { $0.deleteBackward() } }
+
+    private func edit(_ draft: String, _ change: (ComposerLists) -> ComposerListEdit?) -> String? {
+        var text = draft as NSString
+        let caret = text.range(of: "|")
+        let selection: NSRange
+        if caret.location != NSNotFound {
+            text = text.replacingCharacters(in: caret, with: "") as NSString
+            selection = NSRange(location: caret.location, length: 0)
+        } else {
+            let open = text.range(of: "[").location
+            text = text.replacingCharacters(in: NSRange(location: open, length: 1), with: "") as NSString
+            let close = text.range(of: "]").location
+            text = text.replacingCharacters(in: NSRange(location: close, length: 1), with: "") as NSString
+            selection = NSRange(location: open, length: close - open)
+        }
+        guard let edit = change(ComposerLists(text as String, selection: selection)) else { return nil }
+        let result = text.replacingCharacters(in: edit.range, with: edit.replacement) as NSString
+        if edit.selection.length == 0 { return result.replacingCharacters(in: edit.selection, with: "|") }
+        let closed = result.replacingCharacters(in: NSRange(location: NSMaxRange(edit.selection), length: 0), with: "]")
+        return (closed as NSString).replacingCharacters(in: NSRange(location: edit.selection.location, length: 0), with: "[")
+    }
+}
