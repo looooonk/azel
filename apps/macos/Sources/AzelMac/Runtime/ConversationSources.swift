@@ -17,13 +17,13 @@ struct SourceLink: Identifiable, Equatable {
     }
 }
 
-struct SourceAction: Identifiable {
+struct SourceAction: Identifiable, Equatable {
     let id: String
     let label: String
     let detail: String
 }
 
-struct SourceProvider: Identifiable {
+struct SourceProvider: Identifiable, Equatable {
     var id: String { name }
     let name: String
     var links: [URL: SourceLink] = [:]
@@ -87,7 +87,7 @@ struct SourceProvider: Identifiable {
     }
 }
 
-struct ConversationSources {
+struct ConversationSources: Equatable {
     private(set) var providers: [String: SourceProvider] = [:]
     var sortedProviders: [SourceProvider] { providers.values.sorted { $0.name < $1.name } }
 

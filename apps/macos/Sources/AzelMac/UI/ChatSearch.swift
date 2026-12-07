@@ -15,9 +15,9 @@ private struct SearchEntry: Identifiable {
 }
 
 struct ChatSearch: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var query = ""
     @State private var category: SearchCategory
     @State private var matches: [DesktopSession] = []

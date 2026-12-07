@@ -138,7 +138,7 @@ final class MessageQueueTests: XCTestCase {
         let size = CGSize(width: 720, height: 320)
         let host = NSHostingView(rootView: VStack { Spacer(); ComposerView().padding(16) }
             .frame(width: size.width, height: size.height).background(PanelColor.canvas).popupHost()
-            .environmentObject(store).environmentObject(prefs).environmentObject(DesktopNavigation()))
+            .environment(store).environment(prefs).environment(DesktopNavigation()))
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host

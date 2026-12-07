@@ -32,7 +32,7 @@ final class SidebarTests: XCTestCase {
             var session = chat
             session.projectID = assigned ? project.id : nil
             host.rootView = AnyView(ChatRow(session: session, preview: priority).frame(width: 230, height: 50)
-                .environmentObject(store).environmentObject(prefs).environmentObject(nav))
+                .environment(store).environment(prefs).environment(nav))
             try await settle(host, in: window)
             if assigned && priority { try snapshot(host, name: "priority-chat") }
             let trailing = CGRect(x: 115, y: 0, width: 115, height: 50)
@@ -141,7 +141,7 @@ final class SidebarTests: XCTestCase {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
             Spacer(minLength: 0)
         }.frame(width: size.width, height: size.height, alignment: .topLeading)
-            .popupHost().environmentObject(store).environmentObject(prefs).environmentObject(nav)
+            .popupHost().environment(store).environment(prefs).environment(nav)
             .environment(\.desktopMotion, nil)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
@@ -185,7 +185,7 @@ final class SidebarTests: XCTestCase {
             PanelColor.canvas
             ProjectEditor(project: nil).panelSurface()
         }.frame(width: size.width, height: size.height).popupHost()
-            .environmentObject(DesktopStore()).environmentObject(prefs).environmentObject(DesktopNavigation())
+            .environment(DesktopStore()).environment(prefs).environment(DesktopNavigation())
             .environment(\.desktopMotion, nil).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
@@ -252,7 +252,7 @@ final class SidebarTests: XCTestCase {
             SidebarUsageMeters()
             Spacer(minLength: 0)
         }.frame(width: size.width, height: size.height, alignment: .topLeading)
-            .popupHost().environmentObject(store).environmentObject(prefs).environmentObject(nav)
+            .popupHost().environment(store).environment(prefs).environment(nav)
             .environment(\.desktopMotion, nil)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
@@ -290,7 +290,7 @@ final class SidebarTests: XCTestCase {
         nav.sheet = .search
         let size = CGSize(width: 720, height: 452)
         let root = ChatSearch(initial: .text).frame(width: size.width, height: size.height).popupHost()
-            .environmentObject(store).environmentObject(prefs).environmentObject(nav)
+            .environment(store).environment(prefs).environment(nav)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)

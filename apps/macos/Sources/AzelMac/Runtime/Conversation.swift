@@ -205,6 +205,9 @@ extension DesktopStore {
             message.text = visible
             return message
         } ?? []
+        activity = state?.activity ?? ConversationActivity()
+        activeLabel = state?.activeLabel ?? "Working"
+        liveTurnStarted = state?.liveTurnStarted
         busy = startingTurn || state?.turnID != nil
         queue = state?.queue ?? []
         approval = approvals.first { prompt in

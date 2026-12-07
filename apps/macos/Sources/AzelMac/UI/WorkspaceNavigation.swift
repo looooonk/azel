@@ -36,7 +36,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-final class DesktopNavigation: ObservableObject {
+@Observable
+final class DesktopNavigation {
     let inspector = InspectorNavigation()
 
     func openFile(_ file: PreviewFile) {
@@ -45,16 +46,16 @@ final class DesktopNavigation: ObservableObject {
         inspector.open(.file(file))
     }
 
-    @Published var settings: SettingsPage?
-    @Published var sheet: WorkspaceSheet?
-    @Published var filePicker: FileSelection?
-    @Published var sidebar = true
-    @Published var composerFocus = 0
-    @Published var settingsFilter = ""
-    @Published private(set) var history: [WorkspaceLocation] = []
-    @Published var historyIndex = -1
-    @Published var expandedProjects: Set<String> = []
-    @Published var focusedProjectID: String?
+    var settings: SettingsPage?
+    var sheet: WorkspaceSheet?
+    var filePicker: FileSelection?
+    var sidebar = true
+    var composerFocus = 0
+    var settingsFilter = ""
+    private(set) var history: [WorkspaceLocation] = []
+    var historyIndex = -1
+    var expandedProjects: Set<String> = []
+    var focusedProjectID: String?
 
     func visit(_ chat: DesktopSession, store: DesktopStore) {
         guard !store.sending, store.archivedAt[chat.id] == nil else { return }

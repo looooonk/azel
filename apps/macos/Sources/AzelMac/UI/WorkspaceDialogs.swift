@@ -8,7 +8,7 @@ extension View {
 
 private struct WorkspaceDialogs: ViewModifier {
     @Environment(\.desktopMotion) private var motion
-    @ObservedObject var navigation: DesktopNavigation
+    @Bindable var navigation: DesktopNavigation
     func body(content: Content) -> some View {
         content
             .disabled(navigation.sheet != nil || navigation.filePicker != nil)

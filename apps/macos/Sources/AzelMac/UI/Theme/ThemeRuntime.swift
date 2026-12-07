@@ -76,7 +76,7 @@ extension EnvironmentValues {
 }
 
 private struct ThemeHost: ViewModifier {
-    @ObservedObject var prefs: DesktopPreferences
+    let prefs: DesktopPreferences
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {

@@ -30,7 +30,7 @@ final class AppearanceInteractionTests: XCTestCase {
         }
         .frame(width: size.width, height: size.height)
         .popupHost()
-        .environmentObject(prefs).environment(\.colorScheme, .dark).environment(\.desktopMotion, nil)
+        .environment(prefs).environment(\.colorScheme, .dark).environment(\.desktopMotion, nil)
         let window = TestWindow(root, size: size)
         defer { window.close() }
         try await window.settle()

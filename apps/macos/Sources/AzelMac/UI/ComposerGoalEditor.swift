@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ComposerGoalEditor: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     @State private var objective = ""
     @State private var budget = ""
     @State private var error: String?

@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The Usage settings page: plan, limit windows and credits each harness reports for the account signed in on this Mac.
 struct UsageSettings: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
     /// Connections and first reads can still land shortly after the page opens; Claude's first read
     /// may also return nothing while its usage probe runs, so empty harnesses show as loading until then.
     @State private var settling = true

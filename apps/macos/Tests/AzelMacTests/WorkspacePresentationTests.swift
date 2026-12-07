@@ -15,7 +15,7 @@ final class WorkspacePresentationTests: XCTestCase {
         store.messages = [ChatMessage(id: "reply", role: .assistant, text: "This conversation stays in view.", title: "")]
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let navigation = DesktopNavigation()
-        let view = WorkspaceView().environmentObject(store).environmentObject(navigation).environmentObject(prefs)
+        let view = WorkspaceView().environment(store).environment(navigation).environment(prefs)
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(x: -12000, y: 0, width: 1180, height: 775),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -59,11 +59,12 @@ final class WorkspacePresentationTests: XCTestCase {
                                "result": ["structuredContent": ["title": "Swift guide",
                                                                 "url": "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/"]]])
         store.threadStates[session.id] = state
+        store.updateDisplay()
         let size = CGSize(width: 820, height: 410)
         let navigation = InspectorNavigation()
         navigation.summaryVisible = true
         struct DetailHost: View {
-            @ObservedObject var navigation: InspectorNavigation
+            let navigation: InspectorNavigation
             var body: some View {
                 HStack(alignment: .top, spacing: 0) {
                     InspectorSummary(navigation: navigation).panelSurface().padding(8)
@@ -74,7 +75,7 @@ final class WorkspacePresentationTests: XCTestCase {
             }
         }
         var opened: URL?
-        let host = NSHostingView(rootView: DetailHost(navigation: navigation).environmentObject(store).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: DetailHost(navigation: navigation).environment(store).environment(\.colorScheme, .dark)
             .environment(\.openURL, OpenURLAction { url in opened = url; return .handled }))
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)

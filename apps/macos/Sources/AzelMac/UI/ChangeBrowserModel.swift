@@ -3,7 +3,8 @@ import SwiftUI
 /// State of the Changes tab for one working directory. It outlives the view, so switching tabs keeps
 /// the chosen comparison, folds, and loaded diffs.
 @MainActor
-final class ChangeBrowserModel: ObservableObject {
+@Observable
+final class ChangeBrowserModel {
     /// Keep recent repository comparisons handy without retaining every patch and PDF ever opened.
     private static var recentModels: [ChangeBrowserModel] = []
     private static let repositoryLimit = 4
@@ -26,31 +27,31 @@ final class ChangeBrowserModel: ObservableObject {
     }
 
     let cwd: String
-    @Published private(set) var scope = ChangeScope.worktree
+    private(set) var scope = ChangeScope.worktree
     /// Branch whose commits the branch comparison shows; nil for the checked-out HEAD.
-    @Published private(set) var head: String?
+    private(set) var head: String?
     /// Chosen base branch; nil for the repository's default base.
-    @Published private(set) var base: String?
-    @Published private(set) var refs: WorkspaceRefs?
-    @Published private(set) var changes: WorkspaceChanges?
-    @Published private(set) var error: String?
-    @Published private(set) var loading = false
-    @Published private(set) var diffs: [String: FileDiff] = [:]
+    private(set) var base: String?
+    private(set) var refs: WorkspaceRefs?
+    private(set) var changes: WorkspaceChanges?
+    private(set) var error: String?
+    private(set) var loading = false
+    private(set) var diffs: [String: FileDiff] = [:]
     /// Increases with every list load; a diff loaded for an older list is reloaded.
-    @Published private(set) var listID = 0
-    @Published private(set) var folded: Set<String> = []
+    private(set) var listID = 0
+    private(set) var folded: Set<String> = []
     /// Signature of each file when it was marked as viewed.
-    @Published private(set) var viewed: [String: String] = [:]
-    @Published var split = true
-    @Published var finding = false
-    @Published var filter = ""
+    private(set) var viewed: [String: String] = [:]
+    var split = true
+    var finding = false
+    var filter = ""
     /// File at the top of the list, so returning to the tab restores the scroll position.
-    @Published var anchor: String?
-    private var loadedIn: [String: Int] = [:]
+    var anchor: String?
+    @ObservationIgnored private var loadedIn: [String: Int] = [:]
     private var revisions: [String: Int] = [:]
-    private var recency: [String] = []
-    private var bytes = 0
-    private var task: Task<Void, Never>?
+    @ObservationIgnored private var recency: [String] = []
+    @ObservationIgnored private var bytes = 0
+    @ObservationIgnored private var task: Task<Void, Never>?
 
     init(cwd: String) { self.cwd = cwd }
 

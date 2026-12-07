@@ -8,7 +8,7 @@ func effortName(_ value: String) -> String {
 }
 
 struct ModelPopover: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     @Environment(\.desktopMotion) private var motion
     @State private var list = false
     private var selected: ModelChoice? { store.models.first { $0.id == store.model } }
@@ -62,7 +62,7 @@ struct ModelPopover: View {
                     }
                 }
                 if !selected.efforts.isEmpty {
-                    EffortSlider(values: selected.efforts, selection: $store.effort)
+                    EffortSlider(values: selected.efforts, selection: Bindable(store).effort)
                         .padding(.horizontal, 5).padding(.top, 5)
                 }
             }
@@ -171,7 +171,7 @@ private extension View {
 
 private struct EffortColor: ViewModifier {
     let ultra: Bool
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {

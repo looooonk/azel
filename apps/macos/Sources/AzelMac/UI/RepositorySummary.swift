@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct RepositorySummary: View {
-    @EnvironmentObject private var store: DesktopStore
-    @ObservedObject var navigation: InspectorNavigation
+    @Environment(DesktopStore.self) private var store
+    @Bindable var navigation: InspectorNavigation
     @State private var repositories: [DesktopRepository] = []
     @State private var loading = true
     @State private var operation: RepositoryOperation?

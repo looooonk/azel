@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 struct ProjectSidebar: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
+    @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.desktopMotion) private var motion
     @State private var filter: Harness?
     @State private var recentLimit = 20

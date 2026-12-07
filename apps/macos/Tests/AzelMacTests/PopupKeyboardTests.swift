@@ -23,8 +23,8 @@ final class PopupKeyboardTests: XCTestCase {
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let size = CGSize(width: 900, height: 620)
         let root = VStack { Spacer(); ComposerView().padding(16) }
-            .frame(width: size.width, height: size.height).popupHost().environmentObject(store)
-            .environmentObject(navigation).environmentObject(prefs).environment(\.desktopMotion, nil)
+            .frame(width: size.width, height: size.height).popupHost().environment(store)
+            .environment(navigation).environment(prefs).environment(\.desktopMotion, nil)
         let driver = KeyboardTestWindow(root: root, size: size)
         defer { driver.window.orderOut(nil) }
         try await driver.settle()

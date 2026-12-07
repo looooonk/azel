@@ -68,9 +68,12 @@ struct Shortcut: Equatable {
 }
 
 @MainActor
-final class DesktopPreferences: ObservableObject {
-    @Published private var values: [String: String]
-    @Published private(set) var fileError: String?
+@Observable
+final class DesktopPreferences {
+    private var values: [String: String]
+    private(set) var fileError: String?
+    /// The last decoded sidebar options and the stored text they came from. Views read them on every update.
+    @ObservationIgnored private var decodedSidebarOptions: (source: String?, options: SidebarOptions)?
     let directory: URL
     private let file: URL
 
@@ -266,8 +269,10 @@ final class DesktopPreferences: ObservableObject {
 
     var sidebarOptions: SidebarOptions {
         get {
-            guard let stored = values["sidebarOptions"]?.data(using: .utf8),
-                  let options = try? JSONDecoder().decode(SidebarOptions.self, from: stored) else { return SidebarOptions() }
+            let stored = values["sidebarOptions"]
+            if let decoded = decodedSidebarOptions, decoded.source == stored { return decoded.options }
+            let options = stored.flatMap { try? JSONDecoder().decode(SidebarOptions.self, from: Data($0.utf8)) } ?? SidebarOptions()
+            decodedSidebarOptions = (stored, options)
             return options
         }
         set {

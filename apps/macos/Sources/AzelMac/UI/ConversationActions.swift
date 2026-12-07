@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 struct ConversationActions: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var showing = false
 
     var body: some View {

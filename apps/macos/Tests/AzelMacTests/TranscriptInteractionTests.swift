@@ -7,7 +7,7 @@ extension FilePreviewTests {
     func testUserHoverShowsActionsUnderTheBubble() async throws {
         let message = ChatMessage(id: "hover", role: .user, text: "What about now?", title: "", sentAt: Date())
         let window = window(VStack { TranscriptRows(messages: [message], cwd: "/tmp") }
-            .padding(16).environmentObject(DesktopPreferences(directory: try directory())), acceptsKeys: true)
+            .padding(16).environment(DesktopPreferences(directory: try directory())), acceptsKeys: true)
         defer { window.orderOut(nil) }
         let bubble = try await renderedCenter("What about now?", in: window)
         let host = try XCTUnwrap(window.contentView)
@@ -35,7 +35,7 @@ extension FilePreviewTests {
         prefs.expandedTools = true
         let call = try XCTUnwrap(ChatMessage.fromItem(["id": "tool", "type": "dynamicToolCall", "tool": "lookup",
             "arguments": ["name": "example"], "contentItems": [["text": "Result goes here"]], "status": "completed"]))
-        let window = window(ToolGroup(calls: [call], cwd: "/tmp").padding(16).environmentObject(prefs), acceptsKeys: true)
+        let window = window(ToolGroup(calls: [call], cwd: "/tmp").padding(16).environment(prefs), acceptsKeys: true)
         defer { window.orderOut(nil) }
         let row = try await renderedCenter("lookup", in: window, where: { $0.y < 390 })
         try click(row, in: window)
@@ -58,8 +58,8 @@ extension FilePreviewTests {
         let history = (0..<60).map { ChatMessage(id: "reply-\($0)", role: .assistant, text: "Passage \($0)", title: "") }
         store.selected = first
         store.messages = history
-        let window = window(ChatWorkspace(inspector: navigation.inspector).environmentObject(store)
-            .environmentObject(prefs).environmentObject(navigation))
+        let window = window(ChatWorkspace(inspector: navigation.inspector).environment(store)
+            .environment(prefs).environment(navigation))
         defer { window.orderOut(nil) }
         func transcript() throws -> NSScrollView {
             let probes = descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? TranscriptScrollPosition.Probe }

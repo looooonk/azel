@@ -3,7 +3,7 @@ import MarkdownView
 import SwiftUI
 
 struct TranscriptMarkdown: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @StateObject private var selection = DocumentSelection()
     let text: String
     let cwd: String

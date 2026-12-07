@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 struct ComposerView: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopNavigation.self) private var navigation
     @Environment(\.desktopMotion) private var motion
     @State private var open: Popover?
     @State private var editorHeight: CGFloat = 38
@@ -63,7 +63,7 @@ struct ComposerView: View {
                             .foregroundStyle(.tertiary).lineLimit(1)
                             .font(DesktopFont.font(size: 14)).allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    MessageEditor(text: $store.draft, height: $editorHeight, focusRequest: navigation.composerFocus,
+                    MessageEditor(text: Bindable(store).draft, height: $editorHeight, focusRequest: navigation.composerFocus,
                                   dictationRequest: dictationRequest, sendKey: prefs.sendKey,
                                   onPasteImages: { store.images.append(contentsOf: $0) },
                                   onDictationUnavailable: {
@@ -213,9 +213,9 @@ struct ComposerView: View {
 }
 
 private struct ProjectPicker: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var query = ""
     @State private var searchID = UUID()
     let close: () -> Void

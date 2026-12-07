@@ -132,8 +132,8 @@ final class DesktopUITests: XCTestCase {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let name = "\(page == nil ? "workspace" : "appearance")-\(dark ? "dark" : "light")"
                 let content = WorkspaceView().themeHost(prefs)
-                    .environmentObject(store).environmentObject(prefs)
-                    .environmentObject(navigation).environment(\.colorScheme, scheme)
+                    .environment(store).environment(prefs)
+                    .environment(navigation).environment(\.colorScheme, scheme)
                 let host = NSHostingView(rootView: content)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                                       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -231,7 +231,7 @@ final class DesktopUITests: XCTestCase {
         for tab in [InspectorTab.agents, .changes] {
             let navigation = InspectorNavigation()
             navigation.open(tab)
-            let content = ConversationInspector(navigation: navigation).environmentObject(store).environment(\.colorScheme, .dark)
+            let content = ConversationInspector(navigation: navigation).environment(store).environment(\.colorScheme, .dark)
             let host = NSHostingView(rootView: content)
             let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: 640, height: 420),
                                   styleMask: [.borderless], backing: .buffered, defer: false)

@@ -4,9 +4,9 @@ import SwiftUI
 struct ProjectRow: View {
     enum Panel { case actions, context, createSection, archive, remove }
 
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopNavigation.self) private var navigation
     @Environment(\.desktopMotion) private var motion
     let project: DesktopProject
     let sessions: [DesktopSession]

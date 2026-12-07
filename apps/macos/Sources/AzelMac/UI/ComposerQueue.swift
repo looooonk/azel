@@ -3,7 +3,7 @@ import SwiftUI
 /// Messages queued with Tab, above the composer. Each can be edited or removed
 /// while it waits, and sent when a stopped turn left it behind.
 struct ComposerQueue: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     @State private var editing: String?
     @State private var text = ""
     @FocusState private var focused: Bool

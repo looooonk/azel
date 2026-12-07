@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 struct TranscriptView: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var atBottom = true
     @State private var indicatorReady = false
     @State private var jumpRequest = 0
@@ -24,7 +24,7 @@ struct TranscriptView: View {
                     TranscriptRows(messages: store.messages, cwd: store.cwd)
                 }
                 if store.busy && !(store.messages.isEmpty && store.loading) {
-                    ActiveTranscriptLabel(title: store.selected.flatMap { store.threadStates[$0.id]?.activeLabel } ?? "Working")
+                    ActiveTranscriptLabel(title: store.activeLabel)
                 }
             }
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
@@ -149,7 +149,7 @@ private struct JumpToLatestMark: View {
 }
 
 struct ApprovalCard: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     let prompt: ApprovalPrompt
     @State private var answers: [String: String] = [:]
 

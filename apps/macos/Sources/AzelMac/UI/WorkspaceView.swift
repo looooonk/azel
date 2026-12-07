@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 struct WorkspaceView: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var sidebarWidth: CGFloat = 238
     @State private var initialWidth: CGFloat?

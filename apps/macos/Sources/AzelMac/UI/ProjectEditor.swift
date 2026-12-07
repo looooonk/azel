@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 struct ProjectEditor: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopNavigation.self) private var navigation
     let project: DesktopProject?
     @State private var name: String
     @State private var roots: [String]

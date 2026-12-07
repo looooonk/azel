@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ComposerImageStrip: View {
     static let side: CGFloat = 122
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     @Environment(\.openTranscriptImages) private var open
     @Environment(\.desktopMotion) private var motion
     @State private var hovered: UUID?

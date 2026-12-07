@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SidebarUsageMeters: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     var body: some View {
         VStack(spacing: 4) {
             ForEach(Harness.allCases) { source in
@@ -15,8 +15,8 @@ private struct UsageMeter: View {
     let harness: Harness
     let usage: AccountUsage?
     @Environment(\.desktopMotion) private var motion
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
     @State private var open = false
     @State private var previewing = false
 

@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct PermissionPicker: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var configured: ConfiguredPermissions?
     let edge: PopupEdge
     private let fullAccessColor = Color(red: 0.9, green: 0.38, blue: 0.18)

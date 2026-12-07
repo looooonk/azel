@@ -12,7 +12,7 @@ extension FilePreviewTests {
         let call = try XCTUnwrap(ChatMessage.fromItem(["id": "command", "type": "commandExecution", "command": "listing",
                                                        "aggregatedOutput": output, "status": "completed"]))
         store.messages = [call, ChatMessage(id: "reply", role: .assistant, text: "Marker sentence for alignment", title: "")]
-        let window = window(TranscriptView().environmentObject(store).environmentObject(prefs), size: CGSize(width: 900, height: 300))
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 300))
         defer { window.orderOut(nil) }
         try await settle(window, 0.4)
         let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView))
@@ -72,7 +72,7 @@ extension FilePreviewTests {
         }
         let reply = ChatMessage(id: "reply", role: .assistant, text: "Marker sentence for alignment", title: "")
         let rows = VStack(alignment: .leading, spacing: 18) { TranscriptRows(messages: calls + [reply], cwd: "/tmp") }
-            .padding(16).environmentObject(prefs).environment(\.desktopMotion, .linear(duration: 2))
+            .padding(16).environment(prefs).environment(\.desktopMotion, .linear(duration: 2))
         let window = window(rows, size: CGSize(width: 600, height: 400))
         defer { window.orderOut(nil) }
         let expanded = try await renderedCenter("Marker sentence", in: window)

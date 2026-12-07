@@ -7,7 +7,7 @@ import SwiftUI
 /// click. Settings controls sit at the trailing edge, so the submenu opens toward the leading
 /// side, and the menu itself stays under the pointer while it grows.
 struct ThemePresetMenu: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     let variant: ThemeVariant
     @State private var open = false
     @State private var submenu = false
@@ -128,7 +128,7 @@ private struct MenuChoiceRow<Leading: View>: View {
 
 /// The named accents, the theme's own accent, or a custom color.
 struct AccentMenu: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     let variant: ThemeVariant
     @State private var open = false
 
@@ -166,7 +166,7 @@ struct AccentMenu: View {
 
 /// The interface font: the system font, or any family installed on this Mac.
 struct InterfaceFontMenu: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var open = false
     @State private var families: [String] = []
 
@@ -347,7 +347,7 @@ private struct PillLabel: View {
 
 /// Pastes a theme copied with `ThemeCopyButton` into the color mode on screen.
 struct ThemeImportButton: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     let variant: ThemeVariant
     @State private var open = false
     @State private var text = ""
@@ -389,7 +389,7 @@ struct ThemeImportButton: View {
 
 /// Copies the color mode's theme so it can be imported again or shared.
 struct ThemeCopyButton: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     let variant: ThemeVariant
     @State private var copied = false
 

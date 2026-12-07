@@ -10,7 +10,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
     let leading: CGFloat
     @Environment(\.documentSelection) private var selection
     @Environment(\.selectionPath) private var path
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.openURL) private var openURL
 
     final class Coordinator: NSObject, NSTextViewDelegate {

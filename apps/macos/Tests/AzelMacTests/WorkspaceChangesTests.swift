@@ -343,7 +343,7 @@ final class WorkspaceChangesTests: XCTestCase {
 
     @MainActor
     private func checkRenderedDiff(width: CGFloat, name: String, expected: [String], ready: () -> Bool) async throws {
-        let content = ChangeBrowser(cwd: repo.path).environmentObject(DesktopStore())
+        let content = ChangeBrowser(cwd: repo.path).environment(DesktopStore())
             .environment(\.colorScheme, .dark).popupHost()
         let host = NSHostingView(rootView: content)
         let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: width, height: 520),

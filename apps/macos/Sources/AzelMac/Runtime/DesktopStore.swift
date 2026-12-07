@@ -1,20 +1,21 @@
 import AppKit
-import Combine
 import Foundation
+import Observation
 
 @MainActor
-final class DesktopStore: ObservableObject {
-    @Published var sessions: [DesktopSession] = []
-    @Published var projects: [DesktopProject] = []
-    @Published var selected: DesktopSession?
-    @Published var messages: [ChatMessage] = []
-    @Published var models: [ModelChoice] = []
-    @Published var harness: Harness = .codex
-    @Published var model = ""
-    @Published var effort = ""
-    @Published var fastMode = false
-    @Published var draft = ""
-    @Published var cwd = DesktopStore.defaultWorkspace.path {
+@Observable
+final class DesktopStore {
+    var sessions: [DesktopSession] = []
+    var projects: [DesktopProject] = []
+    var selected: DesktopSession?
+    var messages: [ChatMessage] = []
+    var models: [ModelChoice] = []
+    var harness: Harness = .codex
+    var model = ""
+    var effort = ""
+    var fastMode = false
+    var draft = ""
+    var cwd = DesktopStore.defaultWorkspace.path {
         didSet {
             if cwd != oldValue, permission == ConfiguredPermissions.title {
                 permission = "Ask for approval"
@@ -23,24 +24,30 @@ final class DesktopStore: ObservableObject {
         }
     }
     var selectedPermissions: ConfiguredPermissions?
-    @Published var planMode = false
-    @Published var images: [ComposerImage] = []
-    @Published var mentions: [ComposerPlugin] = []
+    var planMode = false
+    var images: [ComposerImage] = []
+    var mentions: [ComposerPlugin] = []
     /// The open chat's messages waiting for its running turn to end.
-    @Published var queue: [QueuedMessage] = []
-    @Published var goal: ComposerGoal?
-    @Published var permission = "Ask for approval"
-    @Published var busy = false
-    @Published var loading = false
-    @Published var hasMore = false
-    @Published var notice: String?
-    @Published var approval: ApprovalPrompt?
-    @Published var draftProjectID: String?
-    @Published var usage: [Harness: AccountUsage] = [:]
+    var queue: [QueuedMessage] = []
+    var goal: ComposerGoal?
+    var permission = "Ask for approval"
+    var busy = false
+    var loading = false
+    var hasMore = false
+    var notice: String?
+    var approval: ApprovalPrompt?
+    var draftProjectID: String?
+    var usage: [Harness: AccountUsage] = [:]
     /// Sidebar lists whose first read hasn't finished. The sidebar draws skeleton rows in their place.
-    @Published var pendingLists: Set<SidebarList> = []
+    var pendingLists: Set<SidebarList> = []
     /// Harnesses whose model catalog failed to load, so the composer stops showing it as loading.
-    @Published var catalogFailures: Set<Harness> = []
+    var catalogFailures: Set<Harness> = []
+    /// The open chat's agents and sources. Its thread state is not observable, so `updateDisplay` mirrors them here.
+    var activity = ConversationActivity()
+    /// What the open chat's running turn is doing, mirrored like `activity`.
+    var activeLabel = "Working"
+    /// When the open chat's running turn started, mirrored like `activity`.
+    var liveTurnStarted: Date?
 
     enum SidebarList: Hashable {
         case chats(Harness)
@@ -66,32 +73,32 @@ final class DesktopStore: ObservableObject {
 
     var peers: [Harness: RuntimePeer] = [:]
     var connecting: [Harness: Task<RuntimePeer, Error>] = [:]
-    @Published var catalog: [Harness: [ModelChoice]] = [:]
+    var catalog: [Harness: [ModelChoice]] = [:]
     /// The harness and settings a new chat starts with, from the desktop preferences.
     var chatDefaults = ChatDefaults()
-    var sessionIndex: [String: DesktopSession] = [:]
-    var archiveRevision = 0
+    @ObservationIgnored var sessionIndex: [String: DesktopSession] = [:]
+    @ObservationIgnored var archiveRevision = 0
     var archivedAt: [String: Int] = [:]
-    var nextPage: [Harness: String] = [:]
+    @ObservationIgnored var nextPage: [Harness: String] = [:]
     var threadStates: [String: ThreadViewState] = [:]
-    var approvals: [ApprovalPrompt] = []
-    var parentThreads: [String: String] = [:]
-    var pendingProjects: [String: String] = [:]
-    var loginID: String?
-    var loginStarting = false
+    @ObservationIgnored var approvals: [ApprovalPrompt] = []
+    @ObservationIgnored var parentThreads: [String: String] = [:]
+    @ObservationIgnored var pendingProjects: [String: String] = [:]
+    @ObservationIgnored var loginID: String?
+    @ObservationIgnored var loginStarting = false
     var selectionVersion = 0
-    var refreshVersion = 0
-    private var projectListVersion = 0
-    var usageReadAt: [Harness: Date] = [:]
+    @ObservationIgnored var refreshVersion = 0
+    @ObservationIgnored private var projectListVersion = 0
+    @ObservationIgnored var usageReadAt: [Harness: Date] = [:]
     var sending = false
     /// A draft is on its way into the running turn or the queue.
     var submitting = false
     var startingTurn = false
-    var cancelStartingTurn = false
-    var turnStart: Task<Void, Never>?
-    var renderTask: Task<Void, Never>?
-    var paging = false
-    var started = false
+    @ObservationIgnored var cancelStartingTurn = false
+    @ObservationIgnored var turnStart: Task<Void, Never>?
+    @ObservationIgnored var renderTask: Task<Void, Never>?
+    @ObservationIgnored var paging = false
+    @ObservationIgnored var started = false
     let makePeer: (Harness) -> RuntimePeer
 
     init(makePeer: ((Harness) -> RuntimePeer)? = nil) {

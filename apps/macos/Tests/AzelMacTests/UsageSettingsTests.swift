@@ -64,8 +64,8 @@ final class UsageSettingsTests: XCTestCase {
             navigation.settings = .usage
             let size = NSSize(width: 1180, height: 900)
             for dark in [true, false] {
-                let host = NSHostingView(rootView: WorkspaceView().environmentObject(store).environmentObject(prefs)
-                    .environmentObject(navigation).environment(\.colorScheme, dark ? .dark : .light).tint(prefs.accent))
+                let host = NSHostingView(rootView: WorkspaceView().environment(store).environment(prefs)
+                    .environment(navigation).environment(\.colorScheme, dark ? .dark : .light).tint(prefs.accent))
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

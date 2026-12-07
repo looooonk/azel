@@ -4,16 +4,16 @@ import SwiftUI
 @main
 struct AzelApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var store = DesktopStore()
-    @StateObject private var prefs = DesktopPreferences()
-    @StateObject private var navigation = DesktopNavigation()
+    @State private var store = DesktopStore()
+    @State private var prefs = DesktopPreferences()
+    @State private var navigation = DesktopNavigation()
 
     var body: some Scene {
         Window("Azel", id: "workspace") {
             WorkspaceView()
-                .environmentObject(store)
-                .environmentObject(prefs)
-                .environmentObject(navigation)
+                .environment(store)
+                .environment(prefs)
+                .environment(navigation)
                 .themeHost(prefs)
         }
         .defaultSize(width: 1180, height: 775)

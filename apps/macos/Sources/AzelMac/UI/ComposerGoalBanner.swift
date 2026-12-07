@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ComposerGoalBanner: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     let goal: ComposerGoal
     let showDetails: () -> Void
 
@@ -16,7 +16,7 @@ struct ComposerGoalBanner: View {
 
     private var runningSince: Date? {
         guard goal.status == "active", store.busy || store.selected?.active == true else { return nil }
-        return store.selected.flatMap { store.threadStates[$0.id]?.liveTurnStarted } ?? goal.updatedAt
+        return store.liveTurnStarted ?? goal.updatedAt
     }
 
     var body: some View {

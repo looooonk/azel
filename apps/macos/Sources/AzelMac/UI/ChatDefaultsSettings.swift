@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The Configuration page: the harness and settings a new chat starts with.
 struct ChatDefaultsSettings: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -20,8 +20,8 @@ struct ChatDefaultsSettings: View {
 }
 
 private struct HarnessDefaultsSection: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopPreferences.self) private var prefs
     let harness: Harness
 
     private var settings: HarnessDefaults { prefs.chatDefaults[harness] }

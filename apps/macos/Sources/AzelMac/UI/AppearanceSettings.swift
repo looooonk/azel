@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Theme edits apply to the color mode on screen, so System edits whichever mode macOS shows.
 struct AppearanceSettings: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.colorScheme) private var scheme
     @Environment(\.desktopMotion) private var motion
     @State private var advanced = false
@@ -86,10 +86,10 @@ struct AppearanceSettings: View {
                title: { ConversationTypeface(rawValue: $0)?.title ?? $0 })
         }
         AppearanceRow("Text size", "Set the size of chat messages") {
-            Stepper("\(Int(prefs.textSize)) pt", value: $prefs.textSize, in: 12...20, step: 1).fixedSize()
+            Stepper("\(Int(prefs.textSize)) pt", value: Bindable(prefs).textSize, in: 12...20, step: 1).fixedSize()
         }
         AppearanceRow("Reduce motion", "Minimize desktop transitions") {
-            Toggle("Reduce motion", isOn: $prefs.reduceMotion).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Toggle("Reduce motion", isOn: Bindable(prefs).reduceMotion).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
     }
 
@@ -141,7 +141,7 @@ private struct AppearanceDivider: View {
 
 /// The three color mode previews from the reference recording.
 private struct ColorModePicker: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
 
     var body: some View {
         HStack(spacing: 16) {

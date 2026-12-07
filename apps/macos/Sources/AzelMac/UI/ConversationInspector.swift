@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct InspectorSummary: View {
-    @EnvironmentObject private var store: DesktopStore
-    @ObservedObject var navigation: InspectorNavigation
+    @Environment(DesktopStore.self) private var store
+    @Bindable var navigation: InspectorNavigation
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             heading("Changes")
@@ -56,9 +56,9 @@ struct InspectorSummary: View {
 }
 
 struct ConversationInspector: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     @Environment(\.desktopMotion) private var motion
-    @ObservedObject var navigation: InspectorNavigation
+    @Bindable var navigation: InspectorNavigation
     var canExpand = true
     @State private var hoveredTab: String?
     private var available: [InspectorTab] {
@@ -179,7 +179,7 @@ struct AgentMark: View {
 }
 
 private struct AgentDetail: View {
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
     let agent: DesktopAgent
     let parent: DesktopSession
     let back: () -> Void

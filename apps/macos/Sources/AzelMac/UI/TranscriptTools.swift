@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct ToolGroup: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.desktopMotion) private var motion
     @Environment(\.openTranscriptAgent) private var openAgent
     let calls: [ChatMessage]
@@ -98,7 +98,7 @@ struct ToolGroup: View {
 
 private struct ToolIcon: View {
     let kind: ToolKind
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
 
     var body: some View {
         let side = max(9, prefs.textSize - 4)

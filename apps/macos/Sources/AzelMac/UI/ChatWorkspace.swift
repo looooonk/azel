@@ -2,12 +2,12 @@ import AppKit
 import SwiftUI
 
 struct ChatWorkspace: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
 
     @Environment(\.desktopMotion) private var motion
-    @ObservedObject var inspector: InspectorNavigation
+    let inspector: InspectorNavigation
     @State private var fraction: CGFloat = 0.5
     @State private var startFraction: CGFloat?
 

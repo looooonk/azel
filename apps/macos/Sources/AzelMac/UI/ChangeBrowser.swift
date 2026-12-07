@@ -16,7 +16,7 @@ struct ChangeCount: View {
 /// The Changes tab: every changed file of the repository that contains `cwd`, as stacked diffs.
 struct ChangeBrowser: View {
     let cwd: String
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopStore.self) private var store
 
     var body: some View {
         // Only `busy` is passed on, so streaming updates to the store do not re-render the diffs.
@@ -25,7 +25,7 @@ struct ChangeBrowser: View {
 }
 
 private struct ChangePane: View {
-    @ObservedObject var model: ChangeBrowserModel
+    @Bindable var model: ChangeBrowserModel
     let busy: Bool
     @Environment(\.openTranscriptFile) private var openFile
     @FocusState private var filterFocused: Bool

@@ -58,7 +58,7 @@ final class DesktopSelectionTests: XCTestCase {
     func testDragAcrossHeadingListLinkAndCode() async throws {
         let markdown = "## Heading\n\n- Linked [word](https://example.com)\n- Second item\n\n```swift\na()\nb()\n```\n\nLast paragraph"
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        let window = try await host(TranscriptMarkdown(text: markdown, cwd: "/tmp").environmentObject(prefs))
+        let window = try await host(TranscriptMarkdown(text: markdown, cwd: "/tmp").environment(prefs))
         defer { window.orderOut(nil) }
         for backwards in [false, true] {
             let copied = try XCTUnwrap(dragText(window, first: "Heading", last: "Last paragraph", reversed: backwards))
@@ -74,7 +74,7 @@ final class DesktopSelectionTests: XCTestCase {
         let window = KeyWindow(contentRect: CGRect(x: -12000, y: 0, width: 540, height: 320), styleMask: .titled,
                                backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: TranscriptMarkdown(text: "First paragraph\n\nSecond paragraph", cwd: "/tmp")
-            .environmentObject(prefs).frame(width: 540, height: 320, alignment: .topLeading))
+            .environment(prefs).frame(width: 540, height: 320, alignment: .topLeading))
         window.alphaValue = 0
         window.orderBack(nil)
         defer { window.orderOut(nil) }
@@ -103,7 +103,7 @@ final class DesktopSelectionTests: XCTestCase {
     func testTableAndEquationStayInReadingOrderWhenCopied() async throws {
         let markdown = "First\n\n| A | B |\n|---|---|\n| α | β |\n\n$$x+y$$\n\nEnd"
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        let window = try await host(TranscriptMarkdown(text: markdown, cwd: "/tmp").environmentObject(prefs))
+        let window = try await host(TranscriptMarkdown(text: markdown, cwd: "/tmp").environment(prefs))
         defer { window.orderOut(nil) }
         let copied = try XCTUnwrap(dragText(window, first: "First", last: "End"))
         XCTAssertEqual(copied.split(whereSeparator: \.isWhitespace), ["First", "A", "B", "α", "β", "x+y", "End"])

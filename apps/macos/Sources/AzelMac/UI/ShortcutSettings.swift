@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct ShortcutSettings: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     @State private var query = ""
     @State private var recording: DesktopAction?
     @State private var issue: String?

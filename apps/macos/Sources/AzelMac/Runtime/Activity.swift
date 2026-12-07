@@ -11,7 +11,7 @@ struct DesktopAgent: Identifiable, Equatable {
     var displayName: String { name.isEmpty ? "Agent \(id.prefix(8))" : name }
 }
 
-struct ConversationActivity {
+struct ConversationActivity: Equatable {
     var agents: [String: DesktopAgent] = [:]
     var sources = ConversationSources()
 
@@ -44,10 +44,6 @@ struct ConversationActivity {
 
 @MainActor
 extension DesktopStore {
-    var activity: ConversationActivity {
-        selected.flatMap { threadStates[$0.id]?.activity } ?? ConversationActivity()
-    }
-
     func readAgent(_ agent: DesktopAgent, parent: DesktopSession) async throws -> [ChatMessage] {
         var params: JSONObject = ["threadId": agent.id, "includeTurns": true]
         if parent.harness == .claude { params["parentThreadId"] = parent.threadID }

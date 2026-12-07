@@ -69,10 +69,11 @@ enum InspectorWorkspace: Equatable {
 }
 
 @MainActor
-final class InspectorNavigation: ObservableObject {
-    @Published var pages = InspectorPages()
-    @Published var summaryVisible = false
-    @Published var addingTab = false {
+@Observable
+final class InspectorNavigation {
+    var pages = InspectorPages()
+    var summaryVisible = false
+    var addingTab = false {
         didSet {
             if oldValue && !addingTab && pages.tabs.isEmpty {
                 pages.visible = false
@@ -80,9 +81,9 @@ final class InspectorNavigation: ObservableObject {
             }
         }
     }
-    private var workspace: InspectorWorkspace?
-    private var histories: [String: InspectorPages] = [:]
-    private var recent: [String] = []
+    @ObservationIgnored private var workspace: InspectorWorkspace?
+    @ObservationIgnored private var histories: [String: InspectorPages] = [:]
+    @ObservationIgnored private var recent: [String] = []
 
     func visit(_ next: InspectorWorkspace, sendingDraft: Bool = false) {
         guard workspace != next else { return }

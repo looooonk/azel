@@ -100,7 +100,7 @@ struct SelectRow: View {
 }
 
 struct ProjectGlyph: View {
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
     let project: DesktopProject
     var body: some View {
         ProjectIconMark(icon: prefs.projectIcon(project), size: 13)

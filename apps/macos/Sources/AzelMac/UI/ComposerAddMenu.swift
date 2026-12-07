@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 struct ComposerAddMenu: View {
-    @EnvironmentObject private var store: DesktopStore
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
     let plugins: [ComposerPlugin]
     let goalsEnabled: Bool
     let showGoal: () -> Void

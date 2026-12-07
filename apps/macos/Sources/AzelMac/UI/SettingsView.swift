@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 struct SettingsSidebar: View {
-    @EnvironmentObject private var navigation: DesktopNavigation
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopNavigation.self) private var navigation
+    @Environment(DesktopPreferences.self) private var prefs
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -13,7 +13,7 @@ struct SettingsSidebar: View {
             }
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.caption)
-                TextField("Search settings", text: $navigation.settingsFilter).textFieldStyle(.plain)
+                TextField("Search settings", text: Bindable(navigation).settingsFilter).textFieldStyle(.plain)
             }
             .padding(.horizontal, 9).frame(height: 27)
             .background(PanelColor.strip, in: Capsule())
@@ -46,10 +46,10 @@ struct SettingsSidebar: View {
 }
 
 struct SettingsDetail: View {
-    @EnvironmentObject private var navigation: DesktopNavigation
+    @Environment(DesktopNavigation.self) private var navigation
     let page: SettingsPage
-    @EnvironmentObject private var prefs: DesktopPreferences
-    @EnvironmentObject private var store: DesktopStore
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopStore.self) private var store
 
     private var description: String {
         switch page {
@@ -102,10 +102,10 @@ struct SettingsDetail: View {
         }
         SettingsHeading("Composer")
         SettingsRow("Send message", "Use Shift–Return to insert a new line.") {
-            ChoiceMenu(value: $prefs.sendKey, choices: ["Return", "Command–Return"])
+            ChoiceMenu(value: Bindable(prefs).sendKey, choices: ["Return", "Command–Return"])
         }
         SettingsRow("Follow new replies", "Scroll with a response while you’re at the bottom of the chat.") {
-            Toggle("Follow new replies", isOn: $prefs.followReplies).labelsHidden()
+            Toggle("Follow new replies", isOn: Bindable(prefs).followReplies).labelsHidden()
         }
         SettingsHeading("Local storage")
         SettingsRow("Desktop preferences", shortPath(prefs.directory.path)) {
@@ -123,7 +123,7 @@ struct SettingsDetail: View {
     @ViewBuilder private var personalization: some View {
         SettingsHeading("Conversations")
         SettingsRow("Expand activity", "Open reasoning and tool details when displaying a chat.") {
-            Toggle("Expand activity", isOn: $prefs.expandedTools).labelsHidden()
+            Toggle("Expand activity", isOn: Bindable(prefs).expandedTools).labelsHidden()
         }
     }
 

@@ -197,7 +197,7 @@ final class FilePreviewTests: XCTestCase {
         ]]]])
         let selected = XCTestExpectation(description: "Open the named child agent")
         let view = ScrollView { VStack(alignment: .leading) { TranscriptRows(messages: messages.items, cwd: root.path) } }
-            .padding(12).environmentObject(prefs).environment(\.desktopMotion, nil)
+            .padding(12).environment(prefs).environment(\.desktopMotion, nil)
             .environment(\.openTranscriptAgent, { id in
                 XCTAssertEqual(id, "def")
                 selected.fulfill()
@@ -257,7 +257,7 @@ final class FilePreviewTests: XCTestCase {
         let items = [user, ChatMessage(id: "a", role: .assistant, text: reply, title: "")]
         var opened: TranscriptImageGroup?
         let view = VStack { TranscriptRows(messages: items, cwd: root.path) }
-            .padding(16).environmentObject(prefs).environment(\.openTranscriptImages, { opened = $0 })
+            .padding(16).environment(prefs).environment(\.openTranscriptImages, { opened = $0 })
         let window = window(view, size: CGSize(width: 700, height: 520), acceptsKeys: true)
         defer { window.orderOut(nil) }
         let lastImage = try await greenThumbnailCenter(in: window)
@@ -284,7 +284,7 @@ final class FilePreviewTests: XCTestCase {
         imageOnly.text = ""
         imageOnly.assets.insert(TranscriptAsset(address: "extra", mime: "image/png", bytes: try solidPNG(.blue)), at: 0)
         let gallery = VStack { TranscriptRows(messages: [imageOnly], cwd: root.path) }
-            .padding(16).environmentObject(prefs).environment(\.openTranscriptImages, { opened = $0 })
+            .padding(16).environment(prefs).environment(\.openTranscriptImages, { opened = $0 })
         let narrow = self.window(gallery, size: CGSize(width: 280, height: 260), acceptsKeys: true)
         defer { narrow.orderOut(nil) }
         let finalImage = try await greenThumbnailCenter(in: narrow)
@@ -310,7 +310,7 @@ final class FilePreviewTests: XCTestCase {
         ]
         let root = try directory()
         let window = window(VStack { TranscriptRows(messages: items, cwd: root.path) }
-            .padding(12).environmentObject(DesktopPreferences(directory: root)))
+            .padding(12).environment(DesktopPreferences(directory: root)))
         defer { window.orderOut(nil) }
         try await settle(window)
         let first = try center("First request", in: window, snapshot: "user-hard-line-breaks")
@@ -331,7 +331,7 @@ final class FilePreviewTests: XCTestCase {
         var opened: [URL] = []
         let view = FilePreview(file: PreviewFile(url: current), cwd: root.path).popupHost()
             .environment(\.desktopMotion, nil)
-            .environment(\.openTranscriptFile, { opened.append($0.id) }).environmentObject(DesktopPreferences(directory: base))
+            .environment(\.openTranscriptFile, { opened.append($0.id) }).environment(DesktopPreferences(directory: base))
         let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
         try click(await renderedCenter("Sources", in: window), in: window)
@@ -404,7 +404,7 @@ final class FilePreviewTests: XCTestCase {
         _ = try WorkspaceChanges.git(root.path, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "base"])
         lines[11] = "// changed line"
         try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
-        let view = ChangeBrowser(cwd: root.path).environmentObject(DesktopStore()).popupHost()
+        let view = ChangeBrowser(cwd: root.path).environment(DesktopStore()).popupHost()
         let window = window(view)
         defer { window.orderOut(nil) }
         let model = ChangeBrowserModel.shared(for: root.path)
@@ -454,7 +454,7 @@ final class FilePreviewTests: XCTestCase {
         try "## Report\n\nRevised answer\n".write(to: file, atomically: true, encoding: .utf8)
         let prefs = DesktopPreferences(directory: root)
         let window = window(FilePreview(file: PreviewFile(url: file), cwd: root.path)
-            .environmentObject(prefs).environment(\.desktopMotion, nil), acceptsKeys: true)
+            .environment(prefs).environment(\.desktopMotion, nil), acceptsKeys: true)
         defer { window.orderOut(nil) }
         try click(await renderedCenter("View source", in: window, snapshot: "file-tab-markdown"), in: window)
         _ = try await renderedCenter("Preview", in: window, snapshot: "file-tab-source")
@@ -482,7 +482,7 @@ final class FilePreviewTests: XCTestCase {
         let root = try directory(), file = root.appendingPathComponent("notes.txt")
         try "Original".write(to: file, atomically: true, encoding: .utf8)
         let prefs = DesktopPreferences(directory: root)
-        let view = FilePreview(file: PreviewFile(url: file), cwd: root.path).environmentObject(prefs)
+        let view = FilePreview(file: PreviewFile(url: file), cwd: root.path).environment(prefs)
         let window = window(view)
         defer { window.orderOut(nil) }
         func awaitText(_ text: String) async throws {
@@ -520,7 +520,7 @@ final class FilePreviewTests: XCTestCase {
         var gallery: TranscriptImageGroup?
         let prefs = DesktopPreferences(directory: root)
         let view = VStack(alignment: .leading, spacing: 8) { TranscriptRows(messages: restored.items, cwd: root.path) }
-            .padding().environmentObject(prefs).environment(\.openTranscriptFile, { opened.append($0) })
+            .padding().environment(prefs).environment(\.openTranscriptFile, { opened.append($0) })
             .environment(\.openTranscriptImages, { gallery = $0 }).environment(\.desktopMotion, nil)
         let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
@@ -557,7 +557,7 @@ final class FilePreviewTests: XCTestCase {
         let store = DesktopStore()
         store.loading = true
         let root = try directory()
-        let window = window(TranscriptView().environmentObject(store).environmentObject(DesktopPreferences(directory: root)))
+        let window = window(TranscriptView().environment(store).environment(DesktopPreferences(directory: root)))
         defer { window.orderOut(nil) }
         try await settle(window)
         XCTAssertTrue(try visibleText(in: window, snapshot: "transcript-loading-history").isEmpty)
@@ -578,8 +578,8 @@ final class FilePreviewTests: XCTestCase {
         let store = DesktopStore()
         store.pendingLists = [.chats(.codex), .chats(.claude), .projects]
         let size = CGSize(width: 240, height: 430)
-        let view = ProjectSidebar().environmentObject(store).environmentObject(DesktopPreferences(directory: try directory()))
-            .environmentObject(DesktopNavigation())
+        let view = ProjectSidebar().environment(store).environment(DesktopPreferences(directory: try directory()))
+            .environment(DesktopNavigation())
         let window = window(view, size: size)
         defer { window.orderOut(nil) }
         try await settle(window)
@@ -602,7 +602,7 @@ final class FilePreviewTests: XCTestCase {
         let source = #"A threshold $q \ge 2$, then \(n/\ln n\), `code`, and a [link](notes.md) followed by prose."#
         for width in [CGFloat(475), 730] {
             var opened: PreviewFile?
-            let view = TranscriptMarkdown(text: source, cwd: "/tmp").environmentObject(prefs).padding(12)
+            let view = TranscriptMarkdown(text: source, cwd: "/tmp").environment(prefs).padding(12)
                 .environment(\.openTranscriptFile, { opened = $0 })
             let window = window(view, size: CGSize(width: width, height: 140), acceptsKeys: true)
             defer { window.orderOut(nil) }
@@ -632,7 +632,7 @@ final class FilePreviewTests: XCTestCase {
         $$x+y$$
         Another sentence.
         """#
-        let root = TranscriptMarkdown(text: source, cwd: "/tmp").environmentObject(prefs).padding(12)
+        let root = TranscriptMarkdown(text: source, cwd: "/tmp").environment(prefs).padding(12)
         for width in [CGFloat(400), 730] {
             let window = window(root, size: CGSize(width: width, height: 260))
             defer { window.orderOut(nil) }
@@ -663,7 +663,7 @@ final class FilePreviewTests: XCTestCase {
         var openedWeb: URL?, openedFile: URL?
         let message = ChatMessage(id: "cites", role: .assistant, text: web + "\n\nSee " + file + " for details.", title: "")
         let view = TranscriptResponse(message: message, cwd: folder.path, lastReply: false)
-            .environmentObject(prefs).padding(12)
+            .environment(prefs).padding(12)
             .environment(\.openURL, OpenURLAction { url in openedWeb = url; return .handled })
             .environment(\.openTranscriptFile, { openedFile = $0.id })
         let window = window(view, acceptsKeys: true)
@@ -682,8 +682,8 @@ final class FilePreviewTests: XCTestCase {
         store.draft = "Already typed"
         let navigation = DesktopNavigation()
         let prefs = DesktopPreferences(directory: try directory())
-        let root = ChatWorkspace(inspector: navigation.inspector).environmentObject(store)
-            .environmentObject(navigation).environmentObject(prefs)
+        let root = ChatWorkspace(inspector: navigation.inspector).environment(store)
+            .environment(navigation).environment(prefs)
         let window = window(root, size: CGSize(width: 1000, height: 640))
         defer { window.orderOut(nil) }
         try await settle(window)
@@ -744,7 +744,7 @@ final class FilePreviewTests: XCTestCase {
             store.messages = [ChatMessage(id: "long-reply", role: .assistant, text: paragraphs.joined(separator: "\n\n"), title: "")]
         }
         let root = ChatWorkspace(inspector: navigation.inspector)
-            .environmentObject(store).environmentObject(prefs).environmentObject(navigation)
+            .environment(store).environment(prefs).environment(navigation)
         let window = window(root, size: CGSize(width: 1020, height: 600))
         defer { window.orderOut(nil) }
         try await settle(window, 0.4)
@@ -786,7 +786,7 @@ final class FilePreviewTests: XCTestCase {
         let store = DesktopStore()
         let rows = (1...30).map { ChatMessage(id: "r\($0)", role: .assistant, text: "Line \($0)", title: "") }
         store.messages = rows
-        let window = window(TranscriptView().environmentObject(store).environmentObject(prefs))
+        let window = window(TranscriptView().environment(store).environment(prefs))
         defer { window.orderOut(nil) }
         try await settle(window, 0.4)
         let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)

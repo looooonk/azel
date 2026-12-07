@@ -50,7 +50,7 @@ struct TranscriptBlocks: View {
         }
     }
 
-    @EnvironmentObject private var prefs: DesktopPreferences
+    @Environment(DesktopPreferences.self) private var prefs
 
     @ViewBuilder private func formatted(_ node: any InlineContainer, size: CGFloat? = nil,
                                         bold: Bool = false, alignment: NSTextAlignment = .left) -> some View {

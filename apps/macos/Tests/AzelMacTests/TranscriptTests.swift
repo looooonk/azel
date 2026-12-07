@@ -91,7 +91,7 @@ final class TranscriptTests: XCTestCase {
     @MainActor func testDisplayEquationKeepsNaturalWidthInNarrowInspectorLayout() async throws {
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let source = "## Result\n\n| Cell | Value |\n| --- | --- |\n| A | B |\n\n$$x^2 + y^2 = z^2$$\n\n[File](main.swift)"
-        let view = TranscriptMarkdown(text: source, cwd: "/tmp").environmentObject(prefs)
+        let view = TranscriptMarkdown(text: source, cwd: "/tmp").environment(prefs)
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 760, height: 310),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -138,7 +138,7 @@ final class TranscriptTests: XCTestCase {
         let items = [MessageRole.user, .assistant].map { ChatMessage(id: $0.rawValue, role: $0, text: source, title: "") }
         let root = VStack { TranscriptRows(messages: items, cwd: "/tmp") }.padding(12)
             .frame(width: 740, height: 800, alignment: .topLeading).background(PanelColor.canvas)
-            .environmentObject(prefs).environment(\.colorScheme, .dark)
+            .environment(prefs).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: 740, height: 800),
                               styleMask: [.borderless], backing: .buffered, defer: false)

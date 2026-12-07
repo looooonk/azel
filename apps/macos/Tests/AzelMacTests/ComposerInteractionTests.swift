@@ -76,8 +76,8 @@ final class ComposerInteractionTests: XCTestCase {
         }
         store.chooseModel(store.models[0].id)
         let root = VStack { Spacer(); ComposerView().padding(16) }.frame(width: size.width, height: size.height)
-            .background(PanelColor.canvas).popupHost().environmentObject(store).environmentObject(prefs)
-            .environmentObject(DesktopNavigation()).environment(\.colorScheme, .dark)
+            .background(PanelColor.canvas).popupHost().environment(store).environment(prefs)
+            .environment(DesktopNavigation()).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
