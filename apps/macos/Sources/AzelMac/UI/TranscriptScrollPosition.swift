@@ -94,8 +94,10 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func updateGutter() {
             guard let scroll else { return }
             let legacy = scroll.scrollerStyle == .legacy && scroll.hasVerticalScroller
-            reportGutter?(legacy ? NSScroller.scrollerWidth(for: scroll.verticalScroller?.controlSize ?? .regular,
-                                                            scrollerStyle: .legacy) : 0)
+            let width = legacy ? NSScroller.scrollerWidth(for: scroll.verticalScroller?.controlSize ?? .regular,
+                                                          scrollerStyle: .legacy) : 0
+            // SwiftUI sets the style while it updates the scroll view, when its state must not change.
+            DispatchQueue.main.async { [weak self] in self?.reportGutter?(width) }
         }
 
         fileprivate func requestJump() {
