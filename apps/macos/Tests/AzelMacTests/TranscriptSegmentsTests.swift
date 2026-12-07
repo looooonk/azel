@@ -152,4 +152,24 @@ final class TranscriptSegmentsTests: XCTestCase {
         XCTAssertNotEqual(storage(after[1]), storage(before[1]))
         XCTAssertEqual(after[1].messages.last?.text, "Running the tests")
     }
+
+    func testSplittingASteeredTurnKeepsItsEndAndReplyOnTheRightParts() {
+        func tool(_ id: String) -> ChatMessage { ChatMessage(id: id, role: .tool, text: "", title: "rg", toolKind: .command) }
+        let items = [
+            tool("t0"),
+            ChatMessage(id: "u1", role: .user, text: "Fix the loader.", title: "You"), tool("t1"),
+            ChatMessage(id: "a1", role: .assistant, text: "Checking its callers.", title: "Azel"),
+            ChatMessage(id: "u2", role: .user, text: "Also update the tests.", title: "You"), tool("t2"),
+            ChatMessage(id: "a2", role: .assistant, text: "Done.", title: "Azel"),
+            ChatMessage(id: "end1", role: .separator, text: "Took 9s", title: ""),
+            ChatMessage(id: "u3", role: .user, text: "Thanks", title: "You"),
+            ChatMessage(id: "u4", role: .user, text: "One more thing", title: "You"),
+        ]
+        let parts = TranscriptTurn.partition(items, splittingAtRequests: true)
+        XCTAssertEqual(parts.map { $0.messages.map(\.id) }, [["t0"], ["u1", "t1", "a1"], ["u2", "t2", "a2"], ["u3"], ["u4"]])
+        XCTAssertEqual(parts.map(\.ending?.id), [nil, nil, "end1", nil, nil])
+        XCTAssertEqual(parts.map(\.finalReply), ["a2", "a2", "a2", nil, nil])
+        // Unsplit, the same turns hold every part's messages.
+        XCTAssertEqual(TranscriptTurn.partition(items).map { $0.messages.count }, [7, 2])
+    }
 }

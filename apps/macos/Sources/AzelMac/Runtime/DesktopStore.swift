@@ -9,9 +9,9 @@ final class DesktopStore {
     var projects: [DesktopProject] = []
     var selected: DesktopSession?
     var messages: [ChatMessage] = [] {
-        didSet { turns = TranscriptTurn.partition(messages, reusing: turns) }
+        didSet { turns = TranscriptTurn.partition(messages, splittingAtRequests: true, reusing: turns) }
     }
-    /// `messages` split into turns for the transcript.
+    /// `messages` split into turns for the transcript, and steered turns again at each later request.
     private(set) var turns: [TranscriptTurn] = []
     var models: [ModelChoice] = []
     var harness: Harness = .codex

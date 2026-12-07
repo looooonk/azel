@@ -23,31 +23,49 @@ extension TranscriptRows {
     }
 }
 
+/// A turn of the conversation, or one part of it.
 struct TranscriptTurn: Identifiable, Equatable {
     var id: String { messages.first?.id ?? ending?.id ?? "" }
     let messages: [ChatMessage]
+    /// The end of the turn, on its last part.
     let ending: ChatMessage?
+    /// The reply that finished the turn, which an earlier part holds when the turn ends on a request.
+    let finalReply: String?
 
     /// Splits `items` into turns, keeping each of `previous` that has not changed.
     ///
     /// A kept turn shares its storage, so SwiftUI finds it unchanged at once and skips its rows. Comparing
     /// every message of a long chat on each streamed update otherwise took most of the update.
-    static func partition(_ items: [ChatMessage], reusing previous: [Self]) -> [Self] {
-        var turns = partition(items)
+    static func partition(_ items: [ChatMessage], splittingAtRequests split: Bool = false, reusing previous: [Self]) -> [Self] {
+        var turns = partition(items, splittingAtRequests: split)
         for index in turns.indices where index < previous.count && previous[index] == turns[index] {
             turns[index] = previous[index]
         }
         return turns
     }
 
-    static func partition(_ items: [ChatMessage]) -> [Self] {
+    /// Splits `items` into turns, and with `split`, each turn again before every later request in it.
+    ///
+    /// A lazy stack lays out each of its children whole. A long task the user steered holds hundreds of
+    /// rows, and its parts are laid out only as they come into view.
+    static func partition(_ items: [ChatMessage], splittingAtRequests split: Bool = false) -> [Self] {
         var turns: [Self] = [], current: [ChatMessage] = []
-        for item in items {
-            if item.role == .separator {
-                turns.append(Self(messages: current, ending: item)); current = []
-            } else { current.append(item) }
+        func close(_ ending: ChatMessage?) {
+            let reply = ending == nil ? nil : current.last { $0.role == .assistant }?.id
+            var start = current.startIndex
+            if split {
+                for index in current.indices.dropFirst() where current[index].role == .user {
+                    turns.append(Self(messages: Array(current[start..<index]), ending: nil, finalReply: reply))
+                    start = index
+                }
+            }
+            turns.append(Self(messages: Array(current[start...]), ending: ending, finalReply: reply))
+            current = []
         }
-        if !current.isEmpty { turns.append(Self(messages: current, ending: nil)) }
+        for item in items {
+            if item.role == .separator { close(item) } else { current.append(item) }
+        }
+        if !current.isEmpty { close(nil) }
         return turns
     }
 }
@@ -104,7 +122,7 @@ private struct TurnRows: View {
         ForEach(TranscriptRow.group(items)) { row in
             switch row {
             case .message(let item):
-                MessageBubble(message: item, cwd: cwd, lastReply: turn.ending != nil && item.id == turn.messages.last(where: { $0.role == .assistant })?.id)
+                MessageBubble(message: item, cwd: cwd, lastReply: item.id == turn.finalReply)
             case .activity(let calls): ToolGroup(calls: calls, cwd: cwd)
             }
         }
