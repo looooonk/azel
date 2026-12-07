@@ -52,7 +52,7 @@ struct TranscriptMarkup: MarkupWalker {
     }
 
     static func needsParsing(_ text: String, preserveLineBreaks: Bool = false) -> Bool {
-        text.contains("![") || text.contains("$$") || text.contains("\\[") || (preserveLineBreaks && text.utf8.contains(10))
+        text.containsBytes("![") || text.containsBytes("$$") || text.containsBytes("\\[") || (preserveLineBreaks && text.utf8.contains(10))
     }
 
     mutating func visitSoftBreak(_ softBreak: SoftBreak) {

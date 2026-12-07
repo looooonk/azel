@@ -23,7 +23,7 @@ enum TranscriptPresentation {
     /// inside code fences and leave other colon-prefixed prose alone.
     static func assistantText(_ text: String, streaming: Bool) -> String {
         let prefix = "::browser-complete{"
-        guard text.contains("::") || (streaming && text.hasSuffix(":")) else { return text }
+        guard text.containsBytes("::") || (streaming && text.hasSuffix(":")) else { return text }
         let lines = text.components(separatedBy: "\n")
         var result: [String] = []
         var fence: (Character, Int)?

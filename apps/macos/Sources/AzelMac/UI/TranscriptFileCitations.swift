@@ -7,7 +7,7 @@ enum TranscriptFileCitations {
     private static let attribute = #/^[ \t]*([\w-]+)[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s{}'"]+))/#
 
     static func markdown(_ source: String, cwd: String) -> String {
-        guard source.contains(":codex-file-citation{") else { return source }
+        guard source.containsBytes(":codex-file-citation{") else { return source }
         var matches: [(range: Range<String.Index>, token: String, link: String)] = []
         for match in source.matches(of: directive) {
             let prefix = source[..<match.range.lowerBound]
