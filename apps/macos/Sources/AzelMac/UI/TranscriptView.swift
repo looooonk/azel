@@ -136,25 +136,66 @@ private struct JumpToLatestMark: View {
 
     var body: some View {
         Group {
-            if working {
-                TimelineView(.animation(minimumInterval: 1 / 24, paused: reduceMotion || motion == nil)) { clock in
-                    let moving = !reduceMotion && motion != nil
-                    let phase = clock.date.timeIntervalSinceReferenceDate * 5
-                    HStack(spacing: 3) {
-                        ForEach(0..<3) { index in
-                            let wave = moving ? sin(phase - Double(index) * 0.9) : 0
-                            Circle().frame(width: 3.5, height: 3.5)
-                                .opacity(0.75 + 0.25 * wave).offset(y: CGFloat(-1.1 * wave))
-                        }
-                    }
-                }
-            } else { Image(systemName: "arrow.down").font(.system(size: 12)) }
+            if working { WaveLayers(moving: !reduceMotion && motion != nil) } else {
+                Image(systemName: "arrow.down").font(.system(size: 12))
+            }
         }
         .foregroundStyle(.secondary).frame(width: 30, height: 30)
         .background(PanelColor.canvas, in: Circle())
         .overlay { Circle().strokeBorder(PanelColor.line) }
         .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         .contentShape(Circle())
+    }
+}
+
+/// Three dots in the foreground style that rise and brighten in turn, moved by Core Animation.
+private struct WaveLayers: NSViewRepresentable {
+    let moving: Bool
+
+    func makeNSView(context: Context) -> WaveView { WaveView() }
+
+    func updateNSView(_ view: WaveView, context: Context) {
+        view.fill(Rectangle().fill(.foreground), in: context.environment)
+        view.moving = moving
+    }
+
+    final class WaveView: LayerMotionView {
+        private static let diameter: CGFloat = 3.5
+        private static let spacing: CGFloat = 3
+        /// Radians a second of each dot's wave, and how far behind the one before it each dot runs.
+        private static let speed = 5.0
+        private static let lag = 0.9
+
+        var moving = false {
+            didSet { if moving != oldValue { needsLayout = true } }
+        }
+
+        override func layoutMotion(in bounds: CGRect, on host: CALayer) -> Motion {
+            let scale = window?.backingScaleFactor ?? 2
+            func pixel(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+            // Centered in the button as a row of SwiftUI circles would be, on whole pixels.
+            let width = 3 * Self.diameter + 2 * Self.spacing
+            let origin = CGPoint(x: pixel((bounds.width - width) / 2), y: pixel((bounds.height - Self.diameter) / 2))
+            let period = 2 * Double.pi / Self.speed
+            let mask = CALayer()
+            for index in 0..<3 {
+                let dot = LayerMotion.shape(CGPath(ellipseIn: CGRect(x: 0, y: 0, width: Self.diameter, height: Self.diameter), transform: nil))
+                dot.bounds = CGRect(x: 0, y: 0, width: Self.diameter, height: Self.diameter)
+                let center = CGPoint(x: origin.x + CGFloat(index) * (Self.diameter + Self.spacing) + Self.diameter / 2,
+                                     y: origin.y + Self.diameter / 2)
+                dot.position = center
+                dot.opacity = 0.75
+                if moving {
+                    func wave(_ fraction: Double) -> Double { sin(fraction * 2 * .pi - Double(index) * Self.lag) }
+                    let fade = LayerMotion.keyframes("opacity", count: 60) { 0.75 + 0.25 * wave($0) }
+                    let rise = LayerMotion.keyframes("position.y", count: 60) { center.y - 1.1 * wave($0) }
+                    dot.add(LayerMotion.repeating(fade, period: period, on: host), forKey: "fade")
+                    dot.add(LayerMotion.repeating(rise, period: period, on: host), forKey: "rise")
+                }
+                mask.addSublayer(dot)
+            }
+            return Motion(outer: mask)
+        }
     }
 }
 

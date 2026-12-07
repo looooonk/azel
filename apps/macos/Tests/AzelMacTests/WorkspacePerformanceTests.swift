@@ -20,6 +20,8 @@ final class WorkspacePerformanceTests: XCTestCase {
         let prefs = DesktopPreferences(directory: directory)
         let store = DesktopStore()
         store.started = true
+        // Without a runtime the model catalog would load forever, animating the composer's skeleton.
+        store.catalogFailures = Set(Harness.allCases)
         for index in 0..<chats {
             let session = try XCTUnwrap(DesktopSession(["id": "chat-\(index)", "name": "Chat number \(index) about a topic",
                                                         "cwd": "/tmp", "updatedAt": 1_780_000_000 - index * 600],
