@@ -39,13 +39,61 @@ struct SourceProvider: Identifiable, Equatable {
     }
 
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    /// Text longer than this many UTF-16 units is scanned in pieces of about this size at once.
+    private static let scanPiece = 8_192
 
     mutating func scanText(_ text: String, title: String = "") {
         guard text.localizedCaseInsensitiveContains("http") else { return }
-        let range = NSRange(text.startIndex..., in: text)
-        for match in Self.detector?.matches(in: text, range: range) ?? [] {
-            if let url = match.url, !url.isFileURL { add(url, title: title) }
+        for url in Self.links(in: text) where !url.isFileURL { add(url, title: title) }
+    }
+
+    /// The links the data detector finds in `text`.
+    ///
+    /// A link never spans whitespace or a quote, so long text is scanned in pieces on all cores. Large tool
+    /// results made long histories slow to open, and the detector also missed links deep into long text.
+    private static func links(in text: String) -> [URL] {
+        guard let detector else { return [] }
+        let units = Array(text.utf16)
+        guard units.count > scanPiece else {
+            return detector.matches(in: text, range: NSRange(location: 0, length: units.count)).compactMap(\.url)
         }
+        let ranges = units.withUnsafeBufferPointer(pieces)
+        // One UTF-16 copy that every piece shares, so no piece converts string indices.
+        let string = NSString(characters: units, length: units.count) as String
+        var links = [[URL]](repeating: [], count: ranges.count)
+        links.withUnsafeMutableBufferPointer { links in
+            DispatchQueue.concurrentPerform(iterations: ranges.count) { index in
+                links[index] = detector.matches(in: string, range: NSRange(ranges[index])).compactMap(\.url)
+            }
+        }
+        return links.flatMap { $0 }
+    }
+
+    /// UTF-16 ranges of about `scanPiece` units that end at whitespace or a quote. They leave out long
+    /// tokens without a dot or colon, such as base64 image data, which cannot hold a link.
+    private static func pieces(_ units: UnsafeBufferPointer<UInt16>) -> [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        var start = 0, token = 0
+        var linkable = false
+        for index in 0...units.count {
+            // The end of the text ends its last token like a line break.
+            switch index < units.count ? units[index] : 0x0A {
+            case 0x09, 0x0A, 0x0D, 0x20, 0x22: // Tab, line feed, carriage return, space, quote.
+                if !linkable && index - token >= 256 {
+                    if token > start { ranges.append(start..<token) }
+                    start = index
+                } else if index + 1 - start >= scanPiece {
+                    ranges.append(start..<min(index + 1, units.count))
+                    start = index + 1
+                }
+                token = index + 1
+                linkable = false
+            case 0x2E, 0x3A: linkable = true // Period, colon.
+            default: break
+            }
+        }
+        if start < units.count { ranges.append(start..<units.count) }
+        return ranges
     }
 
     mutating func scanMarkdown(_ text: String, cwd: String?) {

@@ -130,4 +130,21 @@ final class InspectorNavigationTests: XCTestCase {
         XCTAssertEqual(action?.label, "status")
         XCTAssertEqual(action?.detail, "text: Completed the check.")
     }
+
+    func testLongToolResultsKeepEveryLinkAroundBinaryData() {
+        let image = String(repeating: "/9j/4AAQSkZJRgABAQ", count: 4_000)
+        let prose = (0..<400).map { "Line \($0) of the página reads normally." }.joined(separator: "\n")
+        let text = """
+        {"url": "https://first.example/a", "data": "\(image)"}
+        \(prose) See https://middle.example/ü?q=1 and docs.example.org.
+        \(prose)
+        Last: https://last.example/z
+        """
+        var sources = ConversationSources()
+        sources.record(["type": "mcpToolCall", "server": "browser", "id": "read", "tool": "read",
+                        "result": ["content": [["type": "text", "text": text]]]])
+        let links = Set(sources.providers["browser"]?.links.keys.map(\.absoluteString) ?? [])
+        XCTAssertEqual(links, ["https://first.example/a", "https://middle.example/%C3%BC?q=1",
+                               "https://docs.example.org", "https://last.example/z"])
+    }
 }
