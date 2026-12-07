@@ -279,6 +279,40 @@ extension FilePreviewTests {
         XCTAssertEqual(clip.bounds.origin.y, 400, accuracy: 0.5)
     }
 
+    func testGrowingTheComposerKeepsTheEndInView() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        store.messages = (0..<20).map { ChatMessage(id: "p\($0)", role: .assistant, text: "Paragraph \($0) of the answer.", title: "Azel") }
+        let composer = ComposerStandIn()
+        let window = window(VStack(spacing: 0) { TranscriptView(); composer }.environment(store).environment(prefs),
+                            size: CGSize(width: 900, height: 500))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView))
+            .compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func gapBelowViewport() -> CGFloat {
+            clip.isFlipped ? clip.documentRect.maxY - clip.bounds.maxY : clip.bounds.minY - clip.documentRect.minY
+        }
+        for height in [100.0, 140, 80] {
+            composer.height.value = height
+            // The frame drawn right after the composer grows, before anything the run loop schedules for later.
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            XCTAssertEqual(gapBelowViewport(), 0, accuracy: 1, "\(height)")
+            try await settle(window, 0.2)
+        }
+        // A reader scrolled up keeps the lines they were reading.
+        clip.scroll(to: CGPoint(x: 0, y: 100))
+        scroll.reflectScrolledClipView(clip)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        try await settle(window, 0.2)
+        let reading = clip.bounds.minY
+        composer.height.value = 140
+        try await settle(window, 0.2)
+        XCTAssertEqual(clip.bounds.minY, reading, accuracy: 0.5)
+    }
+
     func testFollowingTheEndDrawsEachNewRowAlreadyInView() async throws {
         let prefs = DesktopPreferences(directory: try directory())
         let store = DesktopStore()
@@ -396,4 +430,11 @@ extension FilePreviewTests {
             }
         }
     }
+}
+
+/// A view below the transcript whose height a test changes, as typing a line grows the composer.
+private struct ComposerStandIn: View {
+    @Observable final class Height { var value: CGFloat = 80 }
+    let height = Height()
+    var body: some View { Color.gray.frame(height: height.value) }
 }

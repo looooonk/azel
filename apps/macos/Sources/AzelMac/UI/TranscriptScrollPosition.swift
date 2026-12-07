@@ -147,9 +147,12 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             scroll = enclosing
             guard let scroll, let document = scroll.documentView else { return }
             scroll.contentView.postsBoundsChangedNotifications = true
+            scroll.contentView.postsFrameChangedNotifications = true
             document.postsFrameChangedNotifications = true
             center.addObserver(self, selector: #selector(documentChanged), name: NSView.frameDidChangeNotification, object: document)
             center.addObserver(self, selector: #selector(viewportChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+            // Resizing the clip view changes its bounds without a bounds notification.
+            center.addObserver(self, selector: #selector(viewportResized), name: NSView.frameDidChangeNotification, object: scroll.contentView)
             center.addObserver(self, selector: #selector(beginScroll), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
             center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.didLiveScrollNotification, object: scroll)
             center.addObserver(self, selector: #selector(endScroll), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
@@ -178,6 +181,14 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         }
 
         @objc private func documentChanged() { schedule() }
+
+        /// Keeps the end in view as the viewport changes size, as it does from below when the composer grows.
+        /// Following in the same pass keeps the last line from hiding behind the composer for a frame.
+        @objc private func viewportResized() {
+            guard following, !liveScrolling, let scroll else { return }
+            rows.scrollToEnd(from: self, in: scroll, verifying: false)
+            schedule()
+        }
 
         @objc private func viewportChanged() {
             // The reader scrolled, or the view was scrolled for them: what they see now is what to hold.
