@@ -78,7 +78,23 @@ enum ConversationTypeface: String, CaseIterable {
 
     var title: String { self == .interface ? "Use interface font" : rawValue }
 
+    /// Resolved fonts by face, interface family and size. Every paragraph asks for one on each update,
+    /// and resolving a family by name is slow.
+    private static let resolved: NSCache<NSString, NSFont> = {
+        let cache = NSCache<NSString, NSFont>()
+        cache.countLimit = 64
+        return cache
+    }()
+
     func appKitFont(size: CGFloat) -> NSFont {
+        let key = "\(rawValue)|\(DesktopFont.family ?? "")|\(size)" as NSString
+        if let font = Self.resolved.object(forKey: key) { return font }
+        let font = resolveAppKitFont(size: size)
+        Self.resolved.setObject(font, forKey: key)
+        return font
+    }
+
+    private func resolveAppKitFont(size: CGFloat) -> NSFont {
         let system = NSFont.systemFont(ofSize: size)
         switch self {
         case .interface: return DesktopFont.family.flatMap { DesktopFont.appKitFont(family: $0, size: size) } ?? system

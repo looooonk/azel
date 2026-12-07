@@ -3,13 +3,16 @@ import SwiftUI
 
 /// Leave clicks, links and word selection to TextKit. Track a plain mouse drag
 /// across sibling text views until mouse-up, keeping controls and gutters separate.
-final class DocumentTextView: NSTextView {
+final class DocumentTextView: NSTextView, NSTextStorageDelegate {
     weak var selection: DocumentSelection?
     var path = IndexPath()
     var rows: DocumentSelection.Rows?
     private(set) var trackingSelection = false
     private var dragEvent: NSEvent?
     private var autoscrollTimer: Timer?
+    /// Sizes measured for the current text, by proposed width. SwiftUI asks again on every layout pass,
+    /// and typesetting a paragraph each time made long transcripts slow to update.
+    private var measurements: [CGFloat: CGSize] = [:]
 
     func bind(_ group: DocumentSelection?, path: IndexPath) {
         guard group !== selection || path != self.path else { return }
@@ -132,6 +135,7 @@ extension DocumentTextView {
     static func readOnly() -> DocumentTextView {
         let text = DocumentTextView(usingTextLayoutManager: false)
         text.textContainer?.replaceLayoutManager(DocumentLayoutManager())
+        text.textStorage?.delegate = text
         // Selected text keeps its own color, as it does in the views that are not first responder.
         text.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor]
         text.isEditable = false
@@ -151,8 +155,18 @@ extension DocumentTextView {
     func measured(_ proposal: ProposedViewSize) -> CGSize? {
         guard let storage = textStorage else { return nil }
         let width = min(1_000_000, max(1, proposal.width ?? 1_000_000))
+        if let size = measurements[width] { return size }
         let rect = storage.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                         options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return CGSize(width: min(width, max(1, ceil(rect.width))), height: max(1, ceil(rect.height)))
+        let size = CGSize(width: min(width, max(1, ceil(rect.width))), height: max(1, ceil(rect.height)))
+        // A resizing window proposes a new width on every frame; keep only the latest few.
+        if measurements.count >= 4 { measurements.removeAll(keepingCapacity: true) }
+        measurements[width] = size
+        return size
+    }
+
+    nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                                 range editedRange: NSRange, changeInLength delta: Int) {
+        MainActor.assumeIsolated { measurements.removeAll(keepingCapacity: true) }
     }
 }
