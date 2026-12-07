@@ -225,12 +225,12 @@ private struct MessageBubble: View {
                 TranscriptResponse(message: message, cwd: cwd, lastReply: lastReply, turnAssets: turnAssets)
             case .separator:
                 HStack(spacing: 10) {
-                    Rectangle().fill(PanelColor.line).frame(height: 1)
                     if !message.text.isEmpty {
+                        Rectangle().fill(PanelColor.line).frame(width: 24, height: 1)
                         Text(verbatim: message.text).font(DesktopFont.caption).foregroundStyle(.secondary)
                             .fixedSize()
-                        Rectangle().fill(PanelColor.line).frame(height: 1)
                     }
+                    Rectangle().fill(PanelColor.line).frame(height: 1)
                 }.accessibilityLabel(message.text.isEmpty ? "End of turn" : message.text)
             case .system:
                 Text(verbatim: message.text).font(DesktopFont.callout).foregroundStyle(.secondary).textSelection(.enabled)
