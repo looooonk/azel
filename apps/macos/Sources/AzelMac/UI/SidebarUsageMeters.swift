@@ -18,9 +18,14 @@ private struct UsageMeter: View {
     @EnvironmentObject private var store: DesktopStore
     @EnvironmentObject private var navigation: DesktopNavigation
     @State private var open = false
+    @State private var previewing = false
 
     var body: some View {
-        Button { open.toggle() } label: {
+        Button {
+            // The hover panel and the popup show the same details in the same place.
+            // Replace one with the other directly instead of fading the details out and back in.
+            withTransaction(\.disablesAnimations, previewing) { open.toggle() }
+        } label: {
             ZStack {
                 Circle().strokeBorder(.secondary.opacity(0.28), lineWidth: 2)
                 if let remaining = usage?.remaining, remaining > 0 {
@@ -37,8 +42,8 @@ private struct UsageMeter: View {
         .accessibilityLabel("\(harness.title) usage")
         .accessibilityValue(usage?.remaining.map { "\($0)% left" } ?? "Usage unavailable")
         .onHover { inside in if inside { store.refreshUsageIfNeeded(harness) } }
-        .azelHoverPanel(edge: .beside, interactive: true) {
-            if !open { UsageDetails(harness: harness, usage: usage, manage: manage).panelSurface() }
+        .azelHoverPanel(edge: .beside, interactive: true, popup: open, showing: $previewing) {
+            UsageDetails(harness: harness, usage: usage, manage: manage).panelSurface()
         }
         .azelPopup(isPresented: $open, edge: .beside) {
             UsageDetails(harness: harness, usage: usage, manage: manage)

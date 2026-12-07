@@ -1,6 +1,7 @@
 import SwiftUI
 
 private struct Hint {
+    let id: UUID
     let interactive: Bool
     let centered: Bool
     let panel: AnyView
@@ -23,27 +24,63 @@ private struct HintKey: PreferenceKey {
     static func reduce(value: inout Hint?, nextValue: () -> Hint?) { value = nextValue() ?? value }
 }
 
+/// When a hover panel may open. A control's own popup replaces its panel, and the panel returns only after
+/// the pointer leaves, so closing the popup from the control doesn't bring the panel straight back.
+struct HoverPanelRules {
+    private(set) var pointerInside = false
+    private(set) var popupOpen = false
+    private var dismissed = false
+
+    /// Whether the panel should open once the pointer has rested, or stay open.
+    var wantsPanel: Bool { pointerInside && !popupOpen && !dismissed }
+
+    mutating func pointer(inside: Bool) {
+        pointerInside = inside
+        if !inside && !popupOpen { dismissed = false }
+    }
+
+    mutating func popup(open: Bool) {
+        popupOpen = open
+        dismissed = open || (pointerInside && dismissed)
+    }
+}
+
 private struct HintAnchor<Panel: View>: ViewModifier {
     let edge: PopupEdge
     let interactive: Bool
     var centered = false
+    var popup = false
+    var showing: Binding<Bool>?
     @ViewBuilder let panel: () -> Panel
+    @State private var id = UUID()
     @State private var hovering = false
-    @State private var visible = false
     @State private var insidePanel = false
+    @State private var rules = HoverPanelRules()
+    @State private var visible = false
     @Environment(\.isEnabled) private var enabled
+
+    // Reading the popup directly removes the panel in the same transaction that opens the popup.
+    private var shown: Bool { visible && enabled && !popup }
 
     func body(content: Content) -> some View {
         content.onHover { hovering = $0 }
         .onChange(of: enabled) { _, enabled in
             if !enabled { visible = false; hovering = false; insidePanel = false }
         }
-        .task(id: hovering || insidePanel) {
-            if hovering || insidePanel {
+        .onChange(of: hovering || insidePanel) { _, inside in rules.pointer(inside: inside) }
+        .onChange(of: popup, initial: true) { _, open in
+            rules.popup(open: open)
+            if open { visible = false }
+        }
+        .onChange(of: shown, initial: true) { _, shown in
+            if showing?.wrappedValue != shown { showing?.wrappedValue = shown }
+        }
+        .task(id: rules.wantsPanel) {
+            if rules.wantsPanel {
                 do { try await Task.sleep(for: HintTiming.delay(interactive: interactive)) } catch { return }
                 visible = true
             } else {
-                if interactive {
+                if interactive && !rules.popupOpen {
                     do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
                 }
                 if visible { HintTiming.lastHidden = Date() }
@@ -51,16 +88,27 @@ private struct HintAnchor<Panel: View>: ViewModifier {
             }
         }
         .anchorPreference(key: HintKey.self, value: .bounds) { anchor in
-            guard visible, enabled else { return nil }
-            return Hint(interactive: interactive, centered: centered,
+            guard shown else { return nil }
+            return Hint(id: id, interactive: interactive, centered: centered,
                         panel: AnyView(panel().onHover { if interactive { insidePanel = $0 } }), edge: edge, anchor: anchor)
         }
     }
 }
 
 extension View {
-    func azelHoverPanel<Panel: View>(edge: PopupEdge, interactive: Bool = false, centered: Bool = false, @ViewBuilder panel: @escaping () -> Panel) -> some View {
-        modifier(HintAnchor(edge: edge, interactive: interactive, centered: centered, panel: panel))
+    /// A panel that fades in beside, above or below the view after the pointer rests on it.
+    /// - Parameters:
+    ///   - edge: The side of the view the panel opens on.
+    ///   - interactive: Whether the pointer can move into the panel and use its controls.
+    ///   - centered: Whether the panel centers on the view, as a tooltip does.
+    ///   - popup: Whether the view's own popup is open. The panel steps aside for it, and stays hidden until
+    ///     the pointer leaves the view.
+    ///   - showing: Receives whether the panel is on screen.
+    ///   - panel: The panel's content.
+    func azelHoverPanel<Panel: View>(edge: PopupEdge, interactive: Bool = false, centered: Bool = false,
+                                     popup: Bool = false, showing: Binding<Bool>? = nil,
+                                     @ViewBuilder panel: @escaping () -> Panel) -> some View {
+        modifier(HintAnchor(edge: edge, interactive: interactive, centered: centered, popup: popup, showing: showing, panel: panel))
     }
 
     /// A delayed tooltip centered below the view, or above it near the bottom of the window.
@@ -70,18 +118,32 @@ extension View {
     }
 
     func hintHost() -> some View {
-        overlayPreferenceValue(HintKey.self) { hint in
-            if let hint {
-                GeometryReader { proxy in
-                    if hint.centered {
-                        TooltipLayout(anchor: proxy[hint.anchor], edge: hint.edge) { hint.panel }
-                    } else {
-                        PanelLayout(placement: PopupPlacement(anchor: proxy[hint.anchor], edge: hint.edge, trailing: false)) {
-                            hint.panel
+        modifier(HintHost())
+    }
+}
+
+/// Fades hover panels in and out the way popups do.
+private struct HintHost: ViewModifier {
+    @Environment(\.desktopMotion) private var motion
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(HintKey.self) { hint in
+            ZStack {
+                if let hint {
+                    GeometryReader { proxy in
+                        if hint.centered {
+                            TooltipLayout(anchor: proxy[hint.anchor], edge: hint.edge) { hint.panel }
+                        } else {
+                            PanelLayout(placement: PopupPlacement(anchor: proxy[hint.anchor], edge: hint.edge, trailing: false)) {
+                                hint.panel
+                            }
                         }
                     }
-                }.allowsHitTesting(hint.interactive).accessibilityHidden(true)
+                    .allowsHitTesting(hint.interactive).accessibilityHidden(true)
+                    .id(hint.id).transition(.opacity)
+                }
             }
+            .animation(motion, value: hint?.id)
         }
     }
 }

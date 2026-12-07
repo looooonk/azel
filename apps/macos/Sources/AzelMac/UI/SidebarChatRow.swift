@@ -42,24 +42,22 @@ struct ChatRow: View {
         }
         .disabled(store.sending)
         .onHover { hover = $0 }
-        .azelHoverPanel(edge: .beside) {
-            if !actions {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(session.title).lineLimit(2)
-                        Spacer(minLength: 6)
-                        if session.updatedAt.timeIntervalSince1970 > 0 {
-                            TimelineView(.periodic(from: session.updatedAt, by: 60)) { tick in
-                                Text(Self.elapsed(since: session.updatedAt, at: tick.date))
-                                    .foregroundStyle(.secondary).fixedSize()
-                                    .accessibilityLabel("Updated \(session.updatedAt.formatted())")
-                            }
+        .azelHoverPanel(edge: .beside, popup: actions) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(session.title).lineLimit(2)
+                    Spacer(minLength: 6)
+                    if session.updatedAt.timeIntervalSince1970 > 0 {
+                        TimelineView(.periodic(from: session.updatedAt, by: 60)) { tick in
+                            Text(Self.elapsed(since: session.updatedAt, at: tick.date))
+                                .foregroundStyle(.secondary).fixedSize()
+                                .accessibilityLabel("Updated \(session.updatedAt.formatted())")
                         }
                     }
-                    if let project { HStack { ProjectGlyph(project: project); Text(project.name) }.foregroundStyle(.secondary) }
-                    if !session.cwd.isEmpty { Label(shortPath(session.cwd), systemImage: "folder").foregroundStyle(.secondary).lineLimit(1) }
-                }.font(DesktopFont.font(size: 12)).padding(10).frame(width: 300).panelSurface()
-            }
+                }
+                if let project { HStack { ProjectGlyph(project: project); Text(project.name) }.foregroundStyle(.secondary) }
+                if !session.cwd.isEmpty { Label(shortPath(session.cwd), systemImage: "folder").foregroundStyle(.secondary).lineLimit(1) }
+            }.font(DesktopFont.font(size: 12)).padding(10).frame(width: 300).panelSurface()
         }
         .onSecondaryClick { moving = false; actions = true }
         .accessibilityAction(named: prefs.isPinned(session.id) ? "Unpin chat" : "Pin chat") { prefs.togglePin(session.id) }

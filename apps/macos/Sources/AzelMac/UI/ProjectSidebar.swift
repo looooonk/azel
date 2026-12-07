@@ -56,7 +56,7 @@ struct ProjectRow: View {
                 else if hoveredProject == project.id { hoveredProject = nil }
             }
             .onSecondaryClick { panel = .context; sectionsShown = false; menu = true }
-            .azelHoverPanel(edge: .beside, interactive: true) { if !menu { details.panelSurface() } }
+            .azelHoverPanel(edge: .beside, interactive: true, popup: menu) { details.panelSurface() }
             .accessibilityAction(named: "Project actions") { panel = .actions; sectionsShown = false; menu = true }
             .accessibilityAction(named: "Edit project", edit)
             .accessibilityAction(named: "New chat in project") { navigation.newChat(project, store: store, prefs: prefs) }
