@@ -53,9 +53,7 @@ final class DesktopStore: ObservableObject {
         return home.appendingPathComponent("desktop/workspace", isDirectory: true)
     }
 
-    var permissions: [String] {
-        harness == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] : ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
-    }
+    var permissions: [String] { harness.permissionModes }
     /// Whether the composer can't name a model yet: the catalog, or the open chat's saved settings, are still loading.
     var modelPending: Bool {
         if models.isEmpty { return catalog[harness] == nil && !catalogFailures.contains(harness) }
@@ -68,7 +66,9 @@ final class DesktopStore: ObservableObject {
 
     var peers: [Harness: RuntimePeer] = [:]
     var connecting: [Harness: Task<RuntimePeer, Error>] = [:]
-    var catalog: [Harness: [ModelChoice]] = [:]
+    @Published var catalog: [Harness: [ModelChoice]] = [:]
+    /// The harness and settings a new chat starts with, from the desktop preferences.
+    var chatDefaults = ChatDefaults()
     var sessionIndex: [String: DesktopSession] = [:]
     var archiveRevision = 0
     var archivedAt: [String: Int] = [:]
@@ -240,20 +240,14 @@ final class DesktopStore: ObservableObject {
     func setHarness(_ source: Harness) {
         guard selected == nil, !sending, harness != source else { return }
         harness = source
-        selectedPermissions = nil
         mentions = []
         goal = nil
-        planMode = false
-        permission = "Ask for approval"
-        model = ""
-        effort = ""
-        fastMode = false
-        applyCatalog()
-        loadCatalogIfNeeded(source)
+        useDefaults(of: source)
     }
 
     func loadCatalogIfNeeded(_ source: Harness) {
-        guard catalog[source] == nil else { return }
+        // Before the store starts, its first refresh reads the open harness's catalog.
+        guard started, catalog[source] == nil else { return }
         catalogFailures.remove(source)
         Task {
             do { try await fetchModels(connect(source), version: refreshVersion) }

@@ -17,6 +17,7 @@ final class ComposerChoicesTests: XCTestCase {
         XCTAssertEqual(codex.map(\.name), ["GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
         let store = DesktopStore()
         store.catalog = [.claude: claude, .codex: codex]
+        store.chatDefaults.harness = .claude
         store.effort = "medium"
         store.setHarness(.claude)
         XCTAssertEqual(store.model, "opus")

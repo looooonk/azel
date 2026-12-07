@@ -37,7 +37,10 @@ struct WorkspaceView: View {
             navigation.inspector.visit(workspace, sendingDraft: store.sending)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.shutdown() }
+        .onChange(of: prefs.chatDefaults) { _, defaults in store.updateChatDefaults(defaults) }
         .task {
+            // Before the first refresh, which reads the model catalog of the harness a new chat opens with.
+            store.updateChatDefaults(prefs.chatDefaults)
             if store.selected == nil { store.cwd = prefs.defaultDirectory }
             store.start()
         }

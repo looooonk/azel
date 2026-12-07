@@ -88,11 +88,7 @@ extension DesktopStore {
         mentions = []
         goal = nil
         notice = nil
-        if harness == .claude { model = ""; effort = ""; applyCatalog() }
-        fastMode = false
-        planMode = false
-        permission = "Ask for approval"
-        selectedPermissions = nil
+        useChatDefaults()
         updateDisplay()
     }
 

@@ -155,6 +155,36 @@ final class DesktopPreferences: ObservableObject {
         get { values["reduceMotion"] == "on" }
         set { write("reduceMotion", newValue ? "on" : "off") }
     }
+    /// The harness and composer settings new chats start with.
+    var chatDefaults: ChatDefaults {
+        get {
+            var defaults = ChatDefaults()
+            defaults.harness = values["newChat.harness"].flatMap(Harness.init(rawValue:)) ?? defaults.harness
+            for harness in Harness.allCases {
+                let key = "newChat.\(harness.rawValue)."
+                var settings = HarnessDefaults()
+                settings.model = values[key + "model"] ?? settings.model
+                settings.effort = values[key + "effort"] ?? settings.effort
+                settings.fastMode = values[key + "fastMode"] == "on"
+                if let mode = values[key + "permission"], harness.permissionModes.contains(mode) { settings.permission = mode }
+                defaults[harness] = settings
+            }
+            return defaults
+        }
+        set {
+            // Unchanged defaults are stored as absent so later releases can refine them.
+            let standard = ChatDefaults()
+            values["newChat.harness"] = newValue.harness == standard.harness ? nil : newValue.harness.rawValue
+            for harness in Harness.allCases {
+                let key = "newChat.\(harness.rawValue).", settings = newValue[harness], initial = standard[harness]
+                values[key + "model"] = settings.model == initial.model ? nil : settings.model
+                values[key + "effort"] = settings.effort == initial.effort ? nil : settings.effort
+                values[key + "fastMode"] = settings.fastMode ? "on" : nil
+                values[key + "permission"] = settings.permission == initial.permission ? nil : settings.permission
+            }
+            persist()
+        }
+    }
 
     // MARK: Theme
 

@@ -56,7 +56,7 @@ struct SettingsDetail: View {
         case .usage: "Track your usage and check your limits."
         case .general: "Set up your workspace and message preferences."
         case .appearance: "Choose the colors and fonts you see in the app."
-        case .configuration: "Configure the harness for this chat."
+        case .configuration: "Choose the harness and settings new chats start with."
         case .personalization: "Choose how your desktop and conversations look."
         case .shortcuts: "Review and change keyboard shortcuts."
         case .connections: "Connect the coding harnesses on this Mac."
@@ -72,7 +72,7 @@ struct SettingsDetail: View {
                 case .general: general
                 case .appearance: AppearanceSettings()
                 case .personalization: personalization
-                case .configuration: configuration
+                case .configuration: ChatDefaultsSettings()
                 case .shortcuts: ShortcutSettings()
                 case .connections: connections
                 }
@@ -124,25 +124,6 @@ struct SettingsDetail: View {
         SettingsHeading("Conversations")
         SettingsRow("Expand activity", "Open reasoning and tool details when displaying a chat.") {
             Toggle("Expand activity", isOn: $prefs.expandedTools).labelsHidden()
-        }
-    }
-
-    @ViewBuilder private var configuration: some View {
-        SettingsHeading("Current chat")
-        SettingsRow("Harness", "The coding agent used for this conversation.") {
-            ChoiceMenu(value: Binding(get: { store.harness.rawValue }, set: { if let h = Harness(rawValue: $0) { store.setHarness(h) } }),
-                       choices: Harness.allCases.map(\.rawValue), title: { Harness(rawValue: $0)?.title ?? $0 }).disabled(store.selected != nil || store.busy || store.loading)
-        }
-        SettingsRow("Model", "Models available from the selected harness.") {
-            ChoiceMenu(value: Binding(get: { store.model }, set: store.chooseModel), choices: store.models.map(\.id),
-                       title: { id in store.models.first { $0.id == id }?.name ?? "Unavailable" }).disabled(store.models.isEmpty || store.busy || store.loading)
-        }
-        let efforts = store.models.first { $0.id == store.model }?.efforts ?? []
-        SettingsRow("Reasoning effort", "How much reasoning the model uses.") {
-            ChoiceMenu(value: $store.effort, choices: efforts, title: { $0.isEmpty ? "Unavailable" : effortName($0) }).disabled(efforts.isEmpty || store.busy || store.loading)
-        }
-        SettingsRow("Permissions", "Actions the harness may take during the next turn.") {
-            PermissionPicker(edge: .below)
         }
     }
 
