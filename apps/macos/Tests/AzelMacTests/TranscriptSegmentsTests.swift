@@ -1,0 +1,137 @@
+import Markdown
+import XCTest
+@testable import AzelMac
+
+final class TranscriptSegmentsTests: XCTestCase {
+    private func paragraph(_ index: Int) -> String {
+        "Paragraph \(index) explains one more part of the change in enough words to fill a line or two of the reply."
+    }
+
+    /// The top-level blocks of `source`, rendered back to normalized Markdown.
+    private func blocks(_ source: some StringProtocol) -> [String] {
+        Document(parsing: String(source)).children.map { $0.format().trimmingCharacters(in: .newlines) }
+    }
+
+    private func assertParsesTheSame(_ source: String, minimumLength: Int = 40,
+                                     file: StaticString = #filePath, line: UInt = #line) -> [Substring] {
+        let segments = TranscriptSegments.split(source, minimumLength: minimumLength)
+        XCTAssertEqual(segments.flatMap(blocks), blocks(source), file: file, line: line)
+        return segments
+    }
+
+    func testShortMessagesStayWhole() {
+        XCTAssertEqual(TranscriptSegments.split("One\n\nTwo"), ["One\n\nTwo"])
+        XCTAssertEqual(TranscriptSegments.split(""), [""])
+    }
+
+    func testLongRepliesSplitBetweenTopLevelBlocks() {
+        let source = (0..<12).map(paragraph).joined(separator: "\n\n")
+        let segments = assertParsesTheSame(source, minimumLength: 200)
+        XCTAssertGreaterThan(segments.count, 3)
+        XCTAssertTrue(segments.dropLast().allSatisfy { $0.utf8.count >= 200 && !$0.hasSuffix("\n") })
+    }
+
+    func testWindowsLineBreaksAndNonASCIITextSplitOnCharacterBoundaries() {
+        let source = (0..<12).map { "Absatz \($0) erklärt die Änderung 🙂 in einigen Wörtern." }.joined(separator: "\r\n\r\n")
+        let segments = assertParsesTheSame(source, minimumLength: 100)
+        XCTAssertGreaterThan(segments.count, 2)
+        XCTAssertTrue(segments.allSatisfy { $0.hasPrefix("Absatz") && !$0.hasSuffix("\r") })
+    }
+
+    func testSplitsStayPutWhileAReplyStreams() {
+        let source = (0..<12).map(paragraph).joined(separator: "\n\n")
+        let final = TranscriptSegments.split(source, minimumLength: 200)
+        for length in stride(from: 1, through: source.count, by: 7) {
+            let partial = TranscriptSegments.split(String(source.prefix(length)), minimumLength: 200)
+            XCTAssertEqual(Array(partial.dropLast()), Array(final.prefix(partial.count - 1)))
+        }
+    }
+
+    func testFencesListsAndQuotesKeepTheirBlankLines() {
+        let source = """
+        Intro paragraph that is long enough to end a segment.
+
+        ```swift
+        let first = 1
+
+        Not a paragraph, still code.
+
+        ```
+
+        - A list item
+
+          A continuation paragraph of the same item.
+
+        - Another item
+
+        1. Ordered
+
+        2. Still the same list
+
+        > A quote
+
+        > Another quote right after
+
+        Closing paragraph.
+
+            indented code
+
+        Final words.
+        """
+        let segments = assertParsesTheSame(source, minimumLength: 1)
+        XCTAssertEqual(segments.first, "Intro paragraph that is long enough to end a segment.")
+        XCTAssertFalse(segments.contains { $0.hasPrefix("Not a paragraph") || $0.hasPrefix("2.") || $0.hasPrefix("A continuation") })
+        XCTAssertTrue(segments.contains { $0.hasPrefix("Closing paragraph.") })
+    }
+
+    func testConstructsThatReachAcrossBlankLinesKeepTheMessageWhole() {
+        let filler = (0..<8).map(paragraph).joined(separator: "\n\n")
+        for construct in ["[guide]: https://example.com", "$$\nx\n\ny\n$$", "\\[\nx\n\\]", "<pre>\na\n\nb\n</pre>",
+                          "<!--\nnote\n\nmore\n-->", "<PRE>\na\n\nb\n</PRE>", "[^1]: A footnote."] {
+            let source = "See [the guide][guide].\n\n" + filler + "\n\n" + construct
+            XCTAssertEqual(TranscriptSegments.split(source, minimumLength: 40).count, 1, construct)
+        }
+    }
+
+    func testIndentedFencesThatAContainerMayEndStopSplitting() {
+        let source = """
+        A first paragraph that is long enough to end a segment.
+
+        Steps:
+        - Item
+          ```
+
+          code
+
+        Text that closes the item and its fence.
+
+        ```
+        code again
+
+        Not a heading
+        ```
+
+        After.
+        """
+        let segments = assertParsesTheSame(source, minimumLength: 1)
+        XCTAssertEqual(segments.last?.hasPrefix("Steps:"), true)
+    }
+
+    func testIndentedFencesInsideListsStillAllowLaterSplits() {
+        let source = """
+        1. Run this:
+           ```bash
+
+           make
+           ```
+
+        Then read the output, which is long enough to end a segment.
+
+        Done.
+        """
+        // The unterminated last line may still grow, so it never starts a segment.
+        let segments = assertParsesTheSame(source, minimumLength: 1)
+        XCTAssertEqual(segments.count, 2)
+        XCTAssertEqual(segments.last?.hasPrefix("Then read"), true)
+    }
+}

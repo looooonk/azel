@@ -2,6 +2,8 @@ import SwiftUI
 
 struct TranscriptReadingID: Hashable {
     let message: String
+    /// The message's separately parsed run of blocks; see `TranscriptSegments`.
+    var segment = 0
     let block: Int
 }
 

@@ -9,21 +9,16 @@ struct TranscriptMarkdown: View {
     let cwd: String
     var preserveLineBreaks = false
     var rendersFileCitations = false
-    @Environment(\.openTranscriptFile) private var openFile
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks, rendersFileCitations: rendersFileCitations)
-        MarkdownReader(markup.source.trimmingCharacters(in: .newlines)) { result in
-            TranscriptBlocks(result: result, node: result.document,
-                             prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
-                                                   blockSpacing: prefs.textSize * (preserveLineBreaks ? 0.85 : 0.45)))
-                .font(prefs.conversationTypeface.font(size: prefs.textSize))
-                .environment(\.openURL, OpenURLAction { url in
-                    if url.isFileURL { openFile(PreviewFile(url: url)); return .handled }
-                    openURL(url)
-                    return .handled
-                })
+        let segments = TranscriptSegments.split(markup.source.trimmingCharacters(in: .newlines))
+        // Segments stack with the same spacing as the blocks inside them, so the split never shows.
+        VStack(alignment: .leading, spacing: TranscriptSegment.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)) {
+            ForEach(segments.indices, id: \.self) { index in
+                TranscriptSegment(source: String(segments[index]), index: index, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+                    .equatable()
+            }
         }
             .markdownBaseURL(URL(fileURLWithPath: cwd, isDirectory: true))
             .markdownFontGroup(TranscriptFonts(face: prefs.conversationTypeface, size: prefs.textSize))
@@ -43,6 +38,42 @@ struct TranscriptMarkdown: View {
             .environment(\.documentSelection, selection)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One separately parsed run of a message's top-level blocks. Unchanged runs skip both parsing and rendering
+/// while a streamed reply grows.
+private struct TranscriptSegment: View, Equatable {
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(\.openTranscriptFile) private var openFile
+    @Environment(\.openURL) private var openURL
+    let source: String
+    let index: Int
+    let cwd: String
+    let preserveLineBreaks: Bool
+
+    static func blockSpacing(_ textSize: CGFloat, preserveLineBreaks: Bool) -> CGFloat {
+        textSize * (preserveLineBreaks ? 0.85 : 0.45)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.index == rhs.index && lhs.cwd == rhs.cwd && lhs.preserveLineBreaks == rhs.preserveLineBreaks && lhs.source == rhs.source
+    }
+
+    var body: some View {
+        MarkdownReader(source) { result in
+            TranscriptBlocks(result: result, node: result.document,
+                             prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
+                                                   blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)),
+                             segment: index)
+                .font(prefs.conversationTypeface.font(size: prefs.textSize))
+                .environment(\.openURL, OpenURLAction { url in
+                    if url.isFileURL { openFile(PreviewFile(url: url)); return .handled }
+                    openURL(url)
+                    return .handled
+                })
+        }
+        .selectionPart(index)
     }
 }
 

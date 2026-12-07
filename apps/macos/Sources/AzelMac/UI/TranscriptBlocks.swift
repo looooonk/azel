@@ -6,6 +6,8 @@ struct TranscriptBlocks: View {
     let result: MarkdownParseResult
     let node: any Markup
     let prose: TranscriptProse
+    /// The message segment a root document renders, which keeps its reading anchors distinct.
+    var segment = 0
 
     @Environment(\.transcriptMessageID) private var messageID
 
@@ -16,7 +18,7 @@ struct TranscriptBlocks: View {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
                     block(child).selectionPart(index).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
                         guard node is Markdown.Document, let messageID else { return [:] }
-                        return [TranscriptReadingID(message: messageID, block: index): anchor]
+                        return [TranscriptReadingID(message: messageID, segment: segment, block: index): anchor]
                     }
                 }
             }
