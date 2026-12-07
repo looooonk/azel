@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Placeholder geometry for content that is still loading.
@@ -14,7 +15,7 @@ struct Skeleton<Shapes: View>: View {
 
     var body: some View {
         shapes.hidden()
-            .overlay { SkeletonPaint().mask { shapes } }
+            .overlay { SkeletonPaint(shapes: shapes) }
             .allowsHitTesting(false)
     }
 }
@@ -50,29 +51,44 @@ private struct SkeletonShape: Shape {
     }
 }
 
-private struct SkeletonPaint: View {
-    private static let period = 1.6
+private struct SkeletonPaint<Shapes: View>: View {
+    let shapes: Shapes
     @Environment(\.desktopMotion) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Derive both tones from the foreground so skeletons also read on dark overlays.
-        Rectangle().fill(.foreground.opacity(0.075)).overlay {
-            if motion != nil && !reduceMotion {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { clock in
-                    GeometryReader { geometry in
-                        let width = geometry.size.width
-                        let band = min(max(110, width * 0.45), 340)
-                        let progress = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
-                        Rectangle().fill(.foreground.opacity(0.055))
-                            .mask(LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: band)
-                            .offset(x: (width + band) * progress - band)
-                    }
-                }
-            }
-        }
-        .accessibilityHidden(true)
+        Rectangle().fill(.foreground.opacity(0.075)).mask { shapes }
+            .overlay { if motion != nil && !reduceMotion { SkeletonSweep(shapes: shapes) } }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The highlight that sweeps across a skeleton's shapes, moved by Core Animation.
+private struct SkeletonSweep<Shapes: View>: NSViewRepresentable {
+    let shapes: Shapes
+
+    func makeNSView(context: Context) -> SkeletonSweepView { SkeletonSweepView() }
+
+    func updateNSView(_ view: SkeletonSweepView, context: Context) {
+        view.fill(Rectangle().fill(.foreground.opacity(0.055)).mask { shapes }, in: context.environment)
+    }
+}
+
+private final class SkeletonSweepView: LayerMotionView {
+    private static let period: TimeInterval = 1.6
+
+    override func layoutMotion(in bounds: CGRect, on host: CALayer) -> Motion {
+        let width = min(max(110, bounds.width * 0.45), 340)
+        let band = LayerMotion.band(width: width, height: bounds.height)
+        band.position = CGPoint(x: -width / 2, y: bounds.midY)
+        let sweep = CABasicAnimation(keyPath: "position.x")
+        sweep.fromValue = -width / 2
+        sweep.toValue = bounds.width + width / 2
+        band.add(LayerMotion.repeating(sweep, period: Self.period, on: host), forKey: "sweep")
+        let mask = CALayer()
+        mask.addSublayer(band)
+        return Motion(outer: mask)
     }
 }
 

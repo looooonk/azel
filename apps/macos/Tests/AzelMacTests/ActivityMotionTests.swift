@@ -73,9 +73,10 @@ extension FilePreviewTests {
         let view = VStack {
             ActiveTranscriptLabel(title: "Working")
             OrbitLogo()
+            CodeSkeleton(lines: 4)
         }
         .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, .default)
-        let window = window(view, size: CGSize(width: 200, height: 120))
+        let window = window(view, size: CGSize(width: 240, height: 220))
         defer { window.orderOut(nil) }
         try await settle(window, 0.5)
         func cpu() -> TimeInterval {
