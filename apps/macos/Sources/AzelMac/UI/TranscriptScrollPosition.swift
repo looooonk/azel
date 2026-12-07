@@ -95,7 +95,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             guard following else { holdOnScreen(); return }
             // Following in the same pass draws the new rows already scrolled into view. Scrolling afterwards
             // drew one frame with the end pushed below the viewport, the working label jumping down and back.
-            if let scroll, !scrollToEnd(in: scroll, verifying: false) { schedule() }
+            if let scroll, !rows.scrollToEnd(from: self, in: scroll, verifying: false) { schedule() }
             capture()
         }
 
@@ -258,39 +258,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             // decided afterwards, from where the fold left the viewport.
             guard following else { updatePosition(); return }
             explicitJump = false
-            scrollToEnd(in: scroll)
-        }
-
-        /// Scrolls to the end of the document, checking that SwiftUI lays out rows there.
-        ///
-        /// Past the rows a lazy stack has laid out, its height is an estimate, so a scroll there is checked
-        /// with `LazyStackRecovery`. This all happens before the transcript is drawn.
-        /// - Parameter verifying: Whether to scroll past the laid-out rows and lay out what is there, which
-        ///   cannot happen during layout. Without it, that scroll is left undone.
-        /// - Returns: Whether the end is in view.
-        @discardableResult
-        private func scrollToEnd(in scroll: NSScrollView, verifying: Bool = true) -> Bool {
-            let clip = scroll.contentView
-            for _ in 0..<8 {
-                if verifying, rows.backUp(from: self, in: scroll) { continue }
-                var target = clip.bounds
-                target.origin.y = clip.isFlipped ? clip.documentRect.maxY - target.height : clip.documentRect.minY
-                target.origin = clip.constrainBoundsRect(target).origin
-                guard abs(target.origin.y - clip.bounds.origin.y) > 0.5 else { return true }
-                if let laidOut = frames.values.lazy.map(\.maxY).max(), convert(target, from: clip).minY < laidOut {
-                    move(scroll, to: target.origin)
-                    return true
-                }
-                guard verifying else { return false }
-                move(scroll, to: target.origin)
-                scroll.window?.contentView?.layoutSubtreeIfNeeded()
-            }
-            return false
-        }
-
-        private func move(_ scroll: NSScrollView, to origin: CGPoint) {
-            scroll.contentView.scroll(to: origin)
-            scroll.reflectScrolledClipView(scroll.contentView)
+            rows.scrollToEnd(from: self, in: scroll)
         }
 
         /// Scrolls the saved reading position back to its place in the viewport, once its block has a frame.
