@@ -2,11 +2,15 @@ import Foundation
 
 /// A message waiting for the running turn to end. The runtime owns the queue
 /// and starts each message once the turn before it finishes.
-struct QueuedMessage: Identifiable {
+struct QueuedMessage: Identifiable, Equatable {
     let id: String
     let text: String
     /// Images and mentions, which keep their place when the text is edited.
     let attachments: [JSONObject]
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.text == rhs.text && (lhs.attachments as NSArray).isEqual(to: rhs.attachments)
+    }
 
     init?(_ raw: JSONObject) {
         guard let id = raw["id"] as? String else { return nil }

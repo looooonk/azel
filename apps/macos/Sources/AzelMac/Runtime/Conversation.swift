@@ -210,7 +210,7 @@ extension DesktopStore {
         liveTurnStarted = state?.liveTurnStarted
         busy = startingTurn || state?.turnID != nil
         queue = state?.queue ?? []
-        approval = approvals.first { prompt in
+        let prompt = approvals.first { prompt in
             guard let selected, selected.harness == prompt.harness, var id = prompt.threadID else { return false }
             var visited = Set<String>()
             while visited.insert(id).inserted {
@@ -220,6 +220,8 @@ extension DesktopStore {
             }
             return false
         }
+        // A prompt never changes after it arrives, and it is not Equatable, so every assignment would notify.
+        if prompt?.id != approval?.id { approval = prompt }
     }
 
     func send() {
