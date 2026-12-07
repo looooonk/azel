@@ -166,9 +166,12 @@ final class ComposerLiveTests: XCTestCase {
         store.planMode = true
         store.draft = "Give me a short plan to print the word cobalt in a Python program. No tools or questions."
         store.send()
+        let planRequest = try XCTUnwrap(store.messages.last { $0.role == .user }, "The request shows as soon as it is sent.")
+        XCTAssertTrue(planRequest.text.hasPrefix("Give me a short plan"), planRequest.text)
         // An in-flight turn keeps its captured settings, while the next turn uses the new mode.
         store.planMode = false
         try await settle(store)
+        XCTAssertEqual(store.messages.filter { $0.role == .user }.map(\.id), [planRequest.id])
         let session = try XCTUnwrap(store.selected)
         let plan = try XCTUnwrap(store.messages.last { $0.role == .assistant })
         XCTAssertTrue(plan.text.localizedCaseInsensitiveContains("cobalt"), plan.text)
@@ -187,7 +190,12 @@ final class ComposerLiveTests: XCTestCase {
         }
         store.draft = "Reply with just the word quartz. No tools."
         store.send()
+        let request = try XCTUnwrap(store.messages.last)
+        XCTAssertEqual(request.role, .user)
+        XCTAssertTrue(request.text.hasPrefix("Reply with just the word quartz."), request.text)
         try await settle(store)
+        // The runtime's copy of each request takes the place of the one shown on sending.
+        XCTAssertEqual(store.messages.filter { $0.role == .user }.map(\.id), [planRequest.id, request.id])
         let regular = try XCTUnwrap(store.messages.last { $0.role == .assistant })
         XCTAssertTrue(regular.text.localizedCaseInsensitiveContains("quartz"), regular.text)
         let read = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
