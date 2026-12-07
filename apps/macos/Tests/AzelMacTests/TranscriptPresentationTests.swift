@@ -86,4 +86,13 @@ final class TranscriptPresentationTests: XCTestCase {
         XCTAssertEqual(TranscriptPresentation.assistantText("Checked.\r\n::brow", streaming: true), "Checked.")
         XCTAssertEqual(TranscriptPresentation.assistantText("Checked.\r\n::brow", streaming: false), "Checked.\r\n::brow")
     }
+
+    func testStreamingReplyWaitsForTheFirstWordOfABlockItBegins() {
+        for (text, shown) in [("Steps:\n\n1. ", "Steps:"), ("Steps:\r\n  - ", "Steps:"), ("Done.\n\n## ", "Done."), ("> ", ""),
+                              ("Steps:\n\n1. Read", "Steps:\n\n1. Read"), ("Version\n2.5", "Version\n2.5"),
+                              ("Total: 2.", "Total: 2."), ("Done.\n", "Done.\n")] {
+            XCTAssertEqual(TranscriptPresentation.assistantText(text, streaming: true), shown, text.debugDescription)
+        }
+        XCTAssertEqual(TranscriptPresentation.assistantText("Steps:\n\n1. ", streaming: false), "Steps:\n\n1. ")
+    }
 }

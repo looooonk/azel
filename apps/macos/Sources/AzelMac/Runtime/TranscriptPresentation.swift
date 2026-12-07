@@ -21,9 +21,18 @@ enum TranscriptPresentation {
 
     private static let browserComplete = #/::browser-complete\{title="(?:\\.|[^"\\])*"\}/#
 
+    /// The reply as the transcript shows it, without desktop control messages.
+    ///
+    /// A streaming reply also waits for the first word of a heading, list item or quote it has begun.
+    /// Drawn alone, the marker takes a line of another height, so the conversation would move twice.
+    static func assistantText(_ text: String, streaming: Bool) -> String {
+        let visible = withoutDirectives(text, streaming: streaming)
+        return streaming ? withoutPendingMarker(visible) : visible
+    }
+
     /// Browser completion is a desktop control message. Keep literal examples
     /// inside code fences and leave other colon-prefixed prose alone.
-    static func assistantText(_ text: String, streaming: Bool) -> String {
+    private static func withoutDirectives(_ text: String, streaming: Bool) -> String {
         let prefix = "::browser-complete{"
         // Every streamed update shows every reply again, so most must return before splitting into lines.
         guard text.containsBytes("::browser-complete{") || (streaming && mayEnd(text, inPrefixOf: prefix)) else { return text }
@@ -47,6 +56,22 @@ enum TranscriptPresentation {
         }
         guard result.count != lines.count else { return text }
         return result.joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
+    private static let bareMarker = #/[ \t]*(?:#{1,6}|[-*+>]|[0-9]{1,9}[.)])[ \t]*/#
+
+    /// `text` without a last line that holds only the marker of a heading, list item or quote.
+    private static func withoutPendingMarker(_ text: String) -> String {
+        // A marker is a few characters long, so only the end of a long reply needs a look.
+        let tail = text.utf8.suffix(16)
+        let start: String.Index
+        if let newline = tail.lastIndex(of: 0x0A) { start = text.utf8.index(after: newline) }
+        else if tail.startIndex == text.startIndex { start = text.startIndex }
+        else { return text }
+        guard text[start...].wholeMatch(of: bareMarker) != nil else { return text }
+        var kept = text[..<start]
+        while kept.last?.isNewline == true { kept.removeLast() }
+        return String(kept)
     }
 
     /// Whether the last line of `text`, without surrounding spaces, is the start of `directive`.
