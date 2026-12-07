@@ -49,6 +49,7 @@ struct TranscriptView: View {
             }
         }
         .onChange(of: store.loading) { _, loading in if !loading && atBottom { jumpToLatest() } }
+        .onChange(of: store.sentCount) { jumpToLatest() }
     }
 
     private func jumpToLatest() {

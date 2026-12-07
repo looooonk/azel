@@ -84,7 +84,14 @@ extension ChatMessage {
         return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind,
                            assets: assets, toolStatus: role == .tool ? raw["status"] as? String : nil,
                            rawCommand: raw["command"] as? String, toolArguments: arguments, agents: agents, sentAt: role == .user ? sentAt : nil,
-                           isAgentUpdate: type == "subAgentActivity")
+                           isAgentUpdate: type == "subAgentActivity", clientID: role == .user ? raw["clientId"] as? String : nil)
+    }
+
+    /// The request `input` as the transcript shows it once the runtime reports it, under the client's `id`.
+    static func outgoing(id: String, input: [JSONObject]) -> ChatMessage? {
+        var message = fromItem(["id": id, "type": "userMessage", "content": input, "clientId": id])
+        message?.sentAt = Date()
+        return message
     }
 
     /// Older histories can omit both precise duration and timestamps.

@@ -88,7 +88,9 @@ final class ComposerRuntimeTests: XCTestCase {
         store.planMode = false
         try await settle()
         XCTAssertEqual(store.selected?.threadID, "1")
-        XCTAssertEqual(store.messages.first?.text, "plan plugin://test@local")
+        // The fixture never reports the request, so the copy shown on sending stays, once.
+        XCTAssertEqual(store.messages.filter { $0.role == .user }.map(\.text), ["hello\nplugin://test@local"])
+        XCTAssertEqual(store.messages.first { $0.role == .assistant }?.text, "plan plugin://test@local")
         XCTAssertFalse(store.busy)
         XCTAssertTrue(store.mentions.isEmpty)
         XCTAssertTrue(store.draft.isEmpty)

@@ -1,0 +1,90 @@
+import Foundation
+import XCTest
+@testable import AzelMac
+
+@MainActor
+final class OutgoingMessageTests: XCTestCase {
+    /// A runtime that takes half a second to resume a chat, then starts the turn or, with `fail`, refuses it.
+    private static let runtime = #"""
+    import json, sys, time
+    def send(obj):
+        sys.stdout.write(json.dumps(obj) + "\n"); sys.stdout.flush()
+    for line in sys.stdin:
+        message = json.loads(line)
+        method, params = message.get("method"), message.get("params", {})
+        if "id" not in message:
+            continue
+        if method == "thread/resume":
+            time.sleep(0.5)
+            earlier = {"type": "userMessage", "id": "earlier", "content": [{"type": "text", "text": "Earlier"}]}
+            send({"id": message["id"], "result": {"thread": {"id": params["threadId"], "turns": [
+                {"id": "first", "status": "completed", "durationMs": 1000, "items": [earlier]}]}}})
+        elif method == "turn/start" and sys.argv[1] == "fail":
+            send({"id": message["id"], "error": {"code": -32000, "message": "The runtime could not start."}})
+        elif method == "turn/start":
+            thread = params["threadId"]
+            item = {"type": "userMessage", "id": "server-request", "clientId": params["clientUserMessageId"],
+                    "content": params["input"]}
+            send({"method": "turn/started", "params": {"threadId": thread, "turn": {"id": "second"}}})
+            send({"method": "item/started", "params": {"threadId": thread, "item": item}})
+            send({"id": message["id"], "result": {"turn": {"id": "second"}}})
+            send({"method": "item/completed", "params": {"threadId": thread, "item": item}})
+            send({"method": "turn/completed", "params": {"threadId": thread, "turn": {
+                "id": "second", "status": "completed", "durationMs": 2000, "items": [item]}}})
+        else:
+            send({"id": message["id"], "result": {}})
+    """#
+
+    private func store(_ mode: String) -> DesktopStore {
+        let store = DesktopStore { harness in
+            RuntimePeer(harness: harness, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", Self.runtime, mode])
+        }
+        addTeardownBlock { @MainActor in store.shutdown() }
+        let chat = DesktopSession(["id": "chat"], harness: .codex)
+        store.selected = chat
+        store.threadStates[chat?.id ?? ""] = ThreadViewState()
+        store.draft = "Hello there"
+        return store
+    }
+
+    private func until(_ store: DesktopStore, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw DesktopError("Timed out") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testSentRequestShowsAtOnceAndTheRuntimesCopyTakesItsPlace() async throws {
+        let store = store("start")
+        store.send()
+        let shown = try XCTUnwrap(store.messages.last)
+        XCTAssertEqual(shown.role, .user)
+        XCTAssertEqual(shown.text, "Hello there")
+        XCTAssertEqual(store.draft, "")
+        let chat = store.selected
+        store.selected = DesktopSession(["id": "other"], harness: .codex)
+        store.updateDisplay()
+        XCTAssertFalse(store.messages.contains { $0.id == shown.id }, "The request shows only in the chat it was sent from.")
+        store.selected = chat
+        store.updateDisplay()
+
+        try await until(store) { !store.busy && !store.sending }
+        XCTAssertNil(store.notice)
+        let requests = store.messages.filter { $0.role == .user }
+        XCTAssertEqual(requests.map(\.text), ["Earlier", "Hello there"])
+        XCTAssertEqual(requests.last?.id, shown.id, "The row keeps its identity when the runtime reports it.")
+        XCTAssertEqual(store.messages.last?.text, "Took 2s")
+    }
+
+    func testRequestThatNeverStartsReturnsToTheComposer() async throws {
+        let store = store("fail")
+        store.send()
+        XCTAssertEqual(store.messages.last?.text, "Hello there")
+        try await until(store) { !store.sending }
+        XCTAssertEqual(store.notice, "The runtime could not start.")
+        XCTAssertEqual(store.messages.filter { $0.role == .user }.map(\.text), ["Earlier"])
+        XCTAssertEqual(store.draft, "Hello there")
+    }
+}

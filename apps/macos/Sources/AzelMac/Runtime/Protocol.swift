@@ -70,7 +70,7 @@ struct DesktopProject: Identifiable, Equatable {
 enum MessageRole: String { case user, assistant, tool, system, separator }
 
 struct ChatMessage: Identifiable, Equatable {
-    let id: String
+    var id: String
     let role: MessageRole
     var text: String
     let title: String
@@ -82,6 +82,8 @@ struct ChatMessage: Identifiable, Equatable {
     var agents: [DesktopAgent] = []
     var sentAt: Date?
     var isAgentUpdate = false
+    /// The ID this client gave a request it sent, which the runtime returns on the request's item.
+    var clientID: String?
     var hasImageOutput: Bool { assets.contains { $0.mime.hasPrefix("image/") } }
 }
 
