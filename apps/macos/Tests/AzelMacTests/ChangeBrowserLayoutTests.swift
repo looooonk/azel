@@ -123,4 +123,25 @@ extension FilePreviewTests {
             XCTAssertEqual(span, NSRange(location: 12, length: 1), side)
         }
     }
+
+    func testDiffBlocksMeasureTheirLinesAsTextKitLaysThemOut() throws {
+        let palette = PatchBlockView.Palette(EnvironmentValues())
+        for longest in ["    let value = compute(1, scale: 2) // a longer ASCII line", "    // 日本語のコメントと説明文を含む行", "    let emoji = \"🙂🙂🙂 → done\""] {
+            let lines = ["func load() {", longest, "    return value", "}", ""].enumerated().map { index, text in
+                PatchBlock.Line(first: index + 1, text: AttributedString(text))
+            }
+            let view = PatchBlockView()
+            view.update(.lines(lines), numberColumns: 1, minWidth: 0, palette: palette)
+            view.frame = CGRect(x: 0, y: 0, width: view.width, height: 200)
+            view.layout()
+            let text = try XCTUnwrap(view.text)
+            let manager = try XCTUnwrap(text.layoutManager), container = try XCTUnwrap(text.textContainer)
+            manager.ensureLayout(for: container)
+            var laidOut: CGFloat = 0
+            manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, used, _, _, _ in
+                laidOut = max(laidOut, ceil(used.width))
+            }
+            XCTAssertEqual(text.frame.width, laidOut, longest)
+        }
+    }
 }

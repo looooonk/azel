@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 /// Up to a hundred consecutive rows of one side of a diff: their backgrounds, change bars, and line
@@ -86,6 +87,8 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
     }
 
     private static let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    /// The width of every printable ASCII character in `font`.
+    private static let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
     private static let numberWidth: CGFloat = 36
     private static let barWidth: CGFloat = 3
     private static let textPadding: CGFloat = 6
@@ -142,7 +145,9 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
         let texts = lines.map { Self.withoutBreaks(String($0.text.characters)) }
         let view = text ?? makeTextView()
         view.textStorage?.setAttributedString(Self.code(lines, texts: texts, ink: ink))
-        lineWidths = laidOutWidths(in: view)
+        // Only the blocks on screen need TextKit's layout, which draws them. Laying out every block to measure it
+        // took most of the time to show a long diff.
+        lineWidths = texts.contains { $0.contains("\t") } ? laidOutWidths(in: view) : texts.map(Self.width)
         longestLine = lineWidths.max() ?? 0
     }
 
@@ -187,7 +192,17 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
         return String(decoding: text.utf16.map { breaks($0) ? 0x20 : $0 }, as: UTF16.self)
     }
 
-    /// Each line's width from TextKit's layout.
+    /// The width TextKit lays out a line without a tab at, rounded up, without laying it out.
+    ///
+    /// Printable ASCII in the monospaced font is its length in advances. Core Text measures anything else as
+    /// TextKit does, falling back to other fonts the same way.
+    private static func width(_ text: String) -> CGFloat {
+        if text.utf16.allSatisfy({ $0 >= 0x20 && $0 < 0x7F }) { return ceil(CGFloat(text.utf16.count) * advance) }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        return ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+    }
+
+    /// Each line's width from TextKit's layout, which tab stops need.
     private func laidOutWidths(in view: DocumentTextView) -> [CGFloat] {
         guard let manager = view.layoutManager, let container = view.textContainer else { return [] }
         manager.ensureLayout(for: container)
