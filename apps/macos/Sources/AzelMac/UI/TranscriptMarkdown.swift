@@ -81,9 +81,7 @@ private struct TranscriptFonts: MarkdownFontGroup {
     let face: ConversationTypeface
     let size: CGFloat
 
-    private func heading(_ scale: CGFloat) -> NSFont {
-        NSFontManager.shared.convert(face.appKitFont(size: size * scale), toHaveTrait: .boldFontMask)
-    }
+    private func heading(_ scale: CGFloat) -> NSFont { face.appKitFont(size: size * scale, bold: true) }
 
     var body: any CustomCTFontConvertible { face.appKitFont(size: size) }
     var blockQuote: any CustomCTFontConvertible { body }

@@ -86,10 +86,13 @@ enum ConversationTypeface: String, CaseIterable {
         return cache
     }()
 
-    func appKitFont(size: CGFloat) -> NSFont {
-        let key = "\(rawValue)|\(DesktopFont.family ?? "")|\(size)" as NSString
+    /// The face at `size`, bold for headings. Converting to bold searches the family's members, which
+    /// is as slow as resolving it.
+    func appKitFont(size: CGFloat, bold: Bool = false) -> NSFont {
+        let key = "\(rawValue)|\(DesktopFont.family ?? "")|\(size)|\(bold)" as NSString
         if let font = Self.resolved.object(forKey: key) { return font }
-        let font = resolveAppKitFont(size: size)
+        let regular = resolveAppKitFont(size: size)
+        let font = bold ? NSFontManager.shared.convert(regular, toHaveTrait: .boldFontMask) : regular
         Self.resolved.setObject(font, forKey: key)
         return font
     }
