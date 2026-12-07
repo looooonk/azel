@@ -8,7 +8,8 @@ final class ChangeBrowserModel {
     /// Keep recent repository comparisons handy without retaining every patch and PDF ever opened.
     private static var recentModels: [ChangeBrowserModel] = []
     private static let repositoryLimit = 4
-    /// Loaded diffs beyond this many bytes are dropped, least recently loaded first.
+    /// Loaded diffs beyond this many bytes, across every remembered repository, are dropped: those of
+    /// repositories not on screen first, then the least recently loaded.
     static let diffBudget = 96 << 20
     /// The most recently loaded diffs are likely on screen, so the budget never drops them.
     private static let keptDiffs = 8
@@ -210,7 +211,12 @@ final class ChangeBrowserModel {
         diffs[path] = diff
         revisions[path, default: 0] += 1
         bytes += diff.size
-        while bytes > Self.diffBudget, recency.count > Self.keptDiffs { evict(recency[0]) }
+        let others = Self.recentModels.filter { $0 !== self }
+        func total() -> Int { others.reduce(bytes) { $0 + $1.bytes } }
+        for model in others {
+            while total() > Self.diffBudget, let oldest = model.recency.first { model.evict(oldest) }
+        }
+        while total() > Self.diffBudget, recency.count > Self.keptDiffs { evict(recency[0]) }
     }
 
     private func evict(_ path: String) {
