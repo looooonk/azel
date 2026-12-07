@@ -4,6 +4,7 @@ import SwiftUI
 struct ToolGroup: View {
     @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.desktopMotion) private var motion
+    @Environment(\.transcriptFolding) private var folding
     @Environment(\.openTranscriptAgent) private var openAgent
     let calls: [ChatMessage]
     let cwd: String
@@ -54,6 +55,7 @@ struct ToolGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
+                folding?.hold()
                 withAnimation(motion) { expanded = !isExpanded }
             } label: {
                 HStack(spacing: 8) {
@@ -126,6 +128,7 @@ private struct ToolIcon: View {
 
 private struct ToolDetailRow: View {
     @Environment(\.desktopMotion) private var motion
+    @Environment(\.transcriptFolding) private var folding
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.openTranscriptAgent) private var openAgent
     let call: ChatMessage
@@ -154,7 +157,7 @@ private struct ToolDetailRow: View {
                     }
                 }.lineLimit(1).truncationMode(.tail).foregroundStyle(hovered ? .primary : .secondary)
             } else {
-                Button { withAnimation(motion) { details.toggle() } } label: {
+                Button { folding?.hold(); withAnimation(motion) { details.toggle() } } label: {
                     HStack(spacing: 8) {
                         ToolIcon(kind: call.toolKind)
                         Text(verbatim: title.split(whereSeparator: \.isNewline).joined(separator: " "))

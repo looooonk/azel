@@ -24,11 +24,14 @@ extension FilePreviewTests {
         let resting = try await renderedCenter("Marker sentence", in: window)
         XCTAssertTrue(scroller.isHidden)
 
-        try click(try await renderedCenter("listing", in: window, where: { $0.y > resting.y }), in: window)
+        let row = try await renderedCenter("listing", in: window, where: { $0.y > resting.y })
+        try click(row, in: window)
         try await settle(window, 0.4)
         XCTAssertFalse(scroller.isHidden)
-        let opened = try await renderedCenter("Marker sentence", in: window)
-        XCTAssertEqual(opened.x, resting.x, accuracy: 2)
+        // The output opens below the clicked row and pushes the reply out of view.
+        let opened = try await renderedCenter("listing", in: window)
+        XCTAssertEqual(opened.x, row.x, accuracy: 2)
+        XCTAssertEqual(opened.y, row.y, accuracy: 2)
 
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -141,6 +144,37 @@ extension FilePreviewTests {
         for (text, y) in reading {
             XCTAssertEqual(try XCTUnwrap(drawn[text]), y, accuracy: 1.5, "first frame: " + text)
             XCTAssertEqual(try XCTUnwrap(settled[text]), y, accuracy: 1.5, text)
+        }
+    }
+}
+
+extension FilePreviewTests {
+    func testFoldingARowAtTheEndOfTheConversationKeepsItUnderThePointer() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        var items = WorkspacePerformanceTests.transcript(turns: 2)
+        items.append(ChatMessage(id: "user", role: .user, text: "Explain the loader.", title: "You"))
+        for call in 0..<4 {
+            var tool = ChatMessage(id: "tool-\(call)", role: .tool, text: (0..<6).map { "line \($0)" }.joined(separator: "\n"),
+                                   title: "rg pattern\(call) Sources", toolKind: .command)
+            tool.toolStatus = "completed"
+            items.append(tool)
+            if call == 1 { items.append(ChatMessage(id: "note", role: .assistant, text: "Next I will check its callers.", title: "Azel")) }
+        }
+        items.append(ChatMessage(id: "reply", role: .assistant, text: "The loader now invalidates entries.", title: "Azel"))
+        items.append(ChatMessage(id: "end", role: .separator, text: "Took 42s", title: ""))
+        store.messages = items
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 820, height: 600))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+
+        // Both open below the row that was clicked, while the conversation sits at its end.
+        for header in ["Worked for", "Ran commands"] {
+            let before = try center(header, in: window)
+            try click(before, in: window)
+            try await settle(window, 0.5)
+            let after = try center(header, in: window)
+            XCTAssertEqual(after.y, before.y, accuracy: 2, header)
         }
     }
 }

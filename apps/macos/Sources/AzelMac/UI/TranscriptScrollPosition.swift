@@ -1,6 +1,26 @@
 import AppKit
 import SwiftUI
 
+/// Lets transcript rows tell the scroll position that the reader is folding one of them open or closed.
+@MainActor final class TranscriptFolding {
+    fileprivate weak var probe: TranscriptScrollPosition.Probe?
+
+    /// Call before animating a fold the reader asked for, so the row keeps its place under the pointer
+    /// instead of following the end of the conversation.
+    func hold() { probe?.holdForFold() }
+}
+
+private enum TranscriptFoldingKey: EnvironmentKey {
+    static let defaultValue: TranscriptFolding? = nil
+}
+
+extension EnvironmentValues {
+    var transcriptFolding: TranscriptFolding? {
+        get { self[TranscriptFoldingKey.self] }
+        set { self[TranscriptFoldingKey.self] = newValue }
+    }
+}
+
 /// Keep the visible end aligned with the native document as lazy rows and streamed text acquire their final height.
 struct TranscriptScrollPosition: NSViewRepresentable {
     @Binding var indicatorReady: Bool
@@ -12,12 +32,14 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     /// Whether a turn is running. When it finishes, its work folds away above the reply.
     let working: Bool
     let jumpRequest: Int
+    let folding: TranscriptFolding
     let width: CGFloat
     let frames: [TranscriptReadingID: CGRect]
 
     func makeNSView(context: Context) -> Probe { Probe() }
 
     func updateNSView(_ view: Probe, context: Context) {
+        folding.probe = view
         view.onSettled = indicatorReady || loading ? nil : { indicatorReady = true }
         if loading { view.settleTask?.cancel(); view.settleTask = nil }
         view.follows = follows
@@ -54,6 +76,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var frames: [TranscriptReadingID: CGRect] = [:]
         private var reading: TranscriptReadingPosition?
         private var restoring = false
+        /// Until when a fold the reader asked for keeps the end of the conversation from being followed.
+        private var foldHold: ContinuousClock.Instant?
         override var isFlipped: Bool { true }
 
         fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect], turnEnded: Bool) {
@@ -112,6 +136,12 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                                                           scrollerStyle: .legacy) : 0
             // SwiftUI sets the style while it updates the scroll view, when its state must not change.
             DispatchQueue.main.async { [weak self] in self?.reportGutter?(width) }
+        }
+
+        fileprivate func holdForFold() {
+            // Outlasts the fold's animation. Whether the reader is still at the end is decided afterwards
+            // from where the fold left the viewport.
+            foldHold = .now + .milliseconds(300)
         }
 
         fileprivate func requestJump() {
@@ -184,7 +214,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 }
             } else { settleTask = nil }
             if restoring { restore(in: scroll) }
-            guard explicitJump || (follows && pinned) else { updatePosition(); return }
+            let folding = foldHold.map { ContinuousClock.now < $0 } ?? false
+            guard explicitJump || (follows && pinned && !folding) else { updatePosition(); return }
             explicitJump = false
             let clip = scroll.contentView
             var target = clip.bounds

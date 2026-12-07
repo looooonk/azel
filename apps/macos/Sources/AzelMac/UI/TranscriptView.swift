@@ -8,6 +8,7 @@ struct TranscriptView: View {
     @State private var indicatorReady = false
     @State private var jumpRequest = 0
     @State private var gutter = TranscriptColumn.systemGutter
+    @State private var folding = TranscriptFolding()
 
     var body: some View {
         GeometryReader { viewport in
@@ -18,12 +19,13 @@ struct TranscriptView: View {
     private func transcript(_ column: TranscriptColumn) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) { TranscriptContent() }
+            .environment(\.transcriptFolding, folding)
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
             .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
                     TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, atBottom: $atBottom,
-                                             follows: prefs.followReplies, working: store.busy, jumpRequest: jumpRequest,
+                                             follows: prefs.followReplies, working: store.busy, jumpRequest: jumpRequest, folding: folding,
                                              width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
                 }
             }

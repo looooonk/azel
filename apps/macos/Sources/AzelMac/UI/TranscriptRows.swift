@@ -34,6 +34,7 @@ struct TranscriptTurn: Identifiable {
 
 private struct TurnRows: View {
     @Environment(\.desktopMotion) private var motion
+    @Environment(\.transcriptFolding) private var folding
     let turn: TranscriptTurn
     let cwd: String
     @State private var showWork = false
@@ -51,6 +52,7 @@ private struct TurnRows: View {
                     Text("Worked for " + end.text.dropFirst(5)).font(DesktopFont.callout).foregroundStyle(.secondary)
                 } else {
                     Button {
+                        folding?.hold()
                         withAnimation(motion) { showWork.toggle() }
                     } label: {
                         HStack(spacing: 4) {
@@ -133,6 +135,7 @@ private struct MessageBubble: View {
     @State private var hoveringUser = false
     @State private var textHeight: CGFloat = 0
     @Environment(\.desktopMotion) private var motion
+    @Environment(\.transcriptFolding) private var folding
 
     private static func timestamp(_ date: Date) -> String {
         let calendar = Calendar.current
@@ -215,7 +218,7 @@ private struct MessageBubble: View {
                 .clipped()
                 .contentShape(Rectangle())
             if textHeight > limit {
-                Button { withAnimation(motion) { expanded.toggle() } } label: {
+                Button { folding?.hold(); withAnimation(motion) { expanded.toggle() } } label: {
                     HStack(spacing: 5) {
                         Text(expanded ? "Show less" : "Show more")
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))
