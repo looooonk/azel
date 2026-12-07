@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 struct TranscriptRows: View {
-    let messages: [ChatMessage]
+    let turns: [TranscriptTurn]
     let cwd: String
 
     var body: some View {
-        ForEach(TranscriptTurn.partition(messages)) { turn in
+        ForEach(turns) { turn in
             VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd) }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
@@ -16,10 +16,30 @@ struct TranscriptRows: View {
     }
 }
 
-struct TranscriptTurn: Identifiable {
+extension TranscriptRows {
+    /// Rows for `messages`, split into turns afresh.
+    init(messages: [ChatMessage], cwd: String) {
+        self.init(turns: TranscriptTurn.partition(messages), cwd: cwd)
+    }
+}
+
+struct TranscriptTurn: Identifiable, Equatable {
     var id: String { messages.first?.id ?? ending?.id ?? "" }
     let messages: [ChatMessage]
     let ending: ChatMessage?
+
+    /// Splits `items` into turns, keeping each of `previous` that has not changed.
+    ///
+    /// A kept turn shares its storage, so SwiftUI finds it unchanged at once and skips its rows. Comparing
+    /// every message of a long chat on each streamed update otherwise took most of the update.
+    static func partition(_ items: [ChatMessage], reusing previous: [Self]) -> [Self] {
+        var turns = partition(items)
+        for index in turns.indices where index < previous.count && previous[index] == turns[index] {
+            turns[index] = previous[index]
+        }
+        return turns
+    }
+
     static func partition(_ items: [ChatMessage]) -> [Self] {
         var turns: [Self] = [], current: [ChatMessage] = []
         for item in items {

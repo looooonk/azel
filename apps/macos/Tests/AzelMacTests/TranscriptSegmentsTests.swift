@@ -134,4 +134,22 @@ final class TranscriptSegmentsTests: XCTestCase {
         XCTAssertEqual(segments.count, 2)
         XCTAssertEqual(segments.last?.hasPrefix("Then read"), true)
     }
+
+    func testPartitioningAgainKeepsTheStorageOfUnchangedTurns() {
+        var items = [
+            ChatMessage(id: "u1", role: .user, text: "Rename the file.", title: "You"),
+            ChatMessage(id: "a1", role: .assistant, text: "Renamed it.", title: "Azel"),
+            ChatMessage(id: "end1", role: .separator, text: "Took 3s", title: ""),
+            ChatMessage(id: "u2", role: .user, text: "Now test it.", title: "You"),
+            ChatMessage(id: "a2", role: .assistant, text: "Running", title: "Azel"),
+        ]
+        let before = TranscriptTurn.partition(items)
+        items[items.count - 1].text += " the tests"
+        let after = TranscriptTurn.partition(items, reusing: before)
+        XCTAssertEqual(after, TranscriptTurn.partition(items))
+        func storage(_ turn: TranscriptTurn) -> UnsafePointer<ChatMessage>? { turn.messages.withUnsafeBufferPointer(\.baseAddress) }
+        XCTAssertEqual(storage(after[0]), storage(before[0]))
+        XCTAssertNotEqual(storage(after[1]), storage(before[1]))
+        XCTAssertEqual(after[1].messages.last?.text, "Running the tests")
+    }
 }

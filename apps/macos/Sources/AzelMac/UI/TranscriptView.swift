@@ -66,7 +66,7 @@ private struct TranscriptContent: View {
         if store.messages.isEmpty && store.loading {
             TranscriptPlaceholder()
         } else {
-            TranscriptRows(messages: store.messages, cwd: store.cwd)
+            TranscriptRows(turns: store.turns, cwd: store.cwd)
         }
         if store.busy && !(store.messages.isEmpty && store.loading) {
             ActiveTranscriptLabel(title: store.activeLabel)

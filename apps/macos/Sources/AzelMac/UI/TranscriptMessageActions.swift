@@ -44,8 +44,10 @@ struct TranscriptResponse: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: message.text) {
-            guard message.text.contains("](") || message.text.contains("][") || message.text.contains("<http") ||
-                    message.text.contains("https://docs.google.com/") else { linkedAssets = []; return }
+            // The streaming reply runs this on every update, so compare bytes rather than characters.
+            let text = message.text
+            guard text.containsBytes("](") || text.containsBytes("][") || text.containsBytes("<http") ||
+                    text.containsBytes("https://docs.google.com/") else { linkedAssets = []; return }
             let assets = await Task.detached(priority: .utility) {
                 var collector = OutputLinkCollector(cwd: cwd)
                 collector.visit(Document(parsing: message.text))
