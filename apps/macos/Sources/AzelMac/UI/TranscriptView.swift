@@ -12,11 +12,13 @@ struct TranscriptView: View {
 
     var body: some View {
         GeometryReader { viewport in
-            transcript(TranscriptColumn(viewport: viewport.size.width, gutter: gutter))
+            transcript(TranscriptColumn(viewport: viewport.size.width, gutter: gutter), height: viewport.size.height)
         }
     }
 
-    private func transcript(_ column: TranscriptColumn) -> some View {
+    private func transcript(_ column: TranscriptColumn, height: CGFloat) -> some View {
+        // The window reads it only to choose the turns a chat opens with, so it stays out of the rows' inputs.
+        turnWindow.viewportHeight = height
         let layout = TranscriptWindow.Layout(width: column.width - 48, textSize: prefs.textSize,
                                              typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools)
         return ScrollView {

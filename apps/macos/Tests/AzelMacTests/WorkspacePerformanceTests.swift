@@ -317,12 +317,15 @@ extension WorkspacePerformanceTests {
             @inline(never) func place() { flush(fixture) }
             display.time(show)
             layout.time(place)
-            try await Task.sleep(for: .milliseconds(8))
-            next.time(place)
+            // The frames after it, as the viewport is placed and the turns near it lay out.
+            for _ in 0..<10 {
+                try await Task.sleep(for: .milliseconds(8))
+                next.time(place)
+            }
         }
         display.report("reopen: display")
         layout.report("reopen: first layout")
-        next.report("reopen: next frame")
+        next.report("reopen: next frames")
     }
 
     func testScrollingALongHistory() async throws {

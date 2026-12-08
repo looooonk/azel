@@ -33,12 +33,19 @@ import SwiftUI
     @ObservationIgnored private var estimated: [String: (turn: TranscriptTurn, layout: Layout, height: CGFloat)] = [:]
     @ObservationIgnored private var estimatedWork: [String: (messages: [ChatMessage], layout: Layout, height: CGFloat)] = [:]
 
-    /// The laid-out height that the newest turns fill before the viewport has been placed.
-    private static let opening: CGFloat = 3000
+    /// The height of the viewport the transcript shows in, or zero until it is known.
+    @ObservationIgnored var viewportHeight: CGFloat = 0
+    /// The laid-out height that the newest turns fill before the viewport has been placed: the viewport and the
+    /// reach above it, which the window keeps laid out at the end. Filling a fixed 3000 points laid out rows no
+    /// reader saw, and took a third of the time to open a long chat in a small window.
+    private var opening: CGFloat { viewportHeight > 0 ? viewportHeight + Self.reach(viewportHeight) : 3000 }
     /// The height of unfolded work that lays out at once below the line it unfolds from.
     private static let unfolding: CGFloat = 1500
     /// The space between the rows of a turn's unfolded work.
     static let workSpacing: CGFloat = 8
+
+    /// How far beyond a viewport of `height` the turns near it lie, so they lay out before they scroll into view.
+    static func reach(_ height: CGFloat) -> CGFloat { max(height, 600) }
 
     /// The height each turn not to lay out holds in its place.
     /// - Parameters:
@@ -58,7 +65,7 @@ import SwiftUI
             var filled: CGFloat = 0
             for turn in turns.reversed() {
                 let height = height(of: turn, in: layout)
-                if filled < Self.opening { laidOut.insert(turn.id); filled += height } else { standIns[turn.id] = height }
+                if filled < opening { laidOut.insert(turn.id); filled += height } else { standIns[turn.id] = height }
             }
         }
         self.laidOut = laidOut

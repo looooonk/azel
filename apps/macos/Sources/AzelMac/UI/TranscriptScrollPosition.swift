@@ -181,7 +181,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             var viewport = convert(clip.bounds, from: clip)
             // A view that follows the end shows it next, if it does not already.
             if following { viewport.origin.y = max(0, bounds.maxY - viewport.height) }
-            let reach = max(viewport.height, 600)
+            let reach = TranscriptWindow.reach(viewport.height)
             func within(_ distance: CGFloat, _ frame: CGRect) -> Bool {
                 frame.maxY >= viewport.minY - distance && frame.minY <= viewport.maxY + distance
             }
