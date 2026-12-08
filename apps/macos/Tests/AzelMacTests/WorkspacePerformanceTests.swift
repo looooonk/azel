@@ -133,18 +133,39 @@ final class WorkspacePerformanceTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         let line = "2026-12-08T10:00:00Z INFO build: compiled module number with a few warnings about unused values"
         for lines in [400, 4_000, 40_000] {
-            let output = (0..<lines).map { "\(line) \($0)" }.joined(separator: "\n")
+            // Output arrives bridged from the runtime's JSON.
+            let json = try JSONSerialization.data(withJSONObject: [(0..<lines).map { "\(line) \($0)" }.joined(separator: "\n")])
+            let output = try XCTUnwrap((JSONSerialization.jsonObject(with: json) as? [String])?.first)
             let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 800, height: 400), styleMask: [.borderless],
                                   backing: .buffered, defer: false)
             defer { window.orderOut(nil) }
             window.orderBack(nil)
-            var opening = Frames(), drawing = Frames()
+            var opening = Frames(), drawing = Frames(), ending = Frames()
             let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 700, height: 148))
             window.contentView?.addSubview(pane)
             opening.time { pane.updateDocument(output) }
             drawing.time { pane.display() }
+            if ProcessInfo.processInfo.environment["AZEL_PERF_IDLE"] == "1", let manager = pane.text.layoutManager {
+                var idle = Frames()
+                let start = ContinuousClock.now
+                while manager.firstUnlaidCharacterIndex() < (output as NSString).length && ContinuousClock.now - start < .seconds(10) {
+                    idle.time { RunLoop.current.run(until: Date().addingTimeInterval(0.001)) }
+                }
+                print("PERF idle layout of \(output.utf8.count / 1000) KB: laid out \(manager.firstUnlaidCharacterIndex()) of \((output as NSString).length) in \(ContinuousClock.now - start)")
+                idle.report("tool output \(output.utf8.count / 1000) KB: idle run loop slices")
+            }
+            // Dragging the scroller to the end lays out the lines up to it, which opening defers. Asking for the
+            // lines in view lays them out as drawing them does.
+            ending.time {
+                pane.contentView.scroll(to: CGPoint(x: 0, y: pane.text.frame.height - pane.contentSize.height))
+                pane.reflectScrolledClipView(pane.contentView)
+                if let manager = pane.text.layoutManager, let container = pane.text.textContainer {
+                    _ = manager.glyphRange(forBoundingRect: pane.text.visibleRect, in: container)
+                }
+            }
             opening.report("tool output \(output.utf8.count / 1000) KB: open")
             drawing.report("tool output \(output.utf8.count / 1000) KB: draw")
+            ending.report("tool output \(output.utf8.count / 1000) KB: draw its end")
         }
     }
 
