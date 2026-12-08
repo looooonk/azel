@@ -110,7 +110,7 @@ final class WorkspacePerformanceTests: XCTestCase {
     func testTypingInTheComposer() async throws {
         let fixture = try fixture()
         try await settle(fixture)
-        _ = measure("typing", iterations: 120, fixture) { index in
+        _ = measure("typing", iterations: Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "120") ?? 120, fixture) { index in
             fixture.store.draft += index.isMultiple(of: 6) ? " " : "a"
         }
     }
@@ -567,6 +567,7 @@ extension WorkspacePerformanceTests {
         open.report("long open")
         try await settle(fixture)
         print("PERF long messages: \(store.messages.count), turns: \(store.turns.count)")
+        reportFootprint("after opening")
 
         // Unfold the work of every finished turn on screen, as a reader does to look through it.
         if ProcessInfo.processInfo.environment["AZEL_PERF_LIVE"] != "1" {
@@ -574,6 +575,7 @@ extension WorkspacePerformanceTests {
             try await settle(fixture)
             // From the bottom up, so each unfolding leaves the labels above it in place. Window coordinates grow upward.
             let labels = try visibleText(in: fixture.window).filter { $0.0.contains("Worked for") }.sorted { $0.1.y < $1.1.y }
+            reportFootprint("after reading the labels")
             if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "unfold", let (_, point) = labels.last {
                 try await toggleWork(fixture, at: point, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "10") ?? 10)
                 return
@@ -587,6 +589,7 @@ extension WorkspacePerformanceTests {
                 unfold.report("long unfold work")
             }
             try await settle(fixture)
+            reportFootprint("after unfolding")
         }
         let frames = Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "600") ?? 600
         if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "scroll-start" {
@@ -598,7 +601,10 @@ extension WorkspacePerformanceTests {
         try await settle(fixture)
         try scroll(fixture, by: 40, frames: frames, label: "long scroll down")
         try await settle(fixture)
+        reportFootprint("after scrolling down")
         try scroll(fixture, by: -400, frames: frames / 4, label: "long fling up")
+        try await settle(fixture)
+        reportFootprint("after flinging up")
 
         guard state.turnID != nil else { return }
         try await settle(fixture)
@@ -616,6 +622,19 @@ extension WorkspacePerformanceTests {
             }
         }
         streaming.report("long streaming")
+    }
+
+    /// Prints the process's physical memory footprint, as Activity Monitor shows it.
+    private func reportFootprint(_ label: String) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return print("PERF memory \(label): unavailable") }
+        print("PERF memory \(label): \(String(format: "%.1f", Double(info.phys_footprint) / 1_048_576)) MB")
     }
 
     private func visibleText(in window: NSWindow) throws -> [(String, CGPoint)] {
