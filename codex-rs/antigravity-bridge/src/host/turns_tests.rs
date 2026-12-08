@@ -347,3 +347,27 @@ async fn refuses_a_second_turn_while_one_runs() {
         "Antigravity is still working on this conversation"
     );
 }
+
+#[tokio::test]
+async fn compacts_with_antigravitys_own_command() {
+    let (host, mut events, _agent, id) = open().await;
+    send(&host, &id, "say hi").await;
+    events_until(&mut events, is_turn_completed).await;
+    host.compact(&id).await.unwrap();
+    let events = events_until(&mut events, is_turn_completed).await;
+    assert_eq!(completed_turn(&events).status, TurnStatus::Completed);
+    assert!(matches!(
+        last_items(&host, &id).as_slice(),
+        [.., ThreadItemPayload::AgentMessage { text, .. }] if text == "Done: /compact"
+    ));
+}
+
+#[tokio::test]
+async fn refuses_to_compact_without_the_command() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    let (host, _events) = fake_host(Store::in_memory(), agent);
+    assert!(matches!(
+        host.compact("00000000-0000-4000-8000-000000000001").await,
+        Err(BridgeError::Unsupported(_))
+    ));
+}

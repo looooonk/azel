@@ -16,6 +16,13 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// What `agy acp --help` says when the installed release includes ACP.
 const ACP_HELP_MARKER: &str = "Agent Client Protocol";
 
+/// The directory the Antigravity CLI keeps this user's data in. Azel never
+/// reads it; the path only names Antigravity conversations in Azel's
+/// project catalog.
+pub fn data_home() -> Option<PathBuf> {
+    dirs::home_dir().map(|home| home.join(".gemini").join("antigravity-cli"))
+}
+
 /// An installed `agy` executable that offers ACP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AntigravityBinary {

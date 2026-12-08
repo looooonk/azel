@@ -22,6 +22,7 @@ pub use approvals::TOOL_APPROVAL_PREFIX;
 pub use approvals::is_antigravity_request;
 pub use azel_antigravity::AntigravityBinary;
 pub use azel_antigravity::TESTED_VERSION;
+pub use azel_antigravity::data_home;
 pub use catalog::AntigravityCatalog;
 pub use catalog::CatalogChoice;
 pub use catalog::CatalogModel;

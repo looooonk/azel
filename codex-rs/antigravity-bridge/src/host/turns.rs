@@ -55,6 +55,36 @@ impl AntigravityHost {
         self.deliver(thread_id, &reserved, pending).await
     }
 
+    /// Summarizes a conversation's history with Antigravity's own
+    /// `/compact` command, run as a turn.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the installed Antigravity does not offer `/compact`, while
+    /// another turn runs, or when the conversation cannot be opened.
+    pub async fn compact(&self, thread_id: &str) -> Result<Turn, BridgeError> {
+        let offered = lock(&self.inner.state)
+            .commands
+            .iter()
+            .any(|command| command.name == "compact");
+        if !offered {
+            return Err(BridgeError::Unsupported(
+                "This Antigravity version does not offer /compact".to_string(),
+            ));
+        }
+        let input = vec![UserInput::Text {
+            text: "/compact".to_string(),
+            text_elements: Vec::new(),
+        }];
+        self.start_turn(
+            thread_id,
+            input,
+            uuid::Uuid::new_v4().to_string(),
+            AntigravitySettings::default(),
+        )
+        .await
+    }
+
     /// Adds a message to the running turn. Antigravity takes it once its
     /// current reply ends, since ACP cannot add to a reply in progress.
     /// Returns the turn's ID.

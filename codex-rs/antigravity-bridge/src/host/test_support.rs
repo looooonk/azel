@@ -268,7 +268,8 @@ impl Process {
                 self.update(
                     &id_value,
                     json!({"sessionUpdate": "available_commands_update",
-                    "availableCommands": [{"name": "goal", "description": "Set a goal"}]}),
+                    "availableCommands": [{"name": "goal", "description": "Set a goal"},
+                        {"name": "compact", "description": "Compact the conversation"}]}),
                 );
             }
             "session/load" | "session/resume" => {

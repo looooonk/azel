@@ -6,6 +6,7 @@ use super::Session;
 use super::lock;
 use super::settings_of;
 use crate::AntigravitySettings;
+use crate::catalog::AntigravityCatalog;
 use crate::threads::AntigravityThread;
 use crate::threads::in_directory;
 use crate::threads::listed_thread;
@@ -50,6 +51,8 @@ impl AntigravityHost {
             .new_session(cwd.as_path(), &additional_dirs)
             .await?;
         let id = setup.session_id.clone();
+        // A new session shows what Antigravity offers before Azel changes it.
+        *lock(&self.inner.catalog) = Some(AntigravityCatalog::from_setup(&self.version(), &setup));
         lock(&self.inner.state).sessions.insert(
             id.clone(),
             Session {

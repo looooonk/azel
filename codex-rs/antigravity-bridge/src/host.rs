@@ -16,7 +16,6 @@ use crate::translate::Translator;
 use azel_antigravity::AcpClient;
 use azel_antigravity::AntigravityBinary;
 use azel_antigravity::AntigravityError;
-use azel_antigravity::Handler;
 use azel_antigravity::protocol::AvailableCommand;
 use azel_antigravity::protocol::ConfigOption;
 use azel_antigravity::protocol::MODE_OPTION;
@@ -27,10 +26,8 @@ use azel_antigravity::protocol::config_option;
 use codex_app_server_protocol::ServerNotification;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::Path;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
@@ -74,9 +71,10 @@ pub enum BridgeError {
 pub(crate) type Connect = Arc<
     dyn Fn(
             PathBuf,
-            Handler,
-        ) -> Pin<Box<dyn Future<Output = Result<AcpClient, AntigravityError>> + Send>>
-        + Send
+            azel_antigravity::Handler,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<AcpClient, AntigravityError>> + Send>,
+        > + Send
         + Sync,
 >;
 

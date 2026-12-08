@@ -21,6 +21,7 @@ mod test_support;
 
 pub use binary::AntigravityBinary;
 pub use binary::TESTED_VERSION;
+pub use binary::data_home;
 pub use client::AcpClient;
 pub use client::CLIENT_NAME;
 pub use client::PromptFuture;
