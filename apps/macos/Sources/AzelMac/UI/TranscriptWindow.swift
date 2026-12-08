@@ -32,8 +32,10 @@ import SwiftUI
     /// Whether the viewport is yet to be placed among the turns, as when a chat opens.
     @ObservationIgnored private var opening = true
     @ObservationIgnored private var measured: [String: (layout: Layout, height: CGFloat)] = [:]
-    @ObservationIgnored private var estimated: [String: (turn: TranscriptTurn, layout: Layout, height: CGFloat)] = [:]
-    @ObservationIgnored private var estimatedWork: [String: (messages: [ChatMessage], layout: Layout, height: CGFloat)] = [:]
+    /// The turns and runs of work estimated so far, by identifier, with their shapes and latest estimates.
+    @ObservationIgnored private var estimated: [String: Estimate<TranscriptTurn>] = [:]
+    @ObservationIgnored private var estimatedWork: [String: Estimate<[ChatMessage]>] = [:]
+    @ObservationIgnored private var estimator: TranscriptEstimate?
 
     /// The height of the viewport the transcript shows in, or zero until it is known.
     @ObservationIgnored var viewportHeight: CGFloat = 0
@@ -110,10 +112,7 @@ import SwiftUI
     func height(ofWork messages: [ChatMessage], in layout: Layout) -> CGFloat {
         let id = messages[0].id
         if let known = measured[id], known.layout == layout { return known.height }
-        if let known = estimatedWork[id], known.layout == layout, known.messages == messages { return known.height }
-        let height = TranscriptEstimate(layout).height(ofWork: messages)
-        estimatedWork[id] = (messages, layout, height)
-        return height
+        return height(of: messages, in: layout, cache: &estimatedWork[id]) { .init(work: messages) }
     }
 
     /// The height of a run of a tool group's call rows, as last laid out or else estimated.
@@ -142,10 +141,27 @@ import SwiftUI
 
     private func height(of turn: TranscriptTurn, in layout: Layout) -> CGFloat {
         if let known = measured[turn.id], known.layout == layout { return known.height }
-        if let known = estimated[turn.id], known.layout == layout, known.turn == turn { return known.height }
-        let height = TranscriptEstimate(layout).height(of: turn)
-        estimated[turn.id] = (turn, layout, height)
+        return height(of: turn, in: layout, cache: &estimated[turn.id]) { .init(turn) }
+    }
+
+    /// The estimated height of `content` in `layout`, from the shape `cache` holds for it unless it has changed since.
+    private func height<Content: Equatable>(of content: Content, in layout: Layout, cache: inout Estimate<Content>?,
+                                           shape: () -> TranscriptEstimate.Shape) -> CGFloat {
+        if let cache, cache.content == content, cache.layout == layout { return cache.height }
+        let known = cache.flatMap { $0.content == content ? $0.shape : nil } ?? shape()
+        let estimator = estimator.flatMap { $0.layout == layout ? $0 : nil } ?? TranscriptEstimate(layout)
+        self.estimator = estimator
+        let height = estimator.height(of: known)
+        cache = Estimate(content: content, shape: known, layout: layout, height: height)
         return height
+    }
+
+    /// The shape of a turn or run of work, and its estimated height in the layout it was last estimated in.
+    private struct Estimate<Content> {
+        let content: Content
+        let shape: TranscriptEstimate.Shape
+        let layout: Layout
+        let height: CGFloat
     }
 }
 
@@ -163,7 +179,7 @@ extension EnvironmentValues {
 
 /// Estimates how tall a turn lays out from the length of its text, following the layout of `TurnRows`.
 @MainActor struct TranscriptEstimate {
-    private let layout: TranscriptWindow.Layout
+    let layout: TranscriptWindow.Layout
     /// The distance between the baselines of wrapped lines of prose.
     private let pitch: CGFloat
     /// The average width of a character of prose.
@@ -171,10 +187,10 @@ extension EnvironmentValues {
     private let blockSpacing: CGFloat
     private let listGap: CGFloat
 
-    private static let rowSpacing: CGFloat = 18
-    private static let calloutLine: CGFloat = 16
+    fileprivate static let rowSpacing: CGFloat = 18
+    fileprivate static let calloutLine: CGFloat = 16
     private static let toolRow: CGFloat = 22
-    private static let separator: CGFloat = 14
+    fileprivate static let separator: CGFloat = 14
 
     init(_ layout: TranscriptWindow.Layout) {
         self.layout = layout
@@ -185,21 +201,9 @@ extension EnvironmentValues {
         listGap = 0.4 * max(0, pitch - font.capHeight)
     }
 
-    /// - Returns: The height the turn's rows take, with the spacing between them.
-    func height(of turn: TranscriptTurn) -> CGFloat {
-        let messages = turn.messages
-        var rows: [CGFloat]
-        if let (workStart, lastReply) = turn.fold {
-            // The turn's work folds into one line above its reply.
-            rows = self.rows(Array(messages.prefix(workStart)), finalReply: turn.finalReply)
-            rows.append(Self.calloutLine + 8 + reply(messages[lastReply], last: true))
-            rows += self.rows(Array(messages.dropFirst(lastReply + 1)), finalReply: turn.finalReply)
-            rows.append(Self.separator)
-        } else {
-            rows = self.rows(messages, finalReply: turn.finalReply)
-            if turn.ending != nil { rows.append(Self.separator) }
-        }
-        return rows.reduce(0, +) + Self.rowSpacing * CGFloat(max(0, rows.count - 1))
+    /// - Returns: The height of rows of `shape`, with the spacing between them.
+    func height(of shape: Shape) -> CGFloat {
+        shape.rows.reduce(0) { $0 + height(of: $1) } + shape.spacing * CGFloat(max(0, shape.rows.count - 1))
     }
 
     /// - Returns: The height a run of `count` of a tool group's call rows takes, with the spacing between them.
@@ -207,92 +211,35 @@ extension EnvironmentValues {
         CGFloat(count) * toolRow - ToolGroup.callSpacing
     }
 
-    /// - Returns: The height a run of a turn's unfolded work takes, with the spacing between its rows.
-    func height(ofWork messages: [ChatMessage]) -> CGFloat {
-        let rows = self.rows(messages, finalReply: nil)
-        return rows.reduce(0, +) + TranscriptWindow.workSpacing * CGFloat(max(0, rows.count - 1))
-    }
-
-    private func rows(_ messages: [ChatMessage], finalReply: String?) -> [CGFloat] {
-        TranscriptRow.group(messages).map { row in
-            switch row {
-            case .activity(let calls):
-                let open = layout.expandedTools || calls.allSatisfy(\.hasImageOutput)
-                return Self.toolRow + (open ? CGFloat(calls.count) * Self.toolRow : 0)
-            case .message(let message):
-                switch message.role {
-                case .user: return request(message)
-                case .assistant: return reply(message, last: message.id == finalReply)
-                case .separator: return Self.separator
-                case .system: return lines(message.text.count, width: layout.width, advance: advance * 0.8) * Self.calloutLine
-                case .tool: return 0
-                }
+    private func height(of row: Row) -> CGFloat {
+        switch row {
+        case .fixed(let height): return height
+        case .calls(let count, let images):
+            return Self.toolRow + (layout.expandedTools || images ? CGFloat(count) * Self.toolRow : 0)
+        case .request(let text, let images, let files):
+            // The bubble leaves 40 points beside it, holds at most 520, and pads its text by 16 on each side.
+            var height: CGFloat = 0
+            if let text {
+                // Text past 220 points folds under a Show more line. The bubble pads it by 10 above and below,
+                // and the line with its time below overlaps it by 10.
+                let tall = self.height(of: text, width: min(520, layout.width - 40) - 32)
+                height += 20 + min(tall, 220) + (tall > 220 ? 5 + Self.calloutLine : 0) - 10 + Self.calloutLine
             }
+            return height + (images ? 108 : 0) + (files ? 58 : 0)
+        case .reply(let text, let around): return self.height(of: text, width: layout.width) + around
+        case .system(let characters): return lines(characters, width: layout.width, advance: advance * 0.8) * Self.calloutLine
         }
     }
 
-    private func request(_ message: ChatMessage) -> CGFloat {
-        // The bubble leaves 40 points beside it, holds at most 520, and pads its text by 16 on each side.
-        let width = min(520, layout.width - 40) - 32
-        var height: CGFloat = 0
-        if !message.text.isEmpty {
-            // Text past 220 points folds under a Show more line. The bubble pads it by 10 above and below,
-            // and the line with its time below overlaps it by 10.
-            let text = markdown(message.text, width: width, preserveLineBreaks: true)
-            height += 20 + min(text, 220) + (text > 220 ? 5 + Self.calloutLine : 0) - 10 + Self.calloutLine
-        }
-        if message.assets.contains(where: { $0.mime.hasPrefix("image/") }) { height += 108 }
-        if message.assets.contains(where: { !$0.mime.hasPrefix("image/") }) { height += 58 }
-        return height
-    }
-
-    private func reply(_ message: ChatMessage, last: Bool) -> CGFloat {
-        markdown(message.text, width: layout.width, preserveLineBreaks: false) + (last && !message.text.isEmpty ? 8 + 23 : 0)
-    }
-
-    private enum Line { case text, item, heading, table }
-
-    /// Follows the block structure of Markdown closely enough to count its lines, without parsing it.
-    private func markdown(_ text: String, width: CGFloat, preserveLineBreaks: Bool) -> CGFloat {
-        let spacing = preserveLineBreaks ? layout.textSize * 0.85 : blockSpacing
-        var height: CGFloat = 0, blocks = 0
-        var code: Int?, previous: Line?
-        // The characters of the paragraph or list item being read, and the width it wraps in.
-        var paragraph = 0, paragraphWidth = width
-        func close() {
-            if paragraph > 0 { height += lines(paragraph, width: paragraphWidth, advance: advance) * pitch }
-            paragraph = 0
-        }
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let content = line.drop { $0 == " " || $0 == "\t" }
-            if content.hasPrefix("```") || content.hasPrefix("~~~") {
-                close()
-                previous = nil
-                if let lines = code { height += codeBlock(lines); code = nil } else { blocks += 1; code = 0 }
-                continue
-            }
-            if let lines = code { code = lines + 1; continue }
-            guard !content.isEmpty else { close(); previous = nil; continue }
-            let kind: Line = content.hasPrefix("#") ? .heading : content.hasPrefix("|") ? .table
-                : Self.isListItem(content) ? .item : .text
-            // The lines of a paragraph or list item join, unless the text keeps its line breaks.
-            if kind == .text, !preserveLineBreaks, previous == .text || previous == .item {
-                paragraph += content.count + 1
-                continue
-            }
-            close()
-            if kind != previous || kind == .heading { blocks += 1 } else if kind == .item { height += listGap }
-            switch kind {
-            case .heading: height += pitch * 1.4
-            case .table: if !content.contains("---") { height += row(content, width: width) }
-            case .item: paragraph = content.count; paragraphWidth = width - 27
-            case .text: paragraph = content.count; paragraphWidth = width
-            }
-            previous = kind
-        }
-        close()
-        if let lines = code { height += codeBlock(lines) }
-        return height + spacing * CGFloat(max(0, blocks - 1))
+    private func height(of text: Markdown, width: CGFloat) -> CGFloat {
+        var height = CGFloat(text.headings) * pitch * 1.4 + CGFloat(text.listGaps) * listGap
+        for characters in text.paragraphs { height += lines(characters, width: width, advance: advance) * pitch }
+        // A list item wraps beside its marker.
+        for characters in text.items { height += lines(characters, width: width - 27, advance: advance) * pitch }
+        for cells in text.tableRows { height += row(cells, width: width) }
+        for lines in text.codeBlocks { height += codeBlock(lines) }
+        let spacing = text.preservesLineBreaks ? layout.textSize * 0.85 : blockSpacing
+        return height + spacing * CGFloat(max(0, text.blocks - 1))
     }
 
     /// Code sits under a header with its language and a copy button, all inset by 11.
@@ -301,22 +248,15 @@ extension EnvironmentValues {
     }
 
     /// A table row wraps each cell in its column, which the estimate takes as an equal share of the width.
-    private func row(_ line: Substring, width: CGFloat) -> CGFloat {
-        let cells = line.split(separator: "|", omittingEmptySubsequences: false).dropFirst().dropLast()
+    private func row(_ cells: [Int], width: CGFloat) -> CGFloat {
         let column = (width - 18 * CGFloat(max(0, cells.count - 1))) / CGFloat(max(1, cells.count))
-        let tallest = cells.map { lines($0.trimmingCharacters(in: .whitespaces).count, width: column, advance: advance) }.max() ?? 1
+        let tallest = cells.map { lines($0, width: column, advance: advance) }.max() ?? 1
         return tallest * pitch + 16
     }
 
     private func lines(_ characters: Int, width: CGFloat, advance: CGFloat) -> CGFloat {
         // Wrapping at word boundaries leaves part of each line empty.
         max(1, (CGFloat(characters) * advance * 1.08 / max(width, 1)).rounded(.up))
-    }
-
-    private static func isListItem(_ line: Substring) -> Bool {
-        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") { return true }
-        let digits = line.prefix { $0.isASCII && $0.isNumber }
-        return !digits.isEmpty && (line.dropFirst(digits.count).hasPrefix(". ") || line.dropFirst(digits.count).hasPrefix(") "))
     }
 
     private static var advances: [NSFont: CGFloat] = [:]
@@ -327,5 +267,145 @@ extension EnvironmentValues {
         let advance = sample.size(withAttributes: [.font: font]).width / CGFloat(sample.length)
         advances[font] = advance
         return advance
+    }
+}
+
+extension TranscriptEstimate {
+    /// What the height of a turn or of a run of its work depends on besides the layout, read from its messages
+    /// once. Reading them again for each width took a sixth of every frame of resizing a long chat.
+    @MainActor struct Shape {
+        fileprivate let rows: [Row]
+        fileprivate let spacing: CGFloat
+
+        init(_ turn: TranscriptTurn) {
+            let messages = turn.messages
+            var rows: [Row]
+            if let (workStart, lastReply) = turn.fold {
+                // The turn's work folds into one line above its reply.
+                rows = Self.rows(messages[..<workStart], finalReply: turn.finalReply)
+                let reply = messages[lastReply]
+                rows.append(.reply(Markdown(reply.text), around: calloutLine + 8 + Row.signature(below: reply, last: true)))
+                rows += Self.rows(messages[(lastReply + 1)...], finalReply: turn.finalReply)
+                rows.append(.fixed(separator))
+            } else {
+                rows = Self.rows(messages[...], finalReply: turn.finalReply)
+                if turn.ending != nil { rows.append(.fixed(separator)) }
+            }
+            self.rows = rows
+            spacing = rowSpacing
+        }
+
+        /// The shape of a run of a turn's unfolded work.
+        init(work messages: [ChatMessage]) {
+            rows = Self.rows(messages[...], finalReply: nil)
+            spacing = TranscriptWindow.workSpacing
+        }
+
+        private static func rows(_ messages: ArraySlice<ChatMessage>, finalReply: String?) -> [Row] {
+            TranscriptRow.group(Array(messages)).map { row in
+                switch row {
+                case .activity(let calls): return .calls(calls.count, images: calls.allSatisfy(\.hasImageOutput))
+                case .message(let message):
+                    switch message.role {
+                    case .user:
+                        return .request(message.text.isEmpty ? nil : Markdown(message.text, preservingLineBreaks: true),
+                                        images: message.assets.contains { $0.mime.hasPrefix("image/") },
+                                        files: message.assets.contains { !$0.mime.hasPrefix("image/") })
+                    case .assistant:
+                        return .reply(Markdown(message.text), around: Row.signature(below: message, last: message.id == finalReply))
+                    case .separator: return .fixed(separator)
+                    case .system: return .system(message.text.count)
+                    case .tool: return .fixed(0)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A row of a turn, as much of it as its height depends on.
+    fileprivate enum Row {
+        case fixed(CGFloat)
+        /// A tool group's header over `count` calls, which open when tools expand or when every call shows an image.
+        case calls(Int, images: Bool)
+        /// A request, with any text, and whether it carries images or other files.
+        case request(Markdown?, images: Bool, files: Bool)
+        /// A reply, and the room its row adds around the text.
+        case reply(Markdown, around: CGFloat)
+        /// A system line of so many characters.
+        case system(Int)
+
+        /// The room below a turn's last reply for the line that signs it.
+        static func signature(below reply: ChatMessage, last: Bool) -> CGFloat {
+            last && !reply.text.isEmpty ? 8 + 23 : 0
+        }
+    }
+
+    /// The blocks of a Markdown text that its height depends on, read closely enough to count its lines,
+    /// without parsing it.
+    fileprivate struct Markdown {
+        private enum Line { case text, item, heading, table }
+
+        let preservesLineBreaks: Bool
+        /// The characters of each paragraph, and of each list item.
+        private(set) var paragraphs: [Int] = [], items: [Int] = []
+        private(set) var headings = 0
+        /// The gaps between the items of a list.
+        private(set) var listGaps = 0
+        /// The characters of each cell of each table row.
+        private(set) var tableRows: [[Int]] = []
+        /// The lines of each code block.
+        private(set) var codeBlocks: [Int] = []
+        private(set) var blocks = 0
+
+        init(_ text: String, preservingLineBreaks: Bool = false) {
+            preservesLineBreaks = preservingLineBreaks
+            var code: Int?, previous: Line?
+            // The characters of the paragraph or list item being read.
+            var paragraph = 0, inItem = false
+            func close() {
+                if paragraph > 0 { if inItem { items.append(paragraph) } else { paragraphs.append(paragraph) } }
+                paragraph = 0
+            }
+            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                let content = line.drop { $0 == " " || $0 == "\t" }
+                if content.hasPrefix("```") || content.hasPrefix("~~~") {
+                    close()
+                    previous = nil
+                    if let lines = code { codeBlocks.append(lines); code = nil } else { blocks += 1; code = 0 }
+                    continue
+                }
+                if let lines = code { code = lines + 1; continue }
+                guard !content.isEmpty else { close(); previous = nil; continue }
+                let kind: Line = content.hasPrefix("#") ? .heading : content.hasPrefix("|") ? .table
+                    : Self.isListItem(content) ? .item : .text
+                // The lines of a paragraph or list item join, unless the text keeps its line breaks.
+                if kind == .text, !preservingLineBreaks, previous == .text || previous == .item {
+                    paragraph += content.count + 1
+                    continue
+                }
+                close()
+                if kind != previous || kind == .heading { blocks += 1 } else if kind == .item { listGaps += 1 }
+                switch kind {
+                case .heading: headings += 1
+                case .table: if !content.contains("---") { tableRows.append(Self.cells(content)) }
+                case .item: paragraph = content.count; inItem = true
+                case .text: paragraph = content.count; inItem = false
+                }
+                previous = kind
+            }
+            close()
+            if let lines = code { codeBlocks.append(lines) }
+        }
+
+        private static func cells(_ row: Substring) -> [Int] {
+            row.split(separator: "|", omittingEmptySubsequences: false).dropFirst().dropLast()
+                .map { $0.trimmingCharacters(in: .whitespaces).count }
+        }
+
+        private static func isListItem(_ line: Substring) -> Bool {
+            if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") { return true }
+            let digits = line.prefix { $0.isASCII && $0.isNumber }
+            return !digits.isEmpty && (line.dropFirst(digits.count).hasPrefix(". ") || line.dropFirst(digits.count).hasPrefix(") "))
+        }
     }
 }
