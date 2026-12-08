@@ -6,6 +6,8 @@ enum Harness: String, CaseIterable, Identifiable {
     case codex, claude
     var id: Self { self }
     var title: String { self == .codex ? "Codex" : "Claude Code" }
+    /// The limit ID of the subscription-wide usage bucket the harness reports. Other IDs are model-specific.
+    var limitID: String { self == .codex ? "codex" : "claude-code" }
     /// The approval modes the composer offers, from most to least restrictive.
     var permissionModes: [String] {
         self == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] :

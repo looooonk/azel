@@ -55,6 +55,12 @@ final class UsageSettingsTests: XCTestCase {
                     "primary": ["usedPercent": 12, "windowDurationMins": 300, "resetsAt": now + 3 * hour + 120] as JSONObject,
                     "secondary": ["usedPercent": 71, "windowDurationMins": 10080, "resetsAt": now + 50 * hour + 120] as JSONObject,
                 ] as JSONObject]], from: .claude)
+                store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": [
+                    "limitId": "claude-code-fable", "limitName": "Fable",
+                    "secondary": ["usedPercent": 84, "windowDurationMins": 10080, "resetsAt": now + 50 * hour + 120] as JSONObject,
+                ] as JSONObject]], from: .claude)
+                XCTAssertEqual(store.usage[.claude]?.remaining, 29)
+                XCTAssertEqual(store.usage[.claude]?.models.map(\.name), ["Fable"])
             }
             XCTAssertEqual(store.usage[.codex]?.primary?.label(default: ""), "5-hour limit")
             XCTAssertEqual(store.usage[.codex]?.secondary?.label(default: ""), "Weekly limit")

@@ -1,6 +1,7 @@
 import Foundation
 
-/// The primary subscription bucket for one harness. Streamed updates can omit windows and account metadata.
+/// The primary subscription bucket for one harness, and any limits on a single model's usage.
+/// Streamed updates can omit windows and account metadata.
 struct AccountUsage: Equatable {
     struct Window: Equatable {
         let remaining: Int
@@ -26,14 +27,38 @@ struct AccountUsage: Equatable {
         }
     }
 
+    /// A limit on one model's usage, such as Claude's weekly Fable limit. That usage also counts toward the main bucket.
+    struct ModelLimit: Equatable, Identifiable {
+        let id: String
+        let name: String
+        let primary: Window?
+        let secondary: Window?
+
+        init?(_ raw: JSONObject) {
+            guard let id = raw["limitId"] as? String, let name = raw["limitName"] as? String else { return nil }
+            primary = Window(raw["primary"])
+            secondary = Window(raw["secondary"])
+            guard primary != nil || secondary != nil else { return nil }
+            self.id = id
+            self.name = name
+        }
+
+        /// A window's name, e.g. "Fable weekly limit".
+        func title(_ window: Window) -> String { "\(name) \(window.label(default: "Limit").lowercased())" }
+    }
+
     var primary: Window?
     var secondary: Window?
     var credits: String?
     var plan: String?
+    /// Sorted by name.
+    var models: [ModelLimit]
 
+    /// What's left of the main bucket. Model limits don't count, so the sidebar meter tracks overall usage.
     var remaining: Int? { [primary?.remaining, secondary?.remaining].compactMap { $0 }.min() }
 
     init(_ raw: JSONObject, merging previous: Self? = nil) {
+        models = previous?.models ?? []
         primary = Window(raw["primary"]) ?? previous?.primary
         secondary = Window(raw["secondary"]) ?? previous?.secondary
         plan = raw["planType"] as? String ?? previous?.plan
@@ -48,9 +73,25 @@ struct AccountUsage: Equatable {
         } else { credits = previous?.credits }
     }
 
-    static func snapshot(_ raw: JSONObject?, before: Self?, current: Self?) -> Self? {
+    /// Replaces the model limit with the same ID, or adds it.
+    mutating func receive(_ limit: ModelLimit) {
+        models = Self.sorted(models.filter { $0.id != limit.id } + [limit])
+    }
+
+    /// The model limits in a harness's limits by ID, leaving out its main bucket.
+    static func models(in buckets: [String: JSONObject]?, besides mainID: String) -> [ModelLimit] {
+        sorted((buckets ?? [:]).filter { $0.key != mainID }.values.compactMap(ModelLimit.init))
+    }
+
+    private static func sorted(_ models: [ModelLimit]) -> [ModelLimit] {
+        models.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func snapshot(_ raw: JSONObject?, models: [ModelLimit] = [], before: Self?, current: Self?) -> Self? {
         guard let raw else { return before == current ? nil : current }
         var result = Self(raw)
+        let streamed = current?.models ?? []
+        result.models = streamed == (before?.models ?? []) ? models : streamed
         if current?.primary != before?.primary { result.primary = current?.primary }
         if current?.secondary != before?.secondary { result.secondary = current?.secondary }
         if current?.plan != before?.plan { result.plan = current?.plan }
@@ -75,8 +116,10 @@ extension DesktopStore {
             let result = try await peer.request("account/rateLimits/read", ["excludeResetCreditDetails": true])
             guard version == refreshVersion else { return }
             let buckets = result["rateLimitsByLimitId"] as? [String: JSONObject]
-            let details = buckets?[peer.harness.rawValue] ?? result["rateLimits"] as? JSONObject
-            usage[peer.harness] = AccountUsage.snapshot(details, before: before, current: usage[peer.harness])
+            let details = buckets?[peer.harness.limitID] ?? result["rateLimits"] as? JSONObject
+            // Only Claude Code's model limits are shown; Codex's model-specific quotas are left out.
+            let models = peer.harness == .claude ? AccountUsage.models(in: buckets, besides: peer.harness.limitID) : []
+            usage[peer.harness] = AccountUsage.snapshot(details, models: models, before: before, current: usage[peer.harness])
         } catch {
             if version == refreshVersion, usage[peer.harness] == before { usage[peer.harness] = nil }
         }
@@ -84,8 +127,14 @@ extension DesktopStore {
 
     func receiveUsage(_ params: JSONObject, from harness: Harness) {
         guard let raw = params["rateLimits"] as? JSONObject else { return }
-        // Model-specific Codex quotas must not replace the main subscription meter.
-        if harness == .codex, let id = raw["limitId"] as? String, id != "codex" { return }
-        usage[harness] = AccountUsage(raw, merging: usage[harness])
+        let id = raw["limitId"] as? String
+        if id == nil || id == harness.limitID {
+            usage[harness] = AccountUsage(raw, merging: usage[harness])
+        } else if harness == .claude, let limit = AccountUsage.ModelLimit(raw) {
+            // A model's limits must not replace the main subscription meter. Codex's aren't shown.
+            var current = usage[harness] ?? AccountUsage([:])
+            current.receive(limit)
+            usage[harness] = current
+        }
     }
 }

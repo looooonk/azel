@@ -70,12 +70,16 @@ private struct UsageDetails: View {
                 if let plan = usage?.plan { Text(plan.capitalized).foregroundStyle(.secondary) }
             }
             Divider()
-            if let primary = usage?.primary { window(primary, fallback: "Primary limit") }
-            if let secondary = usage?.secondary { window(secondary, fallback: "Secondary limit") }
+            if let primary = usage?.primary { window(primary.label(default: "Primary limit"), primary) }
+            if let secondary = usage?.secondary { window(secondary.label(default: "Secondary limit"), secondary) }
+            ForEach(usage?.models ?? []) { limit in
+                if let primary = limit.primary { window(limit.title(primary), primary) }
+                if let secondary = limit.secondary { window(limit.title(secondary), secondary) }
+            }
             if let credits = usage?.credits {
                 HStack { Text("Credits"); Spacer(); Text(credits).monospacedDigit() }
             }
-            if usage?.remaining == nil, usage?.credits == nil {
+            if usage?.remaining == nil, usage?.credits == nil, usage?.models.isEmpty ?? true {
                 Text("Usage information is unavailable.").foregroundStyle(.secondary)
             }
             Divider()
@@ -86,10 +90,10 @@ private struct UsageDetails: View {
         .font(DesktopFont.font(size: 12)).padding(12).frame(width: 240)
     }
 
-    private func window(_ value: AccountUsage.Window, fallback: String) -> some View {
+    private func window(_ title: String, _ value: AccountUsage.Window) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(value.label(default: fallback))
+                Text(title)
                 Spacer()
                 Text("\(value.remaining)% left").monospacedDigit()
             }

@@ -158,6 +158,82 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(snapshot?.plan, "team")
     }
 
+    func testClaudeModelLimitsSitBesideTheMainMeterWithoutMovingIt() {
+        let store = DesktopStore()
+        func update(_ harness: Harness, _ fields: JSONObject) {
+            store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": fields]], from: harness)
+        }
+        let weekly = { (used: Int) -> JSONObject in ["usedPercent": used, "windowDurationMins": 10080] }
+        update(.claude, ["limitId": "claude-code", "limitName": "Claude Code", "secondary": weekly(33)])
+        update(.claude, ["limitId": "claude-code-fable", "limitName": "Fable", "secondary": weekly(40)])
+        update(.claude, ["limitId": "claude-code", "secondary": weekly(34)])
+        update(.claude, ["limitId": "claude-code-fable", "limitName": "Fable", "secondary": weekly(41)])
+        update(.codex, ["limitId": "codex", "primary": ["usedPercent": 10, "windowDurationMins": 300]])
+        update(.codex, ["limitId": "codex_bengalfox", "limitName": "GPT-5.3-Codex-Spark", "primary": weekly(99)])
+        let claude = store.usage[.claude]
+        XCTAssertEqual(claude?.remaining, 66, "The sidebar meter tracks overall usage only.")
+        XCTAssertEqual(claude?.models.map(\.id), ["claude-code-fable"])
+        let fable = claude?.models.first
+        XCTAssertEqual(fable?.secondary?.remaining, 59)
+        XCTAssertEqual(fable.flatMap { limit in limit.secondary.map(limit.title) }, "Fable weekly limit")
+        XCTAssertEqual(store.usage[.codex]?.remaining, 90)
+        XCTAssertEqual(store.usage[.codex]?.models, [], "Codex's model-specific quotas aren't shown.")
+
+        // A read lists every bucket by ID. The main bucket isn't a model limit, and models sort by name.
+        let buckets: [String: JSONObject] = [
+            "claude-code": ["limitId": "claude-code", "limitName": "Claude Code", "secondary": weekly(35)],
+            "claude-code-opus": ["limitId": "claude-code-opus", "limitName": "Opus", "primary": ["usedPercent": 5]],
+            "claude-code-fable": ["limitId": "claude-code-fable", "limitName": "Fable", "secondary": weekly(42)],
+            "claude-code-empty": ["limitId": "claude-code-empty", "limitName": "Empty"],
+        ]
+        let read = AccountUsage.models(in: buckets, besides: Harness.claude.limitID)
+        XCTAssertEqual(read.map(\.name), ["Fable", "Opus"])
+        XCTAssertEqual(read.last.flatMap { limit in limit.primary.map(limit.title) }, "Opus limit")
+        let overall = buckets["claude-code"]
+        XCTAssertEqual(AccountUsage.snapshot(overall, models: read, before: claude, current: claude)?.models, read)
+        // An overall update that lands during a first read doesn't discard the read's model limits.
+        let streamed = AccountUsage(["secondary": weekly(36)])
+        XCTAssertEqual(AccountUsage.snapshot(overall, models: read, before: nil, current: streamed)?.models, read)
+        // Model limits that land during a read are newer than the read's.
+        XCTAssertEqual(AccountUsage.snapshot(overall, models: read, before: nil, current: claude)?.models, claude?.models)
+    }
+
+    func testClaudeUsagePanelListsModelLimitsUnderTheOverallLimits() async throws {
+        _ = NSApplication.shared
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let store = DesktopStore()
+        let now = Date().timeIntervalSince1970
+        let window = { (used: Int, minutes: Int, hours: Double) -> JSONObject in
+            ["usedPercent": used, "windowDurationMins": minutes, "resetsAt": now + hours * 3_600]
+        }
+        for fields: JSONObject in [
+            ["limitId": "claude-code", "limitName": "Claude Code", "primary": window(12, 300, 3), "secondary": window(33, 10080, 54)],
+            ["limitId": "claude-code-fable", "limitName": "Fable", "secondary": window(40, 10080, 54)],
+        ] {
+            store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": fields]], from: .claude)
+        }
+        let size = CGSize(width: 420, height: 260)
+        let root = VStack(alignment: .leading, spacing: 0) {
+            SidebarUsageMeters()
+            Spacer(minLength: 0)
+        }.frame(width: size.width, height: size.height, alignment: .topLeading)
+            .popupHost().environment(store).environment(prefs).environment(DesktopNavigation())
+            .environment(\.desktopMotion, nil)
+        let host = NSHostingView(rootView: root)
+        let testWindow = NSWindow(contentRect: CGRect(origin: CGPoint(x: -12000, y: 0), size: size),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+        testWindow.contentView = host
+        testWindow.alphaValue = 0
+        testWindow.orderBack(nil)
+        defer { testWindow.orderOut(nil) }
+        try await settle(host, in: testWindow)
+        // The Claude Code meter sits under the Codex one.
+        try click(CGPoint(x: 16, y: size.height - 52), in: testWindow)
+        try await settle(host, in: testWindow)
+        try snapshot(host, name: "sidebar-usage-claude-models")
+        XCTAssertEqual(store.usage[.claude]?.remaining, 67)
+    }
+
     func testManualOrderingSectionsAndPriorityPersistWithoutDroppingChats() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

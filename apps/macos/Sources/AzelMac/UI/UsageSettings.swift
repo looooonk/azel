@@ -43,11 +43,19 @@ struct UsageSettings: View {
             }.padding(.top, 14).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 16) {
                 let usage = store.usage[harness]
-                if usage?.primary == nil && usage?.secondary == nil {
+                if usage?.remaining == nil && usage?.models.isEmpty ?? true {
                     status(harness)
                 } else {
-                    if let primary = usage?.primary { LimitMeter(window: primary, fallback: "Short-term limit", now: now) }
-                    if let secondary = usage?.secondary { LimitMeter(window: secondary, fallback: "Long-term limit", now: now) }
+                    if let primary = usage?.primary {
+                        LimitMeter(title: primary.label(default: "Short-term limit"), window: primary, now: now)
+                    }
+                    if let secondary = usage?.secondary {
+                        LimitMeter(title: secondary.label(default: "Long-term limit"), window: secondary, now: now)
+                    }
+                    ForEach(usage?.models ?? []) { limit in
+                        if let primary = limit.primary { LimitMeter(title: limit.title(primary), window: primary, now: now) }
+                        if let secondary = limit.secondary { LimitMeter(title: limit.title(secondary), window: secondary, now: now) }
+                    }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
@@ -115,12 +123,11 @@ struct UsageSettings: View {
 
 /// One limit window: its name, time to reset, percent remaining and a meter.
 private struct LimitMeter: View {
+    let title: String
     let window: AccountUsage.Window
-    let fallback: String
     let now: Date
 
     var body: some View {
-        let title = window.label(default: fallback)
         let reset = UsageFormat.reset(window.reset, now: now)
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(DesktopFont.font(size: 13, weight: .medium))
