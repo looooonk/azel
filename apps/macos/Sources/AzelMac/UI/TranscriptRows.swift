@@ -87,11 +87,11 @@ private struct WorkChunk: View {
 
     var body: some View {
         Group {
-            if let standIn = window.standIn(forWork: messages, startingAt: offset, in: layout) {
+            if let standIn = window.standIn(forRun: id, startingAt: offset, height: { window.height(ofWork: messages, in: layout) }) {
                 Color.clear.frame(height: standIn)
             } else {
                 VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) {
-                    RowList(messages: messages, cwd: cwd, finalReply: finalReply)
+                    RowList(messages: messages, cwd: cwd, finalReply: finalReply, layout: layout)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     window.record(id, height: height, in: layout)
@@ -233,7 +233,7 @@ private struct TurnRows: View {
     }
 
     private func rows(_ items: [ChatMessage]) -> RowList {
-        RowList(messages: items, cwd: cwd, finalReply: turn.finalReply)
+        RowList(messages: items, cwd: cwd, finalReply: turn.finalReply, layout: layout)
     }
 
     /// The unfolded work's rows. With a window, long work lays out in runs, each only while near the viewport.
@@ -262,13 +262,14 @@ private struct RowList: View {
     let cwd: String
     /// The reply that finished the messages' turn, which shows the reply's actions.
     let finalReply: String?
+    let layout: TranscriptWindow.Layout?
 
     var body: some View {
         ForEach(TranscriptRow.group(messages)) { row in
             switch row {
             case .message(let item):
                 MessageBubble(message: item, cwd: cwd, lastReply: item.id == finalReply)
-            case .activity(let calls): ToolGroup(calls: calls, cwd: cwd)
+            case .activity(let calls): ToolGroup(calls: calls, cwd: cwd, layout: layout)
             }
         }
     }

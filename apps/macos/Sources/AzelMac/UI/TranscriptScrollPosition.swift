@@ -79,7 +79,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var follows = true
         fileprivate var working = false
         fileprivate var folding: FoldingHold?
-        fileprivate var turnWindow: TranscriptWindow?
+        fileprivate(set) var turnWindow: TranscriptWindow?
         fileprivate var reportPosition: ((Bool) -> Void)?
         fileprivate var reportGutter: ((CGFloat) -> Void)?
         private weak var scroll: NSScrollView?

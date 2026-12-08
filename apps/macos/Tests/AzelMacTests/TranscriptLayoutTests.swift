@@ -595,6 +595,65 @@ extension FilePreviewTests {
     }
 }
 
+extension FilePreviewTests {
+    /// An agent can run a hundred commands in a row. Laying out every row of their group took 90 ms to expand it.
+    func testExpandingALongRunOfToolCallsLaysOutTheRowsInViewAndHoldsRoomForTheRest() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        func calls(_ steps: Range<Int>) -> [ChatMessage] {
+            steps.map { step in
+                var tool = ChatMessage(id: "t\(step)", role: .tool, text: "output", title: "rg step\(step) Sources", toolKind: .command)
+                tool.toolStatus = "completed"
+                return tool
+            }
+        }
+        let items = [ChatMessage(id: "u", role: .user, text: "Search every module.", title: "You")] + calls(0..<200)
+        store.messages = items
+        let height: CGFloat = 600
+        let window = window(TranscriptView().environment(store).environment(prefs).environment(\.desktopMotion, nil),
+                            size: CGSize(width: 900, height: height))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let content = try XCTUnwrap(window.contentView)
+        let probe = try XCTUnwrap(descendants(of: content).compactMap { $0 as? TranscriptScrollPosition.Probe }.first)
+        let turnWindow = try XCTUnwrap(probe.turnWindow)
+        let scroll = try XCTUnwrap(probe.enclosingScrollView)
+        let clip = scroll.contentView
+        func shownSteps() throws -> [Int] {
+            try visibleText(in: window).compactMap { text, _ in
+                (text.firstMatch(of: #/step(\d+)/#)?.1).flatMap { Int($0) }
+            }
+        }
+
+        try click(try await renderedCenter("Ran commands", in: window), in: window)
+        // The frame drawn right after expanding, before anything the run loop schedules for later.
+        content.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let unfolded = try shownSteps()
+        XCTAssertTrue(unfolded.contains(1) && unfolded.contains(15), "\(unfolded)")
+        try await settle(window, 0.3)
+        XCTAssertFalse(turnWindow.isLaidOut("t190 calls"), "Rows far from the viewport lay out")
+
+        // Landing in the middle or at the end of the group shows the rows there.
+        for (fraction, steps) in [(0.5, 60..<140), (1, 180..<200)] {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            let y = (clip.documentRect.height - clip.bounds.height) * fraction
+            clip.scroll(to: CGPoint(x: 0, y: clip.isFlipped ? y : clip.documentRect.height - clip.bounds.height - y))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            try await settle(window, 0.3)
+            let shown = try shownSteps()
+            XCTAssertTrue(shown.contains(where: steps.contains), "at \(fraction): \(shown)")
+        }
+        XCTAssertFalse(turnWindow.isLaidOut("t0 calls"), "Rows far from the viewport stay laid out")
+
+        // Calls that stream in after the rows in view lay out as they arrive.
+        store.messages = items + calls(200..<205)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertTrue(turnWindow.isLaidOut("t200 calls"))
+    }
+}
+
 /// A view below the transcript whose height a test changes, as typing a line grows the composer.
 private struct ComposerStandIn: View {
     @Observable final class Height { var value: CGFloat = 80 }

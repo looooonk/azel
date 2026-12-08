@@ -8,8 +8,14 @@ struct ToolGroup: View {
     @Environment(\.openTranscriptAgent) private var openAgent
     let calls: [ChatMessage]
     let cwd: String
+    /// The layout of the transcript the group is in. With a window in the environment, a long group lays out
+    /// only the rows near the viewport.
+    var layout: TranscriptWindow.Layout?
     @State private var expanded: Bool?
     @State private var hovering = false
+
+    /// The space between the rows of the group's calls.
+    static let callSpacing: CGFloat = 7
 
     private var media: [TranscriptAsset] {
         var ids = Set<String>()
@@ -77,7 +83,7 @@ struct ToolGroup: View {
             // Collapsing rows fade inside the shrinking slot instead of over the rows that follow.
             DisclosureSlot {
                 if isExpanded {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: Self.callSpacing) {
                         if !gallery {
                             if let agentAction {
                                 ForEach(agents) { agent in
@@ -85,7 +91,7 @@ struct ToolGroup: View {
                                         HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
                                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                                 }
-                            } else { ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) } }
+                            } else { CallRows(calls: calls, cwd: cwd, layout: layout) }
                         }
                         if !media.isEmpty { AssetCards(assets: media, cwd: cwd) }
                     }
@@ -96,6 +102,72 @@ struct ToolGroup: View {
                 }
             }
         }.font(prefs.conversationTypeface.font(size: max(11, prefs.textSize - 2)))
+    }
+}
+
+/// A tool group's call rows. With a window, they lay out in runs, each only while near the viewport, since an agent
+/// can run a hundred commands in a row, and laying out every row took 90 ms to expand them.
+private struct CallRows: View {
+    @Environment(\.transcriptWindow) private var window
+    let calls: [ChatMessage]
+    let cwd: String
+    let layout: TranscriptWindow.Layout?
+
+    private static let runLength = 10
+
+    var body: some View {
+        if let window, let layout {
+            // Runs start at fixed calls, so as calls stream in, the earlier runs and their rows' state stay.
+            var offset: CGFloat = 0, previous: String?
+            let runs = stride(from: 0, to: calls.count, by: Self.runLength).map { start in
+                let run = Array(calls[start..<min(start + Self.runLength, calls.count)])
+                let id = run[0].id + " calls"
+                defer {
+                    offset += window.height(ofCalls: id, count: run.count, in: layout) + ToolGroup.callSpacing
+                    previous = id
+                }
+                return (id: id, calls: run, offset: offset, previous: previous)
+            }
+            ForEach(runs, id: \.id) { run in
+                CallRun(id: run.id, calls: run.calls, cwd: cwd, offset: run.offset, previous: run.previous,
+                        layout: layout, window: window)
+            }
+        } else {
+            ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) }
+        }
+    }
+}
+
+/// A run of a tool group's call rows, or the room it takes while it does not lay out.
+private struct CallRun: View {
+    let id: String
+    let calls: [ChatMessage]
+    let cwd: String
+    /// How far below the group's first row the run is estimated to start.
+    let offset: CGFloat
+    /// The identifier of the run before it in its group, if any.
+    let previous: String?
+    let layout: TranscriptWindow.Layout
+    let window: TranscriptWindow
+
+    var body: some View {
+        Group {
+            if let standIn = window.standIn(forRun: id, startingAt: offset, after: previous,
+                                            height: { window.height(ofCalls: id, count: calls.count, in: layout) }) {
+                Color.clear.frame(height: standIn)
+            } else {
+                VStack(alignment: .leading, spacing: ToolGroup.callSpacing) {
+                    ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    window.record(id, height: height, in: layout)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+            anchors[.calls(id)] = anchor
+        }
     }
 }
 

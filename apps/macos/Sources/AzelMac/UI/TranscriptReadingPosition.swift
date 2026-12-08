@@ -10,6 +10,8 @@ struct TranscriptReadingID: Hashable {
     static func slot(_ id: String) -> Self { Self(message: id, block: -1) }
     /// The place of a run of a turn's unfolded work, which lays out or holds room the same way inside its turn.
     static func work(_ id: String) -> Self { Self(message: id, segment: 1, block: -1) }
+    /// The place of a run of a tool group's call rows, which lays out or holds room the same way inside its turn.
+    static func calls(_ id: String) -> Self { Self(message: id, segment: 2, block: -1) }
 
     /// Whether this is the place of a turn, a part of one, or a run of its work, rather than a block of text.
     var isSlot: Bool { block == -1 }
