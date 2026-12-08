@@ -35,15 +35,32 @@ struct TranscriptMarkup: MarkupWalker {
         init(_ markup: TranscriptMarkup) { self.markup = markup }
     }
 
-    private static let cache: NSCache<NSArray, Cached> = {
-        let cache = NSCache<NSArray, Cached>()
+    private struct Request: Hashable {
+        let text: String
+        let cwd: String
+        let preserveLineBreaks: Bool
+        let rendersFileCitations: Bool
+    }
+
+    /// Hashes the whole request. An array key hashes by its count alone, so every entry shared one bucket
+    /// and each lookup compared against the whole cache.
+    private final class Key: NSObject {
+        let request: Request
+        init(_ request: Request) { self.request = request }
+        override var hash: Int { request.hashValue }
+        override func isEqual(_ object: Any?) -> Bool { (object as? Key)?.request == request }
+    }
+
+    private static let cache: NSCache<Key, Cached> = {
+        let cache = NSCache<Key, Cached>()
         cache.totalCostLimit = 4 * 1024 * 1024
         cache.countLimit = 256
         return cache
     }()
 
     static func cached(_ text: String, cwd: String, preserveLineBreaks: Bool, rendersFileCitations: Bool) -> Self {
-        let key: NSArray = [text, cwd, preserveLineBreaks, rendersFileCitations]
+        let key = Key(Request(text: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks,
+                              rendersFileCitations: rendersFileCitations))
         if let hit = cache.object(forKey: key) { return hit.markup }
         let source = rendersFileCitations ? TranscriptFileCitations.markdown(text, cwd: cwd) : text
         let parsed = Self(source: source, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
