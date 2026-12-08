@@ -85,12 +85,20 @@ extension TranscriptRows {
 
 /// A turn of the conversation, or one part of it.
 struct TranscriptTurn: Identifiable, Equatable {
-    var id: String { messages.first?.id ?? ending?.id ?? "" }
+    /// Stored, since SwiftUI reads it for every turn on each update, and reading it from the first message copied it.
+    let id: String
     let messages: [ChatMessage]
     /// The end of the turn, on its last part.
     let ending: ChatMessage?
     /// The reply that finished the turn, which an earlier part holds when the turn ends on a request.
     let finalReply: String?
+
+    init(messages: [ChatMessage], ending: ChatMessage?, finalReply: String?) {
+        id = messages.first?.id ?? ending?.id ?? ""
+        self.messages = messages
+        self.ending = ending
+        self.finalReply = finalReply
+    }
 
     /// Splits `items` into turns, keeping each of `previous` that has not changed.
     ///
