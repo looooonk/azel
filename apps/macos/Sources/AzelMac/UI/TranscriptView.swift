@@ -4,9 +4,8 @@ import SwiftUI
 struct TranscriptView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopPreferences.self) private var prefs
-    @State private var atBottom = true
+    @State private var end = TranscriptEnd()
     @State private var indicatorReady = false
-    @State private var jumpRequest = 0
     @State private var gutter = TranscriptColumn.systemGutter
     @State private var folding = FoldingHold()
     @State private var turnWindow = TranscriptWindow()
@@ -29,8 +28,8 @@ struct TranscriptView: View {
             .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in
-                    TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, atBottom: $atBottom,
-                                             follows: prefs.followReplies, working: store.busy, jumpRequest: jumpRequest, folding: folding,
+                    TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, end: end,
+                                             follows: prefs.followReplies, working: store.busy, folding: folding,
                                              turnWindow: turnWindow,
                                              width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
                 }
@@ -47,20 +46,22 @@ struct TranscriptView: View {
             // In particular, the macOS Always preference can override scrollIndicators(.hidden).
             .padding(.trailing, indicatorReady ? 0 : NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
         }
-        .overlay(alignment: .bottom) {
-            if !atBottom {
-                Button(action: jumpToLatest) {
-                    JumpToLatestMark(working: store.busy)
-                }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
-            }
-        }
-        .onChange(of: store.loading) { _, loading in if !loading && atBottom { jumpToLatest() } }
-        .onChange(of: store.sentCount) { jumpToLatest() }
+        .overlay(alignment: .bottom) { JumpToLatestButton(end: end) }
+        .onChange(of: store.loading) { _, loading in if !loading && end.atBottom { end.jump() } }
+        .onChange(of: store.sentCount) { end.jump() }
     }
+}
 
-    private func jumpToLatest() {
-        atBottom = true
-        jumpRequest += 1
+private struct JumpToLatestButton: View {
+    @Environment(DesktopStore.self) private var store
+    let end: TranscriptEnd
+
+    var body: some View {
+        if !end.atBottom {
+            Button(action: end.jump) {
+                JumpToLatestMark(working: store.busy)
+            }.buttonStyle(.plain).azelHelp("Jump to latest message").accessibilityLabel("Jump to latest message")
+        }
     }
 }
 

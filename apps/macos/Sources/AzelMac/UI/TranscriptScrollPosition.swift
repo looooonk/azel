@@ -1,23 +1,63 @@
 import AppKit
 import SwiftUI
 
+/// Whether the transcript's viewport is at its end, and the way back to it.
+///
+/// Only the views that show it read it, so the reader scrolling away from the end, or back, updates neither the
+/// transcript nor the geometry around it. Updating them took tens of milliseconds in a long chat, on the first
+/// frame of every scroll up from the end.
+@MainActor @Observable final class TranscriptEnd {
+    /// Whether the viewport shows the end of the transcript, or is following it there.
+    fileprivate(set) var atBottom = true
+    /// Scrolls the viewport to the end and follows it.
+    @ObservationIgnored fileprivate var scrollToEnd: (() -> Void)?
+
+    /// Brings the end of the transcript into view, and keeps it there as rows arrive.
+    func jump() {
+        reported = true
+        if !atBottom { atBottom = true }
+        scrollToEnd?()
+    }
+
+    /// Records whether the viewport is at the end, once the scroll that moved it has been handled.
+    ///
+    /// Changed during a scroll, it made SwiftUI update the whole transcript at once, and then again for the frame.
+    fileprivate func report(atBottom: Bool) {
+        reported = atBottom
+        guard !reporting, self.atBottom != atBottom else { return }
+        reporting = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            reporting = false
+            if self.atBottom != reported { self.atBottom = reported }
+        }
+    }
+    /// The position last reported, which a report on its way applies.
+    @ObservationIgnored private var reported = true
+    @ObservationIgnored private var reporting = false
+}
+
 /// Keep the visible end aligned with the native document as rows and streamed text acquire their final height.
 struct TranscriptScrollPosition: NSViewRepresentable {
     @Binding var indicatorReady: Bool
     /// The width the native vertical scroller takes from the document when it shows.
     @Binding var gutter: CGFloat
     let loading: Bool
-    @Binding var atBottom: Bool
+    let end: TranscriptEnd
     let follows: Bool
     /// Whether a turn is running. When it finishes, its work folds away above the reply.
     let working: Bool
-    let jumpRequest: Int
     let folding: FoldingHold
     let turnWindow: TranscriptWindow
     let width: CGFloat
     let frames: [TranscriptReadingID: CGRect]
 
-    func makeNSView(context: Context) -> Probe { Probe() }
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        // A transcript opens at its end.
+        probe.requestJump()
+        return probe
+    }
 
     func updateNSView(_ view: Probe, context: Context) {
         view.folding = folding
@@ -27,17 +67,12 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         view.follows = follows
         view.updateLayout(width: width, frames: frames, turnEnded: view.working && !working)
         view.working = working
-        view.reportPosition = { nearBottom in
-            if atBottom != nearBottom { atBottom = nearBottom }
-        }
+        view.reportPosition = { [end] nearBottom in end.report(atBottom: nearBottom) }
+        end.scrollToEnd = { [weak view] in view?.requestJump() }
         view.reportGutter = { width in
             if gutter != width { gutter = width }
         }
         if view.onSettled != nil && view.settleTask == nil { view.schedule() }
-        if view.request != jumpRequest {
-            view.request = jumpRequest
-            view.requestJump()
-        }
     }
 
     final class Probe: NSView {
@@ -45,7 +80,6 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var working = false
         fileprivate var folding: FoldingHold?
         fileprivate var turnWindow: TranscriptWindow?
-        fileprivate var request: Int?
         fileprivate var reportPosition: ((Bool) -> Void)?
         fileprivate var reportGutter: ((CGFloat) -> Void)?
         private weak var scroll: NSScrollView?

@@ -128,6 +128,26 @@ final class WorkspacePerformanceTests: XCTestCase {
         }
     }
 
+    /// Opening a tool's output, which lays out its text to size the pane, and drawing it.
+    func testShowingALongToolOutput() throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let line = "2026-12-08T10:00:00Z INFO build: compiled module number with a few warnings about unused values"
+        for lines in [400, 4_000, 40_000] {
+            let output = (0..<lines).map { "\(line) \($0)" }.joined(separator: "\n")
+            let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 800, height: 400), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            defer { window.orderOut(nil) }
+            window.orderBack(nil)
+            var opening = Frames(), drawing = Frames()
+            let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 700, height: 148))
+            window.contentView?.addSubview(pane)
+            opening.time { pane.updateDocument(output) }
+            drawing.time { pane.display() }
+            opening.report("tool output \(output.utf8.count / 1000) KB: open")
+            drawing.report("tool output \(output.utf8.count / 1000) KB: draw")
+        }
+    }
+
     func testSidebarHoverStateDoesNotTouchTranscript() async throws {
         let fixture = try fixture()
         try await settle(fixture)
@@ -191,6 +211,10 @@ extension WorkspacePerformanceTests {
             let over8 = times.filter { $0 > 8.3 }.count, over16 = times.filter { $0 > 16.7 }.count
             print(String(format: "PERF %@: %d frames, p50 %.2f ms, p95 %.2f ms, max %.2f ms, total %.0f ms, >8.3ms %d, >16.7ms %d",
                          label, times.count, percentile(0.5), percentile(0.95), sorted.last!, times.reduce(0, +), over8, over16))
+            if ProcessInfo.processInfo.environment["AZEL_PERF_SLOW"] == "1" {
+                let slow = times.enumerated().filter { $0.element > 16.7 }.map { String(format: "%d:%.0f", $0.offset, $0.element) }
+                print("PERF \(label) slow frames: \(slow.joined(separator: " "))")
+            }
         }
     }
 
@@ -239,8 +263,53 @@ extension WorkspacePerformanceTests {
         return state
     }
 
+    /// Scrolls up from the end of the transcript, after a pause, `times` times, and times the first frames of each.
+    ///
+    /// The reader scrolls after a pause to read, so these frames run before the processor has sped up again.
+    private func scrollFromTheEnd(_ fixture: Fixture, times: Int) async throws {
+        let center = NotificationCenter.default
+        let tail = Int(ProcessInfo.processInfo.environment["AZEL_PERF_TAIL"] ?? "1") ?? 1
+        var first = Frames(), moving = Frames(), updating = Frames(), later = Array(repeating: Frames(), count: tail)
+        for _ in 0..<times {
+            fixture.store.sentCount += 1
+            for _ in 0..<4 {
+                try await Task.sleep(for: .milliseconds(30))
+                flush(fixture)
+            }
+            let scroll = try transcriptScroll(in: fixture)
+            let clip = scroll.contentView
+            // Not inlined, so a profile shows each phase of the frame on its own.
+            @inline(never) func step() {
+                var target = clip.bounds
+                target.origin.y += clip.isFlipped ? -40 : 40
+                clip.scroll(to: clip.constrainBoundsRect(target).origin)
+                scroll.reflectScrolledClipView(clip)
+                center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            }
+            @inline(never) func update() { flush(fixture) }
+            center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            first.time {
+                moving.time(step)
+                updating.time(update)
+            }
+            for index in later.indices { later[index].time { step(); update() } }
+            center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        }
+        first.report("first scroll frame")
+        moving.report("first scroll frame: scroll")
+        updating.report("first scroll frame: update")
+        for index in later.indices { later[index].report("scroll frame \(index + 2)") }
+    }
+
     func testScrollingALongHistory() async throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
+        // With AZEL_PERF_WARM=1, a busy thread keeps the processor at speed through pauses, so timings show the work alone.
+        let warm = Thread { while !Thread.current.isCancelled {} }
+        if ProcessInfo.processInfo.environment["AZEL_PERF_WARM"] == "1" {
+            warm.qualityOfService = .userInteractive
+            warm.start()
+        }
+        defer { warm.cancel() }
         let fixture = try fixture(turns: 1)
         try await settle(fixture)
         let state = try loadHistory(into: fixture)
@@ -268,6 +337,10 @@ extension WorkspacePerformanceTests {
             try await settle(fixture)
         }
         let frames = Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "600") ?? 600
+        if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "scroll-start" {
+            try await scrollFromTheEnd(fixture, times: frames)
+            return
+        }
         print("PERF long document height: \(try transcriptScroll(in: fixture).documentView?.frame.height ?? 0)")
         try scroll(fixture, by: -40, frames: frames, label: "long scroll up")
         try await settle(fixture)
@@ -283,7 +356,7 @@ extension WorkspacePerformanceTests {
         store.updateDisplay()
         try await settle(fixture)
         var streaming = Frames()
-        for index in 0..<120 {
+        for index in 0..<(Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "120") ?? 120) {
             streaming.time {
                 state.items[state.items.count - 1].text += index.isMultiple(of: 25) ? "\n\nNext paragraph" : " word\(index)"
                 store.updateDisplay()
