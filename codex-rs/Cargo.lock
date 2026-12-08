@@ -1215,6 +1215,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "azel-antigravity-bridge"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "azel-antigravity",
+ "base64 0.22.1",
+ "chrono",
+ "codex-app-server-protocol",
+ "codex-protocol",
+ "codex-utils-absolute-path",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "azel-claude-bridge"
 version = "0.1.0-alpha.4"
 dependencies = [
