@@ -11,6 +11,7 @@ use super::integrations::PluginInventorySummary;
 use super::navigation::DashboardRoute;
 use super::workspace;
 use azel_claude_bridge::CLAUDE_LIMIT_ID;
+use azel_claude_bridge::is_claude_model_limit;
 use codex_app_server_protocol::ListMcpServerStatusParams;
 use codex_app_server_protocol::McpServerStatusDetail;
 use codex_app_server_protocol::PluginListParams;
@@ -101,6 +102,15 @@ impl ShellState {
     }
 
     pub(super) fn apply_rate_limit_update(&mut self, snapshot: RateLimitSnapshot) {
+        // The dashboard shows only the Claude subscription's overall limits,
+        // not its limits on one model's usage.
+        if snapshot
+            .limit_id
+            .as_deref()
+            .is_some_and(is_claude_model_limit)
+        {
+            return;
+        }
         self.request_rate_limits_refresh();
         let Some(limit_id) = snapshot.limit_id.as_deref() else {
             // Only Codex reports a limit without an ID, and its limits come

@@ -83,7 +83,7 @@ while IFS= read -r line; do
       reply "$id" '{}'
       if [ "$held" = 1 ]; then held=0; result error_during_execution true; fi ;;
     *'"subtype":"get_usage"'*)
-      reply "$id" '{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":25,"resets_at":"2026-12-03T22:59:59+00:00"}}}' ;;
+      reply "$id" '{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":25,"resets_at":"2026-12-03T22:59:59+00:00"},"limits":[{"group":"weekly","percent":40,"scope":{"model":{"display_name":"Fable"}}}]}}' ;;
     *'"type":"control_request"'*) reply "$id" '{}' ;;
     *'"type":"control_response"'*) result success false ;;
     *'"type":"user"'*)
@@ -351,7 +351,14 @@ fn describe(event: &HostEvent) -> String {
             format!("resolved {}", resolved.request_id)
         }
         ServerNotification::Warning(warning) => format!("warning {}", warning.message),
-        ServerNotification::AccountRateLimitsUpdated(_) => "rate limits".to_string(),
+        ServerNotification::AccountRateLimitsUpdated(updated) => format!(
+            "rate limits {}",
+            updated
+                .rate_limits
+                .limit_name
+                .as_deref()
+                .unwrap_or_default()
+        ),
         ServerNotification::Error(error) => format!("error {}", error.error.message),
         other => format!("{other:?}").chars().take(40).collect(),
     }

@@ -58,7 +58,7 @@ async fn an_untested_release_warns_once_when_a_session_opens() {
     });
     // Warming up for a window that may only ever use Codex says nothing.
     claude.host.warm_up(&claude.cwd()).await.expect("warm up");
-    claude.events_until("rate limits").await;
+    claude.events_until("rate limits Fable").await;
     assert_eq!(claude.pending_events(), Vec::<String>::new());
 
     for _ in 0..2 {
@@ -115,25 +115,35 @@ async fn a_warmed_up_process_is_stopped_when_no_session_adopts_it() {
     }));
     let catalog = claude.host.warm_up(&claude.cwd()).await.expect("warm up");
     assert_eq!(catalog.models.len(), 1);
-    claude.events_until("rate limits").await;
+    claude.events_until("rate limits Fable").await;
 
     claude
         .until("the spare has exited", |claude| claude.exits() == 1)
         .await;
     // The catalog and limits stay available with no process running, and
     // asking for them starts none while the limits are recent.
+    let limits = claude.host.rate_limits().await.expect("limits");
+    let used = |snapshot: &RateLimitSnapshot| {
+        (
+            snapshot.limit_id.clone(),
+            [&snapshot.primary, &snapshot.secondary]
+                .map(|window| window.as_ref().map(|window| window.used_percent)),
+        )
+    };
     assert_eq!(
         (
             claude.host.cached_catalog(),
-            claude
-                .host
-                .rate_limits()
-                .await
-                .and_then(|limits| limits.primary)
-                .map(|window| window.used_percent),
+            limits.snapshots().map(used).collect::<Vec<_>>(),
             claude.launches().len(),
         ),
-        (Some(catalog), Some(25), 1)
+        (
+            Some(catalog),
+            vec![
+                (Some(CLAUDE_LIMIT_ID.to_string()), [Some(25), None]),
+                (Some("claude-code-fable".to_string()), [None, Some(40)]),
+            ],
+            1
+        )
     );
 }
 
@@ -207,14 +217,14 @@ async fn old_limits_are_refreshed_by_a_process_that_does_not_stay() {
         ..Timing::default()
     }));
     claude.host.warm_up(&claude.cwd()).await.expect("warm up");
-    claude.events_until("rate limits").await;
+    claude.events_until("rate limits Fable").await;
     claude
         .until("the spare has exited", |claude| claude.exits() == 1)
         .await;
 
     // The answer does not wait for the process that refreshes it.
     assert!(claude.host.rate_limits().await.is_some());
-    claude.events_until("rate limits").await;
+    claude.events_until("rate limits Fable").await;
     claude
         .until("the probe has exited", |claude| claude.exits() == 2)
         .await;

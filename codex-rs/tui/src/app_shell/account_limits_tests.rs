@@ -172,6 +172,16 @@ fn codex_limits_stay_ahead_of_claude_limits() {
 }
 
 #[test]
+fn claude_model_limits_stay_off_the_dashboard() {
+    let mut shell = ShellState::snapshot_fixture();
+    shell.rate_limits = vec![claude_limits(10)];
+
+    shell.apply_rate_limit_update(limits(Some("claude-code-fable"), 40));
+
+    assert_eq!(shell.rate_limits, vec![claude_limits(10)]);
+}
+
+#[test]
 fn an_update_without_a_limit_id_never_lands_on_claude_limits() {
     let mut shell = ShellState::snapshot_fixture();
     shell.rate_limits = vec![claude_limits(10)];

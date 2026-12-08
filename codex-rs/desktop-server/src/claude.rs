@@ -5,6 +5,7 @@ use anyhow::Result;
 use anyhow::ensure;
 use azel_claude_bridge::BridgeError;
 use azel_claude_bridge::ClaudeHost;
+use azel_claude_bridge::ClaudeRateLimits;
 use azel_claude_bridge::ClaudeThread;
 use azel_claude_bridge::PermissionMode;
 use azel_claude_bridge::ThreadSettings;
@@ -18,6 +19,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -138,6 +140,19 @@ fn picker_models(catalog: azel_claude_bridge::ClaudeCatalog) -> Vec<Value> {
     models
 }
 
+/// Shapes Claude's limits like Codex's `account/rateLimits/read` result: the
+/// overall limits, and every snapshot by limit ID, each model's included.
+fn rate_limits_result(limits: Option<ClaudeRateLimits>) -> Value {
+    let Some(limits) = limits else {
+        return json!({"rateLimits": null});
+    };
+    let by_id: HashMap<_, _> = limits
+        .snapshots()
+        .filter_map(|snapshot| Some((snapshot.limit_id.as_deref()?, snapshot)))
+        .collect();
+    json!({"rateLimits": &limits.overall, "rateLimitsByLimitId": by_id})
+}
+
 pub(crate) async fn request(
     host: &ClaudeHost,
     cwd: &AbsolutePathBuf,
@@ -145,7 +160,7 @@ pub(crate) async fn request(
     params: Value,
 ) -> Result<Value> {
     match method {
-        "account/rateLimits/read" => Ok(json!({"rateLimits": host.rate_limits_in(cwd).await})),
+        "account/rateLimits/read" => Ok(rate_limits_result(host.rate_limits_in(cwd).await)),
         "model/list" => {
             let catalog = host.model_catalog(cwd).await?;
             Ok(json!({"data": picker_models(catalog), "nextCursor": null}))
@@ -274,3 +289,7 @@ pub(crate) async fn request(
         _ => Err(super::UnknownMethod(method.to_string()).into()),
     }
 }
+
+#[cfg(test)]
+#[path = "claude_tests.rs"]
+mod tests;

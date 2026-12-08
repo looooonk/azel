@@ -42,6 +42,8 @@ pub use translate::BackgroundTask;
 pub use translate::TaskKind;
 pub use translate::TaskStatus;
 pub use usage::CLAUDE_LIMIT_ID;
+pub use usage::ClaudeRateLimits;
+pub use usage::is_claude_model_limit;
 pub use workspace::Workspace;
 
 use codex_app_server_protocol::ServerNotification;

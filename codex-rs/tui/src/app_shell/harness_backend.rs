@@ -486,7 +486,7 @@ impl AppShellBackend for HarnessBackend {
         let host = self.claude.host.clone();
         AccountLimitsRefresh::gather(
             AppShellBackend::account_rate_limits_in_background(&self.codex),
-            async move { host.rate_limits().await },
+            async move { host.rate_limits().await.map(|limits| limits.overall) },
             HARNESS_ANSWER_BUDGET,
         )
     }

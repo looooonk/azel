@@ -13,6 +13,8 @@ use crate::HostEvent;
 use crate::Workspace;
 use crate::live::lock;
 use crate::usage;
+use crate::usage::CLAUDE_LIMIT_ID;
+use crate::usage::ClaudeRateLimits;
 use azel_claude_code::ClaudeCodeBinary;
 use azel_claude_code::ClaudeCodeController;
 use azel_claude_code::ClaudeCodeSession;
@@ -67,7 +69,7 @@ pub(super) struct Warmup {
     warned: AtomicBool,
     catalog: Mutex<Option<ClaudeCatalog>>,
     /// The latest known limits, and when they were read.
-    rate_limits: Mutex<Option<(RateLimitSnapshot, Instant)>>,
+    rate_limits: Mutex<Option<(ClaudeRateLimits, Instant)>>,
     spare: Mutex<SpareSlot>,
     spares_started: AtomicU64,
     timing: Timing,
@@ -375,7 +377,7 @@ impl ClaudeHost {
     /// latest known limits are returned at once, and when those are old a
     /// short-lived process refreshes them in the background and announces
     /// the result, so the caller never waits for Claude Code to start.
-    pub async fn rate_limits(&self) -> Option<RateLimitSnapshot> {
+    pub async fn rate_limits(&self) -> Option<ClaudeRateLimits> {
         let running = {
             let sessions: Vec<_> = lock(&self.inner.sessions).values().cloned().collect();
             sessions.iter().find_map(|live| live.running_controller())
@@ -392,26 +394,37 @@ impl ClaudeHost {
         }
         lock(&self.inner.warmup.rate_limits)
             .as_ref()
-            .map(|(snapshot, _)| snapshot.clone())
+            .map(|(limits, _)| limits.clone())
     }
 
     /// Supplies a working directory for the first headless usage probe, before catalog discovery.
-    pub async fn rate_limits_in(&self, cwd: &AbsolutePathBuf) -> Option<RateLimitSnapshot> {
+    pub async fn rate_limits_in(&self, cwd: &AbsolutePathBuf) -> Option<ClaudeRateLimits> {
         *lock(&self.inner.warmup.cwd) = Some(cwd.clone());
         self.rate_limits().await
     }
 
     /// Records limits Claude Code reported during a turn.
+    ///
+    /// Turns report only the overall limits. A model's limits are announced
+    /// only after a usage read, which recorded them already, so they are
+    /// ignored here.
     pub fn note_rate_limits(&self, snapshot: &RateLimitSnapshot) {
+        if snapshot.limit_id.as_deref() != Some(CLAUDE_LIMIT_ID) {
+            return;
+        }
         let mut cached = lock(&self.inner.warmup.rate_limits);
         let merged = match cached.take() {
             // An event can leave out a window; keep the last one known.
             Some((mut current, _)) => {
-                current.primary = snapshot.primary.clone().or(current.primary.take());
-                current.secondary = snapshot.secondary.clone().or(current.secondary.take());
+                let overall = &mut current.overall;
+                overall.primary = snapshot.primary.clone().or(overall.primary.take());
+                overall.secondary = snapshot.secondary.clone().or(overall.secondary.take());
                 current
             }
-            None => snapshot.clone(),
+            None => ClaudeRateLimits {
+                overall: snapshot.clone(),
+                models: Vec::new(),
+            },
         };
         *cached = Some((merged, Instant::now()));
     }
@@ -420,20 +433,24 @@ impl ClaudeHost {
     async fn read_rate_limits(
         &self,
         controller: &ClaudeCodeController,
-    ) -> Option<RateLimitSnapshot> {
+    ) -> Option<ClaudeRateLimits> {
         let reply = controller
             .request(ClaudeRequest::GetUsage {
                 skip_behaviors: true,
             })
             .await
             .ok()?;
-        let snapshot = usage::usage_snapshot(&reply)?;
-        *lock(&self.inner.warmup.rate_limits) = Some((snapshot.clone(), Instant::now()));
-        Some(snapshot)
+        let limits = usage::usage_limits(&reply)?;
+        *lock(&self.inner.warmup.rate_limits) = Some((limits.clone(), Instant::now()));
+        Some(limits)
     }
 
+    /// Reads the limits and announces each snapshot, the overall limits first.
     async fn announce_rate_limits(&self, controller: &ClaudeCodeController) {
-        if let Some(rate_limits) = self.read_rate_limits(controller).await {
+        let Some(limits) = self.read_rate_limits(controller).await else {
+            return;
+        };
+        for rate_limits in std::iter::once(limits.overall).chain(limits.models) {
             let _ = self.inner.events.send(HostEvent::Notification(Box::new(
                 ServerNotification::AccountRateLimitsUpdated(
                     AccountRateLimitsUpdatedNotification { rate_limits },
