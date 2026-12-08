@@ -113,20 +113,44 @@ extension TranscriptRows {
 }
 
 /// A turn of the conversation, or one part of it.
+///
+/// Copies share one content object, so a turn kept from the previous update compares equal at once. On each
+/// streamed update SwiftUI and the transcript window compare every turn of the chat, and copying each turn's end
+/// and comparing its messages took over half the update in a long chat.
 struct TranscriptTurn: Identifiable, Equatable {
-    /// Stored, since SwiftUI reads it for every turn on each update, and reading it from the first message copied it.
-    let id: String
-    let messages: [ChatMessage]
+    private final class Content: Sendable {
+        let id: String
+        let messages: [ChatMessage]
+        let ending: ChatMessage?
+        let finalReply: String?
+
+        init(id: String, messages: [ChatMessage], ending: ChatMessage?, finalReply: String?) {
+            self.id = id
+            self.messages = messages
+            self.ending = ending
+            self.finalReply = finalReply
+        }
+    }
+
+    private let content: Content
+
+    /// Kept with the content, since SwiftUI reads it for every turn on each update, and reading it from the first
+    /// message copied it.
+    var id: String { content.id }
+    var messages: [ChatMessage] { content.messages }
     /// The end of the turn, on its last part.
-    let ending: ChatMessage?
+    var ending: ChatMessage? { content.ending }
     /// The reply that finished the turn, which an earlier part holds when the turn ends on a request.
-    let finalReply: String?
+    var finalReply: String? { content.finalReply }
 
     init(messages: [ChatMessage], ending: ChatMessage?, finalReply: String?) {
-        id = messages.first?.id ?? ending?.id ?? ""
-        self.messages = messages
-        self.ending = ending
-        self.finalReply = finalReply
+        content = Content(id: messages.first?.id ?? ending?.id ?? "", messages: messages, ending: ending,
+                          finalReply: finalReply)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.content === rhs.content || (lhs.id == rhs.id && lhs.messages == rhs.messages && lhs.ending == rhs.ending
+                                        && lhs.finalReply == rhs.finalReply)
     }
 
     /// Splits `items` into turns, keeping each of `previous` that has not changed.
