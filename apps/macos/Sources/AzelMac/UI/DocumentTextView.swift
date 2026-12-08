@@ -111,6 +111,25 @@ final class DocumentTextView: NSTextView, NSTextStorageDelegate {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil { _ = Self.keyObservers }
+        // SwiftUI adds the view to its host before the host joins a window.
+        stopWatchingFrames()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        // Joining a superview already in a window, the view moved to the window before AppKit started watching.
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.stopWatchingFrames() }
+    }
+
+    /// Stops AppKit calling the view whenever any view in the app changes its frame.
+    ///
+    /// Outside a clip view, a text view watches every view's frame for a clip view to scroll in. Every view that
+    /// moved then called every text view: unfolding a long turn's work moves hundreds of views past dozens of
+    /// text views. AppKit starts watching once the view has joined its superview, after `viewDidMoveToSuperview`.
+    private func stopWatchingFrames() {
+        guard !(superview is NSClipView) else { return }
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
     }
 
     /// The views of a shared selection draw in the first responder's color, which follows the window's

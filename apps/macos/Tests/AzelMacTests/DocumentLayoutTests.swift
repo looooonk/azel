@@ -43,4 +43,37 @@ final class DocumentLayoutTests: XCTestCase {
             XCTAssertEqual(height, code.ascender - code.descender, accuracy: 1.5, "Line \(line)")
         }
     }
+
+    /// A text view outside a clip view watched every view's frame, so each view that moved called every text view.
+    func testTextViewsLeaveOtherViewsFramesAlone() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: CGRect(x: -12000, y: 0, width: 600, height: 400), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        let mover = NSView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        content.addSubview(mover)
+        /// The least time a move took, of a few runs of moves.
+        func move() -> Duration {
+            (0..<5).map { _ in
+                let start = ContinuousClock.now
+                for index in 0..<400 { mover.setFrameOrigin(CGPoint(x: 0, y: index % 50)) }
+                return (ContinuousClock.now - start) / 400
+            }.min()!
+        }
+        let alone = move()
+        // As SwiftUI hosts them, joining a host before the host joins the window.
+        let host = NSView(frame: content.bounds)
+        var texts = (0..<300).map { _ in DocumentTextView.readOnly() }
+        texts.forEach(host.addSubview)
+        content.addSubview(host)
+        // Joining a view already in the window.
+        texts += (0..<300).map { _ in DocumentTextView.readOnly() }
+        texts[300...].forEach(content.addSubview)
+        try await Task.sleep(for: .milliseconds(20))
+        // Each text view watching added about 0.1 µs to every move: 60 µs for these.
+        XCTAssertLessThan(move() - alone, .microseconds(10))
+    }
 }
