@@ -9,6 +9,7 @@ use crate::items::Outcome;
 use crate::items::changes_files;
 use crate::items::chunk_text;
 use crate::items::has_diff;
+use crate::items::merge_call;
 use crate::items::tool_item;
 use azel_antigravity::protocol::ContentBlock;
 use azel_antigravity::protocol::PlanEntry;
@@ -327,7 +328,7 @@ impl Translator {
         let (call, shown) = turn
             .tools
             .entry(id.clone())
-            .and_modify(|(call, _)| call.merge(update.clone()))
+            .and_modify(|(call, _)| merge_call(call, update.clone()))
             .or_insert_with(|| (update, false));
         let outcome = Outcome::of(call, turn.declined.contains(&id));
         // A file change's card waits for its diff, unless it never gets one.

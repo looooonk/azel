@@ -1,4 +1,5 @@
 use super::*;
+use codex_app_server_protocol::PatchApplyStatus;
 use pretty_assertions::assert_eq;
 
 fn translator() -> Translator {
@@ -110,6 +111,43 @@ fn waits_for_an_edits_diff_before_showing_it() {
         [ServerNotification::ItemStarted(started)]
             if matches!(&started.item.payload, ThreadItemPayload::FileChange { changes, .. } if changes.len() == 1)
     ));
+}
+
+#[test]
+fn a_denied_edit_keeps_the_diff_it_proposed() {
+    let mut translator = translator();
+    let pending = PendingTurn::new(Vec::new(), "client".to_string(), Default::default());
+    translator.reserve_turn(&pending).unwrap();
+    translator.announce_turn();
+    let call: ToolCall = serde_json::from_value(serde_json::json!({"toolCallId": "call_1",
+        "kind": "edit", "status": "pending", "title": "File a.txt",
+        "content": [{"type": "diff", "path": "/workspace/project/a.txt",
+        "oldText": "a\n", "newText": "a\nb\n"}]}))
+    .unwrap();
+    translator.permission_requested(&call);
+    translator.permission_answered("call_1", /*declined*/ true);
+    let failed = translator.update(&update(
+        serde_json::json!({"sessionUpdate": "tool_call_update",
+        "toolCallId": "call_1", "status": "failed",
+        "content": [{"type": "content", "content": {"type": "text", "text": "user denied"}}]}),
+    ));
+    let Some(ServerNotification::ItemCompleted(completed)) = failed.last() else {
+        panic!("expected the edit to complete, got {failed:?}");
+    };
+    let ThreadItemPayload::FileChange {
+        changes, status, ..
+    } = &completed.item.payload
+    else {
+        panic!("expected a file change, got {:?}", completed.item.payload);
+    };
+    assert_eq!(*status, PatchApplyStatus::Declined);
+    assert_eq!(
+        changes
+            .iter()
+            .map(|change| (change.path.as_str(), change.diff.contains("+b")))
+            .collect::<Vec<_>>(),
+        vec![("/workspace/project/a.txt", true)]
+    );
 }
 
 #[test]

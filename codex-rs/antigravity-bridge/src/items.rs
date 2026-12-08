@@ -59,6 +59,29 @@ pub(crate) fn has_diff(call: &ToolCall) -> bool {
         .any(|content| matches!(content, ToolCallContent::Diff { .. }))
 }
 
+/// Applies a later report of a tool call to what is known of it.
+///
+/// ACP replaces a call's content with each update's, so a denied or failed
+/// edit would lose the diff it proposed to its error text. The diff is kept
+/// so the card still shows what was refused, as a declined Codex patch does.
+pub(crate) fn merge_call(call: &mut ToolCall, update: ToolCall) {
+    let replaces_diff = update.content.is_some() && !has_diff(&update);
+    let proposed: Vec<ToolCallContent> = if replaces_diff {
+        call.content
+            .iter()
+            .flatten()
+            .filter(|content| matches!(content, ToolCallContent::Diff { .. }))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    call.merge(update);
+    if !proposed.is_empty() {
+        call.content.get_or_insert_with(Vec::new).extend(proposed);
+    }
+}
+
 /// Builds the thread item that represents a tool call.
 pub(crate) fn tool_item(
     call: &ToolCall,
