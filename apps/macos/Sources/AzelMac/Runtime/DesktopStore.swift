@@ -85,6 +85,8 @@ final class DesktopStore {
     var archivedAt: [String: Int] = [:]
     @ObservationIgnored var nextPage: [Harness: String] = [:]
     var threadStates: [String: ThreadViewState] = [:]
+    /// Chats whose turn finished while another chat was open. The sidebar marks them until they are opened.
+    var unread: Set<String> = []
     @ObservationIgnored var approvals: [ApprovalPrompt] = []
     @ObservationIgnored var parentThreads: [String: String] = [:]
     @ObservationIgnored var pendingProjects: [String: String] = [:]

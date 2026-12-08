@@ -43,6 +43,7 @@ extension DesktopStore {
         archiveRevision += 1
         archivedAt[member] = archiveRevision
         sessionIndex[member] = nil
+        unread.remove(member)
         if selected?.id == member { newChat() }
         rebuildSessions()
     }

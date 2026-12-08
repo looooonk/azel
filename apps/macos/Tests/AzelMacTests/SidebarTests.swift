@@ -48,6 +48,78 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(regularAssigned, regularUnassigned)
     }
 
+    func testTurnFinishingInAnotherChatMarksItAndItsProjectUnreadUntilOpened() async throws {
+        _ = NSApplication.shared
+        let store = DesktopStore()
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let project = try XCTUnwrap(DesktopProject(["id": "lab", "name": "Lab", "icon": "flask",
+                                                    "members": [["harness": "codex", "threadId": "background"]]]))
+        let open = try XCTUnwrap(DesktopSession(["id": "open", "name": "Open"], harness: .codex))
+        let background = try XCTUnwrap(DesktopSession(["id": "background", "name": "Background"], harness: .codex))
+        for chat in [open, background] { store.sessionIndex[chat.id] = chat }
+        store.projects = [project]
+        store.selected = open
+        store.rebuildSessions()
+        func finish(_ thread: String) {
+            for method in ["turn/started", "turn/completed"] {
+                store.receive(["method": method, "params": ["threadId": thread, "turn": ["id": "t"]]], from: .codex)
+            }
+        }
+        finish("open")
+        finish("subagent")
+        XCTAssertTrue(store.unread.isEmpty, "The open chat and chats outside the sidebar stay read.")
+        finish("background")
+        XCTAssertEqual(store.unread, [background.id])
+
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        let window = NSWindow(contentRect: CGRect(x: -12000, y: 0, width: 240, height: 30), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        /// The color at the center of the spinner's place, the trailing 10 points inside the row's trailing padding.
+        func trailingMark(_ row: some View, padding: CGFloat) async throws -> NSColor {
+            host.rootView = AnyView(row.frame(width: 240, height: 30).environment(store).environment(prefs)
+                .environment(DesktopNavigation()).environment(\.colorScheme, .dark))
+            try await settle(host, in: window)
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            let color = bitmap.colorAt(x: Int((240 - padding - 5) * scale), y: Int(15 * scale))
+            return try XCTUnwrap(color?.usingColorSpace(.sRGB))
+        }
+        // The accent as this host draws it, through the same color management as the rows.
+        let accent = try await trailingMark(prefs.accent, padding: 9)
+        func assertAccent(_ color: NSColor, _ expected: Bool, _ row: String) {
+            let distance = max(abs(color.redComponent - accent.redComponent), abs(color.greenComponent - accent.greenComponent),
+                               abs(color.blueComponent - accent.blueComponent))
+            XCTAssertEqual(distance < 0.08, expected, "\(row): \(color) against the accent \(accent)")
+        }
+        let chatRow = ChatRow(session: try XCTUnwrap(store.sessionIndex[background.id]))
+        let projectRow = ProjectRow(project: project, sessions: store.sessions.filter { $0.projectID == project.id },
+                                    hoveredProject: .constant(nil))
+        try await assertAccent(trailingMark(chatRow, padding: 9), true, "chat row")
+        try await assertAccent(trailingMark(projectRow, padding: 8), true, "project row")
+
+        // Resumed chats open without reading their history from a runtime.
+        for chat in [open, background] {
+            let state = ThreadViewState()
+            state.resumed = true
+            store.threadStates[chat.id] = state
+        }
+        store.open(background)
+        XCTAssertTrue(store.unread.isEmpty, "Opening the chat reads its finished turn.")
+        try await assertAccent(trailingMark(chatRow, padding: 9), false, "read chat row")
+        try await assertAccent(trailingMark(projectRow, padding: 8), false, "read project row")
+
+        store.open(open)
+        finish("background")
+        XCTAssertEqual(store.unread, [background.id])
+        store.markArchived(background.id)
+        XCTAssertTrue(store.unread.isEmpty, "An archived chat leaves nothing unread behind.")
+    }
+
     func testImportedProjectIconAndLegacyDesktopOverrideSurviveRelaunch() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

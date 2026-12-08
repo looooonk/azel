@@ -67,6 +67,7 @@ extension DesktopStore {
         }
         if method == "turn/started" || method == "turn/completed" {
             sessionIndex[key]?.active = method == "turn/started"
+            if method == "turn/completed", sessionIndex[key] != nil, key != selected?.id { unread.insert(key) }
             rebuildSessions()
         }
         guard let state = threadStates[key] else { return }

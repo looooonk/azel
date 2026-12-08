@@ -148,6 +148,7 @@ extension DesktopStore {
         let generation = selectionVersion
         selected = session
         sessionIndex[session.id] = session
+        unread.remove(session.id)
         harness = session.harness
         cwd = session.cwd
         draftProjectID = nil

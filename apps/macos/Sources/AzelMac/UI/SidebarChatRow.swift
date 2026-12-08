@@ -23,6 +23,7 @@ struct ChatRow: View {
                         Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
                     if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(1.05) }
+                    else if !hover, store.unread.contains(session.id) { UnreadDot() }
                     else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                 }
                 if preview, !session.preview.isEmpty {
@@ -101,5 +102,17 @@ struct ChatRow: View {
         guard seconds >= 60 else { return "now" }
         return Duration.seconds(seconds).formatted(.units(allowed: [.weeks, .days, .hours, .minutes], width: .narrow,
                                                           maximumUnitCount: 1, fractionalPart: .hide(rounded: .down)))
+    }
+}
+
+/// Marks a chat whose turn finished while it wasn't open, in the place of the spinner that ran during the turn.
+struct UnreadDot: View {
+    @Environment(DesktopPreferences.self) private var prefs
+
+    var body: some View {
+        Circle().fill(prefs.accent).frame(width: 7, height: 7)
+            // The mini spinner's footprint, so the dot replaces it without moving the row's text.
+            .frame(width: 10, height: 10)
+            .accessibilityLabel("Unread")
     }
 }
