@@ -452,6 +452,40 @@ extension WorkspacePerformanceTests {
         next.report("reopen: next frames")
     }
 
+    /// Moves the pointer down the requests in view and back up `passes` times, and times the frame as it enters each.
+    ///
+    /// The pointer showing a request's actions enters and leaves its hover region, as the tracking area reports it.
+    private func hoverMessages(_ fixture: Fixture, passes: Int) async throws {
+        func regions(_ view: NSView) -> [MessageHoverRegion.Region] {
+            (view as? MessageHoverRegion.Region).map { [$0] } ?? view.subviews.flatMap(regions)
+        }
+        let visible = try transcriptScroll(in: fixture).convert(try transcriptScroll(in: fixture).bounds, to: nil)
+        let inView = regions(fixture.host).filter { visible.intersects($0.convert($0.bounds, to: nil)) }
+            .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+        XCTAssertGreaterThan(inView.count, 1, "No requests to hover")
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: fixture.window.windowNumber, context: nil,
+                                                 eventNumber: 1, trackingNumber: 0, userData: nil))
+        }
+        let entered = try event(.mouseEntered), exited = try event(.mouseExited)
+        var timing = Frames()
+        var previous: MessageHoverRegion.Region?
+        for pass in 0..<passes {
+            for region in pass.isMultiple(of: 2) ? inView : inView.reversed() where region !== previous {
+                try await Task.sleep(for: .milliseconds(16))
+                timing.time {
+                    previous?.mouseExited(with: exited)
+                    region.mouseEntered(with: entered)
+                    flush(fixture)
+                }
+                previous = region
+            }
+        }
+        timing.report("long hover across \(inView.count) requests")
+    }
+
     /// Narrows the window and widens it again a few points a frame, as dragging its edge does, and times each frame.
     private func resize(_ fixture: Fixture, frames: Int) {
         let window = fixture.window, start = window.frame
@@ -478,6 +512,15 @@ extension WorkspacePerformanceTests {
         let store = fixture.store
         if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "open" {
             try await reopen(fixture, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "20") ?? 20)
+            return
+        }
+        if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "hover" {
+            store.updateDisplay()
+            try await settle(fixture)
+            // The requests near the top, where the turns are short.
+            try scroll(fixture, by: -100_000, frames: 1, label: "jump to top")
+            try await settle(fixture)
+            try await hoverMessages(fixture, passes: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "20") ?? 20)
             return
         }
         if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "resize" {
