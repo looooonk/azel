@@ -13,7 +13,9 @@ final class WorkspacePerformanceTests: XCTestCase {
         let host: NSView
     }
 
-    private func fixture(turns: Int = 40, chats: Int = 150) throws -> Fixture {
+    /// A fixture with a generated chat of `turns` turns, or `AZEL_PERF_TURNS` of them, eight messages each.
+    private func fixture(turns: Int = Int(ProcessInfo.processInfo.environment["AZEL_PERF_TURNS"] ?? "") ?? 40,
+                         chats: Int = 150) throws -> Fixture {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
