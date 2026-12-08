@@ -192,9 +192,10 @@ struct ConversationSources: Equatable {
             for action in item["commandActions"] as? [JSONObject] ?? [] {
                 guard action["type"] as? String == "read", let path = action["path"] as? String, !path.isEmpty else { continue }
                 let url: URL
-                if path.hasPrefix("/") { url = URL(fileURLWithPath: path) }
+                // Saying the path is a file keeps Foundation from checking the disk for each read in a history.
+                if path.hasPrefix("/") { url = URL(fileURLWithPath: path, isDirectory: false) }
                 else if let cwd = (item["cwd"] as? String) ?? cwd, cwd.hasPrefix("/") {
-                    url = URL(fileURLWithPath: cwd).appendingPathComponent(path).standardizedFileURL
+                    url = URL(fileURLWithPath: cwd, isDirectory: true).appendingPathComponent(path, isDirectory: false).standardizedFileURL
                 } else { continue }
                 providers[name, default: SourceProvider(name: name)].add(url, title: url.lastPathComponent)
             }

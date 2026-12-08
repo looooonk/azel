@@ -40,6 +40,15 @@ struct ConversationActivity: Equatable {
             }
         }
     }
+
+    /// `agents`, with the names this activity has recorded for them.
+    func named(_ agents: [DesktopAgent]) -> [DesktopAgent] {
+        agents.map { original in
+            var agent = original
+            if let name = self.agents[agent.id]?.name, !name.isEmpty { agent.name = name }
+            return agent
+        }
+    }
 }
 
 @MainActor
@@ -50,8 +59,6 @@ extension DesktopStore {
         let peer = try await connect(parent.harness)
         let reply = try await peer.request("thread/read", params)
         guard let thread = reply["thread"] as? JSONObject else { throw DesktopError("The agent history is unavailable.") }
-        let state = ThreadViewState()
-        state.applyHistory(thread)
-        return state.items
+        return await ThreadHistory.read(thread).items
     }
 }

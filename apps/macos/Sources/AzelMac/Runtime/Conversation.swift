@@ -67,36 +67,57 @@ final class ThreadViewState {
         } else { items.append(item) }
     }
 
-    private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] {
-        agents.map { original in
-            var agent = original
-            if let name = activity.agents[agent.id]?.name, !name.isEmpty { agent.name = name }
-            return agent
-        }
+    private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] { activity.named(agents) }
+
+    /// Shows `history` in place of the messages shown so far.
+    /// - Parameter subscribed: Whether the runtime now sends this thread's events, so its running turn continues here.
+    func apply(_ history: ThreadHistory, subscribed: Bool = false) {
+        outgoingID = nil
+        shownIDs = [:]
+        activity = history.activity
+        items = history.items
+        if subscribed { turnID = history.runningTurn }
     }
 
     func applyHistory(_ raw: JSONObject, subscribed: Bool = false) {
-        let turns = raw["turns"] as? [JSONObject] ?? []
-        outgoingID = nil
-        shownIDs = [:]
-        activity = ConversationActivity()
+        apply(ThreadHistory(raw), subscribed: subscribed)
+    }
+}
+
+/// A conversation as the runtime saved it, read into the messages and activity the transcript shows.
+struct ThreadHistory {
+    let items: [ChatMessage]
+    let activity: ConversationActivity
+    /// The turn that was still running when the history was read.
+    let runningTurn: String?
+
+    /// Reads the thread of a `thread/read` or `thread/resume` result.
+    init(_ raw: JSONObject) {
+        // Bridging items from Foundation took most of the time to read a long history, so each turn's are bridged once.
+        let turns = (raw["turns"] as? [JSONObject] ?? []).map { turn in (turn: turn, items: turn["items"] as? [JSONObject] ?? []) }
+        let cwd = raw["cwd"] as? String
+        var activity = ConversationActivity()
         for turn in turns {
-            for item in turn["items"] as? [JSONObject] ?? [] { activity.record(item, cwd: raw["cwd"] as? String) }
+            for item in turn.items { activity.record(item, cwd: cwd) }
         }
         items = turns.flatMap { turn in
-            let start = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
-            let entries = (turn["items"] as? [JSONObject] ?? []).compactMap(ChatMessage.fromItem).map { parsed in
+            let start = (turn.turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
+            let entries = turn.items.compactMap(ChatMessage.fromItem).map { parsed in
                 var item = parsed
-                item.agents = namedAgents(item.agents)
+                item.agents = activity.named(item.agents)
                 if item.role == .user && item.sentAt == nil { item.sentAt = start }
                 return item
             }
-            return entries + ChatMessage.turnEnding(turn)
+            return entries + ChatMessage.turnEnding(turn.turn)
         }
-        if subscribed {
-            let latest = turns.last
-            turnID = latest?["status"] as? String == "inProgress" ? latest?["id"] as? String : nil
-        }
+        self.activity = activity
+        let latest = turns.last?.turn
+        runningTurn = latest?["status"] as? String == "inProgress" ? latest?["id"] as? String : nil
+    }
+
+    /// Reads `raw` off the main thread. A history of thousands of items took tens of milliseconds to read.
+    static func read(_ raw: JSONObject) async -> Self {
+        await Task.detached(priority: .userInitiated) { Self(raw) }.value
     }
 }
 
@@ -156,7 +177,9 @@ extension DesktopStore {
                 // Read history without taking writer ownership from another Azel window.
                 let reply = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
                 guard selectionVersion == generation, let raw = reply["thread"] as? JSONObject else { return }
-                state.applyHistory(raw)
+                let history = await ThreadHistory.read(raw)
+                guard selectionVersion == generation else { return }
+                state.apply(history)
                 if session.harness == .codex {
                     Task { try? await readGoal(session, peer: peer) }
                 }

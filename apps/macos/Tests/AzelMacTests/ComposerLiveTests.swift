@@ -13,6 +13,53 @@ final class ComposerLiveTests: XCTestCase {
     func testSteerAndQueueOnCodex() async throws { try await steerAndQueue(.codex) }
     func testSteerAndQueueOnClaudeCode() async throws { try await steerAndQueue(.claude) }
 
+    func testReopeningAChatReadsItsHistoryOnCodex() async throws { try await reopen(.codex) }
+    func testReopeningAChatReadsItsHistoryOnClaudeCode() async throws { try await reopen(.claude) }
+
+    /// Leaving a chat releases its history, and opening it again reads the history back from the runtime.
+    private func reopen(_ harness: Harness) async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
+        let store = DesktopStore()
+        defer { store.shutdown() }
+        store.started = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("azel-reopen-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.cwd = folder.path
+        store.harness = harness
+        let peer = try await store.connect(harness)
+        try await store.fetchModels(peer, version: store.refreshVersion)
+        let model = try XCTUnwrap(store.models.first { harness == .codex ? $0.id == "gpt-6-luna" : ($0.name.contains("Haiku") && $0.name.contains("5.5")) })
+        store.chooseModel(model.id)
+        store.effort = "medium"
+        store.draft = "Reply with just the word quartz. No tools."
+        store.send()
+        try await settle(store)
+        let session = try XCTUnwrap(store.selected)
+        func conversation() -> [String] {
+            store.messages.filter { [.user, .assistant].contains($0.role) }.map { "\($0.role): \($0.text)" }
+        }
+        let shown = conversation()
+        XCTAssertEqual(shown.count, 2, "\(shown)")
+
+        store.newChat()
+        XCTAssertTrue(store.messages.isEmpty)
+        store.open(session)
+        XCTAssertTrue(store.loading)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while store.loading {
+            guard ContinuousClock.now < deadline else { throw DesktopError("The history was not read.") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if let notice = store.notice { throw DesktopError(notice) }
+        XCTAssertEqual(conversation(), shown)
+        XCTAssertEqual(store.messages.last?.role, .separator, "The finished turn ends with its duration.")
+
+        if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
+        _ = try await peer.request("thread/archive", ["threadId": session.threadID])
+        print("Live reopen passed \(harness.title), \(model.name): \(shown)")
+    }
+
     private func steerAndQueue(_ harness: Harness) async throws {
         guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
         let store = DesktopStore()

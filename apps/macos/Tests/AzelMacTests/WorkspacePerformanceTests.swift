@@ -254,7 +254,9 @@ extension WorkspacePerformanceTests {
         let store = fixture.store
         let state = try XCTUnwrap(store.selected.flatMap { store.threadStates[$0.id] })
         var timing = Frames()
-        timing.time { state.applyHistory(raw) }
+        // Not inlined, so a profile shows it on its own.
+        @inline(never) func apply() { state.applyHistory(raw) }
+        for _ in 0..<(ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "apply" ? 60 : 1) { timing.time(apply) }
         timing.report("long apply")
         if ProcessInfo.processInfo.environment["AZEL_PERF_LIVE"] == "1" {
             if state.items.last?.role == .separator { state.items.removeLast() }
@@ -301,6 +303,28 @@ extension WorkspacePerformanceTests {
         for index in later.indices { later[index].report("scroll frame \(index + 2)") }
     }
 
+    /// Switches to another chat and back `times` times, and times opening the long one again.
+    private func reopen(_ fixture: Fixture, times: Int) async throws {
+        let store = fixture.store
+        let chat = try XCTUnwrap(store.selected), other = store.sessions[1]
+        var display = Frames(), layout = Frames(), next = Frames()
+        for _ in 0..<times {
+            store.selected = other
+            store.updateDisplay()
+            try await settle(fixture)
+            store.selected = chat
+            @inline(never) func show() { store.updateDisplay() }
+            @inline(never) func place() { flush(fixture) }
+            display.time(show)
+            layout.time(place)
+            try await Task.sleep(for: .milliseconds(8))
+            next.time(place)
+        }
+        display.report("reopen: display")
+        layout.report("reopen: first layout")
+        next.report("reopen: next frame")
+    }
+
     func testScrollingALongHistory() async throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
         // With AZEL_PERF_WARM=1, a busy thread keeps the processor at speed through pauses, so timings show the work alone.
@@ -314,6 +338,10 @@ extension WorkspacePerformanceTests {
         try await settle(fixture)
         let state = try loadHistory(into: fixture)
         let store = fixture.store
+        if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "open" {
+            try await reopen(fixture, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "20") ?? 20)
+            return
+        }
         var open = Frames()
         open.time { store.updateDisplay(); flush(fixture) }
         open.report("long open")
