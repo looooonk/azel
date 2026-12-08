@@ -11,17 +11,18 @@ use azel_claude_bridge::PermissionMode;
 use azel_claude_bridge::ThreadSettings;
 use azel_claude_bridge::ULTRACODE_EFFORT;
 use azel_claude_bridge::Workspace;
-use codex_app_server_protocol::ThreadListResponse;
 use codex_app_server_protocol::TurnStartResponse;
 use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
-use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use uuid::Uuid;
+
+use crate::paging::List;
+use crate::paging::page;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,15 +78,6 @@ struct Turn {
     client_user_message_id: Option<String>,
     #[serde(flatten)]
     choices: Choices,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct List {
-    cursor: Option<String>,
-    limit: Option<usize>,
-    archived: Option<bool>,
-    search_term: Option<String>,
 }
 
 fn thread_result(host: &ClaudeHost, opened: ClaudeThread) -> Value {
@@ -172,34 +164,15 @@ pub(crate) async fn request(
         }
         "thread/list" => {
             let list: List = serde_json::from_value(params)?;
-            let limit = list.limit.unwrap_or(50).clamp(1, 200);
-            let mut data = host
+            // The host sorts by decreasing recency, then increasing ID.
+            let data = host
                 .list_threads_complete(
                     list.archived.unwrap_or_default(),
-                    list.search_term,
+                    list.search_term.clone(),
                     cwd.clone(),
                 )
                 .await?;
-            // The host sorts by decreasing recency, then increasing ID. The cursor
-            // remains meaningful when another window deletes or adds a session.
-            if let Some(cursor) = list.cursor {
-                let (time, id): (Option<i64>, String) =
-                    serde_json::from_str(&cursor).context("invalid session cursor")?;
-                data.retain(|row| (Reverse(row.recency_at), &row.id) > (Reverse(time), &id));
-            }
-            let next_cursor = if data.len() > limit {
-                data.truncate(limit);
-                data.last()
-                    .map(|row| json!([row.recency_at, row.id]).to_string())
-            } else {
-                None
-            };
-            Ok(serde_json::to_value(ThreadListResponse {
-                data,
-                next_cursor,
-                backwards_cursor: None,
-                read_states: None,
-            })?)
+            Ok(serde_json::to_value(page(data, &list)?)?)
         }
         "thread/start" => {
             let start: Start = serde_json::from_value(params)?;

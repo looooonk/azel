@@ -324,14 +324,15 @@ impl AntigravityHost {
     }
 
     /// Closes an idle conversation, freeing what Azel and Antigravity hold
-    /// for it. Returns whether it was closed.
+    /// for it. Returns `false`, keeping it open, while a turn runs or
+    /// messages wait; a conversation that is not open has nothing to free.
     pub async fn release(&self, thread_id: &str) -> bool {
         let pooled = {
             let mut state = lock(&self.inner.state);
-            let idle = state.sessions.get(thread_id).is_some_and(|session| {
-                !session.translator.is_busy() && session.translator.queued().next().is_none()
-            });
-            if !idle {
+            let Some(session) = state.sessions.get(thread_id) else {
+                return true;
+            };
+            if session.translator.is_busy() || session.translator.queued().next().is_some() {
                 return false;
             }
             let attached = state

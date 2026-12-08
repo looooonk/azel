@@ -19,6 +19,7 @@ pub(crate) struct Projects {
     catalog: OnceCell<Catalog>,
     codex: String,
     claude: Option<String>,
+    antigravity: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +63,7 @@ struct Assignment {
 enum Harness {
     Codex,
     Claude,
+    Antigravity,
 }
 
 // A source identifies a harness AND its selected on-disk home. Keep this
@@ -85,6 +87,8 @@ impl Projects {
             catalog: OnceCell::new(),
             codex: source("codex", codex_home),
             claude: ClaudeHome::locate().map(|home| source("claude", home.root())),
+            antigravity: azel_antigravity_bridge::data_home()
+                .map(|home| source("antigravity", &home)),
         }
     }
 
@@ -101,6 +105,7 @@ impl Projects {
                     for (harness, key) in [
                         ("codex", Some(&self.codex)),
                         ("claude", self.claude.as_ref()),
+                        ("antigravity", self.antigravity.as_ref()),
                     ] {
                         if let Some(key) = key {
                             for thread in catalog.members(&project.id, key).await? {
@@ -162,6 +167,10 @@ impl Projects {
                         .claude
                         .as_ref()
                         .context("could not locate Claude home")?,
+                    Harness::Antigravity => self
+                        .antigravity
+                        .as_ref()
+                        .context("could not locate the home directory")?,
                 };
                 catalog
                     .assign(

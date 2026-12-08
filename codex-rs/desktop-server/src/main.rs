@@ -1,15 +1,20 @@
 //! Local newline-delimited JSON-RPC service for Azel's desktop clients.
-//! Codex sessions use codex app-server directly. This process owns Claude
-//! sessions and the shared project catalog, and exits when its client closes stdin.
+//! Codex sessions use codex app-server directly. This process owns the
+//! sessions of one bridged harness, Claude Code by default or Antigravity
+//! when started as `azel-desktop-server antigravity`, and the shared project
+//! catalog. It exits when its client closes stdin.
 
+mod antigravity;
 mod claude;
+mod paging;
 mod projects;
 mod queue;
 
 use anyhow::Context;
 use anyhow::Result;
+use anyhow::bail;
+use azel_antigravity_bridge::AntigravityHost;
 use azel_claude_bridge::ClaudeHost;
-use azel_claude_bridge::HostEvent;
 use codex_app_server_protocol::JSONRPCMessage;
 use codex_app_server_protocol::ServerNotification;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -41,8 +46,58 @@ fn string<'a>(params: &'a Value, field: &str) -> Result<&'a str> {
         .with_context(|| format!("expected a string for {field}"))
 }
 
+/// The bridged harness this process serves.
+enum Host {
+    Claude(ClaudeHost),
+    Antigravity(AntigravityHost),
+}
+
+impl Host {
+    async fn shutdown(&self) {
+        match self {
+            Self::Claude(host) => host.shutdown().await,
+            Self::Antigravity(host) => host.shutdown().await,
+        }
+    }
+}
+
+/// What the harness reports, before it is sent to the client.
+enum Events {
+    Claude {
+        host: ClaudeHost,
+        events: mpsc::UnboundedReceiver<azel_claude_bridge::HostEvent>,
+    },
+    Antigravity(mpsc::UnboundedReceiver<azel_antigravity_bridge::HostEvent>),
+}
+
+impl Events {
+    /// The next message for the client, or `None` once the harness is gone.
+    async fn next(&mut self) -> Option<Result<Value>> {
+        let value = match self {
+            Self::Claude { host, events } => match events.recv().await? {
+                azel_claude_bridge::HostEvent::Notification(event) => {
+                    if let ServerNotification::AccountRateLimitsUpdated(update) = event.as_ref() {
+                        host.note_rate_limits(&update.rate_limits);
+                    }
+                    serde_json::to_value(event)
+                }
+                azel_claude_bridge::HostEvent::Request(request) => serde_json::to_value(request),
+            },
+            Self::Antigravity(events) => match events.recv().await? {
+                azel_antigravity_bridge::HostEvent::Notification(event) => {
+                    serde_json::to_value(event)
+                }
+                azel_antigravity_bridge::HostEvent::Request(request) => {
+                    serde_json::to_value(request)
+                }
+            },
+        };
+        Some(value.map_err(Into::into))
+    }
+}
+
 struct Runtime {
-    claude: ClaudeHost,
+    host: Host,
     cwd: AbsolutePathBuf,
     projects: Projects,
 }
@@ -60,10 +115,19 @@ impl Runtime {
                     _ if method.starts_with("project/") => {
                         self.projects.request(method, params).await
                     }
-                    _ if method == "turn/steer" || method.starts_with("thread/queue/") => {
-                        queue::request(&self.claude, method, params).await
-                    }
-                    _ => claude::request(&self.claude, &self.cwd, method, params).await,
+                    _ => match &self.host {
+                        Host::Claude(host)
+                            if method == "turn/steer" || method.starts_with("thread/queue/") =>
+                        {
+                            queue::request(host, method, params).await
+                        }
+                        Host::Claude(host) => {
+                            claude::request(host, &self.cwd, method, params).await
+                        }
+                        Host::Antigravity(host) => {
+                            antigravity::request(host, &self.cwd, method, params).await
+                        }
+                    },
                 };
                 Some(match result {
                     Ok(result) => json!({"id":req.id, "result":result}),
@@ -80,17 +144,32 @@ impl Runtime {
                 })
             }
             JSONRPCMessage::Response(reply) => {
-                if let Err(error) = self.claude.resolve(&reply.id, reply.result).await {
-                    // A malformed decision must release the tool that was waiting.
-                    let _ = self
-                        .claude
-                        .reject(&reply.id, format!("Invalid approval response: {error}"))
-                        .await;
+                // A malformed decision must release the tool that was waiting.
+                match &self.host {
+                    Host::Claude(host) => {
+                        if let Err(error) = host.resolve(&reply.id, reply.result).await {
+                            let _ = host
+                                .reject(&reply.id, format!("Invalid approval response: {error}"))
+                                .await;
+                        }
+                    }
+                    Host::Antigravity(host) => {
+                        if host.resolve(&reply.id, reply.result).await.is_err() {
+                            let _ = host.reject(&reply.id).await;
+                        }
+                    }
                 }
                 None
             }
             JSONRPCMessage::Error(reply) => {
-                let _ = self.claude.reject(&reply.id, reply.error.message).await;
+                match &self.host {
+                    Host::Claude(host) => {
+                        let _ = host.reject(&reply.id, reply.error.message).await;
+                    }
+                    Host::Antigravity(host) => {
+                        let _ = host.reject(&reply.id).await;
+                    }
+                }
                 None
             }
             JSONRPCMessage::Notification(_) => None,
@@ -98,10 +177,7 @@ impl Runtime {
     }
 }
 
-async fn serve(
-    runtime: Arc<Runtime>,
-    mut events: mpsc::UnboundedReceiver<HostEvent>,
-) -> Result<()> {
+async fn serve(runtime: Arc<Runtime>, mut events: Events) -> Result<()> {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut output = tokio::io::stdout();
     let mut requests = JoinSet::new();
@@ -123,15 +199,7 @@ async fn serve(
                 }
             }
             Some(answer) = requests.join_next(), if !requests.is_empty() => answer?,
-            Some(event) = events.recv() => match event {
-                HostEvent::Notification(event) => {
-                    if let ServerNotification::AccountRateLimitsUpdated(update) = event.as_ref() {
-                        runtime.claude.note_rate_limits(&update.rate_limits);
-                    }
-                    Some(serde_json::to_value(event)?)
-                }
-                HostEvent::Request(request) => Some(serde_json::to_value(request)?),
-            }
+            Some(event) = events.next() => Some(event?),
         };
         if let Some(message) = outgoing {
             let mut line = serde_json::to_vec(&message)?;
@@ -146,13 +214,24 @@ async fn serve(
 #[tokio::main]
 async fn main() -> Result<()> {
     let home = codex_utils_home_dir::find_codex_home()?;
-    let (claude, events) = ClaudeHost::new(&home.join("azel"));
+    let azel_home = home.join("azel");
+    let (host, events) = match std::env::args().nth(1).as_deref() {
+        None => {
+            let (host, events) = ClaudeHost::new(&azel_home);
+            (Host::Claude(host.clone()), Events::Claude { host, events })
+        }
+        Some("antigravity") => {
+            let (host, events) = AntigravityHost::new(&azel_home);
+            (Host::Antigravity(host), Events::Antigravity(events))
+        }
+        Some(other) => bail!("unknown harness {other}; run with no argument or `antigravity`"),
+    };
     let runtime = Arc::new(Runtime {
-        claude: claude.clone(),
+        host,
         cwd: AbsolutePathBuf::current_dir()?,
         projects: Projects::new(home.as_path()),
     });
-    let result = serve(runtime, events).await;
-    claude.shutdown().await;
+    let result = serve(runtime.clone(), events).await;
+    runtime.host.shutdown().await;
     result
 }

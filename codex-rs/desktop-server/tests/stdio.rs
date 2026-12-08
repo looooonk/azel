@@ -29,10 +29,16 @@ fn call(
 }
 
 fn server(path: &Path) -> anyhow::Result<Child> {
+    server_for(path, &[])
+}
+
+fn server_for(path: &Path, args: &[&str]) -> anyhow::Result<Child> {
     Ok(Command::new(cargo_bin("azel-desktop-server")?)
+        .args(args)
         .env("AZEL_HOME", path)
         .env("CODEX_HOME", path)
         .env("CLAUDE_CONFIG_DIR", path)
+        .env("HOME", path)
         .current_dir(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -54,7 +60,7 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
             .clone();
     let id = project.as_str().expect("created a project");
     let thread = "178c41cd-cced-4145-ab98-b097c7b3c182";
-    for harness in ["codex", "claude"] {
+    for harness in ["codex", "claude", "antigravity"] {
         assert_eq!(
             rpc(
                 "project/assign",
@@ -66,6 +72,8 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
     let catalog = azel_projects::Catalog::open(&path).await.unwrap();
     let codex_key = json!(["codex", "local", path]).to_string();
     let claude_key = json!(["claude", "local", path]).to_string();
+    let antigravity_key =
+        json!(["antigravity", "local", path.join(".gemini/antigravity-cli")]).to_string();
     let project_id = azel_projects::ProjectId(id.to_string());
     assert_eq!(
         catalog.membership(&codex_key, thread).await.unwrap(),
@@ -73,6 +81,10 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
     );
     assert_eq!(
         catalog.membership(&claude_key, thread).await.unwrap(),
+        Some(project_id.clone())
+    );
+    assert_eq!(
+        catalog.membership(&antigravity_key, thread).await.unwrap(),
         Some(project_id.clone())
     );
 
@@ -86,10 +98,12 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
         .get("error")
         .is_some()
     );
-    rpc(
-        "project/assign",
-        json!({"projectId":null,"harness":"claude","threadId":thread}),
-    );
+    for harness in ["claude", "antigravity"] {
+        rpc(
+            "project/assign",
+            json!({"projectId":null,"harness":harness,"threadId":thread}),
+        );
+    }
     let members = json!([{"harness":"codex","threadId":thread}]);
     assert_eq!(
         rpc("project/list", json!({})),
@@ -259,4 +273,47 @@ fn a_child_transcript_opens_directly_after_restart() {
     }
     drop(input);
     assert!(helper.wait().unwrap().success());
+}
+
+#[test]
+fn the_antigravity_mode_answers_without_starting_antigravity() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap();
+    let mut child = server_for(&path, &["antigravity"]).expect("start desktop helper");
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut rpc = |method: &str, params: Value| {
+        call(&mut input, &mut output, method, params).expect("read reply")
+    };
+    assert_eq!(
+        rpc("account/rateLimits/read", json!({})),
+        json!({"id":5,"result":{"rateLimits":null}})
+    );
+    // Full access is refused before any conversation starts.
+    assert_eq!(
+        rpc(
+            "thread/start",
+            json!({"cwd":path,"permissionMode":"bypassPermissions"})
+        )["error"]["message"],
+        json!("Antigravity has no bypassPermissions permission mode")
+    );
+    assert_eq!(
+        rpc("thread/queue/list", json!({"threadId":"never-opened"})),
+        json!({"id":5,"result":{"data":[],"nextCursor":null}})
+    );
+    assert_eq!(
+        rpc("thread/release", json!({"threadId":"never-opened"})),
+        json!({"id":5,"result":{"released":true}})
+    );
+    assert_eq!(rpc("missing", json!({}))["error"]["code"], -32601);
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn an_unknown_harness_is_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap();
+    let mut child = server_for(&path, &["gemini"]).expect("start desktop helper");
+    assert!(!child.wait().unwrap().success());
 }

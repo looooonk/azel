@@ -1277,6 +1277,7 @@ name = "azel-desktop-server"
 version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
+ "azel-antigravity-bridge",
  "azel-claude-bridge",
  "azel-projects",
  "codex-app-server-protocol",
