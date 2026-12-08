@@ -151,14 +151,16 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             func within(_ distance: CGFloat, _ frame: CGRect) -> Bool {
                 frame.maxY >= viewport.minY - distance && frame.minY <= viewport.maxY + distance
             }
-            var near = Set<String>(), newest: (id: String, top: CGFloat)?
-            for (id, frame) in frames where id.block == -1 {
-                if within(reach, frame) || (turnWindow.laidOut.contains(id.message) && within(3 * reach, frame)) {
+            var near = Set<String>(), placed = Set<String>(), newest: (id: String, top: CGFloat)?
+            for (id, frame) in frames where id.isSlot {
+                placed.insert(id.message)
+                if within(reach, frame) || (turnWindow.isLaidOut(id.message) && within(3 * reach, frame)) {
                     near.insert(id.message)
                 }
-                if newest.map({ frame.minY > $0.top }) ?? true { newest = (id.message, frame.minY) }
+                // Runs of unfolded work sit inside their turn, which is the newest when they are.
+                if id == .slot(id.message), newest.map({ frame.minY > $0.top }) ?? true { newest = (id.message, frame.minY) }
             }
-            turnWindow.move(near: near, newest: newest?.id)
+            turnWindow.move(near: near, newest: newest?.id, placed: placed)
         }
 
         private func capture() {

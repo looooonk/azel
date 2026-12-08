@@ -1,4 +1,5 @@
 import AppKit
+import Vision
 import SwiftUI
 import XCTest
 @testable import AzelMac
@@ -165,5 +166,147 @@ extension WorkspacePerformanceTests {
         for _ in 0..<5 { flush(fixture) }
         lap("idle flushes")
         print("PERF history messages: \(store.messages.count)")
+    }
+}
+
+/// Frame timings of a long saved history: opening it, scrolling through it, and unfolding its work.
+///
+/// Set `AZEL_PERF_HISTORY` to a saved `thread/read` result. With `AZEL_PERF_LIVE=1`, its last turn runs,
+/// so its work shows unfolded as it does while an agent works, and a reply streams into it.
+extension WorkspacePerformanceTests {
+    private struct Frames {
+        var times: [Double] = []
+
+        mutating func time(_ step: () -> Void) {
+            let start = ContinuousClock.now
+            step()
+            let elapsed = ContinuousClock.now - start
+            times.append(Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+        }
+
+        func report(_ label: String) {
+            guard !times.isEmpty else { return }
+            let sorted = times.sorted()
+            func percentile(_ p: Double) -> Double { sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))] }
+            let over8 = times.filter { $0 > 8.3 }.count, over16 = times.filter { $0 > 16.7 }.count
+            print(String(format: "PERF %@: %d frames, p50 %.2f ms, p95 %.2f ms, max %.2f ms, total %.0f ms, >8.3ms %d, >16.7ms %d",
+                         label, times.count, percentile(0.5), percentile(0.95), sorted.last!, times.reduce(0, +), over8, over16))
+        }
+    }
+
+    private func transcriptScroll(in fixture: Fixture) throws -> NSScrollView {
+        func probes(_ view: NSView) -> [TranscriptScrollPosition.Probe] {
+            (view as? TranscriptScrollPosition.Probe).map { [$0] } ?? view.subviews.flatMap(probes)
+        }
+        return try XCTUnwrap(probes(fixture.host).first?.enclosingScrollView)
+    }
+
+    /// Scrolls the transcript by `step` points a frame, as a trackpad does, and times each frame.
+    private func scroll(_ fixture: Fixture, by step: CGFloat, frames: Int, label: String) throws {
+        let scroll = try transcriptScroll(in: fixture)
+        let clip = scroll.contentView
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        var timing = Frames()
+        for _ in 0..<frames {
+            timing.time {
+                var target = clip.bounds
+                target.origin.y += clip.isFlipped ? step : -step
+                clip.scroll(to: clip.constrainBoundsRect(target).origin)
+                scroll.reflectScrolledClipView(clip)
+                center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+                flush(fixture)
+            }
+        }
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        flush(fixture)
+        timing.report(label)
+    }
+
+    private func loadHistory(into fixture: Fixture) throws -> ThreadViewState {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"])
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? JSONObject)
+        let raw = try XCTUnwrap(reply["thread"] as? JSONObject)
+        let store = fixture.store
+        let state = try XCTUnwrap(store.selected.flatMap { store.threadStates[$0.id] })
+        var timing = Frames()
+        timing.time { state.applyHistory(raw) }
+        timing.report("long apply")
+        if ProcessInfo.processInfo.environment["AZEL_PERF_LIVE"] == "1" {
+            if state.items.last?.role == .separator { state.items.removeLast() }
+            state.turnID = "live"
+        }
+        return state
+    }
+
+    func testScrollingALongHistory() async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
+        let fixture = try fixture(turns: 1)
+        try await settle(fixture)
+        let state = try loadHistory(into: fixture)
+        let store = fixture.store
+        var open = Frames()
+        open.time { store.updateDisplay(); flush(fixture) }
+        open.report("long open")
+        try await settle(fixture)
+        print("PERF long messages: \(store.messages.count), turns: \(store.turns.count)")
+
+        // Unfold the work of every finished turn on screen, as a reader does to look through it.
+        if ProcessInfo.processInfo.environment["AZEL_PERF_LIVE"] != "1" {
+            try scroll(fixture, by: -100_000, frames: 1, label: "jump to top")
+            try await settle(fixture)
+            // From the bottom up, so each unfolding leaves the labels above it in place. Window coordinates grow upward.
+            let labels = try visibleText(in: fixture.window).filter { $0.0.contains("Worked for") }.sorted { $0.1.y < $1.1.y }
+            for (_, point) in labels {
+                var unfold = Frames()
+                unfold.time {
+                    try? clickTestWindow(fixture.window, at: point)
+                    flush(fixture)
+                }
+                unfold.report("long unfold work")
+            }
+            try await settle(fixture)
+        }
+        let frames = Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "600") ?? 600
+        print("PERF long document height: \(try transcriptScroll(in: fixture).documentView?.frame.height ?? 0)")
+        try scroll(fixture, by: -40, frames: frames, label: "long scroll up")
+        try await settle(fixture)
+        try scroll(fixture, by: 40, frames: frames, label: "long scroll down")
+        try await settle(fixture)
+        try scroll(fixture, by: -400, frames: frames / 4, label: "long fling up")
+
+        guard state.turnID != nil else { return }
+        try await settle(fixture)
+        store.sentCount += 1
+        try await settle(fixture)
+        state.items.append(ChatMessage(id: "a-live", role: .assistant, text: "Here is", title: "Azel"))
+        store.updateDisplay()
+        try await settle(fixture)
+        var streaming = Frames()
+        for index in 0..<120 {
+            streaming.time {
+                state.items[state.items.count - 1].text += index.isMultiple(of: 25) ? "\n\nNext paragraph" : " word\(index)"
+                store.updateDisplay()
+                flush(fixture)
+            }
+        }
+        streaming.report("long streaming")
+    }
+
+    private func visibleText(in window: NSWindow) throws -> [(String, CGPoint)] {
+        let host = try XCTUnwrap(window.contentView)
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: try XCTUnwrap(bitmap.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { observation in
+            guard let result = observation.topCandidates(1).first else { return nil }
+            let box = observation.boundingBox
+            let point = CGPoint(x: host.bounds.minX + box.midX * host.bounds.width,
+                                y: host.bounds.minY + (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
+            return (result.string, host.convert(point, to: nil))
+        }
     }
 }

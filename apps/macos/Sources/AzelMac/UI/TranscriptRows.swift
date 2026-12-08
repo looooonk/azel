@@ -29,7 +29,7 @@ private struct TurnSlot: View {
             if let standIn {
                 Color.clear.frame(height: standIn)
             } else {
-                VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd) }
+                VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd, layout: layout) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         if let layout { window?.record(turn.id, height: height, in: layout) }
                     }
@@ -37,7 +37,41 @@ private struct TurnSlot: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-            anchors[TranscriptReadingID(message: turn.id, block: -1)] = anchor
+            anchors[.slot(turn.id)] = anchor
+        }
+    }
+}
+
+/// A run of a finished turn's unfolded work, or the room it takes while it does not lay out.
+///
+/// A turn an agent worked on for hours folds thousands of rows. Unfolded, only the runs near the viewport lay out.
+private struct WorkChunk: View {
+    let messages: [ChatMessage]
+    let cwd: String
+    let finalReply: String?
+    /// How far below the top of the work the run is estimated to start.
+    let offset: CGFloat
+    let layout: TranscriptWindow.Layout
+    let window: TranscriptWindow
+
+    private var id: String { messages[0].id }
+
+    var body: some View {
+        Group {
+            if let standIn = window.standIn(forWork: messages, startingAt: offset, in: layout) {
+                Color.clear.frame(height: standIn)
+            } else {
+                VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) {
+                    RowList(messages: messages, cwd: cwd, finalReply: finalReply)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    window.record(id, height: height, in: layout)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+            anchors[.work(id)] = anchor
         }
     }
 }
@@ -70,22 +104,31 @@ struct TranscriptTurn: Identifiable, Equatable {
         return turns
     }
 
-    /// Splits `items` into turns, and with `split`, each turn again before every later request in it.
+    /// Splits `items` into turns, and with `split`, each turn again before every later request in it, and each
+    /// part that does not fold its work into runs of rows that lay out together.
     ///
-    /// A long task the user steered holds hundreds of rows. Split, only its parts near the viewport lay out,
-    /// and only its last part changes as it streams.
+    /// A long task the user steered holds hundreds of rows, and one an agent worked on for hours, thousands.
+    /// Split, only the parts near the viewport lay out, and only the last part changes as it streams.
     static func partition(_ items: [ChatMessage], splittingAtRequests split: Bool = false) -> [Self] {
         var turns: [Self] = [], current: [ChatMessage] = []
+        func append(_ messages: ArraySlice<ChatMessage>, ending: ChatMessage?, reply: String?) {
+            let part = Self(messages: Array(messages), ending: ending, finalReply: reply)
+            let runs = split && part.fold == nil ? TranscriptRow.runs(part.messages) : []
+            guard runs.count > 1 else { turns.append(part); return }
+            for run in runs {
+                turns.append(Self(messages: Array(part.messages[run]), ending: run == runs.last ? ending : nil, finalReply: reply))
+            }
+        }
         func close(_ ending: ChatMessage?) {
             let reply = ending == nil ? nil : current.last { $0.role == .assistant }?.id
             var start = current.startIndex
             if split {
                 for index in current.indices.dropFirst() where current[index].role == .user {
-                    turns.append(Self(messages: Array(current[start..<index]), ending: nil, finalReply: reply))
+                    append(current[start..<index], ending: nil, reply: reply)
                     start = index
                 }
             }
-            turns.append(Self(messages: Array(current[start...]), ending: ending, finalReply: reply))
+            append(current[start...], ending: ending, reply: reply)
             current = []
         }
         for item in items {
@@ -94,21 +137,29 @@ struct TranscriptTurn: Identifiable, Equatable {
         if !current.isEmpty { close(nil) }
         return turns
     }
+
+    /// Where a finished turn folds its work into one line above its final reply: the work runs from `work`
+    /// up to the reply at `reply`.
+    var fold: (work: Int, reply: Int)? {
+        guard let end = ending, end.text.hasPrefix("Took "),
+              let reply = messages.lastIndex(where: { $0.role == .assistant }) else { return nil }
+        let work = (messages.lastIndex { $0.role == .user }).map { $0 + 1 } ?? 0
+        return work <= reply ? (work, reply) : nil
+    }
 }
 
 private struct TurnRows: View {
     @Environment(\.desktopMotion) private var motion
     @Environment(\.foldingHold) private var folding
+    @Environment(\.transcriptWindow) private var window
     let turn: TranscriptTurn
     let cwd: String
+    var layout: TranscriptWindow.Layout?
     @State private var showWork = false
 
     var body: some View {
         let messages = turn.messages
-        let lastReply = messages.lastIndex { $0.role == .assistant }
-        let workStart = (messages.lastIndex { $0.role == .user }).map { $0 + 1 } ?? 0
-        if let end = turn.ending, let lastReply, workStart <= lastReply,
-           end.text.hasPrefix("Took ") {
+        if let end = turn.ending, let (workStart, lastReply) = turn.fold {
             rows(Array(messages.prefix(workStart)))
             let earlier = Array(messages[workStart..<lastReply])
             VStack(alignment: .leading, spacing: 0) {
@@ -128,7 +179,7 @@ private struct TurnRows: View {
                 }
                 DisclosureSlot {
                     if showWork {
-                        VStack(alignment: .leading, spacing: 8) { rows(earlier) }.padding(.top, 8)
+                        VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) { work(earlier) }.padding(.top, 8)
                     }
                 }
                 let outputs = earlier.flatMap { call in
@@ -144,11 +195,42 @@ private struct TurnRows: View {
         }
     }
 
-    private func rows(_ items: [ChatMessage]) -> some View {
-        ForEach(TranscriptRow.group(items)) { row in
+    private func rows(_ items: [ChatMessage]) -> RowList {
+        RowList(messages: items, cwd: cwd, finalReply: turn.finalReply)
+    }
+
+    /// The unfolded work's rows. With a window, long work lays out in runs, each only while near the viewport.
+    @ViewBuilder private func work(_ items: [ChatMessage]) -> some View {
+        let runs = TranscriptRow.runs(items)
+        if let window, let layout, runs.count > 1 {
+            var offset: CGFloat = 0
+            let chunks = runs.map { run in
+                let messages = Array(items[run])
+                defer { offset += window.height(ofWork: messages, in: layout) + TranscriptWindow.workSpacing }
+                return (id: messages[0].id, messages: messages, offset: offset)
+            }
+            ForEach(chunks, id: \.id) { chunk in
+                WorkChunk(messages: chunk.messages, cwd: cwd, finalReply: turn.finalReply,
+                          offset: chunk.offset, layout: layout, window: window)
+            }
+        } else {
+            rows(items)
+        }
+    }
+}
+
+/// Messages as transcript rows, with each run of tool calls in one row.
+private struct RowList: View {
+    let messages: [ChatMessage]
+    let cwd: String
+    /// The reply that finished the messages' turn, which shows the reply's actions.
+    let finalReply: String?
+
+    var body: some View {
+        ForEach(TranscriptRow.group(messages)) { row in
             switch row {
             case .message(let item):
-                MessageBubble(message: item, cwd: cwd, lastReply: item.id == turn.finalReply)
+                MessageBubble(message: item, cwd: cwd, lastReply: item.id == finalReply)
             case .activity(let calls): ToolGroup(calls: calls, cwd: cwd)
             }
         }
@@ -167,25 +249,52 @@ enum TranscriptRow: Identifiable, Equatable {
     }
 
     static func group(_ messages: [ChatMessage]) -> [Self] {
-        var rows: [Self] = []
-        var calls: [ChatMessage] = []
-        for message in messages {
-            if message.role == .tool {
-                // A rendered image gallery or an agent lifecycle event interrupts the raw
-                // tool sequence. Adjacent photos and same-phase agent updates each share a row.
-                if let previous = calls.last, previous.isAgentUpdate != message.isAgentUpdate ||
-                    previous.hasImageOutput != message.hasImageOutput ||
-                    (message.isAgentUpdate && message.title != previous.title) {
-                    rows.append(.activity(calls)); calls = []
-                }
-                calls.append(message)
-            } else {
-                if !calls.isEmpty { rows.append(.activity(calls)); calls = [] }
-                rows.append(.message(message))
+        spans(messages).map { span in
+            messages[span.lowerBound].role == .tool ? .activity(Array(messages[span])) : .message(messages[span.lowerBound])
+        }
+    }
+
+    /// The index ranges of `messages` that each show as one row: a message, or a run of tool calls.
+    static func spans(_ messages: [ChatMessage]) -> [Range<Int>] {
+        var spans: [Range<Int>] = []
+        var start = 0
+        for index in messages.indices.dropFirst() {
+            let message = messages[index], previous = messages[index - 1]
+            // A rendered image gallery or an agent lifecycle event interrupts the raw
+            // tool sequence. Adjacent photos and same-phase agent updates each share a row.
+            let joins = message.role == .tool && previous.role == .tool && previous.isAgentUpdate == message.isAgentUpdate &&
+                previous.hasImageOutput == message.hasImageOutput && (!message.isAgentUpdate || message.title == previous.title)
+            if !joins {
+                spans.append(start..<index)
+                start = index
             }
         }
-        if !calls.isEmpty { rows.append(.activity(calls)) }
-        return rows
+        if !messages.isEmpty { spans.append(start..<messages.count) }
+        return spans
+    }
+
+    /// The most a run of rows costs to lay out before the next row starts another, in units of a collapsed tool row.
+    static let runCost = 12
+
+    /// The index ranges of `messages` that lay out together: whole rows, gathered until they cost `runCost`.
+    ///
+    /// Where each run ends depends only on the rows before it, so as the last row grows while it streams,
+    /// every earlier run keeps its rows and its identity.
+    static func runs(_ messages: [ChatMessage]) -> [Range<Int>] {
+        var runs: [Range<Int>] = []
+        var start = 0, cost = 0
+        for span in spans(messages) {
+            if cost >= runCost {
+                runs.append(start..<span.lowerBound)
+                start = span.lowerBound
+                cost = 0
+            }
+            // Prose costs most to lay out: it is parsed, and its paragraphs are typeset.
+            let message = messages[span.lowerBound]
+            cost += message.role == .tool || message.role == .separator ? 1 : 2 + message.text.utf8.count / 300
+        }
+        if !messages.isEmpty { runs.append(start..<messages.count) }
+        return runs
     }
 }
 

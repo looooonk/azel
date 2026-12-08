@@ -229,7 +229,7 @@ struct SubagentTranscript: View {
                         // A row the recovery sees, so a viewport within a long task is never taken for a blank one.
                         Text(agent.summary).foregroundStyle(.secondary)
                             .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
-                                [TranscriptReadingID(message: agent.id, block: -1): $0]
+                                [.slot(agent.id): $0]
                             }
                     }
                     TranscriptRows(messages: messages, cwd: cwd)

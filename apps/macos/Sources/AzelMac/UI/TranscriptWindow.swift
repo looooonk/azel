@@ -19,17 +19,26 @@ import SwiftUI
         var expandedTools: Bool
     }
 
-    /// The turns near the viewport when it last moved.
+    /// The turns, and runs of unfolded work, near the viewport when it last moved.
     private var near: Set<String> = []
     /// The newest turn when `near` was chosen. Turns after it arrived since, and lay out until the viewport next moves.
     private var newest: String?
+    /// The turns and runs of work that had a place in the transcript when `near` was chosen.
+    @ObservationIgnored private var placed: Set<String> = []
     /// The turns the transcript lays out now. They stay laid out until they are far from the viewport.
-    @ObservationIgnored private(set) var laidOut: Set<String> = []
+    @ObservationIgnored private var laidOut: Set<String> = []
+    /// The runs of unfolded work the transcript lays out now, which also stay until they are far from the viewport.
+    @ObservationIgnored private var laidOutWork: Set<String> = []
     @ObservationIgnored private var measured: [String: (layout: Layout, height: CGFloat)] = [:]
     @ObservationIgnored private var estimated: [String: (turn: TranscriptTurn, layout: Layout, height: CGFloat)] = [:]
+    @ObservationIgnored private var estimatedWork: [String: (messages: [ChatMessage], layout: Layout, height: CGFloat)] = [:]
 
     /// The laid-out height that the newest turns fill before the viewport has been placed.
     private static let opening: CGFloat = 3000
+    /// The height of unfolded work that lays out at once below the line it unfolds from.
+    private static let unfolding: CGFloat = 1500
+    /// The space between the rows of a turn's unfolded work.
+    static let workSpacing: CGFloat = 8
 
     /// The height each turn not to lay out holds in its place.
     /// - Parameters:
@@ -61,8 +70,44 @@ import SwiftUI
         measured[id] = (layout, height)
     }
 
+    /// The height a run of a turn's unfolded work holds in its place, or nil if it lays out.
+    ///
+    /// A run lays out near the viewport. One yet to be placed, as after its turn unfolds, lays out if it starts
+    /// within reach of the line it unfolds from, so the rows that unfold into view draw in the same frame.
+    /// - Parameters:
+    ///   - messages: The run's messages.
+    ///   - offset: How far below the top of the work the run is estimated to start.
+    ///   - layout: The layout the turns are in now.
+    func standIn(forWork messages: [ChatMessage], startingAt offset: CGFloat, in layout: Layout) -> CGFloat? {
+        let id = messages[0].id
+        if near.contains(id) || (!placed.contains(id) && offset < Self.unfolding) {
+            laidOutWork.insert(id)
+            return nil
+        }
+        laidOutWork.remove(id)
+        return height(ofWork: messages, in: layout)
+    }
+
+    /// The height of a run of a turn's unfolded work, as last laid out or else estimated.
+    func height(ofWork messages: [ChatMessage], in layout: Layout) -> CGFloat {
+        let id = messages[0].id
+        if let known = measured[id], known.layout == layout { return known.height }
+        if let known = estimatedWork[id], known.layout == layout, known.messages == messages { return known.height }
+        let height = TranscriptEstimate(layout).height(ofWork: messages)
+        estimatedWork[id] = (messages, layout, height)
+        return height
+    }
+
+    /// Whether the turn or run of work with `id` lays out now.
+    func isLaidOut(_ id: String) -> Bool { laidOut.contains(id) || laidOutWork.contains(id) }
+
     /// Lays out `near` and any turns after `newest`.
-    func move(near: Set<String>, newest: String?) {
+    /// - Parameters:
+    ///   - near: The turns and runs of work near the viewport.
+    ///   - newest: The newest turn.
+    ///   - placed: Every turn and run of work the transcript places now, near or not.
+    func move(near: Set<String>, newest: String?, placed: Set<String>) {
+        self.placed = placed
         if near != self.near { self.near = near }
         if newest != self.newest { self.newest = newest }
     }
@@ -116,9 +161,7 @@ extension EnvironmentValues {
     func height(of turn: TranscriptTurn) -> CGFloat {
         let messages = turn.messages
         var rows: [CGFloat]
-        let lastReply = messages.lastIndex { $0.role == .assistant }
-        let workStart = (messages.lastIndex { $0.role == .user }).map { $0 + 1 } ?? 0
-        if let end = turn.ending, let lastReply, workStart <= lastReply, end.text.hasPrefix("Took ") {
+        if let (workStart, lastReply) = turn.fold {
             // The turn's work folds into one line above its reply.
             rows = self.rows(Array(messages.prefix(workStart)), finalReply: turn.finalReply)
             rows.append(Self.calloutLine + 8 + reply(messages[lastReply], last: true))
@@ -129,6 +172,12 @@ extension EnvironmentValues {
             if turn.ending != nil { rows.append(Self.separator) }
         }
         return rows.reduce(0, +) + Self.rowSpacing * CGFloat(max(0, rows.count - 1))
+    }
+
+    /// - Returns: The height a run of a turn's unfolded work takes, with the spacing between its rows.
+    func height(ofWork messages: [ChatMessage]) -> CGFloat {
+        let rows = self.rows(messages, finalReply: nil)
+        return rows.reduce(0, +) + TranscriptWindow.workSpacing * CGFloat(max(0, rows.count - 1))
     }
 
     private func rows(_ messages: [ChatMessage], finalReply: String?) -> [CGFloat] {

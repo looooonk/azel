@@ -539,6 +539,62 @@ extension FilePreviewTests {
     }
 }
 
+extension FilePreviewTests {
+    /// A turn an agent worked on for hours folds thousands of rows. Laying them all out on unfolding froze the app.
+    func testUnfoldingALongTasksWorkLaysOutTheRowsInViewAndHoldsRoomForTheRest() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        var items = [ChatMessage(id: "u", role: .user, text: "Work through the list.", title: "You")]
+        for step in 0..<300 {
+            var tool = ChatMessage(id: "t\(step)", role: .tool, text: "output", title: "rg step\(step) Sources", toolKind: .command)
+            tool.toolStatus = "completed"
+            items.append(tool)
+            items.append(ChatMessage(id: "n\(step)", role: .assistant, text: "Note \(step) about the step.", title: "Azel"))
+        }
+        items.append(ChatMessage(id: "reply", role: .assistant, text: "Everything on the list is done.", title: "Azel"))
+        items.append(ChatMessage(id: "end", role: .separator, text: "Took 3h 2m 1s", title: ""))
+        store.messages = items
+        let height: CGFloat = 600
+        let window = window(TranscriptView().environment(store).environment(prefs).environment(\.desktopMotion, nil),
+                            size: CGSize(width: 900, height: height))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let content = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func notes() -> (laidOut: Int, shown: [String]) {
+            let views = descendants(of: content).compactMap { $0 as? DocumentTextView }.filter { $0.string.hasPrefix("Note ") }
+            let shown = views.filter { text in
+                let frame = text.convert(text.bounds, to: nil)
+                return !text.isHiddenOrHasHiddenAncestor && frame.maxY > 0 && frame.minY < height && frame.height > 0
+            }
+            return (views.count, shown.map(\.string))
+        }
+        XCTAssertEqual(notes().laidOut, 0)
+
+        try click(try await renderedCenter("Worked for", in: window), in: window)
+        // The frame drawn right after unfolding, before anything the run loop schedules for later.
+        content.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        XCTAssertTrue(notes().shown.contains("Note 0 about the step."), "\(notes().shown)")
+        try await settle(window, 0.3)
+        XCTAssertLessThan(notes().laidOut, 100, "Work far from the viewport lays out")
+
+        // Landing in the middle of the work shows the notes there.
+        for fraction: CGFloat in [0.5, 0.9] {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            let y = (clip.documentRect.height - clip.bounds.height) * fraction
+            clip.scroll(to: CGPoint(x: 0, y: clip.isFlipped ? y : clip.documentRect.height - clip.bounds.height - y))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+            try await settle(window, 0.3)
+            let shown = notes()
+            XCTAssertFalse(shown.shown.isEmpty, "at \(fraction)")
+            XCTAssertLessThan(shown.laidOut, 100, "at \(fraction)")
+        }
+    }
+}
+
 /// A view below the transcript whose height a test changes, as typing a line grows the composer.
 private struct ComposerStandIn: View {
     @Observable final class Height { var value: CGFloat = 80 }

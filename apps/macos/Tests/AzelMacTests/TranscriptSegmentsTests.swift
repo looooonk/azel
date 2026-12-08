@@ -172,4 +172,49 @@ final class TranscriptSegmentsTests: XCTestCase {
         // Unsplit, the same turns hold every part's messages.
         XCTAssertEqual(TranscriptTurn.partition(items).map { $0.messages.count }, [7, 2])
     }
+
+    func testSplittingALongTaskLaysItOutInRunsThatKeepTheirRowsAsItStreams() {
+        var items = [ChatMessage(id: "u", role: .user, text: "Work through the list.", title: "You")]
+        for step in 0..<40 {
+            for call in 0..<3 { items.append(ChatMessage(id: "t\(step)-\(call)", role: .tool, text: "", title: "rg", toolKind: .command)) }
+            items.append(ChatMessage(id: "a\(step)", role: .assistant, text: "Step \(step) is done.", title: "Azel"))
+        }
+        let parts = TranscriptTurn.partition(items, splittingAtRequests: true)
+        XCTAssertGreaterThan(parts.count, 4)
+        XCTAssertEqual(parts.flatMap(\.messages).map(\.id), items.map(\.id))
+        // A run of tool calls shares one row, so it never straddles two parts.
+        for part in parts.dropFirst() { XCTAssertNotEqual(part.messages[0].role, .tool) }
+        XCTAssertNil(parts.last?.ending)
+
+        // The reply streaming at the end grows its own part and leaves the others as they were.
+        items[items.count - 1].text += String(repeating: " More detail.", count: 400)
+        let grown = TranscriptTurn.partition(items, splittingAtRequests: true, reusing: parts)
+        XCTAssertEqual(grown.map(\.id), parts.map(\.id))
+        for (before, after) in zip(parts, grown).dropLast() {
+            XCTAssertEqual(after.messages.withUnsafeBufferPointer(\.baseAddress), before.messages.withUnsafeBufferPointer(\.baseAddress))
+        }
+
+        // Unsplit, the task stays one turn.
+        XCTAssertEqual(TranscriptTurn.partition(items).count, 1)
+    }
+
+    func testAFinishedTaskStaysWholeToFoldItsWork() {
+        var items = [ChatMessage(id: "u", role: .user, text: "Work through the list.", title: "You")]
+        for step in 0..<40 {
+            items.append(ChatMessage(id: "t\(step)", role: .tool, text: "", title: "rg", toolKind: .command))
+            items.append(ChatMessage(id: "a\(step)", role: .assistant, text: "Step \(step) is done.", title: "Azel"))
+        }
+        let finished = TranscriptTurn.partition(items + [ChatMessage(id: "end", role: .separator, text: "Took 3h 2m 1s", title: "")],
+                                                splittingAtRequests: true)
+        XCTAssertEqual(finished.count, 1)
+        XCTAssertEqual(finished[0].fold?.work, 1)
+        XCTAssertEqual(finished[0].fold?.reply, items.count - 1)
+
+        // An interrupted task has no line to fold its work into, so it splits, and its last part ends the turn.
+        let stopped = TranscriptTurn.partition(items + [ChatMessage(id: "end", role: .separator, text: "Interrupted", title: "")],
+                                               splittingAtRequests: true)
+        XCTAssertGreaterThan(stopped.count, 1)
+        XCTAssertEqual(stopped.map(\.ending?.id), Array(repeating: nil, count: stopped.count - 1) + ["end"])
+        XCTAssertEqual(Set(stopped.map(\.finalReply)), ["a39"])
+    }
 }

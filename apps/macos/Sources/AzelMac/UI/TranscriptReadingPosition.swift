@@ -5,6 +5,14 @@ struct TranscriptReadingID: Hashable {
     /// The message's separately parsed run of blocks; see `TranscriptSegments`.
     var segment = 0
     let block: Int
+
+    /// The place of a turn, or of a part of one, that the transcript lays out or holds room for as a whole.
+    static func slot(_ id: String) -> Self { Self(message: id, block: -1) }
+    /// The place of a run of a turn's unfolded work, which lays out or holds room the same way inside its turn.
+    static func work(_ id: String) -> Self { Self(message: id, segment: 1, block: -1) }
+
+    /// Whether this is the place of a turn, a part of one, or a run of its work, rather than a block of text.
+    var isSlot: Bool { block == -1 }
 }
 
 struct TranscriptReadingAnchors: PreferenceKey {
