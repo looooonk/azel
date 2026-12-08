@@ -15,6 +15,7 @@ Azel has the same terminal experience or release path.
 - [Authentication](authentication.md)
 - [Codex in Azel](codex.md)
 - [Claude Code in Azel](claude-code.md)
+- [Antigravity in Azel](antigravity.md)
 - [Sandboxing and approvals](sandbox.md)
 - [Skills](skills.md)
 - [Project instructions with `AGENTS.md`](agents_md.md)

@@ -70,7 +70,7 @@ struct UsageSettings: View {
         // Connection state isn't published; `settling` and usage updates re-render this often enough.
         let connected = store.peers[harness] != nil || store.connecting[harness] != nil
         if !harness.reportsUsage {
-            Text("\(harness.title) doesn’t report usage limits to other apps.")
+            Text("\(harness.title) doesn’t report usage limits to other apps. Run agy usage to see yours.")
                 .foregroundStyle(.secondary)
         } else if !connected && !settling {
             HStack(spacing: 8) {
