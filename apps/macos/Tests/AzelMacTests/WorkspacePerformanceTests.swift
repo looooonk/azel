@@ -192,6 +192,37 @@ final class WorkspacePerformanceTests: XCTestCase {
                          label: "one call's output")
     }
 
+    /// A command's output streaming into the newest of 150 tool calls, then new calls starting after it, with the
+    /// calls folded under their group and then shown.
+    func testStreamingIntoALongRunOfToolCalls() async throws {
+        keepProcessorWarmIfAsked()
+        let fixture = try longRunOfToolCalls()
+        let store = fixture.store
+        let state = try XCTUnwrap(store.selected.flatMap { store.threadStates[$0.id] })
+        try await settle(fixture)
+        let iterations = Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "120") ?? 120
+        for shown in [false, true] {
+            if shown {
+                let group = try XCTUnwrap(visibleText(in: fixture.window).last { $0.0.contains("Ran commands") }?.1)
+                try clickTestWindow(fixture.window, at: group)
+                try await settle(fixture)
+            }
+            let label = shown ? "shown" : "folded"
+            _ = measure("output into the newest of 150 \(label) calls", iterations: iterations, fixture) { index in
+                state.items[state.items.count - 1].text += "\nstreamed line \(index)"
+                store.updateDisplay()
+            }
+            _ = measure("new calls after 150 \(label) calls", iterations: iterations / 4, fixture) { index in
+                var tool = ChatMessage(id: "t-new-\(label)-\(index)", role: .tool, text: "", title: "rg -n added\(index) Sources",
+                                       toolKind: .command)
+                tool.toolStatus = "inProgress"
+                state.items.append(tool)
+                store.updateDisplay()
+            }
+            try await settle(fixture)
+        }
+    }
+
     /// With `AZEL_PERF_WARM=1`, keeps a busy thread running until the test ends, so the processor stays at speed
     /// through pauses and timings show the work alone. After a pause, a click took four times as long.
     private func keepProcessorWarmIfAsked() {
