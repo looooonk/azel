@@ -171,6 +171,39 @@ final class WorkspacePerformanceTests: XCTestCase {
 
     /// Expanding and collapsing a run of 150 tool calls in a running turn, as agents make on long tasks.
     func testExpandingALongRunOfToolCalls() async throws {
+        keepProcessorWarmIfAsked()
+        let fixture = try longRunOfToolCalls()
+        try await settle(fixture)
+        let title = try XCTUnwrap(visibleText(in: fixture.window).last { $0.0.contains("Ran commands") }?.1)
+        try await toggle(fixture, at: title, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "5") ?? 5,
+                         label: "150 tool calls")
+    }
+
+    /// Showing and hiding one call's output in an expanded run of 150 tool calls.
+    func testShowingOneCallsOutputInALongRunOfToolCalls() async throws {
+        keepProcessorWarmIfAsked()
+        let fixture = try longRunOfToolCalls()
+        try await settle(fixture)
+        let group = try XCTUnwrap(visibleText(in: fixture.window).last { $0.0.contains("Ran commands") }?.1)
+        try clickTestWindow(fixture.window, at: group)
+        try await settle(fixture)
+        let call = try XCTUnwrap(visibleText(in: fixture.window).first { $0.0.contains("pattern2 ") }?.1)
+        try await toggle(fixture, at: call, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "5") ?? 5,
+                         label: "one call's output")
+    }
+
+    /// With `AZEL_PERF_WARM=1`, keeps a busy thread running until the test ends, so the processor stays at speed
+    /// through pauses and timings show the work alone. After a pause, a click took four times as long.
+    private func keepProcessorWarmIfAsked() {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF_WARM"] == "1" else { return }
+        let warm = Thread { while !Thread.current.isCancelled {} }
+        warm.qualityOfService = .userInteractive
+        warm.start()
+        addTeardownBlock { warm.cancel() }
+    }
+
+    /// A running turn of 150 tool calls, as agents make on long tasks.
+    private func longRunOfToolCalls() throws -> Fixture {
         let fixture = try fixture()
         let store = fixture.store
         let state = try XCTUnwrap(store.selected.flatMap { store.threadStates[$0.id] })
@@ -183,14 +216,18 @@ final class WorkspacePerformanceTests: XCTestCase {
             state.items.append(tool)
         }
         store.updateDisplay()
-        try await settle(fixture)
-        let title = try XCTUnwrap(visibleText(in: fixture.window).last { $0.0.contains("Ran commands") }?.1)
+        return fixture
+    }
+
+    /// Clicks the disclosure at `point` open and closed `times` times, and times each click, the frame after it,
+    /// and the animation frames after that.
+    private func toggle(_ fixture: Fixture, at point: CGPoint, times: Int, label: String) async throws {
         var expand = Frames(), collapse = Frames(), following = Frames(), animating = Frames()
-        for index in 0..<(2 * (Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "5") ?? 5)) {
+        for index in 0..<(2 * times) {
             // The click's own frame. Work it defers to the run loop, as laying out the rows near the viewport,
             // draws in the frame after it.
             @inline(never) func click() {
-                try? clickTestWindow(fixture.window, at: title)
+                try? clickTestWindow(fixture.window, at: point)
                 fixture.host.layoutSubtreeIfNeeded()
                 fixture.window.displayIfNeeded()
             }
@@ -202,10 +239,10 @@ final class WorkspacePerformanceTests: XCTestCase {
             }
             try await settle(fixture)
         }
-        expand.report("expand 150 tool calls")
-        collapse.report("collapse 150 tool calls")
-        following.report("expand and collapse: the frame after the click")
-        animating.report("expand and collapse: animation frames")
+        expand.report("expand \(label)")
+        collapse.report("collapse \(label)")
+        following.report("expand and collapse \(label): the frame after the click")
+        animating.report("expand and collapse \(label): animation frames")
     }
 
     func testSidebarHoverStateDoesNotTouchTranscript() async throws {
@@ -417,13 +454,7 @@ extension WorkspacePerformanceTests {
 
     func testScrollingALongHistory() async throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
-        // With AZEL_PERF_WARM=1, a busy thread keeps the processor at speed through pauses, so timings show the work alone.
-        let warm = Thread { while !Thread.current.isCancelled {} }
-        if ProcessInfo.processInfo.environment["AZEL_PERF_WARM"] == "1" {
-            warm.qualityOfService = .userInteractive
-            warm.start()
-        }
-        defer { warm.cancel() }
+        keepProcessorWarmIfAsked()
         let fixture = try fixture(turns: 1)
         try await settle(fixture)
         let state = try loadHistory(into: fixture)
