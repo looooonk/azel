@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"00000000-0000-4000-8000-000000000009","update":{"sessionUpdate":"usage_update","used":0,"size":1048576}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"00000000-0000-4000-8000-000000000009","update":{"sessionUpdate":"session_info_update","title":"Lighthouse Short Story Writing"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"00000000-0000-4000-8000-000000000009","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Word count target requires careful pacing to land near four hundred words.\n\n"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"00000000-0000-4000-8000-000000000009","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Drafting pacing requires measuring cumulative word totals against the target ceiling.\n\n"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"00000000-0000-4000-8000-000000000009","update":{"sessionUpdate":"usage_update","used":12829,"size":1048576}}}
+{"jsonrpc":"2.0","result":{"stopReason":"cancelled","usage":{"inputTokens":11768,"outputTokens":1061,"cachedReadTokens":0,"cachedWriteTokens":0,"thoughtTokens":1061,"totalTokens":12829}},"id":5}

@@ -13,6 +13,7 @@ members = [
     "build-info",
     "azel-projects",
     "desktop-server",
+    "antigravity",
     "claude-bridge",
     "claude-code",
     "ansi-escape",
@@ -191,6 +192,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 # Azel-owned crates
+azel-antigravity = { path = "antigravity" }
 azel-claude-bridge = { path = "claude-bridge" }
 azel-claude-code = { path = "claude-code" }
 azel-projects = { path = "azel-projects" }

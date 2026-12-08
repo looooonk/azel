@@ -1200,6 +1200,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "azel-antigravity"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "dirs",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "which 8.0.0",
+]
+
+[[package]]
 name = "azel-claude-bridge"
 version = "0.1.0-alpha.4"
 dependencies = [
