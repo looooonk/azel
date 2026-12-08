@@ -148,6 +148,45 @@ final class WorkspacePerformanceTests: XCTestCase {
         }
     }
 
+    /// Expanding and collapsing a run of 150 tool calls in a running turn, as agents make on long tasks.
+    func testExpandingALongRunOfToolCalls() async throws {
+        let fixture = try fixture()
+        let store = fixture.store
+        let state = try XCTUnwrap(store.selected.flatMap { store.threadStates[$0.id] })
+        state.turnID = "live"
+        state.items.append(ChatMessage(id: "u-live", role: .user, text: "Check every module.", title: "You"))
+        for call in 0..<150 {
+            var tool = ChatMessage(id: "t-live-\(call)", role: .tool, text: (0..<40).map { "output line \($0) of call \(call)" }.joined(separator: "\n"),
+                                   title: "rg -n pattern\(call) Sources/Module\(call)", toolKind: .command)
+            tool.toolStatus = "completed"
+            state.items.append(tool)
+        }
+        store.updateDisplay()
+        try await settle(fixture)
+        let title = try XCTUnwrap(visibleText(in: fixture.window).last { $0.0.contains("Ran commands") }?.1)
+        var expand = Frames(), collapse = Frames(), following = Frames(), animating = Frames()
+        for index in 0..<(2 * (Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "5") ?? 5)) {
+            // The click's own frame. Work it defers to the run loop, as laying out the rows near the viewport,
+            // draws in the frame after it.
+            @inline(never) func click() {
+                try? clickTestWindow(fixture.window, at: title)
+                fixture.host.layoutSubtreeIfNeeded()
+                fixture.window.displayIfNeeded()
+            }
+            if index.isMultiple(of: 2) { expand.time(click) } else { collapse.time(click) }
+            following.time { flush(fixture) }
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(8))
+                animating.time { flush(fixture) }
+            }
+            try await settle(fixture)
+        }
+        expand.report("expand 150 tool calls")
+        collapse.report("collapse 150 tool calls")
+        following.report("expand and collapse: the frame after the click")
+        animating.report("expand and collapse: animation frames")
+    }
+
     func testSidebarHoverStateDoesNotTouchTranscript() async throws {
         let fixture = try fixture()
         try await settle(fixture)
@@ -303,17 +342,21 @@ extension WorkspacePerformanceTests {
         for index in later.indices { later[index].report("scroll frame \(index + 2)") }
     }
 
-    /// Unfolds and folds the work under the label at `point` `times` times, and times each click and the
-    /// animation frames after it.
+    /// Unfolds and folds the work under the label at `point` `times` times, and times each click, the frame
+    /// after it, and the animation frames after that.
     private func toggleWork(_ fixture: Fixture, at point: CGPoint, times: Int) async throws {
-        var unfold = Frames(), fold = Frames(), animating = Frames()
+        var unfold = Frames(), fold = Frames(), following = Frames(), animating = Frames()
+        // The click's own frame. Work it defers to the run loop, as laying out the rows near the viewport,
+        // draws in the frame after it.
         @inline(never) func click() {
             try? clickTestWindow(fixture.window, at: point)
-            flush(fixture)
+            fixture.host.layoutSubtreeIfNeeded()
+            fixture.window.displayIfNeeded()
         }
         @inline(never) func frame() { flush(fixture) }
         for index in 0..<(2 * times) {
             if index.isMultiple(of: 2) { unfold.time(click) } else { fold.time(click) }
+            following.time(frame)
             for _ in 0..<30 {
                 try await Task.sleep(for: .milliseconds(8))
                 animating.time(frame)
@@ -322,6 +365,7 @@ extension WorkspacePerformanceTests {
         }
         unfold.report("unfold work")
         fold.report("fold work")
+        following.report("unfold and fold: the frame after the click")
         animating.report("unfold and fold: animation frames")
     }
 
