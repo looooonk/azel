@@ -74,7 +74,7 @@ struct ToolGroup: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ClickButtonStyle())
             .foregroundStyle(hovering ? .primary : .secondary)
             .onHover { hovering = $0 }
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
@@ -236,7 +236,7 @@ private struct ToolDetailRow: View {
                         Text(verbatim: title.split(whereSeparator: \.isNewline).joined(separator: " "))
                             .lineLimit(1).truncationMode(.tail)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(hovered ? .primary : .secondary)
+                }.buttonStyle(ClickButtonStyle()).foregroundStyle(hovered ? .primary : .secondary)
                     .onHover { hovered = $0 }
             }
             DisclosureSlot {
@@ -260,6 +260,14 @@ struct DisclosureSlot<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
+    }
+}
+
+/// Runs a button's action when it is clicked, without the pressed state the plain style tracks. Tracking it in
+/// each row took over a quarter of the time to expand a long tool group.
+struct ClickButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onTapGesture(perform: configuration.trigger)
     }
 }
 

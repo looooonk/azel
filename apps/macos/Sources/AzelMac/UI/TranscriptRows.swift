@@ -211,7 +211,7 @@ private struct TurnRows: View {
                             Text("Worked for " + end.text.dropFirst(5))
                             Image(systemName: showWork ? "chevron.down" : "chevron.forward").font(.system(size: 9))
                         }
-                    }.buttonStyle(.plain).font(DesktopFont.callout).foregroundStyle(.secondary)
+                    }.buttonStyle(ClickButtonStyle()).font(DesktopFont.callout).foregroundStyle(.secondary)
                         .accessibilityValue(showWork ? "Expanded" : "Collapsed")
                 }
                 DisclosureSlot {
