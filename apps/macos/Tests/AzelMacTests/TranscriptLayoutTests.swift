@@ -91,6 +91,53 @@ extension FilePreviewTests {
             XCTAssertGreaterThan(point.y, marker.y + 12, "\(label) overlaps the reply")
         }
     }
+
+    func testToolOutputOpensAndClosesDownwardAtItsFullWidth() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        prefs.expandedTools = true
+        let output = (1...12).map { "file-\($0)" }.joined(separator: "\n")
+        let call = try XCTUnwrap(ChatMessage.fromItem(["id": "command", "type": "commandExecution", "command": "listing",
+                                                       "aggregatedOutput": output, "status": "completed"]))
+        let window = window(ToolGroup(calls: [call], cwd: "/tmp").padding(16).environment(prefs)
+            .environment(\.desktopMotion, .linear(duration: 3)), size: CGSize(width: 600, height: 400))
+        defer { window.orderOut(nil) }
+        let row = try await renderedCenter("listing", in: window)
+        let host = try XCTUnwrap(window.contentView)
+        let local = host.convert(row, from: nil)
+        let below = (host.isFlipped ? local.y : host.bounds.height - local.y) + 12
+        // Everything drawn below the clicked row, in top-down points.
+        func drawn() throws -> CGRect {
+            let image = try bitmap(in: window)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let canvas = image.colorAt(x: image.pixelsWide - 1, y: image.pixelsHigh - 1)
+            var bounds = CGRect.null
+            for y in stride(from: Int(below * scale), to: image.pixelsHigh, by: 2) {
+                for x in stride(from: 0, to: image.pixelsWide, by: 2) where image.colorAt(x: x, y: y) != canvas {
+                    bounds = bounds.union(CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1, height: 1))
+                }
+            }
+            return bounds
+        }
+
+        try click(row, in: window)
+        try await settle(window, 1)
+        let opening = try drawn()
+        try await settle(window, 2.5)
+        let open = try drawn()
+        XCTAssertGreaterThan(open.width, 500)
+        XCTAssertGreaterThan(open.height, 150)
+        XCTAssertLessThan(opening.maxY, open.maxY - 40, "The output is still opening.")
+        XCTAssertEqual(opening.minX, open.minX, accuracy: 2)
+        XCTAssertEqual(opening.maxX, open.maxX, accuracy: 2, "The output opened sideways.")
+
+        try click(row, in: window)
+        try await settle(window, 1)
+        let closing = try drawn()
+        XCTAssertLessThan(closing.maxY, open.maxY - 40, "The output is closing.")
+        XCTAssertGreaterThan(closing.height, 40, "The output is still closing.")
+        XCTAssertEqual(closing.minX, open.minX, accuracy: 2)
+        XCTAssertEqual(closing.maxX, open.maxX, accuracy: 2, "The output closed sideways.")
+    }
 }
 
 extension FilePreviewTests {

@@ -178,11 +178,16 @@ private struct ToolDetailRow: View {
 
 /// Clips disclosed content to its own animated height, independently of the header above it,
 /// so content fading in or out never draws over the rows below.
+///
+/// The slot spans the full width even while empty. Sized to its content, it would grow from
+/// zero width too, and the clip would reveal the content diagonally instead of downward.
 struct DisclosureSlot<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) { content }.clipped()
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
     }
 }
 
