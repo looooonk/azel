@@ -64,6 +64,24 @@ pub(crate) struct Connection {
     next_id: AtomicI64,
 }
 
+/// A request on its way, whose answer has not arrived yet.
+pub(crate) struct Sent {
+    method: String,
+    receiver: oneshot::Receiver<Reply>,
+}
+
+impl Sent {
+    /// Waits for the agent's answer.
+    pub(crate) async fn answer<R: DeserializeOwned>(self) -> Result<R, AntigravityError> {
+        match self.receiver.await {
+            Ok(Ok(value)) => serde_json::from_value(value)
+                .map_err(|error| AntigravityError::Protocol(format!("{}: {error}", self.method))),
+            Ok(Err(error)) => Err(AntigravityError::Rpc(error)),
+            Err(_) => Err(AntigravityError::Closed { stderr: None }),
+        }
+    }
+}
+
 impl Connection {
     /// Starts reading and writing. Call within a Tokio runtime.
     pub(crate) fn start<R, W>(reader: R, writer: W, handler: Handler) -> Self
@@ -96,6 +114,15 @@ impl Connection {
         P: Serialize + ?Sized,
         R: DeserializeOwned,
     {
+        self.send(method, params)?.answer().await
+    }
+
+    /// Sends a request now and returns its answer to await later, so
+    /// whatever is sent next reaches the agent after it.
+    pub(crate) fn send<P>(&self, method: &str, params: &P) -> Result<Sent, AntigravityError>
+    where
+        P: Serialize + ?Sized,
+    {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
         {
@@ -110,12 +137,10 @@ impl Connection {
             lock(&self.pending).waiting.remove(&id);
             return Err(AntigravityError::Closed { stderr: None });
         }
-        match receiver.await {
-            Ok(Ok(value)) => serde_json::from_value(value)
-                .map_err(|error| AntigravityError::Protocol(format!("{method}: {error}"))),
-            Ok(Err(error)) => Err(AntigravityError::Rpc(error)),
-            Err(_) => Err(AntigravityError::Closed { stderr: None }),
-        }
+        Ok(Sent {
+            method: method.to_string(),
+            receiver,
+        })
     }
 
     /// Sends a notification, which has no answer.

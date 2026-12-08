@@ -42,6 +42,11 @@ use tokio::io::BufReader;
 
 /// The name Azel gives itself in `initialize`.
 pub const CLIENT_NAME: &str = "azel";
+
+/// The end of a prompt's turn, from [`AcpClient::send_prompt`].
+pub type PromptFuture = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<PromptResponse, AntigravityError>> + Send>,
+>;
 const CLIENT_TITLE: &str = "Azel";
 
 /// How long a request other than a prompt may take. Loading a long
@@ -287,8 +292,7 @@ impl AcpClient {
         Ok(())
     }
 
-    /// Sends a prompt and waits until the turn it starts ends. A prompt sent
-    /// while a turn runs steers that turn.
+    /// Sends a prompt and waits until the turn it starts ends.
     ///
     /// # Errors
     ///
@@ -298,18 +302,49 @@ impl AcpClient {
         session_id: &str,
         prompt: Vec<ContentBlock>,
     ) -> Result<PromptResponse, AntigravityError> {
+        let sent = match self.send_prompt_request(session_id, prompt) {
+            Ok(sent) => sent,
+            Err(error) => return Err(self.with_stderr(error).await),
+        };
+        match sent.answer().await {
+            Ok(response) => Ok(response),
+            Err(error) => Err(self.with_stderr(error).await),
+        }
+    }
+
+    /// Sends a prompt now and returns the end of its turn to await later.
+    /// Anything sent afterwards, such as `session/cancel`, reaches the agent
+    /// after the prompt.
+    ///
+    /// # Errors
+    ///
+    /// Fails at once when the process is gone; the returned future fails
+    /// as [`AcpClient::prompt`] does.
+    pub fn send_prompt(
+        self: &Arc<Self>,
+        session_id: &str,
+        prompt: Vec<ContentBlock>,
+    ) -> Result<PromptFuture, AntigravityError> {
+        let sent = self.send_prompt_request(session_id, prompt)?;
+        let client = self.clone();
+        Ok(Box::pin(async move {
+            match sent.answer().await {
+                Ok(response) => Ok(response),
+                Err(error) => Err(client.with_stderr(error).await),
+            }
+        }))
+    }
+
+    fn send_prompt_request(
+        &self,
+        session_id: &str,
+        prompt: Vec<ContentBlock>,
+    ) -> Result<crate::connection::Sent, AntigravityError> {
         let request = PromptRequest {
             session_id: session_id.to_string(),
             prompt,
         };
-        match self
-            .connection
-            .request(method::SESSION_PROMPT, &request)
-            .await
-        {
-            Ok(response) => Ok(response),
-            Err(error) => Err(self.with_stderr(error).await),
-        }
+        self.connection.send(method::SESSION_PROMPT, &request)
     }
 
     /// Asks the agent to stop the running turn. The turn's prompt then ends

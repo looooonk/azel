@@ -23,6 +23,7 @@ pub use binary::AntigravityBinary;
 pub use binary::TESTED_VERSION;
 pub use client::AcpClient;
 pub use client::CLIENT_NAME;
+pub use client::PromptFuture;
 pub use client::SessionSetup;
 pub use connection::Handler;
 pub use connection::Incoming;
