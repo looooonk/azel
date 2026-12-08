@@ -452,6 +452,23 @@ extension WorkspacePerformanceTests {
         next.report("reopen: next frames")
     }
 
+    /// Narrows the window and widens it again a few points a frame, as dragging its edge does, and times each frame.
+    private func resize(_ fixture: Fixture, frames: Int) {
+        let window = fixture.window, start = window.frame
+        var timing = Frames()
+        for index in 0..<frames {
+            // Down to 400 points narrower and back.
+            let offset = CGFloat(index < frames / 2 ? index : frames - index) * 800 / CGFloat(frames)
+            timing.time {
+                window.setFrame(CGRect(x: start.minX, y: start.minY, width: start.width - offset, height: start.height), display: false)
+                flush(fixture)
+            }
+        }
+        window.setFrame(start, display: false)
+        flush(fixture)
+        timing.report("long resize")
+    }
+
     func testScrollingALongHistory() async throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
         keepProcessorWarmIfAsked()
@@ -461,6 +478,12 @@ extension WorkspacePerformanceTests {
         let store = fixture.store
         if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "open" {
             try await reopen(fixture, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "20") ?? 20)
+            return
+        }
+        if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "resize" {
+            store.updateDisplay()
+            try await settle(fixture)
+            resize(fixture, frames: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "200") ?? 200)
             return
         }
         var open = Frames()
