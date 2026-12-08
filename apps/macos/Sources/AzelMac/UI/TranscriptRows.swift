@@ -8,10 +8,39 @@ struct TranscriptRows: View {
     var layout: TranscriptWindow.Layout?
     @Environment(\.transcriptWindow) private var window
 
+    /// The space between turns, which the stack the rows sit in also leaves.
+    static let turnSpacing: CGFloat = 18
+    /// How many turns of a windowed transcript SwiftUI compares as one group.
+    private static let groupSize = 16
+
     var body: some View {
-        let standIns = layout.flatMap { layout in window?.standIns(for: turns, in: layout) } ?? [:]
-        ForEach(turns) { turn in
-            TurnSlot(turn: turn, cwd: cwd, layout: layout, standIn: standIns[turn.id])
+        if let layout, let window {
+            let standIns = window.standIns(for: turns, in: layout)
+            // A streamed update changes only the last turns. Grouped, SwiftUI finds each earlier group unchanged
+            // and skips its turns, where comparing every turn took 40% of each update in a long chat.
+            ForEach(Array(stride(from: 0, to: turns.count, by: Self.groupSize)), id: \.self) { start in
+                let group = Array(turns[start..<min(start + Self.groupSize, turns.count)])
+                TurnGroup(turns: group, standIns: group.map { standIns[$0.id] }, cwd: cwd, layout: layout).equatable()
+            }
+        } else {
+            ForEach(turns) { turn in TurnSlot(turn: turn, cwd: cwd, layout: nil, standIn: nil) }
+        }
+    }
+}
+
+/// Consecutive turns of a windowed transcript, each laid out or held by its stand-in's height.
+private struct TurnGroup: View, Equatable {
+    let turns: [TranscriptTurn]
+    /// The height each turn holds while it does not lay out, or nil for one that does.
+    let standIns: [CGFloat?]
+    let cwd: String
+    let layout: TranscriptWindow.Layout
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
+            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                TurnSlot(turn: turn, cwd: cwd, layout: layout, standIn: standIns[index])
+            }
         }
     }
 }

@@ -23,7 +23,7 @@ struct TranscriptView: View {
                                              typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools)
         return ScrollView {
             // The window lays out only the turns near the viewport, and holds the others' room.
-            VStack(alignment: .leading, spacing: 18) { TranscriptContent(layout: layout) }
+            VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) { TranscriptContent(layout: layout) }
             .environment(\.foldingHold, folding)
             .environment(\.transcriptWindow, turnWindow)
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
