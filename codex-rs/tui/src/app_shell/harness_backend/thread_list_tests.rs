@@ -159,6 +159,35 @@ fn codex_only_listings_leave_claude_sessions_out() {
 }
 
 #[test]
+fn bridged_listings_include_only_the_harnesses_they_name() {
+    let mut antigravity_only = params(10);
+    antigravity_only.model_providers = Some(vec![ANTIGRAVITY_PROVIDER_ID.to_string()]);
+    let mut bridged = params(10);
+    bridged.model_providers = Some(vec![
+        CLAUDE_PROVIDER_ID.to_string(),
+        ANTIGRAVITY_PROVIDER_ID.to_string(),
+    ]);
+    let mut mixed = params(10);
+    mixed.model_providers = Some(vec![
+        "openai".to_string(),
+        ANTIGRAVITY_PROVIDER_ID.to_string(),
+    ]);
+    assert_eq!(
+        [&params(10), &antigravity_only, &bridged, &mixed].map(|params| (
+            includes_claude(params),
+            includes_antigravity(params),
+            only_bridged(params),
+        )),
+        [
+            (true, true, false),
+            (false, true, true),
+            (true, true, true),
+            (false, true, false),
+        ]
+    );
+}
+
+#[test]
 fn a_plain_codex_cursor_passes_through() {
     assert_eq!(
         MergedCursor::parse(Some("codex-cursor")).unwrap(),

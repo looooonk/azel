@@ -60,5 +60,5 @@ pub(crate) struct ThreadSessionState {
     pub(crate) rollout_path: Option<PathBuf>,
     /// Set for Claude Code sessions, which use these settings in place of
     /// Codex's permission profile.
-    pub(crate) claude: Option<crate::harness::ClaudeSessionSettings>,
+    pub(crate) bridged: Option<crate::harness::BridgedSession>,
 }

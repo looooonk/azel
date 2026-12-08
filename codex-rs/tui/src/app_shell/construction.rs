@@ -78,7 +78,7 @@ impl ShellState {
             can_accept_direct_input: session.can_accept_direct_input,
             daybreak_enabled: session.daybreak_enabled,
             model_provider_id: session.model_provider_id,
-            claude: session.claude,
+            bridged: session.bridged,
             harness_switch: Default::default(),
             harness_commands: Vec::new(),
             claude_tasks: Vec::new(),

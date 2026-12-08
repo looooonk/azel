@@ -1,10 +1,19 @@
-//! Which agent harness runs a session, and the Claude Code settings Azel
-//! tracks for sessions that run on it.
+//! Which agent harness runs a session, and the settings Azel tracks for
+//! sessions that run on a harness it bridges: Claude Code or Antigravity.
 //!
 //! A session's harness is fixed once its first message is sent. Codex
-//! sessions keep Codex's permission and model settings; Claude Code sessions
-//! carry a [`ClaudeSessionSettings`] instead.
+//! sessions keep Codex's permission and model settings; bridged sessions
+//! carry a [`BridgedSession`] instead.
 
+mod antigravity;
+
+pub(crate) use antigravity::ANTIGRAVITY_DEFAULT_MODEL;
+pub(crate) use antigravity::antigravity_effort;
+pub(crate) use antigravity::antigravity_level;
+pub(crate) use antigravity::antigravity_model_presets;
+pub(crate) use antigravity::antigravity_permission_modes;
+
+use azel_antigravity_bridge::ANTIGRAVITY_PROVIDER_ID;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use azel_claude_bridge::ClaudeCatalog;
 use azel_claude_bridge::PermissionMode;
@@ -21,17 +30,28 @@ pub(crate) enum Harness {
     #[default]
     Codex,
     ClaudeCode,
+    Antigravity,
 }
 
 impl Harness {
-    pub(crate) const ALL: [Self; 2] = [Self::Codex, Self::ClaudeCode];
+    pub(crate) const ALL: [Self; 3] = [Self::Codex, Self::ClaudeCode, Self::Antigravity];
 
     /// The harness a thread's model provider belongs to.
     pub(crate) fn of_provider(provider: &str) -> Self {
-        if provider == CLAUDE_PROVIDER_ID {
-            Self::ClaudeCode
-        } else {
-            Self::Codex
+        match provider {
+            CLAUDE_PROVIDER_ID => Self::ClaudeCode,
+            ANTIGRAVITY_PROVIDER_ID => Self::Antigravity,
+            _ => Self::Codex,
+        }
+    }
+
+    /// The model provider ID that starts a session on this harness, or
+    /// `None` for Codex's configured provider.
+    pub(crate) fn provider_id(self) -> Option<&'static str> {
+        match self {
+            Self::Codex => None,
+            Self::ClaudeCode => Some(CLAUDE_PROVIDER_ID),
+            Self::Antigravity => Some(ANTIGRAVITY_PROVIDER_ID),
         }
     }
 
@@ -39,6 +59,7 @@ impl Harness {
         match self {
             Self::Codex => "Codex",
             Self::ClaudeCode => "Claude Code",
+            Self::Antigravity => "Antigravity",
         }
     }
 
@@ -46,6 +67,7 @@ impl Harness {
         match self {
             Self::Codex => "◆",
             Self::ClaudeCode => "✳",
+            Self::Antigravity => "▲",
         }
     }
 
@@ -55,13 +77,17 @@ impl Harness {
             Self::ClaudeCode => {
                 "Anthropic models through the installed Claude Code and your Claude subscription."
             }
+            Self::Antigravity => {
+                "Google models through the installed Antigravity CLI and your Google account."
+            }
         }
     }
 }
 
-/// How a Claude Code session decides which tool calls need approval.
+/// How a bridged session decides which tool calls need approval. Claude
+/// Code offers every mode; Antigravity offers all but full access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum ClaudePermissionMode {
+pub(crate) enum HarnessPermissionMode {
     /// Plan mode: Claude Code researches and proposes a plan without editing.
     Plan,
     /// Ask before edits and commands.
@@ -74,7 +100,7 @@ pub(crate) enum ClaudePermissionMode {
     Bypass,
 }
 
-impl ClaudePermissionMode {
+impl HarnessPermissionMode {
     pub(crate) const ALL: [Self; 5] = [
         Self::Plan,
         Self::Ask,
@@ -143,13 +169,41 @@ impl ClaudePermissionMode {
     pub(crate) fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|mode| mode.id() == id)
     }
+
+    /// Antigravity's name for the mode; it has no full-access mode.
+    pub(crate) fn antigravity_id(self) -> Option<&'static str> {
+        match self {
+            Self::Plan => Some("plan"),
+            Self::Ask => Some("default"),
+            Self::AcceptEdits => Some("accept-edits"),
+            Self::Auto => Some("auto"),
+            Self::Bypass => None,
+        }
+    }
+
+    pub(crate) fn from_antigravity(id: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.antigravity_id() == Some(id))
+    }
+
+    /// How Antigravity describes the mode, for when it has not said.
+    pub(crate) fn antigravity_description(self) -> &'static str {
+        match self {
+            Self::Plan => "Plan carefully before executing a task.",
+            Self::Ask => "Ask before edits and commands, per your Antigravity permission settings.",
+            Self::AcceptEdits => "Approve file edits in the workspace without asking.",
+            Self::Auto => "Approve edits and safe commands; ask before irreversible actions.",
+            Self::Bypass => "",
+        }
+    }
 }
 
-/// Settings a Claude Code session carries in place of Codex's permission
-/// profile.
+/// Settings a session on a bridged harness carries in place of Codex's
+/// permission profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ClaudeSessionSettings {
-    pub(crate) permission_mode: ClaudePermissionMode,
+pub(crate) struct BridgedSession {
+    pub(crate) permission_mode: HarnessPermissionMode,
 }
 
 /// The service tier ID that turns on Claude Code's fast mode.

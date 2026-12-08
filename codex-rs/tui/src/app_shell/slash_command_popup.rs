@@ -82,7 +82,7 @@ impl SlashCommandSuggestions {
                 entry.id() != SlashCommandId::Workspace(WorkspaceCommand::Daemon)
                     || shell.resume_cwd_runtime.daemon_update_available
             })
-            .filter(|entry| shell.claude.is_none() || !codex_only(entry.id()))
+            .filter(|entry| shell.bridged.is_none() || !codex_only(entry.id()))
             .filter(|definition| definition.names.iter().any(|name| name.starts_with(&query)))
             .collect::<Vec<_>>();
         // Prefer an exact spelling, then canonical prefixes, then alias prefixes.
@@ -92,7 +92,7 @@ impl SlashCommandSuggestions {
                 !entry.name().starts_with(&query),
             )
         });
-        let harness = if shell.claude.is_some() {
+        let harness = if shell.bridged.is_some() {
             shell
                 .harness_commands
                 .iter()

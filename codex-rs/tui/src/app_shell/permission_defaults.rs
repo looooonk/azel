@@ -57,7 +57,7 @@ impl ShellState {
         self.permission_modes = defaults.modes;
         self.set_configured_permissions(defaults.configured);
         // Claude Code sessions show Claude Code's own permission modes.
-        if self.claude.is_none()
+        if self.bridged.is_none()
             && self
                 .selector
                 .as_ref()

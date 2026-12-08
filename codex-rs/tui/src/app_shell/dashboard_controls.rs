@@ -208,7 +208,7 @@ impl ShellState {
             .thread_name
             .as_deref()
             .filter(|name| {
-                self.claude.is_none()
+                self.bridged.is_none()
                     && !name.is_empty()
                     && !name.starts_with('-')
                     && !name.chars().any(char::is_control)

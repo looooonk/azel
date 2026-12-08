@@ -99,6 +99,7 @@ async fn expanding_a_cached_collapsed_group_loads_its_page() {
         db,
         codex: None,
         claude: "claude".into(),
+        antigravity: "antigravity".into(),
         codex_host: None,
         legacy_file: home.path().join("legacy.json"),
     };
@@ -108,7 +109,7 @@ async fn expanding_a_cached_collapsed_group_loads_its_page() {
         None,
         params.clone(),
         HashMap::new(),
-        None,
+        BridgedChats::default(),
         HashSet::new(),
         Vec::new(),
     )
@@ -120,7 +121,7 @@ async fn expanding_a_cached_collapsed_group_loads_its_page() {
         None,
         params,
         HashMap::new(),
-        None,
+        BridgedChats::default(),
         [project.0].into(),
         collapsed,
     )

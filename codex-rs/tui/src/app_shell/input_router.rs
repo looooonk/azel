@@ -505,7 +505,7 @@ impl ShellState {
                 }
                 if !prompt_is_empty {
                     if let Some(command) =
-                        LocalSlashCommand::parse_for_session(&prompt, self.claude.is_some())
+                        LocalSlashCommand::parse_for_session(&prompt, self.bridged.is_some())
                     {
                         let outcome = self
                             .run_local_slash_command(command, prompt, config, app_server)

@@ -57,19 +57,31 @@ impl ShellState {
         if let Some(task) = self.projects.task.take() {
             task.abort();
         }
-        let claude = backend.claude_host().and_then(|host| {
-            let fallback_cwd = codex_utils_absolute_path::AbsolutePathBuf::try_from(
-                std::path::PathBuf::from(&self.cwd),
-            )
-            .ok()?;
-            Some(super::project_catalog::ClaudeChats { host, fallback_cwd })
-        });
+        let fallback_cwd = codex_utils_absolute_path::AbsolutePathBuf::try_from(
+            std::path::PathBuf::from(&self.cwd),
+        )
+        .ok();
+        let bridged = super::project_catalog::BridgedChats {
+            claude: backend
+                .claude_host()
+                .zip(fallback_cwd.clone())
+                .map(|(host, fallback_cwd)| super::project_catalog::ClaudeChats {
+                    host,
+                    fallback_cwd,
+                }),
+            antigravity: backend.antigravity_host().zip(fallback_cwd).map(
+                |(host, fallback_cwd)| super::project_catalog::AntigravityChats {
+                    host,
+                    fallback_cwd,
+                },
+            ),
+        };
         self.projects.task = Some(tokio::spawn(super::project_catalog::load(
             lib,
             handle,
             params,
             pages,
-            claude,
+            bridged,
             self.projects.expanded.clone(),
             cached,
         )));

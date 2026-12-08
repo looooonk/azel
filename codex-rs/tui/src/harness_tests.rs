@@ -186,9 +186,9 @@ fn effort_levels_round_trip() {
 
 #[test]
 fn permission_modes_round_trip_through_claude_code_names() {
-    for mode in ClaudePermissionMode::ALL {
-        assert_eq!(ClaudePermissionMode::from_id(mode.id()), Some(mode));
-        assert_eq!(ClaudePermissionMode::from_claude(&mode.to_claude()), mode);
+    for mode in HarnessPermissionMode::ALL {
+        assert_eq!(HarnessPermissionMode::from_id(mode.id()), Some(mode));
+        assert_eq!(HarnessPermissionMode::from_claude(&mode.to_claude()), mode);
     }
 }
 

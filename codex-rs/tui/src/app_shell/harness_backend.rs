@@ -1,15 +1,18 @@
-//! Routes the shell's backend calls to Codex or Claude Code.
+//! Routes the shell's backend calls to Codex, Claude Code, or Antigravity.
 //!
 //! Each thread belongs to one harness. Calls that name a thread go to that
 //! thread's harness; account, config, and workspace calls go to Codex, except
-//! where Claude Code has its own equivalent. Events from both harnesses come
-//! out of one ordered stream, so the shell renders them the same way.
+//! where a bridged harness has its own equivalent. Events from every harness
+//! come out of one ordered stream, so the shell renders them the same way.
 //!
 //! This file is long because `AppShellBackend` must be implemented in one
-//! block that lists every method. Keep each method a thin route: Claude Code
-//! behavior belongs in the submodules (`claude_side`, `thread_list`,
-//! `workspace`) and in `azel-claude-bridge`.
+//! block that lists every method. Keep each method a thin route: bridged
+//! harness behavior belongs in the submodules (`claude_side`,
+//! `antigravity_side`, `thread_list`, the workspace modules) and in the
+//! bridge crates.
 
+mod antigravity_side;
+mod antigravity_workspace;
 mod claude_side;
 mod thread_list;
 mod workspace;
@@ -29,6 +32,10 @@ use crate::app_server_session::AppServerStartedThread;
 use crate::app_server_session::ForkGoalContinuation;
 use crate::app_theme::TuiAppTheme;
 use crate::legacy_core::config::Config;
+use antigravity_side::AntigravitySide;
+use azel_antigravity_bridge::ANTIGRAVITY_PROVIDER_ID;
+use azel_antigravity_bridge::AntigravityHost;
+use azel_antigravity_bridge::is_antigravity_request;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use azel_claude_bridge::ClaudeHost;
 use azel_claude_bridge::HostEvent;
@@ -80,14 +87,18 @@ use std::future::Future;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-/// Codex and Claude Code behind one shell backend.
+/// Codex, Claude Code, and Antigravity behind one shell backend.
 pub(super) struct HarnessBackend {
     codex: AppServerSession,
     claude: ClaudeSide,
     claude_events: mpsc::UnboundedReceiver<HostEvent>,
+    antigravity: AntigravitySide,
+    antigravity_events: mpsc::UnboundedReceiver<azel_antigravity_bridge::HostEvent>,
 }
 
 const CLAUDE_GOALS: &str = "Goals are not available in Claude Code sessions";
+const ANTIGRAVITY_GOALS: &str = "Goals are not available in Antigravity sessions";
+const ANTIGRAVITY_FORKS: &str = "Antigravity conversations cannot be forked from Azel yet";
 
 impl HarnessBackend {
     pub(super) fn new(codex: AppServerSession, config: &Config) -> Self {
@@ -101,10 +112,15 @@ impl HarnessBackend {
                 tracing::info!("Claude Code is unavailable: {error}");
             }
         });
+        // Antigravity starts only when a session list or session needs it.
+        let (host, antigravity_events) = AntigravityHost::new(&config.codex_home.join("azel"));
+        let antigravity = AntigravitySide::new(host, config.cwd.clone());
         Self {
             codex,
             claude,
             claude_events,
+            antigravity,
+            antigravity_events,
         }
     }
 
@@ -129,26 +145,43 @@ impl HarnessBackend {
         ThreadId::from_string(thread_id).is_ok_and(|id| self.is_claude(id))
     }
 
-    /// Runs the Claude Code or the Codex version of a thread operation,
-    /// whichever harness owns the thread.
-    fn route<'a, T, Claude, Codex, ClaudeOp, CodexOp>(
+    fn is_antigravity(&self, thread_id: ThreadId) -> bool {
+        !self.is_claude(thread_id) && self.antigravity.owns(thread_id)
+    }
+
+    fn is_antigravity_id(&self, thread_id: &str) -> bool {
+        ThreadId::from_string(thread_id).is_ok_and(|id| self.is_antigravity(id))
+    }
+
+    /// Runs the Claude Code, Antigravity, or Codex version of a thread
+    /// operation, whichever harness owns the thread.
+    #[allow(clippy::type_complexity)]
+    fn route<'a, T, Claude, Antigravity, Codex, ClaudeOp, AntigravityOp, CodexOp>(
         &'a self,
         thread_id: ThreadId,
         claude: ClaudeOp,
+        antigravity: AntigravityOp,
         codex: CodexOp,
-    ) -> impl Future<Output = Result<T>> + Send + 'static + use<T, Claude, Codex, ClaudeOp, CodexOp>
+    ) -> impl Future<Output = Result<T>>
+    + Send
+    + 'static
+    + use<T, Claude, Antigravity, Codex, ClaudeOp, AntigravityOp, CodexOp>
     where
         T: Send + 'static,
         Claude: Future<Output = Result<T>> + Send + 'static,
+        Antigravity: Future<Output = Result<T>> + Send + 'static,
         Codex: Future<Output = Result<T>> + Send + 'static,
         ClaudeOp: FnOnce(ClaudeSide) -> Claude,
+        AntigravityOp: FnOnce(AntigravitySide) -> Antigravity,
         CodexOp: FnOnce(&'a AppServerSession) -> Codex,
     {
         let claude = self
             .is_claude(thread_id)
             .then(|| claude(self.claude.clone()));
-        let codex = claude.is_none().then(|| codex(&self.codex));
-        either(claude, codex)
+        let antigravity = (claude.is_none() && self.antigravity.owns(thread_id))
+            .then(|| antigravity(self.antigravity.clone()));
+        let codex = (claude.is_none() && antigravity.is_none()).then(|| codex(&self.codex));
+        first_of(claude, antigravity, codex)
     }
 
     fn translate_event(&self, event: HostEvent) -> AppServerEvent {
@@ -172,18 +205,25 @@ impl AppShellBackend for HarnessBackend {
         request: WorkspaceRequest,
     ) -> impl Future<Output = Result<WorkspaceResponse>> + Send + 'static {
         let claude = self.claude.clone();
-        let codex =
-            (!workspace::routes_to_claude(&request, self.is_claude(thread_id))).then(|| {
-                AppShellBackend::workspace_request_in_background(
-                    &self.codex,
-                    thread_id,
-                    request.clone(),
-                )
-            });
+        let antigravity =
+            antigravity_workspace::routes_to_antigravity(&request, self.is_antigravity(thread_id))
+                .then(|| self.antigravity.clone());
+        let codex = (antigravity.is_none()
+            && !workspace::routes_to_claude(&request, self.is_claude(thread_id)))
+        .then(|| {
+            AppShellBackend::workspace_request_in_background(
+                &self.codex,
+                thread_id,
+                request.clone(),
+            )
+        });
         async move {
-            match codex {
-                Some(codex) => codex.await,
-                None => workspace::claude_request(claude, thread_id, request).await,
+            match (antigravity, codex) {
+                (Some(side), _) => {
+                    antigravity_workspace::antigravity_request(side, thread_id, request).await
+                }
+                (None, Some(codex)) => codex.await,
+                (None, None) => workspace::claude_request(claude, thread_id, request).await,
             }
         }
     }
@@ -192,14 +232,32 @@ impl AppShellBackend for HarnessBackend {
         tokio::select! {
             event = self.codex.next_event() => event,
             Some(event) = self.claude_events.recv() => Some(self.translate_event(event)),
+            Some(event) = self.antigravity_events.recv() => Some(match event {
+                azel_antigravity_bridge::HostEvent::Notification(notification) => {
+                    AppServerEvent::ServerNotification(notification)
+                }
+                azel_antigravity_bridge::HostEvent::Request(request) => {
+                    AppServerEvent::ServerRequest(request)
+                }
+            }),
         }
     }
 
     fn replace_available_models(&self, models: Vec<codex_protocol::openai_models::ModelPreset>) {
-        // Claude Code models never become defaults for new Codex sessions.
-        if !models
-            .iter()
-            .any(|model| model.id == crate::harness::CLAUDE_DEFAULT_MODEL)
+        // Bridged harness models never become defaults for new Codex sessions.
+        let antigravity = self
+            .antigravity
+            .host
+            .cached_catalog()
+            .is_some_and(|catalog| {
+                models
+                    .iter()
+                    .any(|model| catalog.model(&model.id).is_some())
+            });
+        if !antigravity
+            && !models
+                .iter()
+                .any(|model| model.id == crate::harness::CLAUDE_DEFAULT_MODEL)
         {
             AppShellBackend::replace_available_models(&self.codex, models);
         }
@@ -214,6 +272,9 @@ impl AppShellBackend for HarnessBackend {
     ) -> Result<AppServerStartedThread> {
         if model_provider_override == Some(CLAUDE_PROVIDER_ID) {
             return self.claude.start(config, workspace_roots).await;
+        }
+        if model_provider_override == Some(ANTIGRAVITY_PROVIDER_ID) {
+            return self.antigravity.start(config, workspace_roots).await;
         }
         AppShellBackend::start_thread_with_session_start_source(
             &mut self.codex,
@@ -233,7 +294,9 @@ impl AppShellBackend for HarnessBackend {
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
         let claude = (provider == Some(CLAUDE_PROVIDER_ID))
             .then(|| self.claude.start(config, workspace_roots));
-        let codex = claude.is_none().then(|| {
+        let antigravity = (provider == Some(ANTIGRAVITY_PROVIDER_ID))
+            .then(|| self.antigravity.start(config, workspace_roots));
+        let codex = (claude.is_none() && antigravity.is_none()).then(|| {
             AppShellBackend::start_new_thread_in_background(
                 &mut self.codex,
                 config,
@@ -241,13 +304,7 @@ impl AppShellBackend for HarnessBackend {
                 workspace_roots,
             )
         });
-        async move {
-            match (claude, codex) {
-                (Some(claude), _) => claude.await,
-                (None, Some(codex)) => codex.await,
-                (None, None) => Err(eyre!("no harness can start this session")),
-            }
-        }
+        first_of(claude, antigravity, codex)
     }
 
     async fn resume_thread(
@@ -258,6 +315,9 @@ impl AppShellBackend for HarnessBackend {
         if self.is_claude(thread_id) {
             return self.claude.resume(config, thread_id).await;
         }
+        if self.is_antigravity(thread_id) {
+            return self.antigravity.resume(config, thread_id).await;
+        }
         AppShellBackend::resume_thread(&mut self.codex, config, thread_id).await
     }
 
@@ -267,9 +327,11 @@ impl AppShellBackend for HarnessBackend {
         thread_id: ThreadId,
     ) -> impl Future<Output = Result<AppServerStartedThread>> + Send + 'static {
         let claude_config = config.clone();
+        let antigravity_config = config.clone();
         self.route(
             thread_id,
             move |claude| claude.resume(claude_config, thread_id),
+            move |side| side.resume(antigravity_config, thread_id),
             move |codex| AppShellBackend::resume_thread_in_background(codex, config, thread_id),
         )
     }
@@ -283,6 +345,7 @@ impl AppShellBackend for HarnessBackend {
         self.route(
             thread_id,
             move |claude| claude.fork(claude_config, thread_id, /*ephemeral*/ true),
+            move |_| std::future::ready(Err(eyre!(ANTIGRAVITY_FORKS))),
             move |codex| AppShellBackend::fork_side_thread_in_background(codex, config, thread_id),
         )
     }
@@ -297,6 +360,9 @@ impl AppShellBackend for HarnessBackend {
                 .claude
                 .fork(config, thread_id, /*ephemeral*/ false)
                 .await;
+        }
+        if self.is_antigravity(thread_id) {
+            return Err(eyre!(ANTIGRAVITY_FORKS));
         }
         AppShellBackend::fork_thread(&mut self.codex, config, thread_id).await
     }
@@ -313,6 +379,9 @@ impl AppShellBackend for HarnessBackend {
                 .claude
                 .fork_before(config, thread_id, before_turn_id)
                 .await;
+        }
+        if self.is_antigravity(thread_id) {
+            return Err(eyre!(ANTIGRAVITY_FORKS));
         }
         AppShellBackend::fork_thread_before_turn(
             &mut self.codex,
@@ -335,7 +404,10 @@ impl AppShellBackend for HarnessBackend {
             self.claude
                 .fork_before(config.clone(), thread_id, before_turn_id.clone())
         });
-        let codex = claude.is_none().then(|| {
+        let antigravity = self
+            .is_antigravity(thread_id)
+            .then(|| std::future::ready(Err(eyre!(ANTIGRAVITY_FORKS))));
+        let codex = (claude.is_none() && antigravity.is_none()).then(|| {
             AppShellBackend::fork_thread_before_turn_in_background(
                 &self.codex,
                 config,
@@ -344,7 +416,7 @@ impl AppShellBackend for HarnessBackend {
                 goal_continuation,
             )
         });
-        either(claude, codex)
+        first_of(claude, antigravity, codex)
     }
 
     async fn thread_list(&mut self, params: ThreadListParams) -> Result<ThreadListResponse> {
@@ -356,13 +428,13 @@ impl AppShellBackend for HarnessBackend {
         params: ThreadListParams,
     ) -> impl Future<Output = Result<ThreadListResponse>> + Send + 'static {
         let claude = thread_list::includes_claude(&params).then(|| self.claude.clone());
-        let only_claude = claude.is_some()
-            && params.model_providers.as_deref().is_some_and(|providers| {
-                !providers.is_empty() && providers.iter().all(|p| p == CLAUDE_PROVIDER_ID)
-            });
+        let antigravity =
+            thread_list::includes_antigravity(&params).then(|| self.antigravity.clone());
+        let bridged = claude.is_some() || antigravity.is_some();
+        let only_bridged = bridged && thread_list::only_bridged(&params);
         let cursor =
             thread_list::MergedCursor::parse(params.cursor.as_deref()).map(|mut cursor| {
-                cursor.codex_done |= only_claude;
+                cursor.codex_done |= only_bridged;
                 cursor
             });
         let codex = cursor
@@ -373,19 +445,19 @@ impl AppShellBackend for HarnessBackend {
                 let mut codex_params = params.clone();
                 codex_params.cursor = cursor.codex.clone();
                 // Only a merged listing can leave a Codex page partly shown.
-                if claude.is_some() {
+                if bridged {
                     codex_params.limit = Some(cursor.codex_request_limit(&params));
                 }
                 AppShellBackend::thread_list_in_background(&self.codex, codex_params)
             });
         async move {
             let cursor = cursor?;
-            let Some(side) = claude else {
+            if !bridged {
                 // Preserve server order and both cursors for Codex-only queries.
                 return codex
                     .ok_or_else(|| eyre!("The session cursor belongs to a different filter"))?
                     .await;
-            };
+            }
             let codex_lookup = async {
                 match codex {
                     Some(future) => tokio::time::timeout(std::time::Duration::from_secs(4), future)
@@ -395,11 +467,28 @@ impl AppShellBackend for HarnessBackend {
                 }
             };
             let claude_lookup = async {
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(4),
-                    thread_list::claude_threads(&side, &params),
-                )
-                .await?
+                let claude_rows = async {
+                    match &claude {
+                        Some(side) => {
+                            tokio::time::timeout(
+                                std::time::Duration::from_secs(4),
+                                thread_list::claude_threads(side, &params),
+                            )
+                            .await?
+                        }
+                        None => Ok(Vec::new()),
+                    }
+                };
+                let antigravity_rows = async {
+                    match &antigravity {
+                        Some(side) => thread_list::antigravity_threads(side, &params).await,
+                        None => Vec::new(),
+                    }
+                };
+                let (claude_rows, antigravity_rows) = tokio::join!(claude_rows, antigravity_rows);
+                let mut rows = claude_rows?;
+                rows.extend(antigravity_rows);
+                Ok::<_, color_eyre::Report>(rows)
             };
             let (codex, claude) = tokio::join!(codex_lookup, claude_lookup);
             let mut partial_error = None;
@@ -411,7 +500,7 @@ impl AppShellBackend for HarnessBackend {
                     (None, Some(rows))
                 }
                 (Ok(Some(page)), Err(error)) => {
-                    tracing::warn!("could not list Claude sessions: {error}");
+                    tracing::warn!("could not list bridged harness sessions: {error}");
                     partial_error = Some(error);
                     (Some(page), None)
                 }
@@ -434,13 +523,13 @@ impl AppShellBackend for HarnessBackend {
         previous: std::sync::Arc<super::agent_trace::Trace>,
     ) -> impl Future<Output = Result<super::agent_trace::Trace>> + Send + 'static {
         let claude = self.is_claude(root).then(|| self.claude.clone());
-        let codex = claude
-            .is_none()
+        let codex = (claude.is_none() && !self.is_antigravity(root))
             .then(|| AppShellBackend::agent_trace_in_background(&self.codex, root, previous));
         async move {
             match (claude, codex) {
                 (Some(claude), _) => claude.agent_trace(root).await,
                 (None, Some(codex)) => codex.await,
+                // Antigravity reports no subagents over ACP.
                 (None, None) => Ok(super::agent_trace::Trace::default()),
             }
         }
@@ -453,6 +542,7 @@ impl AppShellBackend for HarnessBackend {
         self.route(
             thread_id,
             move |claude| claude.read(thread_id),
+            move |side| side.read(thread_id),
             move |codex| AppShellBackend::thread_read_full_in_background(codex, thread_id),
         )
     }
@@ -466,6 +556,13 @@ impl AppShellBackend for HarnessBackend {
             move |claude| async move {
                 Ok(ThreadRehydration {
                     thread: claude.read(thread_id).await?,
+                    timeline: None,
+                    agent_history_task: None,
+                })
+            },
+            move |side| async move {
+                Ok(ThreadRehydration {
+                    thread: side.read(thread_id).await?,
                     timeline: None,
                     agent_history_task: None,
                 })
@@ -498,6 +595,7 @@ impl AppShellBackend for HarnessBackend {
         self.route(
             thread_id,
             move |_| std::future::ready(Ok(None)),
+            move |_| std::future::ready(Ok(None)),
             move |codex| AppShellBackend::thread_usage_in_background(codex, thread_id),
         )
     }
@@ -521,6 +619,12 @@ impl AppShellBackend for HarnessBackend {
                 .set_archived(&thread_id.to_string(), /*archived*/ true)?;
             return Ok(());
         }
+        if self.is_antigravity(thread_id) {
+            self.antigravity
+                .host
+                .set_archived(&thread_id.to_string(), /*archived*/ true)?;
+            return Ok(());
+        }
         AppShellBackend::thread_archive(&mut self.codex, thread_id).await
     }
 
@@ -530,6 +634,12 @@ impl AppShellBackend for HarnessBackend {
                 .host
                 .set_archived(&thread_id.to_string(), /*archived*/ false)?;
             return self.claude.read(thread_id).await;
+        }
+        if self.is_antigravity(thread_id) {
+            self.antigravity
+                .host
+                .set_archived(&thread_id.to_string(), /*archived*/ false)?;
+            return self.antigravity.read(thread_id).await;
         }
         AppShellBackend::thread_unarchive(&mut self.codex, thread_id).await
     }
@@ -545,6 +655,7 @@ impl AppShellBackend for HarnessBackend {
         self.route(
             thread_id,
             move |claude| async move { Ok(claude.host.delete(&thread_id.to_string()).await?) },
+            move |side| async move { Ok(side.host.delete(&thread_id.to_string()).await?) },
             move |codex| AppShellBackend::thread_delete_in_background(codex, thread_id),
         )
     }
@@ -555,6 +666,7 @@ impl AppShellBackend for HarnessBackend {
     ) -> impl Future<Output = Result<usize>> + Send + 'static {
         self.route(
             thread_id,
+            move |_| std::future::ready(Ok(0)),
             move |_| std::future::ready(Ok(0)),
             move |codex| AppShellBackend::thread_descendant_count_in_background(codex, thread_id),
         )
@@ -578,12 +690,17 @@ impl AppShellBackend for HarnessBackend {
                     .rename(&thread_id.to_string(), claude_name)
                     .await?)
             },
+            move |_| {
+                std::future::ready(Err(eyre!(
+                    "Antigravity names its conversations itself; Azel cannot rename them"
+                )))
+            },
             move |codex| AppShellBackend::thread_set_name_in_background(codex, thread_id, name),
         )
     }
 
     async fn thread_goal_get(&mut self, thread_id: ThreadId) -> Result<ThreadGoalGetResponse> {
-        if self.is_claude(thread_id) {
+        if self.is_claude(thread_id) || self.is_antigravity(thread_id) {
             return Ok(ThreadGoalGetResponse { goal: None });
         }
         AppShellBackend::thread_goal_get(&mut self.codex, thread_id).await
@@ -595,6 +712,7 @@ impl AppShellBackend for HarnessBackend {
     ) -> impl Future<Output = Result<ThreadGoalGetResponse>> + Send + 'static {
         self.route(
             thread_id,
+            move |_| std::future::ready(Ok(ThreadGoalGetResponse { goal: None })),
             move |_| std::future::ready(Ok(ThreadGoalGetResponse { goal: None })),
             move |codex| AppShellBackend::thread_goal_get_in_background(codex, thread_id),
         )
@@ -609,6 +727,9 @@ impl AppShellBackend for HarnessBackend {
     ) -> Result<ThreadGoalSetResponse> {
         if self.is_claude(thread_id) {
             return Err(eyre!(CLAUDE_GOALS));
+        }
+        if self.is_antigravity(thread_id) {
+            return Err(eyre!(ANTIGRAVITY_GOALS));
         }
         AppShellBackend::thread_goal_set(
             &mut self.codex,
@@ -627,12 +748,13 @@ impl AppShellBackend for HarnessBackend {
         self.route(
             thread_id,
             move |_| std::future::ready(Err(eyre!(CLAUDE_GOALS))),
+            move |_| std::future::ready(Err(eyre!(ANTIGRAVITY_GOALS))),
             move |codex| AppShellBackend::resume_usage_limited_goal_in_background(codex, thread_id),
         )
     }
 
     async fn thread_goal_clear(&mut self, thread_id: ThreadId) -> Result<ThreadGoalClearResponse> {
-        if self.is_claude(thread_id) {
+        if self.is_claude(thread_id) || self.is_antigravity(thread_id) {
             return Ok(ThreadGoalClearResponse { cleared: false });
         }
         AppShellBackend::thread_goal_clear(&mut self.codex, thread_id).await
@@ -647,20 +769,25 @@ impl AppShellBackend for HarnessBackend {
         edits: Vec<ConfigEdit>,
         thread_update: Option<ThreadSettingsUpdateParams>,
     ) -> impl Future<Output = Result<()>> + Send + 'static {
-        // Claude Code choices are kept by Azel, never written to Codex's config.
+        // Bridged harness choices are kept by Azel, never written to Codex's config.
         let claude = thread_update
             .as_ref()
             .filter(|update| self.is_claude_id(&update.thread_id))
             .cloned()
             .map(|update| self.claude.update_settings(update));
-        let codex = claude.is_none().then(|| {
+        let antigravity = thread_update
+            .as_ref()
+            .filter(|update| self.is_antigravity_id(&update.thread_id))
+            .cloned()
+            .map(|update| self.antigravity.update_settings(update));
+        let codex = (claude.is_none() && antigravity.is_none()).then(|| {
             AppShellBackend::persist_settings_update_in_background(
                 &self.codex,
                 edits,
                 thread_update,
             )
         });
-        either(claude, codex)
+        first_of(claude, antigravity, codex)
     }
 
     fn persist_app_theme_in_background(
@@ -771,10 +898,11 @@ impl AppShellBackend for HarnessBackend {
         let claude = self
             .is_claude(params.thread_id)
             .then(|| self.claude.turn_start(params.clone()));
-        let codex = claude
-            .is_none()
+        let antigravity = (claude.is_none() && self.antigravity.owns(params.thread_id))
+            .then(|| self.antigravity.turn_start(params.clone()));
+        let codex = (claude.is_none() && antigravity.is_none())
             .then(|| AppShellBackend::turn_start_in_background(&self.codex, params));
-        either(claude, codex)
+        first_of(claude, antigravity, codex)
     }
 
     fn thread_queue_list_in_background(
@@ -789,6 +917,12 @@ impl AppShellBackend for HarnessBackend {
                     .queue_list(&thread_id.to_string())
                     .unwrap_or_default()))
             },
+            move |side| {
+                std::future::ready(Ok(side
+                    .host
+                    .queue_list(&thread_id.to_string())
+                    .unwrap_or_default()))
+            },
             move |codex| AppShellBackend::thread_queue_list_in_background(codex, thread_id),
         )
     }
@@ -799,9 +933,11 @@ impl AppShellBackend for HarnessBackend {
         rpc: QueueRpc,
     ) -> impl Future<Output = Result<QueueRpcResponse>> + Send + 'static {
         let claude_rpc = rpc.clone();
+        let antigravity_rpc = rpc.clone();
         self.route(
             thread_id,
             move |claude| claude.queue(thread_id, claude_rpc),
+            move |side| side.queue(thread_id, antigravity_rpc),
             move |codex| AppShellBackend::thread_queue_mutate_in_background(codex, thread_id, rpc),
         )
     }
@@ -813,6 +949,10 @@ impl AppShellBackend for HarnessBackend {
         self.route(
             thread_id,
             move |claude| async move { Ok(claude.host.compact(&thread_id.to_string()).await?) },
+            move |side| async move {
+                side.host.compact(&thread_id.to_string()).await?;
+                Ok(())
+            },
             move |codex| AppShellBackend::thread_compact_start_in_background(codex, thread_id),
         )
     }
@@ -833,6 +973,17 @@ impl AppShellBackend for HarnessBackend {
                     source: std::io::Error::other(error.to_string()),
                 });
         }
+        if self.is_antigravity(thread_id) {
+            return self
+                .antigravity
+                .host
+                .interrupt(&thread_id.to_string())
+                .await
+                .map_err(|error| TypedRequestError::Transport {
+                    method: "Antigravity turn interrupt".into(),
+                    source: std::io::Error::other(error.to_string()),
+                });
+        }
         AppShellBackend::turn_interrupt(&mut self.codex, thread_id, turn_id).await
     }
 
@@ -843,10 +994,11 @@ impl AppShellBackend for HarnessBackend {
         let claude = self
             .is_claude(params.thread_id)
             .then(|| self.claude.turn_steer(params.clone()));
-        let codex = claude
-            .is_none()
+        let antigravity = (claude.is_none() && self.antigravity.owns(params.thread_id))
+            .then(|| self.antigravity.turn_steer(params.clone()));
+        let codex = (claude.is_none() && antigravity.is_none())
             .then(|| AppShellBackend::turn_steer_in_background(&self.codex, params));
-        either(claude, codex)
+        first_of(claude, antigravity, codex)
     }
 
     async fn turn_steer(
@@ -861,6 +1013,14 @@ impl AppShellBackend for HarnessBackend {
                 }
             });
         }
+        if self.is_antigravity(params.thread_id) {
+            return self.antigravity.turn_steer(params).await.map_err(|error| {
+                TypedRequestError::Transport {
+                    method: "Antigravity turn steer".into(),
+                    source: std::io::Error::other(error.to_string()),
+                }
+            });
+        }
         AppShellBackend::turn_steer(&mut self.codex, params).await
     }
 
@@ -870,6 +1030,10 @@ impl AppShellBackend for HarnessBackend {
 
     fn claude_host(&self) -> Option<ClaudeHost> {
         Some(self.claude.host.clone())
+    }
+
+    fn antigravity_host(&self) -> Option<AntigravityHost> {
+        Some(self.antigravity.host.clone())
     }
 
     fn verify_user_in_background(
@@ -898,7 +1062,9 @@ impl AppShellBackend for HarnessBackend {
         result: serde_json::Value,
     ) -> impl Future<Output = std::io::Result<()>> + Send + 'static {
         let claude = is_claude_request(&request_id).then(|| self.claude.host.clone());
-        let codex = claude.is_none().then(|| {
+        let antigravity =
+            is_antigravity_request(&request_id).then(|| self.antigravity.host.clone());
+        let codex = (claude.is_none() && antigravity.is_none()).then(|| {
             AppShellBackend::resolve_server_request_in_background(
                 &self.codex,
                 request_id.clone(),
@@ -906,13 +1072,17 @@ impl AppShellBackend for HarnessBackend {
             )
         });
         async move {
-            match (claude, codex) {
-                (Some(host), _) => host
+            match (claude, antigravity, codex) {
+                (Some(host), _, _) => host
                     .resolve(&request_id, result)
                     .await
                     .map_err(std::io::Error::other),
-                (None, Some(codex)) => codex.await,
-                (None, None) => Ok(()),
+                (None, Some(host), _) => host
+                    .resolve(&request_id, result)
+                    .await
+                    .map_err(std::io::Error::other),
+                (None, None, Some(codex)) => codex.await,
+                (None, None, None) => Ok(()),
             }
         }
     }
@@ -930,6 +1100,14 @@ impl AppShellBackend for HarnessBackend {
                 .await
                 .map_err(std::io::Error::other);
         }
+        if is_antigravity_request(&request_id) {
+            return self
+                .antigravity
+                .host
+                .reject(&request_id)
+                .await
+                .map_err(std::io::Error::other);
+        }
         AppShellBackend::reject_server_request(&self.codex, request_id, error).await
     }
 
@@ -938,26 +1116,43 @@ impl AppShellBackend for HarnessBackend {
             self.claude.host.close(&thread_id.to_string()).await;
             return Ok(());
         }
+        if self.is_antigravity(thread_id) {
+            self.antigravity.host.release(&thread_id.to_string()).await;
+            return Ok(());
+        }
         AppShellBackend::unsubscribe_thread(&mut self.codex, thread_id).await
     }
 
     async fn unsubscribe_threads(&self, thread_ids: Vec<ThreadId>) {
-        let (claude, codex): (Vec<_>, Vec<_>) =
+        let (claude, others): (Vec<_>, Vec<_>) =
             thread_ids.into_iter().partition(|id| self.is_claude(*id));
+        let (antigravity, codex): (Vec<_>, Vec<_>) = others
+            .into_iter()
+            .partition(|id| self.antigravity.owns(*id));
         for id in claude {
             self.claude.host.close(&id.to_string()).await;
+        }
+        for id in antigravity {
+            self.antigravity.host.release(&id.to_string()).await;
         }
         AppShellBackend::unsubscribe_threads(&self.codex, codex).await;
     }
 
     fn unsubscribe_threads_in_background(&self, thread_ids: Vec<ThreadId>) -> JoinHandle<()> {
-        let (claude, codex): (Vec<_>, Vec<_>) =
+        let (claude, others): (Vec<_>, Vec<_>) =
             thread_ids.into_iter().partition(|id| self.is_claude(*id));
+        let (antigravity, codex): (Vec<_>, Vec<_>) = others
+            .into_iter()
+            .partition(|id| self.antigravity.owns(*id));
         let host = self.claude.host.clone();
+        let antigravity_host = self.antigravity.host.clone();
         let codex = AppShellBackend::unsubscribe_threads_in_background(&self.codex, codex);
         tokio::spawn(async move {
             for id in claude {
                 host.close(&id.to_string()).await;
+            }
+            for id in antigravity {
+                antigravity_host.release(&id.to_string()).await;
             }
             let _ = codex.await;
         })
@@ -965,18 +1160,21 @@ impl AppShellBackend for HarnessBackend {
 
     async fn shutdown(self) -> std::io::Result<()> {
         self.claude.host.shutdown().await;
+        self.antigravity.host.shutdown().await;
         AppShellBackend::shutdown(self.codex).await
     }
 }
 
-/// Awaits whichever of two prepared futures exists.
-async fn either<T>(
+/// Awaits whichever of the prepared futures exists, one per harness.
+async fn first_of<T>(
     claude: Option<impl Future<Output = Result<T>>>,
+    antigravity: Option<impl Future<Output = Result<T>>>,
     codex: Option<impl Future<Output = Result<T>>>,
 ) -> Result<T> {
-    match (claude, codex) {
-        (Some(claude), _) => claude.await,
-        (None, Some(codex)) => codex.await,
-        (None, None) => Err(eyre!("no harness owns this session")),
+    match (claude, antigravity, codex) {
+        (Some(claude), _, _) => claude.await,
+        (None, Some(antigravity), _) => antigravity.await,
+        (None, None, Some(codex)) => codex.await,
+        (None, None, None) => Err(eyre!("no harness owns this session")),
     }
 }

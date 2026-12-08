@@ -1,8 +1,12 @@
-//! Merges Codex and Claude Code sessions into one recency-ordered list.
+//! Merges Codex sessions with Claude Code and Antigravity sessions into one
+//! recency-ordered list.
 //!
 //! The Sessions dashboard pages through `thread/list`. Azel wraps Codex's
-//! cursor with independent positions for the two providers.
+//! cursor with an independent position for the sessions of bridged
+//! harnesses, which it lists in full.
 
+use azel_antigravity_bridge::ANTIGRAVITY_PROVIDER_ID;
+use azel_antigravity_bridge::ListFilter;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadListCwdFilter;
@@ -60,13 +64,33 @@ impl MergedCursor {
     }
 }
 
+/// How long Antigravity may take to list its conversations, including
+/// starting `agy`, before the list is shown without them.
+const ANTIGRAVITY_LIST_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Whether a listing can include Claude Code sessions at all.
 pub(super) fn includes_claude(params: &ThreadListParams) -> bool {
+    includes_provider(params, CLAUDE_PROVIDER_ID)
+}
+
+/// Whether a listing can include Antigravity conversations at all.
+pub(super) fn includes_antigravity(params: &ThreadListParams) -> bool {
+    includes_provider(params, ANTIGRAVITY_PROVIDER_ID)
+}
+
+/// Whether a listing asks only for sessions of bridged harnesses.
+pub(super) fn only_bridged(params: &ThreadListParams) -> bool {
+    params.model_providers.as_deref().is_some_and(|providers| {
+        !providers.is_empty()
+            && providers.iter().all(|provider| {
+                provider == CLAUDE_PROVIDER_ID || provider == ANTIGRAVITY_PROVIDER_ID
+            })
+    })
+}
+
+fn includes_provider(params: &ThreadListParams, provider_id: &str) -> bool {
     let provider_allowed = params.model_providers.as_ref().is_none_or(|providers| {
-        providers.is_empty()
-            || providers
-                .iter()
-                .any(|provider| provider == CLAUDE_PROVIDER_ID)
+        providers.is_empty() || providers.iter().any(|provider| provider == provider_id)
     });
     provider_allowed
         && params.section_id.as_ref().is_none_or(Option::is_none)
@@ -75,7 +99,7 @@ pub(super) fn includes_claude(params: &ThreadListParams) -> bool {
         && params.attached_to_thread_id.is_none()
 }
 
-/// Narrows Claude Code sessions to those the listing asks for.
+/// Narrows bridged harness sessions to those the listing asks for.
 pub(super) fn filter_claude(params: &ThreadListParams, threads: Vec<Thread>) -> Vec<Thread> {
     let excluded = params.excluded_thread_ids.as_deref().unwrap_or_default();
     threads
@@ -119,7 +143,46 @@ pub(super) async fn claude_threads(
     Ok(filter_claude(params, threads))
 }
 
-/// Combines one Codex page with the Claude Code sessions that belong on it.
+/// The Antigravity conversations a listing asks for, newest first. A
+/// missing, signed-out, or slow Antigravity leaves them out rather than fail
+/// the list.
+pub(super) async fn antigravity_threads(
+    side: &super::AntigravitySide,
+    params: &ThreadListParams,
+) -> Vec<Thread> {
+    let filter = ListFilter {
+        cwd: None,
+        archived: params.archived.unwrap_or(false),
+        search: params.search_term.clone(),
+    };
+    let host = side.host.clone();
+    let fallback_cwd = side.fallback_cwd();
+    // A listing that runs out of time keeps going, so `agy` is running by
+    // the next one.
+    let listing = tokio::spawn(async move { host.list_threads(&filter, &fallback_cwd).await });
+    match tokio::time::timeout(ANTIGRAVITY_LIST_BUDGET, listing).await {
+        Ok(Ok(Ok(threads))) => {
+            for thread in &threads {
+                side.remember(&thread.id);
+            }
+            filter_claude(params, threads)
+        }
+        Ok(Ok(Err(error))) => {
+            tracing::info!("could not list Antigravity conversations: {error}");
+            Vec::new()
+        }
+        Ok(Err(error)) => {
+            tracing::warn!("listing Antigravity conversations stopped: {error}");
+            Vec::new()
+        }
+        Err(_) => {
+            tracing::info!("Antigravity did not list its conversations in time");
+            Vec::new()
+        }
+    }
+}
+
+/// Combines one Codex page with the bridged harness sessions that belong on it.
 ///
 /// `claude` holds every matching Claude Code session, in any order. `codex` is
 /// the page at the cursor, asked for with [`MergedCursor::codex_request_limit`],

@@ -404,6 +404,11 @@ pub(super) trait AppShellBackend {
         None
     }
 
+    /// The Antigravity host, for state only Antigravity sessions have.
+    fn antigravity_host(&self) -> Option<azel_antigravity_bridge::AntigravityHost> {
+        None
+    }
+
     fn verify_user_in_background(
         &self,
         request_id: RequestId,

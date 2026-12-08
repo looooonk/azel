@@ -15,7 +15,7 @@ fn a_harness_switch_moves_a_permission_selection_to_the_new_list() {
     assert_eq!(
         (on_claude, back_on_codex, settings.selected_action()),
         (
-            SettingsAction::ClaudePermission(ClaudePermissionMode::Ask),
+            SettingsAction::HarnessPermission(HarnessPermissionMode::Ask),
             SettingsAction::PermissionMode(PermissionMode::Ask),
             SettingsAction::Theme,
         )

@@ -63,7 +63,7 @@ pub(super) enum SelectorValue {
     PermissionMode(PermissionMode),
     CustomPermissions,
     Harness(crate::harness::Harness),
-    ClaudePermission(crate::harness::ClaudePermissionMode),
+    HarnessPermission(crate::harness::HarnessPermissionMode),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

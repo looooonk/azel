@@ -126,7 +126,7 @@ impl ShellState {
             }
             WorkspaceCommand::Voice => return self.run_voice_command(args, app_server),
             WorkspaceCommand::New => Some(CommandPaletteAction::NewSession),
-            WorkspaceCommand::Mcp | WorkspaceCommand::Plugins if self.claude.is_some() => {
+            WorkspaceCommand::Mcp | WorkspaceCommand::Plugins if self.bridged.is_some() => {
                 let request = if command == WorkspaceCommand::Mcp {
                     WorkspaceRequest::ClaudeMcp
                 } else {

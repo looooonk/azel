@@ -187,9 +187,15 @@ impl SessionRow {
 
 /// The colored glyph that marks which harness runs a session.
 pub(in crate::app_shell) fn harness_mark(harness: Harness) -> ratatui::text::Span<'static> {
+    harness.icon().fg(harness_color(harness))
+}
+
+/// The color that marks a harness wherever the shell names it.
+pub(in crate::app_shell) fn harness_color(harness: Harness) -> ratatui::style::Color {
     match harness {
-        Harness::Codex => harness.icon().fg(palette::cyan()),
-        Harness::ClaudeCode => harness.icon().fg(palette::warning()),
+        Harness::Codex => palette::cyan(),
+        Harness::ClaudeCode => palette::warning(),
+        Harness::Antigravity => palette::success(),
     }
 }
 

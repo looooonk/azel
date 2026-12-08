@@ -320,7 +320,7 @@ pub(crate) async fn run(
                 && (shell.session_working() || shell.hidden_sessions().any(ShellState::session_working));
             let animate_status = show_shell && (animate_session_rows || shell.status_spinner_active() || animate_logo);
             shell.refresh_status_metadata(&app_server);
-            if shell.poll_claude_state(&app_server) {
+            if shell.poll_bridged_state(&app_server) {
                 tui.frame_requester().schedule_frame();
             }
             shell.poll_automatic_recap(tui.is_focused(), &config, &app_server);
@@ -681,10 +681,10 @@ pub(crate) async fn run(
     let resume_target = shell.side_parent.as_deref().unwrap_or(&shell);
     let resume_id = resume_target.thread_id;
     let resume_hint = resume_target.resume_hint();
-    let claude_resume = resume_target
-        .claude
-        .as_ref()
-        .and_then(|_| app_server.claude_host());
+    let resume_harness = resume_target.harness();
+    let claude_resume = (resume_harness == Harness::ClaudeCode)
+        .then(|| app_server.claude_host())
+        .flatten();
     let mut subscriptions = std::collections::HashSet::new();
     let mut parked = std::mem::take(&mut shell.background_sessions);
     let mut parent = shell.side_parent.take();
@@ -718,7 +718,15 @@ pub(crate) async fn run(
 
     // Shutdown waits for Claude's final transcript write. A fresh chat or
     // unused fork may still have no saved session.
-    let saved = claude_resume.is_none_or(|host| host.has_saved_session(&resume_id.to_string()));
+    let saved = match resume_harness {
+        Harness::Codex => true,
+        Harness::ClaudeCode => {
+            claude_resume.is_none_or(|host| host.has_saved_session(&resume_id.to_string()))
+        }
+        // `azel resume` cannot open Antigravity conversations; the session
+        // list in either interface can.
+        Harness::Antigravity => false,
+    };
     Ok(AppExitInfo {
         token_usage: shell.token_usage.clone(),
         thread_id: saved.then_some(resume_id),
@@ -749,10 +757,7 @@ where
 {
     match session_selection {
         SessionSelection::StartFresh | SessionSelection::Exit => {
-            let provider = match harness {
-                Harness::Codex => None,
-                Harness::ClaudeCode => Some(azel_claude_bridge::CLAUDE_PROVIDER_ID),
-            };
+            let provider = harness.provider_id();
             app_server
                 .start_thread_with_session_start_source(
                     config,

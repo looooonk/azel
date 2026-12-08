@@ -32,12 +32,12 @@ pub(super) fn workspace_lines(shell: &ShellState, width: usize) -> Vec<Line<'sta
             ]));
         }
     }
-    if let Some(claude) = shell.claude {
-        // Claude Code decides approvals itself; show its mode, not Codex's profile.
+    if let Some(bridged) = shell.bridged {
+        // A bridged harness decides approvals itself; show its mode, not Codex's profile.
         workspace_lines.push(Line::from(vec![
             "permissions ".dim(),
             dashboard_value(
-                claude.permission_mode.caption(),
+                bridged.permission_mode.caption(),
                 width,
                 /*prefix_width*/ 12,
             )
@@ -49,7 +49,7 @@ pub(super) fn workspace_lines(shell: &ShellState, width: usize) -> Vec<Line<'sta
             dashboard_value(profile_label(shell), width, /*prefix_width*/ 8).into(),
         ]));
     }
-    if shell.claude.is_none() && shell.permission_mode().is_none() {
+    if shell.bridged.is_none() && shell.permission_mode().is_none() {
         let policy = match shell.approval_policy {
             AskForApproval::OnRequest => "on request",
             AskForApproval::UnlessTrusted => "unless trusted",

@@ -19,6 +19,18 @@ pub(super) struct ClaudeChats {
     pub(super) fallback_cwd: codex_utils_absolute_path::AbsolutePathBuf,
 }
 
+pub(super) struct AntigravityChats {
+    pub(super) host: azel_antigravity_bridge::AntigravityHost,
+    pub(super) fallback_cwd: codex_utils_absolute_path::AbsolutePathBuf,
+}
+
+/// The bridged harnesses whose chats projects can hold, where available.
+#[derive(Default)]
+pub(super) struct BridgedChats {
+    pub(super) claude: Option<ClaudeChats>,
+    pub(super) antigravity: Option<AntigravityChats>,
+}
+
 /// Follow server cursors with the same account/visibility filters on every page.
 pub(super) async fn codex_threads(
     handle: &AppServerRequestHandle,
@@ -69,7 +81,7 @@ pub(super) async fn load(
     handle: Option<AppServerRequestHandle>,
     mut params: ThreadListParams,
     mut pages: HashMap<String, Vec<Option<String>>>,
-    claude: Option<ClaudeChats>,
+    bridged: BridgedChats,
     expanded: HashSet<String>,
     cached: Vec<Group>,
 ) -> Result<Vec<Group>> {
@@ -89,7 +101,12 @@ pub(super) async fn load(
     params.limit = Some(100);
     let mut claude_sessions = HashMap::new();
     let mut claude_error = None;
-    let mut claude = claude;
+    let BridgedChats {
+        mut claude,
+        mut antigravity,
+    } = bridged;
+    let mut antigravity_sessions = HashMap::new();
+    let mut antigravity_error = None;
     let mut groups = Vec::new();
     for project in projects {
         let mut stack = pages.remove(&project.id.0).unwrap_or_else(|| vec![None]);
@@ -99,6 +116,11 @@ pub(super) async fn load(
         let ids = lib
             .db
             .members(&project.id, &lib.claude)
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
+        let antigravity_ids = lib
+            .db
+            .members(&project.id, &lib.antigravity)
             .await
             .map_err(|e| color_eyre::eyre::eyre!("{e:#}"))?;
         let codex_ids = match &lib.codex {
@@ -111,6 +133,7 @@ pub(super) async fn load(
         };
         let members = [
             (crate::harness::Harness::ClaudeCode, &ids),
+            (crate::harness::Harness::Antigravity, &antigravity_ids),
             (crate::harness::Harness::Codex, &codex_ids),
         ]
         .into_iter()
@@ -153,6 +176,37 @@ pub(super) async fn load(
                 unavailable.push(error.clone());
             }
             threads.extend(ids.iter().filter_map(|id| claude_sessions.get(id).cloned()));
+            if !antigravity_ids.is_empty()
+                && let Some(antigravity) = antigravity.take()
+            {
+                // Antigravity lists every conversation at once, so one listing serves all projects.
+                match antigravity
+                    .host
+                    .list_threads(
+                        &azel_antigravity_bridge::ListFilter::default(),
+                        &antigravity.fallback_cwd,
+                    )
+                    .await
+                {
+                    Ok(rows) => {
+                        antigravity_sessions.extend(rows.into_iter().map(|t| (t.id.clone(), t)))
+                    }
+                    Err(err) => {
+                        antigravity_error =
+                            Some(format!("Antigravity conversations unavailable · {err}"))
+                    }
+                }
+            }
+            if !antigravity_ids.is_empty()
+                && let Some(error) = &antigravity_error
+            {
+                unavailable.push(error.clone());
+            }
+            threads.extend(
+                antigravity_ids
+                    .iter()
+                    .filter_map(|id| antigravity_sessions.get(id).cloned()),
+            );
             if let Some(handle) = &handle {
                 for ids in codex_ids.chunks(100) {
                     params.included_thread_ids = Some(ids.to_vec());

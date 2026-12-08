@@ -34,7 +34,7 @@ struct Button {
 }
 
 pub(super) struct ComposerToolbar {
-    buttons: [Button; 5],
+    buttons: Vec<Button>,
 }
 
 pub(super) fn service_tier_caption(id: Option<&str>, name: &str) -> String {
@@ -122,7 +122,7 @@ impl ComposerToolbar {
                 .unwrap_or(id),
         };
         let speed = service_tier_caption(service_tier, speed);
-        let (permission, dangerous) = match shell.claude {
+        let (permission, dangerous) = match shell.bridged {
             Some(settings) => (
                 settings.permission_mode.caption().to_string(),
                 settings.permission_mode.is_dangerous(),
@@ -143,10 +143,10 @@ impl ComposerToolbar {
         } else {
             format!("{} {}", harness.icon(), harness.label())
         };
-        let harness_color = match (harness_locked, harness) {
-            (true, _) => palette::muted(),
-            (false, Harness::Codex) => palette::cyan(),
-            (false, Harness::ClaudeCode) => palette::warning(),
+        let harness_color = if harness_locked {
+            palette::muted()
+        } else {
+            super::sessions::harness_color(harness)
         };
         let model = preset.map_or_else(|| shell.model.clone(), model_caption);
         let mut buttons = [
@@ -166,12 +166,19 @@ impl ComposerToolbar {
             ),
             (ComposerControl::ServiceTier, speed, 14, palette::purple()),
         ]
+        .into_iter()
+        // Antigravity offers no service tiers. The control is last, so the
+        // positions of the others stay fixed.
+        .filter(|(control, ..)| {
+            *control != ComposerControl::ServiceTier || harness != Harness::Antigravity
+        })
         .map(|(control, value, limit, color)| Button {
             control,
             area: Rect::default(),
             label: truncate_line_with_ellipsis_if_overflow(value.into(), limit),
             color,
-        });
+        })
+        .collect::<Vec<_>>();
         // Keep every dropdown reachable. Give the model name the remaining space.
         let suffix = match (compact, stacked) {
             (true, false) => "▾",
@@ -183,7 +190,7 @@ impl ComposerToolbar {
         let count = buttons.len() - first;
         let padding = count * decoration + count - 1;
         let nominal_budget = usize::from(row.width).saturating_sub(padding);
-        let mut widths = buttons.each_ref().map(|button| button.label.width());
+        let mut widths: Vec<usize> = buttons.iter().map(|button| button.label.width()).collect();
         let other_width = widths[first..].iter().sum::<usize>() - widths[2];
         let mut model_width = nominal_budget.saturating_sub(other_width);
         if !compact && model_width < widths[2].min(MIN_MODEL_WIDTH) {

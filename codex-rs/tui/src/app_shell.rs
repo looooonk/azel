@@ -459,10 +459,10 @@ struct ShellState {
     can_accept_direct_input: bool,
     daybreak_enabled: bool,
     model_provider_id: String,
-    /// Claude Code settings; `None` for Codex sessions.
-    claude: Option<crate::harness::ClaudeSessionSettings>,
+    /// Settings of a bridged harness session; `None` for Codex sessions.
+    bridged: Option<crate::harness::BridgedSession>,
     harness_switch: harness_picker::HarnessSwitch,
-    /// Slash commands Claude Code offers, shown in Claude Code sessions.
+    /// Slash commands the bridged harness offers, shown in its sessions.
     harness_commands: Vec<slash_command_popup::HarnessCommand>,
     /// Claude Code background tasks of this session, running ones first.
     claude_tasks: Vec<azel_claude_bridge::BackgroundTask>,

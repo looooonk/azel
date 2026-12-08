@@ -5,24 +5,24 @@
 use super::*;
 use crate::app_shell::composer_toolbar::ComposerControl;
 use crate::app_shell::status_surface_items::StatusLineItem;
-use crate::harness::ClaudePermissionMode;
-use crate::harness::ClaudeSessionSettings;
+use crate::harness::BridgedSession;
 use crate::harness::Harness;
+use crate::harness::HarnessPermissionMode;
 use pretty_assertions::assert_eq;
 
 fn claude_shell() -> ShellState {
     let mut shell = ShellState::snapshot_fixture();
     shell.model_provider_id = azel_claude_bridge::CLAUDE_PROVIDER_ID.to_string();
-    shell.claude = Some(ClaudeSessionSettings {
-        permission_mode: ClaudePermissionMode::AcceptEdits,
+    shell.bridged = Some(BridgedSession {
+        permission_mode: HarnessPermissionMode::AcceptEdits,
     });
     shell.settings.set_harness(Harness::ClaudeCode);
     shell.model = "haiku".to_string();
     shell
 }
 
-fn claude_mode(shell: &ShellState) -> Option<ClaudePermissionMode> {
-    shell.claude.map(|claude| claude.permission_mode)
+fn claude_mode(shell: &ShellState) -> Option<HarnessPermissionMode> {
+    shell.bridged.map(|claude| claude.permission_mode)
 }
 
 async fn press(shell: &mut ShellState, backend: &RecordingBackend, keys: &[KeyCode]) {
@@ -51,7 +51,7 @@ fn a_started_claude_session_shows_its_fixed_harness_and_permission_mode() {
 }
 
 #[test]
-fn a_new_session_offers_both_harnesses() {
+fn a_new_session_offers_every_harness() {
     let mut shell = ShellState::snapshot_fixture();
     shell.transcript.clear();
     shell.active_turn_id = None;
@@ -159,7 +159,9 @@ async fn the_settings_tab_saves_a_claude_code_permission_mode() {
     shell.set_dashboard_route(DashboardRoute::Settings);
     shell
         .settings
-        .focus_action(SettingsAction::ClaudePermission(ClaudePermissionMode::Plan));
+        .focus_action(SettingsAction::HarnessPermission(
+            HarnessPermissionMode::Plan,
+        ));
 
     shell
         .activate_selected_setting(&mut backend.clone())
@@ -167,7 +169,7 @@ async fn the_settings_tab_saves_a_claude_code_permission_mode() {
         .expect("save starts");
     complete_backend_actions(&mut shell, &backend).await;
 
-    assert_eq!(claude_mode(&shell), Some(ClaudePermissionMode::Plan));
+    assert_eq!(claude_mode(&shell), Some(HarnessPermissionMode::Plan));
 }
 
 #[tokio::test]
@@ -179,13 +181,13 @@ async fn the_permission_menu_shows_a_claude_code_mode_once_it_is_saved() {
     press(&mut shell, &backend, &[KeyCode::Up, KeyCode::Enter]).await;
     assert_eq!(
         (claude_mode(&shell), shell.selector.is_some()),
-        (Some(ClaudePermissionMode::AcceptEdits), true)
+        (Some(HarnessPermissionMode::AcceptEdits), true)
     );
     complete_backend_actions(&mut shell, &backend).await;
 
     assert_eq!(
         (claude_mode(&shell), shell.selector.is_some()),
-        (Some(ClaudePermissionMode::Ask), false)
+        (Some(HarnessPermissionMode::Ask), false)
     );
 }
 
@@ -199,7 +201,10 @@ async fn a_refused_claude_code_mode_keeps_the_current_one_and_shows_why() {
     press(&mut shell, &backend, &[KeyCode::Down, KeyCode::Enter]).await;
     complete_backend_actions(&mut shell, &backend).await;
 
-    assert_eq!(claude_mode(&shell), Some(ClaudePermissionMode::AcceptEdits));
+    assert_eq!(
+        claude_mode(&shell),
+        Some(HarnessPermissionMode::AcceptEdits)
+    );
     insta::assert_snapshot!(
         "claude_permission_menu_save_failed",
         render_shell(

@@ -13,6 +13,9 @@ mod project_hub_tests;
 #[path = "app_shell/harness_tests.rs"]
 mod harness_tests;
 
+#[path = "app_shell/antigravity_tests.rs"]
+mod antigravity_tests;
+
 #[path = "app_shell/dashboard_focus_tests.rs"]
 mod dashboard_focus;
 
@@ -14023,12 +14026,14 @@ async fn fresh_startup_session_runs_on_the_startup_harness() {
         backend.start_provider_overrides.lock().unwrap().clone(),
         vec![
             None,
-            Some(azel_claude_bridge::CLAUDE_PROVIDER_ID.to_string())
+            Some(azel_claude_bridge::CLAUDE_PROVIDER_ID.to_string()),
+            Some(azel_antigravity_bridge::ANTIGRAVITY_PROVIDER_ID.to_string()),
         ]
     );
     assert_eq!(
         backend.calls(),
         vec![
+            RecordedBackendCall::Start(Some(ThreadStartSource::Startup)),
             RecordedBackendCall::Start(Some(ThreadStartSource::Startup)),
             RecordedBackendCall::Start(Some(ThreadStartSource::Startup)),
             RecordedBackendCall::Resume(stored_id),
@@ -18218,7 +18223,7 @@ fn started_thread(
             message_history: None,
             network_proxy: None,
             rollout_path: None,
-            claude: None,
+            bridged: None,
         },
         thread_status: ThreadStatus::Idle,
         turns: Vec::new(),

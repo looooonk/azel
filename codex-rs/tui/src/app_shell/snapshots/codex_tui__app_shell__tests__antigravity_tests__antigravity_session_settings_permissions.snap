@@ -1,0 +1,28 @@
+---
+source: tui/src/app_shell/antigravity_tests.rs
+expression: render(&shell)
+---
+                                                                      │
+                                                                      │  Sessions   │  Status  │  Agents  │  Settings
+                                                                      │────────────────────────────────────━━━━━━━━━━━━
+     Create a divergent standalone TUI.                               │
+                                                                      │◆ PERMISSIONS
+                                                                      │  ○ ◈ Plan only
+   Started a fullscreen app shell backed by app-server turns.         │  ● ⓘ Ask for approval
+                                                                      │  ○ ✎ Accept edits
+      ▸ Edited files                                                  │  ○ ⛨ Approve for me
+                                                                      │
+   The new shell owns the fullscreen surface.                         │◆ APPEARANCE
+                                                                      │  Theme: Tokyo Night ▾
+                                                                      │  Syntax theme: default ▾
+                                                                      │  ● Animations
+                                                                      │  ● Tooltips
+                                                                      │
+                                                                      │◆ EXPERIMENTAL
+                                                                      │  ○ Render LaTeX as images
+╭────────────────────────────────────────────────────────────────────╮│
+│> Summarize the new shell architecture                              ││◆ INTEGRATIONS
+│                                                                    ││  MCP servers: not loaded ▾
+│                                                                    ││  Plugins: not loaded ▾
+│ ⓘ Ask for approval ▾     ▲ Antigravity   gemini-4-hy… ▾   Medium ▾ ││
+╰────────────────────────────────────────────────────────────────────╯│

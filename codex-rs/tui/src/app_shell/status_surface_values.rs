@@ -66,11 +66,11 @@ impl ShellState {
                 }
             }
             StatusLineItem::Status => self.session_status().into_owned(),
-            // Claude Code sessions have no permission profile; show the mode by
-            // Claude Code's own name.
+            // Bridged harness sessions have no permission profile; show the
+            // mode by Azel's name for it.
             StatusLineItem::Permissions => self
-                .claude
-                .map(|claude| claude.permission_mode.id().to_string())
+                .bridged
+                .map(|bridged| bridged.permission_mode.id().to_string())
                 .or_else(|| {
                     self.active_permission_profile
                         .as_ref()

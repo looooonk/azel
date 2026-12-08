@@ -1,0 +1,28 @@
+---
+source: tui/src/app_shell/antigravity_tests.rs
+expression: render(&shell)
+---
+                                                                      │
+                                                                      │  Sessions   │  Status  │  Agents  │  Settings
+                                                                      │━━━━━━━━━━━━━───────────────────────────────────
+     Create a divergent standalone TUI.                               │
+                                                                      │ Projects
+                                                                      │ No projects
+   Started a fullscreen app shell backed by app-server turns.         │
+                                                                      │ Recents
+      ▸ Edited files                                                  │ + New session  Ctrl+N
+                                                                      │   ▲ Antigravity parser fix                   …
+   The new shell owns the fullscreen surface.                         │   ◆ Codex refactor                           …
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+╭────────────────────────────────────────────────────────────────────╮│
+│> Summarize the new shell architecture                              ││
+│                                                                    ││
+│                                                                    ││
+│ ⓘ Ask for approval ▾     ◆   gpt-5-co… ▾   Default ▾   ◷ Default ▾ ││
+╰────────────────────────────────────────────────────────────────────╯│

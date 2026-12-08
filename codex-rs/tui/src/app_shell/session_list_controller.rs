@@ -495,7 +495,7 @@ impl ShellState {
         self.daybreak_enabled = session.daybreak_enabled;
         self.preview = None;
         self.model_provider_id = session.model_provider_id;
-        self.claude = session.claude;
+        self.bridged = session.bridged;
         self.settings.set_harness(self.harness());
         self.session_unavailable_reason = None;
         self.thread_name = session.thread_name;

@@ -277,7 +277,7 @@ pub(crate) async fn thread_session_state_from_thread_response(
         }),
         network_proxy: None,
         rollout_path,
-        claude: None,
+        bridged: None,
     })
 }
 

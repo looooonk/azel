@@ -7,10 +7,10 @@ use super::super::queued_messages::QueueRpc;
 use super::super::queued_messages::QueueRpcResponse;
 use crate::app_server_session::AppServerStartedThread;
 use crate::app_server_session::thread_session_state_from_thread_response;
+use crate::harness::BridgedSession;
 use crate::harness::CLAUDE_DEFAULT_MODEL;
 use crate::harness::CLAUDE_FAST_TIER;
-use crate::harness::ClaudePermissionMode;
-use crate::harness::ClaudeSessionSettings;
+use crate::harness::HarnessPermissionMode;
 use crate::harness::claude_effort;
 use crate::harness::claude_effort_level;
 use crate::legacy_core::config::Config;
@@ -318,8 +318,8 @@ impl ClaudeSide {
                 permission_mode: update
                     .permissions
                     .as_deref()
-                    .and_then(ClaudePermissionMode::from_id)
-                    .map(ClaudePermissionMode::to_claude),
+                    .and_then(HarnessPermissionMode::from_id)
+                    .map(HarnessPermissionMode::to_claude),
                 fast_mode: update
                     .service_tier
                     .map(|tier| tier.as_deref() == Some(CLAUDE_FAST_TIER)),
@@ -346,10 +346,10 @@ async fn started_thread(
         .unwrap_or_else(|| host.catalog_value(CLAUDE_DEFAULT_MODEL));
     let effort = settings.effort.as_deref().and_then(claude_effort);
     let service_tier = (settings.fast_mode == Some(true)).then(|| CLAUDE_FAST_TIER.to_string());
-    let permission_mode = settings
-        .permission_mode
-        .as_ref()
-        .map_or(ClaudePermissionMode::Ask, ClaudePermissionMode::from_claude);
+    let permission_mode = settings.permission_mode.as_ref().map_or(
+        HarnessPermissionMode::Ask,
+        HarnessPermissionMode::from_claude,
+    );
     let instructions = instruction_files(
         azel_claude_bridge::ClaudeHome::locate(),
         &AbsolutePathBuf::try_from(thread.cwd.clone())?,
@@ -376,7 +376,7 @@ async fn started_thread(
     )
     .await
     .map_err(|error| eyre!(error))?;
-    session.claude = Some(ClaudeSessionSettings { permission_mode });
+    session.bridged = Some(BridgedSession { permission_mode });
     Ok(AppServerStartedThread {
         session,
         thread_status: thread.status,

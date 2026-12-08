@@ -325,7 +325,7 @@ impl ShellState {
                     return Ok(LocalSlashCommandOutcome::Continue);
                 }
                 if let Some(command) =
-                    LocalSlashCommand::parse_for_session(&text, self.claude.is_some())
+                    LocalSlashCommand::parse_for_session(&text, self.bridged.is_some())
                 {
                     let composer_draft = self.composer.submission_text();
                     let outcome = self

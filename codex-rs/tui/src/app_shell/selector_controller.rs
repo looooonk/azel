@@ -17,8 +17,8 @@ use ratatui::layout::Rect;
 impl ShellState {
     pub(super) fn open_composer_picker(&mut self, control: ComposerControl) {
         let selector = match control {
-            ComposerControl::Permissions => match self.claude {
-                Some(settings) => self.claude_permission_selector(settings.permission_mode),
+            ComposerControl::Permissions => match self.bridged {
+                Some(settings) => self.harness_permission_selector(settings.permission_mode),
                 None => SelectorState::permissions(self),
             },
             ComposerControl::Harness => return self.open_harness_picker(),
@@ -220,7 +220,9 @@ impl ShellState {
                 self.apply_service_tier(Some(tier), app_server);
             }
             SelectorValue::PermissionMode(mode) => self.select_permission_mode(mode, app_server),
-            SelectorValue::ClaudePermission(mode) => self.apply_claude_permission(mode, app_server),
+            SelectorValue::HarnessPermission(mode) => {
+                self.apply_harness_permission(mode, app_server)
+            }
             SelectorValue::Harness(harness) => {
                 self.selector = None;
                 self.harness_switch.picked = Some(harness);

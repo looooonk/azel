@@ -6,8 +6,8 @@ use super::permission_modes::ConfiguredPermissions;
 use super::permission_modes::PermissionMode;
 use super::selector::ReasoningEffortValue;
 use crate::app_theme::TuiAppTheme;
-use crate::harness::ClaudePermissionMode;
 use crate::harness::Harness;
+use crate::harness::HarnessPermissionMode;
 use crate::text_input::EditableText;
 use crate::text_input::TextInputAction;
 use codex_protocol::openai_models::ReasoningEffort;
@@ -51,7 +51,7 @@ pub(super) enum EffortSave {
 pub(super) enum SettingsAction {
     PermissionMode(PermissionMode),
     CustomPermissions,
-    ClaudePermission(ClaudePermissionMode),
+    HarnessPermission(HarnessPermissionMode),
     AppTheme,
     Theme,
     Animations,
@@ -87,14 +87,37 @@ const CODEX_PERMISSION_ROWS: &[SettingRow] = &[
 
 const CLAUDE_PERMISSION_ROWS: &[SettingRow] = &[
     SettingRow::Heading("Permissions"),
-    SettingRow::Action(SettingsAction::ClaudePermission(ClaudePermissionMode::Plan)),
-    SettingRow::Action(SettingsAction::ClaudePermission(ClaudePermissionMode::Ask)),
-    SettingRow::Action(SettingsAction::ClaudePermission(
-        ClaudePermissionMode::AcceptEdits,
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Plan,
     )),
-    SettingRow::Action(SettingsAction::ClaudePermission(ClaudePermissionMode::Auto)),
-    SettingRow::Action(SettingsAction::ClaudePermission(
-        ClaudePermissionMode::Bypass,
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Ask,
+    )),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::AcceptEdits,
+    )),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Auto,
+    )),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Bypass,
+    )),
+];
+
+/// Antigravity has no full-access mode.
+const ANTIGRAVITY_PERMISSION_ROWS: &[SettingRow] = &[
+    SettingRow::Heading("Permissions"),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Plan,
+    )),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Ask,
+    )),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::AcceptEdits,
+    )),
+    SettingRow::Action(SettingsAction::HarnessPermission(
+        HarnessPermissionMode::Auto,
     )),
 ];
 
@@ -171,11 +194,13 @@ impl SettingsState {
             self.selected,
             SettingsAction::PermissionMode(_)
                 | SettingsAction::CustomPermissions
-                | SettingsAction::ClaudePermission(_)
+                | SettingsAction::HarnessPermission(_)
         ) {
             self.focus_action(match harness {
                 Harness::Codex => SettingsAction::default(),
-                Harness::ClaudeCode => SettingsAction::ClaudePermission(ClaudePermissionMode::Ask),
+                Harness::ClaudeCode | Harness::Antigravity => {
+                    SettingsAction::HarnessPermission(HarnessPermissionMode::Ask)
+                }
             });
         }
     }
@@ -184,6 +209,7 @@ impl SettingsState {
         let permissions = match self.harness {
             Harness::Codex => CODEX_PERMISSION_ROWS,
             Harness::ClaudeCode => CLAUDE_PERMISSION_ROWS,
+            Harness::Antigravity => ANTIGRAVITY_PERMISSION_ROWS,
         };
         permissions.iter().chain(SHARED_ROWS).filter(|row| {
             !matches!(row, SettingRow::Action(SettingsAction::CustomPermissions))
@@ -376,11 +402,11 @@ fn setting_row(action: SettingsAction, selected: bool, shell: &ShellState) -> Li
             label
         }
         SettingsAction::CustomPermissions => choice("⚙ Custom", shell.custom_permissions_active()),
-        SettingsAction::ClaudePermission(mode) => choice(
+        SettingsAction::HarnessPermission(mode) => choice(
             mode.caption(),
             shell
-                .claude
-                .is_some_and(|claude| claude.permission_mode == mode),
+                .bridged
+                .is_some_and(|bridged| bridged.permission_mode == mode),
         ),
         SettingsAction::AppTheme => format!("Theme: {} ▾", app_theme_label(shell.app_theme)),
         SettingsAction::Theme => format!(
@@ -398,7 +424,7 @@ fn setting_row(action: SettingsAction, selected: bool, shell: &ShellState) -> Li
     let color = if matches!(
         action,
         SettingsAction::PermissionMode(PermissionMode::FullAccess)
-    ) || matches!(action, SettingsAction::ClaudePermission(mode) if mode.is_dangerous())
+    ) || matches!(action, SettingsAction::HarnessPermission(mode) if mode.is_dangerous())
     {
         palette::error()
     } else {
@@ -433,7 +459,7 @@ pub(super) fn reasoning_effort_label(effort: &ReasoningEffort, harness: Harness)
         ReasoningEffort::XHigh => "Extra high".to_string(),
         ReasoningEffort::Max => "Max".to_string(),
         ReasoningEffort::Ultra => match harness {
-            Harness::Codex => "Ultra".to_string(),
+            Harness::Codex | Harness::Antigravity => "Ultra".to_string(),
             Harness::ClaudeCode => "Ultracode".to_string(),
         },
         ReasoningEffort::Persistent => "Persistent".to_string(),

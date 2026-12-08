@@ -1,0 +1,28 @@
+---
+source: tui/src/app_shell/antigravity_tests.rs
+expression: render(&shell)
+---
+
+
+
+     Create a divergent standalone TUI.
+
+
+   Started a fullscreen app shell backed by app-server turns.
+
+      ▸ Edited files
+
+   The new shell owns the fullscreen surface.
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│> Summarize the new shell architecture                                                                                │
+│                                                                                                                      │
+│                                                                                                                      │
+│ ⓘ Ask for approval ▾                                                  ▲ Antigravity   gemini-4-hydrogen ▾   Medium ▾ │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -1,6 +1,6 @@
 //! The harness picker beside the model picker in the Message pane, the
-//! Claude Code permission menu that replaces Codex's for Claude Code sessions,
-//! and the Claude Code state the shell mirrors from the bridge.
+//! permission menu that replaces Codex's for Claude Code and Antigravity
+//! sessions, and the bridged harness state the shell mirrors.
 //!
 //! A session can switch harnesses until its first message. Switching starts
 //! a fresh session on the other harness in the same project; after the first
@@ -16,10 +16,10 @@ use super::selector::SelectorOption;
 use super::selector::SelectorState;
 use super::selector::SelectorValue;
 use super::slash_command_popup::HarnessCommand;
-use crate::harness::ClaudePermissionMode;
 use crate::harness::Harness;
+use crate::harness::HarnessPermissionMode;
+use crate::harness::antigravity_permission_modes;
 use crate::legacy_core::config::Config;
-use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use codex_protocol::ThreadId;
 use color_eyre::Result;
 
@@ -30,8 +30,11 @@ pub(super) struct HarnessSwitch {
     pub(super) picked: Option<Harness>,
     /// Last task snapshot displayed for a particular session.
     tasks_revision: Option<(ThreadId, u64)>,
-    /// An empty command catalog is a valid answer from Claude Code.
-    commands_loaded: bool,
+    /// The harness whose commands the slash menu lists. An empty command
+    /// catalog is a valid answer.
+    commands_loaded: Option<Harness>,
+    /// The permission modes the installed Antigravity offers, once known.
+    antigravity_modes: Vec<(HarnessPermissionMode, String)>,
     /// The empty session being replaced, and the draft typed into it.
     pub(super) replacing: Option<(ThreadId, ComposerState)>,
 }
@@ -92,7 +95,9 @@ impl ShellState {
         }
         let (provider, model) = match harness {
             Harness::Codex => (config.model_provider_id.clone(), config.model.clone()),
-            Harness::ClaudeCode => (CLAUDE_PROVIDER_ID.to_string(), None),
+            Harness::ClaudeCode | Harness::Antigravity => {
+                (harness.provider_id().unwrap_or_default().to_string(), None)
+            }
         };
         let mut project = None;
         if let Some(lib) = &self.projects.library
@@ -166,14 +171,23 @@ impl ShellState {
         }
     }
 
-    /// Picks up Claude Code's commands, and this session's background tasks
-    /// and permission mode, which Claude Code also changes on its own, such
-    /// as when it enters plan mode. These are in-memory reads, so this runs on
-    /// every loop of the shell.
-    pub(super) fn poll_claude_state<S: AppShellBackend>(&mut self, app_server: &S) -> bool {
-        if self.claude.is_none() {
+    /// Picks up the bridged harness's commands and this session's state,
+    /// which the harness also changes on its own. These are in-memory reads,
+    /// so this runs on every loop of the shell.
+    pub(super) fn poll_bridged_state<S: AppShellBackend>(&mut self, app_server: &S) -> bool {
+        if self.bridged.is_none() {
             return false;
         }
+        match self.harness() {
+            Harness::Codex => false,
+            Harness::ClaudeCode => self.poll_claude_state(app_server),
+            Harness::Antigravity => self.poll_antigravity_state(app_server),
+        }
+    }
+
+    /// Claude Code's commands, and this session's background tasks and
+    /// permission mode, which Claude Code changes when it enters plan mode.
+    fn poll_claude_state<S: AppShellBackend>(&mut self, app_server: &S) -> bool {
         let Some(host) = app_server.claude_host() else {
             return false;
         };
@@ -184,25 +198,22 @@ impl ShellState {
             && let Some(mode) = host
                 .thread_settings(&thread_id)
                 .and_then(|settings| settings.permission_mode)
-            && let Some(claude) = self.claude.as_mut()
+            && let Some(claude) = self.bridged.as_mut()
         {
-            let mode = ClaudePermissionMode::from_claude(&mode);
+            let mode = HarnessPermissionMode::from_claude(&mode);
             changed = claude.permission_mode != mode;
             claude.permission_mode = mode;
         }
-        if !self.harness_switch.commands_loaded
+        if self.harness_switch.commands_loaded != Some(Harness::ClaudeCode)
             && let Some(catalog) = host.cached_catalog()
         {
-            self.harness_switch.commands_loaded = true;
-            self.harness_commands = catalog
-                .commands
-                .into_iter()
-                .map(|command| HarnessCommand {
-                    name: format!("/{}", command.name),
-                    description: command.description,
-                })
-                .collect();
-            changed |= !self.harness_commands.is_empty();
+            changed |= self.load_harness_commands(
+                Harness::ClaudeCode,
+                catalog
+                    .commands
+                    .into_iter()
+                    .map(|command| (command.name, command.description)),
+            );
         }
         let revision = (self.thread_id, host.background_tasks_revision(&thread_id));
         if self.harness_switch.tasks_revision != Some(revision) {
@@ -212,6 +223,95 @@ impl ShellState {
             self.claude_tasks = tasks;
         }
         changed
+    }
+
+    /// Antigravity's commands, and the settings it accepted for this
+    /// session, which can differ from what the user picked.
+    fn poll_antigravity_state<S: AppShellBackend>(&mut self, app_server: &S) -> bool {
+        let Some(host) = app_server.antigravity_host() else {
+            return false;
+        };
+        let mut changed = false;
+        // A settings save in flight shows its own result when it finishes.
+        if !self.has_pending_backend_action(ActionGroup::Settings)
+            && let Some(settings) = host.thread_settings(&self.thread_id.to_string())
+        {
+            changed |= self.adopt_antigravity_settings(&settings);
+        }
+        let commands_loaded = self.harness_switch.commands_loaded == Some(Harness::Antigravity);
+        if (!commands_loaded || self.harness_switch.antigravity_modes.is_empty())
+            && let Some(catalog) = host.cached_catalog()
+        {
+            if self.harness_switch.antigravity_modes.is_empty() {
+                self.harness_switch.antigravity_modes =
+                    antigravity_permission_modes(Some(&catalog));
+            }
+            // Antigravity lists its commands just after it opens a session.
+            if !commands_loaded && !catalog.commands.is_empty() {
+                changed |= self.load_harness_commands(
+                    Harness::Antigravity,
+                    catalog
+                        .commands
+                        .into_iter()
+                        .map(|command| (command.name, command.description)),
+                );
+            }
+        }
+        changed
+    }
+
+    /// Shows the model, thinking level, and permission mode Antigravity
+    /// reports. Returns whether any changed.
+    pub(super) fn adopt_antigravity_settings(
+        &mut self,
+        settings: &azel_antigravity_bridge::AntigravitySettings,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(model) = settings
+            .model
+            .as_ref()
+            .filter(|model| **model != self.model)
+        {
+            self.model.clone_from(model);
+            changed = true;
+        }
+        if let Some(effort) = settings
+            .thought_level
+            .as_deref()
+            .and_then(crate::harness::antigravity_effort)
+            .filter(|effort| self.reasoning_effort.as_ref() != Some(effort))
+        {
+            self.reasoning_effort = Some(effort);
+            changed = true;
+        }
+        if let Some(mode) = settings
+            .mode
+            .as_deref()
+            .and_then(HarnessPermissionMode::from_antigravity)
+            && let Some(bridged) = self.bridged.as_mut()
+            && bridged.permission_mode != mode
+        {
+            bridged.permission_mode = mode;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Replaces the slash commands a harness offers. Returns whether the
+    /// menu has any.
+    fn load_harness_commands(
+        &mut self,
+        harness: Harness,
+        commands: impl Iterator<Item = (String, String)>,
+    ) -> bool {
+        self.harness_switch.commands_loaded = Some(harness);
+        self.harness_commands = commands
+            .map(|(name, description)| HarnessCommand {
+                name: format!("/{name}"),
+                description,
+            })
+            .collect();
+        !self.harness_commands.is_empty()
     }
 
     /// What the composer border shows while Claude Code works in the
@@ -229,18 +329,28 @@ impl ShellState {
         })
     }
 
-    /// The Claude Code permission menu, in place of Codex's.
-    pub(super) fn claude_permission_selector(
+    /// The bridged harness's permission menu, in place of Codex's.
+    pub(super) fn harness_permission_selector(
         &self,
-        current: ClaudePermissionMode,
+        current: HarnessPermissionMode,
     ) -> SelectorState<SelectorValue> {
-        let options = ClaudePermissionMode::ALL
+        let modes: Vec<(HarnessPermissionMode, String)> = match self.harness() {
+            Harness::Antigravity if !self.harness_switch.antigravity_modes.is_empty() => {
+                self.harness_switch.antigravity_modes.clone()
+            }
+            Harness::Antigravity => antigravity_permission_modes(/*catalog*/ None),
+            Harness::Codex | Harness::ClaudeCode => HarnessPermissionMode::ALL
+                .into_iter()
+                .map(|mode| (mode, mode.description().to_string()))
+                .collect(),
+        };
+        let options = modes
             .into_iter()
-            .map(|mode| {
+            .map(|(mode, description)| {
                 SelectorOption::new(
-                    SelectorValue::ClaudePermission(mode),
+                    SelectorValue::HarnessPermission(mode),
                     mode.caption(),
-                    mode.description(),
+                    description,
                 )
                 .current(mode == current)
                 .danger(mode.is_dangerous())

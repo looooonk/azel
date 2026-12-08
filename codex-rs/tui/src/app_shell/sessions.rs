@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 mod rows;
+pub(super) use rows::harness_color;
 pub(super) use rows::harness_mark;
 pub(super) use rows::highlight_active_chat;
 pub(super) use rows::row_highlight;

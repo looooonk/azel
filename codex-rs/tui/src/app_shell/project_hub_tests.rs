@@ -639,6 +639,7 @@ async fn creating_a_project_from_a_chat_uses_the_selected_harness() {
         codex: Some("codex".into()),
         codex_host: Some("local".into()),
         claude: "claude".into(),
+        antigravity: "antigravity".into(),
         legacy_file: home.path().join("legacy.json"),
     });
     let chat = ProjectChat {
@@ -689,6 +690,7 @@ async fn project_controls_reorder_and_save_colors_from_mouse_and_keyboard() {
         db: db.clone(),
         codex: Some("codex".into()),
         claude: "claude".into(),
+        antigravity: "antigravity".into(),
         codex_host: Some("local".into()),
         legacy_file: home.path().join("legacy.json"),
     });
@@ -783,6 +785,7 @@ async fn inline_directory_edits_share_message_selection_and_save_individual_rows
         db: db.clone(),
         codex: Some("codex".into()),
         claude: "claude".into(),
+        antigravity: "antigravity".into(),
         codex_host: Some("local".into()),
         legacy_file: home.path().join("legacy.json"),
     });

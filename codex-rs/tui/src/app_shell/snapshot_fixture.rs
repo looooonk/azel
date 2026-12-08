@@ -66,7 +66,7 @@ impl ShellState {
             can_accept_direct_input: true,
             daybreak_enabled: false,
             model_provider_id: "openai".to_string(),
-            claude: None,
+            bridged: None,
             harness_switch: Default::default(),
             harness_commands: Vec::new(),
             claude_tasks: Vec::new(),

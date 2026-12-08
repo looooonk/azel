@@ -5435,6 +5435,7 @@ dependencies = [
  "app_test_support",
  "arboard",
  "assert_matches",
+ "azel-antigravity-bridge",
  "azel-claude-bridge",
  "azel-projects",
  "base64 0.22.1",

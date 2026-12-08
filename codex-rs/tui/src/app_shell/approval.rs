@@ -80,12 +80,12 @@ impl PendingApproval {
                 if params.kind == CommandExecutionApprovalKind::HumanCommand {
                     title = format!("Human approval required: {title}");
                 }
-                // Claude Code asks about tools other than shell commands too.
-                if let Some(tool) = params
-                    .approval_id
-                    .as_deref()
-                    .and_then(|id| id.strip_prefix(azel_claude_bridge::TOOL_APPROVAL_PREFIX))
-                {
+                // Claude Code and Antigravity ask about tools other than shell
+                // commands too.
+                if let Some(tool) = params.approval_id.as_deref().and_then(|id| {
+                    id.strip_prefix(azel_claude_bridge::TOOL_APPROVAL_PREFIX)
+                        .or_else(|| id.strip_prefix(azel_antigravity_bridge::TOOL_APPROVAL_PREFIX))
+                }) {
                     title = match params
                         .command
                         .as_deref()

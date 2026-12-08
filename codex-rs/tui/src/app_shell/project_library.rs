@@ -15,6 +15,7 @@ pub(super) struct Library {
     pub db: Catalog,
     pub codex: Option<String>,
     pub claude: String,
+    pub antigravity: String,
     pub codex_host: Option<String>,
     pub legacy_file: PathBuf,
 }
@@ -55,6 +56,15 @@ impl Library {
             codex,
             claude: serde_json::json!(["claude", "local", local_path(claude_home.root())])
                 .to_string(),
+            antigravity: serde_json::json!([
+                "antigravity",
+                "local",
+                local_path(
+                    &azel_antigravity_bridge::data_home()
+                        .ok_or_else(|| eyre!("could not locate the home directory"))?
+                )
+            ])
+            .to_string(),
             legacy_file: config
                 .codex_home
                 .join("azel")
@@ -66,6 +76,7 @@ impl Library {
     pub fn source(&self, harness: Harness) -> Result<&str> {
         match harness {
             Harness::ClaudeCode => Ok(&self.claude),
+            Harness::Antigravity => Ok(&self.antigravity),
             Harness::Codex => self.codex.as_deref().ok_or_else(|| {
                 eyre!("Set AZEL_REMOTE_SOURCE to a stable name for this remote connection")
             }),
@@ -74,7 +85,7 @@ impl Library {
 
     pub fn host(&self, harness: Harness) -> Result<&str> {
         match harness {
-            Harness::ClaudeCode => Ok("local"),
+            Harness::ClaudeCode | Harness::Antigravity => Ok("local"),
             Harness::Codex => self.codex_host.as_deref().ok_or_else(|| {
                 eyre!("Set AZEL_REMOTE_SOURCE to a stable name for this remote connection")
             }),
