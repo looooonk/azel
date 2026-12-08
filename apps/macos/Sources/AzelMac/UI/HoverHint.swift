@@ -87,10 +87,16 @@ private struct HintAnchor<Panel: View>: ViewModifier {
                 visible = false
             }
         }
-        .anchorPreference(key: HintKey.self, value: .bounds) { anchor in
-            guard shown else { return nil }
-            return Hint(id: id, interactive: interactive, centered: centered,
-                        panel: AnyView(panel().onHover { if interactive { insidePanel = $0 } }), edge: edge, anchor: anchor)
+        .overlay {
+            // Only a shown hint writes its anchor, which SwiftUI otherwise prepares for every hinted control on each
+            // layout, even to make a nil preference. An overlay's preference follows its content's, as a modifier's
+            // did, so the outermost shown hint still wins.
+            if shown {
+                Color.clear.allowsHitTesting(false).anchorPreference(key: HintKey.self, value: .bounds) { anchor in
+                    Hint(id: id, interactive: interactive, centered: centered,
+                         panel: AnyView(panel().onHover { if interactive { insidePanel = $0 } }), edge: edge, anchor: anchor)
+                }
+            }
         }
     }
 }

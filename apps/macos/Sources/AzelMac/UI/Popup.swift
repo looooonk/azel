@@ -48,10 +48,14 @@ private struct PopupAnchor<Panel: View>: ViewModifier {
     let trailing: Bool
     @ViewBuilder let panel: () -> Panel
     func body(content: Content) -> some View {
-        content.transformAnchorPreference(key: PopupKey.self, value: .bounds) { entries, anchor in
+        content.overlay {
+            // Only a shown popup writes its anchor, which SwiftUI prepares for every writer on each layout, shown or
+            // not. An overlay's entry follows its content's, as a modifier's did, so the outermost popup shows.
             if visible {
-                entries.append(PopupEntry(id: id, anchor: anchor, edge: edge, trailing: trailing,
-                                          dismiss: { visible = false }, panel: AnyView(panel())))
+                Color.clear.allowsHitTesting(false).anchorPreference(key: PopupKey.self, value: .bounds) { anchor in
+                    [PopupEntry(id: id, anchor: anchor, edge: edge, trailing: trailing,
+                                dismiss: { visible = false }, panel: AnyView(panel()))]
+                }
             }
         }
     }
