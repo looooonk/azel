@@ -225,6 +225,86 @@ final class ComposerInteractionTests: XCTestCase {
 }
 
 @MainActor
+final class ComposerEditorHeightTests: XCTestCase {
+    /// Hosts the editor the way the composer does, recording each height it reports.
+    private struct Host: View {
+        @State var text: String
+        @State private var height: CGFloat = 38
+        let record: (CGFloat) -> Void
+
+        var body: some View {
+            MessageEditor(text: $text, height: $height, focusRequest: 0, sendKey: "Return") {}
+                .frame(width: 360, height: height)
+                .onChange(of: height) { _, new in record(new) }
+        }
+    }
+
+    func testTypingInACodeBlockKeepsTheComposerHeight() async throws {
+        _ = NSApplication.shared
+        // A line in the middle of a closed block, and the empty last line of an open one.
+        for (source, caret) in [("Before\n```\nlet value = 1\n```\nAfter", "let value = 1"), ("```swift\nlet a = 1\n", "")] {
+            var heights: [CGFloat] = []
+            let host = NSHostingView(rootView: Host(text: source) { heights.append($0) }.frame(width: 360, height: 200, alignment: .top))
+            let window = NSWindow(contentRect: CGRect(x: -12000, y: 0, width: 360, height: 200),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            window.alphaValue = 0
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            func settle() async throws {
+                try await Task.sleep(for: .milliseconds(40))
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+            }
+            try await settle()
+            func editor(in view: NSView) -> MessageEditor.Editor? {
+                view as? MessageEditor.Editor ?? view.subviews.lazy.compactMap(editor).first
+            }
+            let text = try XCTUnwrap(editor(in: host))
+            XCTAssertTrue(window.makeFirstResponder(text))
+            let end = caret.isEmpty ? (source as NSString).length : NSMaxRange((source as NSString).range(of: caret))
+            text.setSelectedRange(NSRange(location: end, length: 0))
+            try await settle()
+            func type(_ characters: String) async throws {
+                for character in characters {
+                    text.insertText(String(character), replacementRange: text.selectedRange())
+                    try await settle()
+                }
+            }
+            heights = []
+            try await type("+ 2 * x")
+            XCTAssertEqual(heights, [], "\(source.debugDescription) resized while typing on one of its code lines.")
+            text.insertNewline(nil)
+            try await settle()
+            XCTAssertEqual(heights.count, 1, "A new line grows the composer once.")
+            try await type("y")
+            XCTAssertEqual(heights.count, 1, "\(source.debugDescription) resized when its new line got its first character.")
+        }
+    }
+
+    func testOnlyAnOpenFenceTypesCodeOnTheLineAfterIt() throws {
+        let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
+        func styled(_ source: String) -> MessageEditor.Editor {
+            let editor = MessageEditor.Editor()
+            editor.string = source
+            editor.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
+            editor.styleDraft(font: font, ink: .labelColor)
+            return editor
+        }
+        func typesCode(_ source: String) -> Bool {
+            (styled(source).typingAttributes[.font] as? NSFont)?.isFixedPitch == true
+        }
+        for open in ["```swift\nlet a = 1\n", "```\n", "~~~\ncode\n\n"] { XCTAssertTrue(typesCode(open), open.debugDescription) }
+        for closed in ["```\ncode\n```\n", "prose\n"] { XCTAssertFalse(typesCode(closed), closed.debugDescription) }
+        for source in ["```\ncode\n```\nAfter", "    ```\n\nAfter"] {
+            let storage = styled(source).textStorage
+            let after = storage?.attribute(.font, at: (source as NSString).range(of: "After").location, effectiveRange: nil) as? NSFont
+            XCTAssertEqual(after?.isFixedPitch, false, "\(source.debugDescription) styled the paragraph after its code as code.")
+        }
+    }
+}
+
+@MainActor
 final class ComposerEditorClickTests: XCTestCase {
     func testClickOnTheEmptyLineAfterATrailingNewlinePlacesTheCaretThere() async throws {
         _ = NSApplication.shared

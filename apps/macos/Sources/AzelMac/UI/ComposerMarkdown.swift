@@ -59,13 +59,39 @@ struct ComposerMarkdown: MarkupWalker {
         traits = previous
     }
 
-    func visitCodeBlock(_ block: CodeBlock) { code(block, background: .backgroundColor) }
-    func visitInlineCode(_ inline: InlineCode) { code(inline, background: .inlineCodeBackground) }
+    func visitCodeBlock(_ block: CodeBlock) {
+        guard var range = range(block) else { return }
+        // An open fence runs to the end of the draft, past the line break the parser can leave out of it,
+        // so a line typed after it starts in the code font.
+        if isOpenFence(block, at: range) { range.length = storage.length - range.location }
+        code(range, background: .backgroundColor)
+    }
 
-    private func code(_ node: any Markup, background: NSAttributedString.Key) {
-        guard let range = range(node) else { return }
-        storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular),
-                               background: ink.withAlphaComponent(0.09)], range: range)
+    func visitInlineCode(_ inline: InlineCode) {
+        if let range = range(inline) { code(range, background: .inlineCodeBackground) }
+    }
+
+    private var codeFont: NSFont { .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular) }
+
+    private func code(_ range: NSRange, background: NSAttributedString.Key) {
+        storage.addAttributes([.font: codeFont, background: ink.withAlphaComponent(0.09)], range: range)
+    }
+
+    /// Whether `block`, at `range` of the draft, is a fence the draft never closes. Past its first line, such a
+    /// block's source is its code. A closed fence's source also holds the closing fence, and an indented
+    /// block's code includes its first line.
+    private func isOpenFence(_ block: CodeBlock, at range: NSRange) -> Bool {
+        let source = (storage.string as NSString).substring(with: range)
+        guard let fenceEnd = source.firstIndex(of: "\n") else { return block.code.isEmpty }
+        return source[fenceEnd...].trimmingCharacters(in: .newlines) == block.code.trimmingCharacters(in: .newlines)
+    }
+
+    /// The attributes of text typed at `location`, in the code font where it continues a code block. The empty
+    /// last line of an open block takes its height from them, so the line keeps its height once typed on.
+    func typingAttributes(at location: Int) -> [NSAttributedString.Key: Any] {
+        let inBlock = location > 0 && location <= storage.length
+            && storage.attribute(.backgroundColor, at: location - 1, effectiveRange: nil) != nil
+        return [.font: inBlock ? codeFont : font, .foregroundColor: ink]
     }
 
     mutating func visitOrderedList(_ list: OrderedList) {

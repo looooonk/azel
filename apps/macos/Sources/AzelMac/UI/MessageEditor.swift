@@ -31,7 +31,14 @@ struct MessageEditor: NSViewRepresentable {
             styledInk = ink
             var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink)
             markdown.apply()
-            typingAttributes = [.font: font, .foregroundColor: ink]
+            typingAttributes = markdown.typingAttributes(at: selectedRange().location)
+        }
+
+        /// Styles each edit before the change notification measures the draft. Text typed in a code block
+        /// takes the draft's taller font until it is styled, so the composer grew for a frame on each key.
+        override func didChangeText() {
+            if let styledFont, let styledInk { styleDraft(font: styledFont, ink: styledInk) }
+            super.didChangeText()
         }
 
         var pasteImages: (([ComposerImage]) -> Void)?
