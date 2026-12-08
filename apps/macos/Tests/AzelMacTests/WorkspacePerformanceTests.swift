@@ -303,6 +303,28 @@ extension WorkspacePerformanceTests {
         for index in later.indices { later[index].report("scroll frame \(index + 2)") }
     }
 
+    /// Unfolds and folds the work under the label at `point` `times` times, and times each click and the
+    /// animation frames after it.
+    private func toggleWork(_ fixture: Fixture, at point: CGPoint, times: Int) async throws {
+        var unfold = Frames(), fold = Frames(), animating = Frames()
+        @inline(never) func click() {
+            try? clickTestWindow(fixture.window, at: point)
+            flush(fixture)
+        }
+        @inline(never) func frame() { flush(fixture) }
+        for index in 0..<(2 * times) {
+            if index.isMultiple(of: 2) { unfold.time(click) } else { fold.time(click) }
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(8))
+                animating.time(frame)
+            }
+            try await settle(fixture)
+        }
+        unfold.report("unfold work")
+        fold.report("fold work")
+        animating.report("unfold and fold: animation frames")
+    }
+
     /// Switches to another chat and back `times` times, and times opening the long one again.
     private func reopen(_ fixture: Fixture, times: Int) async throws {
         let store = fixture.store
@@ -357,6 +379,10 @@ extension WorkspacePerformanceTests {
             try await settle(fixture)
             // From the bottom up, so each unfolding leaves the labels above it in place. Window coordinates grow upward.
             let labels = try visibleText(in: fixture.window).filter { $0.0.contains("Worked for") }.sorted { $0.1.y < $1.1.y }
+            if ProcessInfo.processInfo.environment["AZEL_PERF_MODE"] == "unfold", let (_, point) = labels.last {
+                try await toggleWork(fixture, at: point, times: Int(ProcessInfo.processInfo.environment["AZEL_PERF_FRAMES"] ?? "10") ?? 10)
+                return
+            }
             for (_, point) in labels {
                 var unfold = Frames()
                 unfold.time {
