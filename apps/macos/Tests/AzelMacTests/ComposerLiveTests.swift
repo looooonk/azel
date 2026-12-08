@@ -16,6 +16,53 @@ final class ComposerLiveTests: XCTestCase {
     func testReopeningAChatReadsItsHistoryOnCodex() async throws { try await reopen(.codex) }
     func testReopeningAChatReadsItsHistoryOnClaudeCode() async throws { try await reopen(.claude) }
 
+    func testATurnFinishingInTheBackgroundMarksItsChatUnreadOnCodex() async throws { try await backgroundTurn(.codex) }
+    func testATurnFinishingInTheBackgroundMarksItsChatUnreadOnClaudeCode() async throws { try await backgroundTurn(.claude) }
+
+    /// A turn that finishes after its chat is left marks the chat unread until the chat is opened again.
+    private func backgroundTurn(_ harness: Harness) async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
+        let store = DesktopStore()
+        defer { store.shutdown() }
+        store.started = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("azel-unread-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.cwd = folder.path
+        store.harness = harness
+        let peer = try await store.connect(harness)
+        try await store.fetchModels(peer, version: store.refreshVersion)
+        let model = try XCTUnwrap(store.models.first { harness == .codex ? $0.id == "gpt-6-luna" : ($0.name.contains("Haiku") && $0.name.contains("5.5")) })
+        store.chooseModel(model.id)
+        store.effort = "medium"
+        store.permission = "Full Access"
+        func until(_ label: String, _ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(150))
+            while !condition() {
+                if let notice = store.notice { throw DesktopError("\(label): \(notice)") }
+                guard ContinuousClock.now < deadline else { store.stop(); throw DesktopError("Timed out: \(label)") }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        // The command keeps the turn running after the chat is left.
+        store.draft = "Run the shell command `sleep 8` in the current folder. After it finishes, reply with just the word cobalt."
+        store.send()
+        try await until("turn starts") { store.selected.flatMap { store.threadStates[$0.id]?.turnID } != nil && !store.sending }
+        let session = try XCTUnwrap(store.selected)
+        store.newChat()
+        XCTAssertTrue(store.unread.isEmpty)
+        try await until("background turn finishes") { store.threadStates[session.id]?.turnID == nil }
+        XCTAssertEqual(store.unread, [session.id])
+
+        store.open(session)
+        XCTAssertTrue(store.unread.isEmpty, "Opening the chat reads its finished turn.")
+        try await until("history reads") { !store.loading }
+        XCTAssertTrue(store.messages.contains { $0.role == .assistant && $0.text.localizedCaseInsensitiveContains("cobalt") })
+        if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
+        _ = try await peer.request("thread/archive", ["threadId": session.threadID])
+        print("Live unread passed \(harness.title), \(model.name).")
+    }
+
     /// Leaving a chat releases its history, and opening it again reads the history back from the runtime.
     private func reopen(_ harness: Harness) async throws {
         guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
