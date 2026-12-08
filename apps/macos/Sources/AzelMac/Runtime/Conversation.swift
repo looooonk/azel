@@ -247,9 +247,10 @@ extension DesktopStore {
 
     func updateDisplay() {
         let state = selected.flatMap { threadStates[$0.id] }
+        let streaming = state?.turnID == nil ? nil : state?.items.last?.id
         messages = (state?.items.compactMap { item in
             guard item.role == .assistant else { return item }
-            let visible = TranscriptPresentation.assistantText(item.text, streaming: state?.turnID != nil && item.id == state?.items.last?.id)
+            let visible = TranscriptPresentation.assistantText(item.text, streaming: item.id == streaming)
             guard !visible.isEmpty || !item.assets.isEmpty else { return nil }
             var message = item
             message.text = visible
