@@ -68,31 +68,65 @@ struct ComposerMarkdown: MarkupWalker {
                                background: ink.withAlphaComponent(0.09)], range: range)
     }
 
-    mutating func visitListItem(_ item: ListItem) {
-        let text = storage.string as NSString
-        if let itemRange = range(item), let content = item.child(at: 0), let body = range(content),
-           body.location > itemRange.location {
-            let marker = NSRange(location: itemRange.location, length: body.location - itemRange.location)
-            var prefix = text.substring(with: marker)
-            if item.parent is UnorderedList, let first = prefix.first, "-+*".contains(first) {
-                var bullet: UniChar = 0x2022
-                var glyph = CGGlyph()
-                if CTFontGetGlyphsForCharacters(font, &bullet, &glyph, 1),
-                   let info = NSGlyphInfo(cgGlyph: glyph, for: font, baseString: String(first)) {
-                    storage.addAttribute(.glyphInfo, value: info, range: NSRange(location: marker.location, length: 1))
-                    prefix = "\u{2022}" + prefix.dropFirst()
-                }
-            }
-            // Wrapped lines of a nested item align with its text, past the indent before its marker too. A line
-            // takes the paragraph style of its first character, so the style starts with the line.
-            let lineStart = text.lineRange(for: NSRange(location: itemRange.location, length: 0)).location
-            let lead = text.substring(with: NSRange(location: lineStart, length: itemRange.location - lineStart))
+    mutating func visitOrderedList(_ list: OrderedList) {
+        alignItems(of: list)
+        descendInto(list)
+    }
+
+    mutating func visitUnorderedList(_ list: UnorderedList) {
+        alignItems(of: list)
+        descendInto(list)
+    }
+
+    /// Starts the text of each item in `list`, and its wrapped lines, at the column past the widest marker.
+    /// Numbers differ in width in most fonts, so kerning pads the space after each narrower marker.
+    private func alignItems(of list: some ListItemContainer) {
+        let markers = list.listItems.compactMap(styleMarker)
+        guard let widest = markers.map(\.width).max() else { return }
+        let column = ceil(widest)
+        for marker in markers {
             let paragraph = NSMutableParagraphStyle()
-            paragraph.headIndent = ceil(((lead + prefix) as NSString).size(withAttributes: [.font: font]).width)
-            storage.addAttribute(.paragraphStyle, value: paragraph,
-                                 range: NSRange(location: lineStart, length: NSMaxRange(itemRange) - lineStart))
-            storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.65), range: marker)
+            paragraph.headIndent = column
+            storage.addAttribute(.paragraphStyle, value: paragraph, range: marker.lines)
+            storage.addAttribute(.kern, value: column - marker.width,
+                                 range: NSRange(location: NSMaxRange(marker.range) - 1, length: 1))
         }
-        descendInto(item)
+    }
+
+    private struct ItemMarker {
+        /// The marker and the space after it.
+        let range: NSRange
+        /// The item from the start of its marker's line, so nested items wrap past the indent before their marker.
+        let lines: NSRange
+        /// The width from the start of the marker's line to the item's text.
+        let width: CGFloat
+    }
+
+    /// Dims `item`'s marker and draws a `-`, `+`, or `*` as a bullet.
+    /// - Returns: Where the marker is, or nil if the item's text does not start on the marker's line.
+    private func styleMarker(of item: ListItem) -> ItemMarker? {
+        guard let itemRange = range(item) else { return nil }
+        let text = storage.string as NSString
+        // An empty item is only its marker.
+        let end = item.child(at: 0).flatMap(range)?.location ?? NSMaxRange(itemRange)
+        guard end > itemRange.location else { return nil }
+        let marker = NSRange(location: itemRange.location, length: end - itemRange.location)
+        var prefix = text.substring(with: marker)
+        guard let last = prefix.last, last == " " || last == "\t", !prefix.contains("\n") else { return nil }
+        if item.parent is UnorderedList, let first = prefix.first, "-+*".contains(first) {
+            var bullet: UniChar = 0x2022
+            var glyph = CGGlyph()
+            if CTFontGetGlyphsForCharacters(font, &bullet, &glyph, 1),
+               let info = NSGlyphInfo(cgGlyph: glyph, for: font, baseString: String(first)) {
+                storage.addAttribute(.glyphInfo, value: info, range: NSRange(location: marker.location, length: 1))
+                prefix = "\u{2022}" + prefix.dropFirst()
+            }
+        }
+        storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.65), range: marker)
+        // A line takes the paragraph style of its first character, so the style starts with the line.
+        let lineStart = text.lineRange(for: NSRange(location: itemRange.location, length: 0)).location
+        let lead = text.substring(with: NSRange(location: lineStart, length: itemRange.location - lineStart))
+        return ItemMarker(range: marker, lines: NSRange(location: lineStart, length: NSMaxRange(itemRange) - lineStart),
+                          width: ((lead + prefix) as NSString).size(withAttributes: [.font: font]).width)
     }
 }

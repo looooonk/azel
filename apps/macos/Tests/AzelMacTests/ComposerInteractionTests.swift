@@ -28,6 +28,39 @@ final class ComposerInteractionTests: XCTestCase {
         XCTAssertEqual(storage.string, source)
     }
 
+    func testListItemsStartTheirTextPastTheWidestMarker() throws {
+        let editor = MessageEditor.Editor(frame: CGRect(x: 0, y: 0, width: 260, height: 400))
+        editor.isRichText = false
+        editor.textContainer?.lineFragmentPadding = 0
+        let source = "1. one\n2. two\n7. seven\n10. ten wraps past the right edge of this narrow composer\n11. \n\n"
+            + "- bullet\n- list\n   1. first\n   4. fourth"
+        editor.string = source
+        let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
+        editor.styleDraft(font: font, ink: .labelColor)
+        let layout = try XCTUnwrap(editor.layoutManager)
+        layout.ensureLayout(for: try XCTUnwrap(editor.textContainer))
+        let text = source as NSString
+        func x(at index: Int) -> CGFloat {
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minX + layout.location(forGlyphAt: glyph).x
+        }
+        func x(_ needle: String) -> CGFloat { x(at: text.range(of: needle).location) }
+
+        func width(_ marker: String) -> CGFloat { (marker as NSString).size(withAttributes: [.font: font]).width }
+        XCTAssertNotEqual(width("1. "), width("7. "), "The editor font's digits differ in width.")
+        let column = x("one")
+        for needle in ["two", "seven", "ten"] { XCTAssertEqual(x(needle), column, accuracy: 0.01, needle) }
+        var firstLine = NSRange()
+        layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: text.range(of: "ten").location), effectiveRange: &firstLine)
+        let wrapped = layout.characterIndexForGlyph(at: NSMaxRange(firstLine))
+        XCTAssertLessThan(wrapped, text.range(of: "\n11").location, "The long item wraps.")
+        XCTAssertEqual(x(at: wrapped), column, accuracy: 0.01, "Wrapped lines start with the item's text.")
+        XCTAssertEqual(x(at: NSMaxRange(text.range(of: "11. "))), column, accuracy: 0.01, "An empty item's caret waits at the column.")
+        XCTAssertEqual(x("fourth"), x("first"), accuracy: 0.01)
+        XCTAssertEqual(x("list"), x("bullet"), accuracy: 0.01)
+        XCTAssertEqual(editor.string, source)
+    }
+
     func testModelListFitsAllShortCatalogRowsAndCapsLongCatalogs() throws {
         _ = NSApplication.shared
         let models = try (1...20).map { n in
