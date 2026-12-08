@@ -153,6 +153,48 @@ final class TranscriptSegmentsTests: XCTestCase {
         XCTAssertEqual(after[1].messages.last?.text, "Running the tests")
     }
 
+    func testPartitioningAgainKeepsFinishedTurnsAndSplitsTheSameAsAfresh() {
+        func turn(_ index: Int, steps: Int) -> [ChatMessage] {
+            var items = [ChatMessage(id: "u\(index)", role: .user, text: "Task \(index)", title: "You")]
+            for step in 0..<steps {
+                for call in 0..<3 {
+                    items.append(ChatMessage(id: "t\(index)-\(step)-\(call)", role: .tool, text: "", title: "rg", toolKind: .command))
+                }
+                items.append(ChatMessage(id: "a\(index)-\(step)", role: .assistant, text: "Step \(step).", title: "Azel"))
+            }
+            return items
+        }
+        func end(_ index: Int, _ text: String = "Interrupted") -> ChatMessage {
+            ChatMessage(id: "end\(index)", role: .separator, text: text, title: "")
+        }
+        // Interrupted turns split into runs, and finished ones fold whole.
+        let chat = turn(0, steps: 30) + [end(0)] + turn(1, steps: 2) + [end(1, "Took 4s")] + turn(2, steps: 30) + [end(2)]
+            + turn(3, steps: 5)
+        let before = TranscriptTurn.partition(chat, splittingAtRequests: true)
+        func storage(_ turn: TranscriptTurn) -> UnsafePointer<ChatMessage>? { turn.messages.withUnsafeBufferPointer(\.baseAddress) }
+        func assertSplitsAfresh(_ items: [ChatMessage], keeping kept: Int, line: UInt = #line) {
+            let after = TranscriptTurn.partition(items, splittingAtRequests: true, reusing: before)
+            XCTAssertEqual(after, TranscriptTurn.partition(items, splittingAtRequests: true), line: line)
+            for index in 0..<kept { XCTAssertEqual(storage(after[index]), storage(before[index]), line: line) }
+        }
+        let firstTurn = before.firstIndex { $0.ending?.id == "end0" }! + 1
+        let finishedTurns = before.firstIndex { $0.ending?.id == "end2" }! + 1
+
+        var streamed = chat
+        streamed[streamed.count - 1].text += " More detail."
+        assertSplitsAfresh(streamed, keeping: finishedTurns)
+        assertSplitsAfresh(chat + [end(3)] + turn(4, steps: 1), keeping: finishedTurns)
+        var edited = chat
+        edited[edited.firstIndex { $0.id == "a1-1" }!].text = "Changed."
+        assertSplitsAfresh(edited, keeping: firstTurn)
+        assertSplitsAfresh(Array(chat.prefix(chat.firstIndex { $0.id == "end2" }!)), keeping: firstTurn)
+        assertSplitsAfresh(chat.filter { $0.id != "end0" }, keeping: 0)
+        assertSplitsAfresh(turn(0, steps: 30), keeping: 0)
+        assertSplitsAfresh([], keeping: 0)
+        XCTAssertEqual(TranscriptTurn.partition(chat, splittingAtRequests: true, reusing: []),
+                       TranscriptTurn.partition(chat, splittingAtRequests: true))
+    }
+
     func testSplittingASteeredTurnKeepsItsEndAndReplyOnTheRightParts() {
         func tool(_ id: String) -> ChatMessage { ChatMessage(id: id, role: .tool, text: "", title: "rg", toolKind: .command) }
         let items = [

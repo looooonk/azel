@@ -122,12 +122,15 @@ struct TranscriptTurn: Identifiable, Equatable {
         let id: String
         let messages: [ChatMessage]
         let ending: ChatMessage?
+        /// Whether `ending` is set, which reading `ending` would copy the message to learn.
+        let ended: Bool
         let finalReply: String?
 
         init(id: String, messages: [ChatMessage], ending: ChatMessage?, finalReply: String?) {
             self.id = id
             self.messages = messages
             self.ending = ending
+            ended = ending != nil
             self.finalReply = finalReply
         }
     }
@@ -140,6 +143,8 @@ struct TranscriptTurn: Identifiable, Equatable {
     var messages: [ChatMessage] { content.messages }
     /// The end of the turn, on its last part.
     var ending: ChatMessage? { content.ending }
+    /// Whether this part holds the end of its turn.
+    var ended: Bool { content.ended }
     /// The reply that finished the turn, which an earlier part holds when the turn ends on a request.
     var finalReply: String? { content.finalReply }
 
@@ -157,12 +162,39 @@ struct TranscriptTurn: Identifiable, Equatable {
     ///
     /// A kept turn shares its storage, so SwiftUI finds it unchanged at once and skips its rows. Comparing
     /// every message of a long chat on each streamed update otherwise took most of the update.
+    ///
+    /// The turns up to a separator split from the items before it alone, so while those items stay the same, so do
+    /// their turns. Only the items after the last such run of turns split again, where splitting every item of a
+    /// long chat took a fifth of each streamed update.
     static func partition(_ items: [ChatMessage], splittingAtRequests split: Bool = false, reusing previous: [Self]) -> [Self] {
-        var turns = partition(items, splittingAtRequests: split)
-        for index in turns.indices where index < previous.count && previous[index] == turns[index] {
+        var turns: [Self] = [], start = 0
+        while let last = previous[turns.count...].firstIndex(where: \.ended),
+              let end = end(of: previous[turns.count...last], in: items, from: start) {
+            turns += previous[turns.count...last]
+            start = end
+        }
+        let kept = turns.count
+        turns += partition(Array(items[start...]), splittingAtRequests: split)
+        for index in turns.indices.dropFirst(kept) where index < previous.count && previous[index] == turns[index] {
             turns[index] = previous[index]
         }
         return turns
+    }
+
+    /// The index after the items `turns` hold if `items` holds them from `start`, or nil if it does not.
+    private static func end(of turns: ArraySlice<Self>, in items: [ChatMessage], from start: Int) -> Int? {
+        var index = start
+        for turn in turns {
+            let messages = turn.messages
+            guard items.count - index > messages.count else { return nil }
+            for offset in messages.indices where items[index + offset] != messages[offset] { return nil }
+            index += messages.count
+            if turn.ended {
+                guard items[index] == turn.ending else { return nil }
+                index += 1
+            }
+        }
+        return index
     }
 
     /// Splits `items` into turns, and with `split`, each turn again before every later request in it, and each
