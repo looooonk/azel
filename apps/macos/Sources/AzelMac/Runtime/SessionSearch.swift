@@ -8,7 +8,8 @@ extension DesktopStore {
         guard !query.isEmpty else { return [] }
         async let codex = matches(query, source: .codex)
         async let claude = matches(query, source: .claude)
-        return await (codex + claude).sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        async let antigravity = matches(query, source: .antigravity)
+        return await (codex + claude + antigravity).sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
     }
 
     private func matches(_ query: String, source: Harness) async -> [DesktopSession] {

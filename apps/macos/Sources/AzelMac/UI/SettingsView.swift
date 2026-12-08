@@ -138,6 +138,12 @@ struct SettingsDetail: View {
                 NSPasteboard.general.setString("claude auth login", forType: .string)
             }
         }
+        SettingsRow("Antigravity", "Install the Antigravity CLI and run agy in Terminal to sign in with Google.") {
+            Button("Copy command") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("agy", forType: .string)
+            }
+        }
     }
 }
 

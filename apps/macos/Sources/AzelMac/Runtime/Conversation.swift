@@ -189,7 +189,7 @@ extension DesktopStore {
                 if state.model.isEmpty {
                     if let saved = (reply["model"] ?? raw["model"]) as? String { model = saved }
                     if let saved = (reply["effort"] ?? raw["reasoningEffort"]) as? String { effort = saved }
-                    if session.harness == .claude, let mode = reply["permissionMode"] as? String {
+                    if session.harness.bridged, let mode = reply["permissionMode"] as? String {
                         planMode = mode == "plan"
                         permission = ["acceptEdits": "Accept edits", "auto": "Approve for me",
                                       "bypassPermissions": "Full Access"][mode] ?? "Ask for approval"

@@ -45,9 +45,15 @@ final class RuntimePeer {
             env["PATH"] = helpers.path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
             environment = env
         }
+        // One desktop server per bridged harness. The Antigravity one finds `agy` where Google's installer puts it
+        // when a Finder launch leaves it off PATH.
+        let arguments: [String] = switch harness {
+        case .codex: ["-c", "analytics.enabled=false", "app-server", "--stdio"]
+        case .claude: []
+        case .antigravity: ["antigravity"]
+        }
         return RuntimePeer(harness: harness, executable: helpers.appendingPathComponent(name),
-                           arguments: harness == .codex ? ["-c", "analytics.enabled=false", "app-server", "--stdio"] : [],
-                           environment: environment)
+                           arguments: arguments, environment: environment)
     }
 
     func launch() throws {

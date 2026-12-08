@@ -41,14 +41,16 @@ final class LoadingStateTests: XCTestCase {
         defer { store.shutdown() }
         XCTAssertTrue(store.modelPending)
         store.start()
-        XCTAssertEqual(store.pendingLists, [.chats(.codex), .chats(.claude), .projects])
+        XCTAssertEqual(store.pendingLists, [.chats(.codex), .chats(.claude), .chats(.antigravity), .projects])
 
-        try await waitUntil { !store.pendingLists.contains(.chats(.codex)) }
+        try await waitUntil {
+            !store.pendingLists.contains(.chats(.codex)) && !store.pendingLists.contains(.chats(.antigravity))
+        }
         XCTAssertTrue(store.pendingLists.contains(.chats(.claude)))
-        XCTAssertEqual(store.sessions.map(\.title), ["codex chat"])
+        XCTAssertEqual(Set(store.sessions.map(\.title)), ["codex chat", "antigravity chat"])
 
         try await waitUntil { store.pendingLists.isEmpty }
-        XCTAssertEqual(Set(store.sessions.map(\.title)), ["codex chat", "claude chat"])
+        XCTAssertEqual(Set(store.sessions.map(\.title)), ["codex chat", "claude chat", "antigravity chat"])
         XCTAssertEqual(store.models.map(\.id), ["codex-model"])
         XCTAssertFalse(store.modelPending)
 
@@ -62,7 +64,7 @@ final class LoadingStateTests: XCTestCase {
         defer { store.shutdown() }
         store.start()
         try await waitUntil { store.pendingLists.isEmpty }
-        XCTAssertEqual(store.catalogFailures, [.codex, .claude])
+        XCTAssertEqual(store.catalogFailures, [.codex, .claude, .antigravity])
         XCTAssertFalse(store.modelPending)
 
         // Switching harness retries its catalog, which shows as loading until that attempt fails too.

@@ -69,7 +69,10 @@ struct UsageSettings: View {
     @ViewBuilder private func status(_ harness: Harness) -> some View {
         // Connection state isn't published; `settling` and usage updates re-render this often enough.
         let connected = store.peers[harness] != nil || store.connecting[harness] != nil
-        if !connected && !settling {
+        if !harness.reportsUsage {
+            Text("\(harness.title) doesn’t report usage limits to other apps.")
+                .foregroundStyle(.secondary)
+        } else if !connected && !settling {
             HStack(spacing: 8) {
                 Text("\(harness.title) isn’t connected.").foregroundStyle(.secondary)
                 Spacer(minLength: 8)
@@ -219,7 +222,12 @@ enum UsageFormat {
     static func plan(_ raw: String?, for harness: Harness) -> String? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty, raw.lowercased() != "unknown" else { return nil }
         let name = codexPlans[raw.lowercased()] ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
-        return "\(harness == .codex ? "ChatGPT" : "Claude") \(name)"
+        let provider = switch harness {
+        case .codex: "ChatGPT"
+        case .claude: "Claude"
+        case .antigravity: "Google"
+        }
+        return "\(provider) \(name)"
     }
 
     /// Time until a window resets, e.g. "Resets in 4d 20h".

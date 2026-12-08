@@ -179,7 +179,9 @@ final class DesktopStore {
                     pendingLists.remove(.chats(source))
                     if source == .claude { pendingLists.remove(.projects) }
                     if catalog[source] == nil { catalogFailures.insert(source) }
-                    if version == refreshVersion { notice = "\(source.title): \(error.localizedDescription)" }
+                    // Antigravity is optional: say why it is unavailable once someone picks it.
+                    let quiet = source == .antigravity && harness != .antigravity
+                    if version == refreshVersion && !quiet { notice = "\(source.title): \(error.localizedDescription)" }
                 }
             }
         }

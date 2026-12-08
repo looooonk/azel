@@ -22,9 +22,12 @@ struct PermissionPicker: View {
             HStack {
                 Text("How should \(store.harness.title) actions be approved?")
                 Spacer()
-                let address = store.harness == .codex ? "https://learn.chatgpt.com/docs/agent-approvals-security" :
-                    "https://code.claude.com/docs/en/permissions"
-                if let url = URL(string: address) {
+                let address: String? = switch store.harness {
+                case .codex: "https://learn.chatgpt.com/docs/agent-approvals-security"
+                case .claude: "https://code.claude.com/docs/en/permissions"
+                case .antigravity: nil
+                }
+                if let address, let url = URL(string: address) {
                     Link(destination: url) { Text("Learn more").underline() }
                 }
             }
@@ -38,7 +41,7 @@ struct PermissionPicker: View {
                 PopupMenuButton(selected: store.permission == mode) {
                     store.selectedPermissions = mode == ConfiguredPermissions.title ? configured : nil
                     store.permission = mode
-                    if store.harness == .claude { store.planMode = false }
+                    if store.harness.bridged { store.planMode = false }
                     dismiss()
                 } label: {
                     HStack(spacing: 8) {
@@ -65,9 +68,11 @@ struct PermissionPicker: View {
         case "Ask for approval": "Ask before actions that need extra permissions."
         case ConfiguredPermissions.title: "Use the permissions configured for this folder."
         case "Read only": "Allow inspection without file changes."
+        case "Approve for me" where store.harness == .antigravity:
+            "Approve edits and safe commands; ask before irreversible actions."
         case "Approve for me": "Automatically review actions that need approval."
         case "Full Access": "Allow unrestricted access to files and the internet."
-        case "Accept edits": "Allow Claude Code to apply file edits."
+        case "Accept edits": "Allow \(store.harness.title) to apply file edits."
         default: mode
         }
     }

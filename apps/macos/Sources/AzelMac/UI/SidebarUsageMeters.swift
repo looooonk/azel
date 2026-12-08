@@ -4,7 +4,7 @@ struct SidebarUsageMeters: View {
     @Environment(DesktopStore.self) private var store
     var body: some View {
         VStack(spacing: 4) {
-            ForEach(Harness.allCases) { source in
+            ForEach(Harness.allCases.filter(\.reportsUsage)) { source in
                 UsageMeter(harness: source, usage: store.usage[source])
             }
         }

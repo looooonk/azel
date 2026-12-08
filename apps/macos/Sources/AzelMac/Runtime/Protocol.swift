@@ -3,16 +3,36 @@ import Foundation
 typealias JSONObject = [String: Any]
 
 enum Harness: String, CaseIterable, Identifiable {
-    case codex, claude
+    case codex, claude, antigravity
     var id: Self { self }
-    var title: String { self == .codex ? "Codex" : "Claude Code" }
+    var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        case .antigravity: "Antigravity"
+        }
+    }
     /// The limit ID of the subscription-wide usage bucket the harness reports. Other IDs are model-specific.
-    var limitID: String { self == .codex ? "codex" : "claude-code" }
+    var limitID: String {
+        switch self {
+        case .codex: "codex"
+        case .claude: "claude-code"
+        case .antigravity: "antigravity"
+        }
+    }
     /// The approval modes the composer offers, from most to least restrictive.
     var permissionModes: [String] {
-        self == .codex ? ["Read only", "Ask for approval", "Approve for me", "Full Access"] :
-            ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
+        switch self {
+        case .codex: ["Read only", "Ask for approval", "Approve for me", "Full Access"]
+        case .claude: ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
+        // Antigravity has no full-access mode.
+        case .antigravity: ["Ask for approval", "Accept edits", "Approve for me"]
+        }
     }
+    /// Whether the harness reports its account's usage limits. ACP carries none, so Antigravity shows them itself.
+    var reportsUsage: Bool { self != .antigravity }
+    /// Whether Azel's desktop server runs the harness, rather than Codex's app-server.
+    var bridged: Bool { self != .codex }
 }
 
 struct DesktopError: LocalizedError {

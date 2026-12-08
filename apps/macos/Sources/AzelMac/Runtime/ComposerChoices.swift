@@ -13,11 +13,11 @@ struct ComposerChoices {
     private var common: JSONObject {
         var values: JSONObject = [:]
         if !model.isEmpty { values["model"] = model }
-        if harness == .claude {
+        if harness.bridged {
             let modes = ["Plan mode": "plan", "Accept edits": "acceptEdits", "Approve for me": "auto",
                          "Full Access": "bypassPermissions"]
             values["permissionMode"] = planMode ? "plan" : modes[permission] ?? "default"
-            values["fastMode"] = fastTier != nil
+            if harness == .claude { values["fastMode"] = fastTier != nil }
             if !effort.isEmpty { values["effort"] = effort }
         } else {
             values["approvalPolicy"] = permission == "Full Access" ? "never" : "on-request"

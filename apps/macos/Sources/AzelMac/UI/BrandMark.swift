@@ -14,7 +14,16 @@ enum BrandMark {
             .frame(width: size, height: size).accessibilityHidden(true)
     }
 
+    @ViewBuilder
     static func harness(_ harness: Harness, size: CGFloat = 14) -> some View {
-        image(harness == .codex ? openAI : claude, size: size)
+        switch harness {
+        case .codex: image(openAI, size: size)
+        case .claude: image(claude, size: size)
+        // Azel marks Antigravity with its own glyph, not Google's logo.
+        case .antigravity:
+            Image(systemName: "triangle.fill").resizable().scaledToFit()
+                .frame(width: size * 0.78, height: size * 0.78).frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
     }
 }
