@@ -62,6 +62,14 @@ the `agy` command for signing in.
 - **Messages while it works.** A message sent while Antigravity is replying
   waits until that reply ends, then goes as the next prompt, because ACP has no
   way to add to a reply in progress. Queued messages follow in order.
+- **Usage limits.** Antigravity meters each group of models separately, each
+  with a five-hour and a weekly limit. The terminal app's Status dashboard
+  lists every group's limits, marked `▲`, as in `▲ Gemini` and
+  `▲ Claude and GPT`, below Codex's and Claude Code's. The macOS app's
+  Antigravity usage meter follows the Gemini models, and its pop-up and
+  **Settings → Usage** list each group's limits, such as "Gemini weekly limit"
+  and "Claude and GPT 5-hour limit". A limit whose window has not started yet
+  has no reset time.
 - **Commands.** The slash menu lists the commands Antigravity advertises, such
   as `/goal` and `/schedule`, and sends them to Antigravity. Azel's `/compact`
   runs Antigravity's own `/compact`, and `/plan` switches plan mode.
@@ -85,6 +93,16 @@ the `agy` command for signing in.
   applies your account's quota. Azel never reads Antigravity's credentials or
   files, calls Google services, or offers Antigravity's models to the Codex or
   Claude Code harnesses.
+- **Reading the quota.** ACP reports no quota, so Azel runs
+  `agy usage --json`, the command
+  [Google documents for scripts](https://antigravity.google/docs/cli/commands/usage/),
+  and reads what it prints. The command takes a few seconds and asks Google
+  each time, so Azel shows the last answer at once and reads again in the
+  background: when that answer is more than five minutes old, and after each
+  Antigravity reply. Limits counted in units rather than a percentage, and
+  limits marked as not applying to the account, are left out. `agy usage` is
+  not available when signing in with a Gemini API key, so Azel then shows no
+  Antigravity limits.
 - **Separate display data.** Antigravity saves the conversations themselves.
   What Azel adds, such as archive state, each conversation's last model,
   thinking level, and mode, extra workspace directories, and the defaults for
@@ -109,8 +127,8 @@ the `agy` command for signing in.
 
 | Layer | Where | Role |
 | --- | --- | --- |
-| `azel-antigravity` | `codex-rs/antigravity` | Finds and checks `agy`, and speaks ACP to `agy acp`. |
-| `azel-antigravity-bridge` | `codex-rs/antigravity-bridge` | Runs the `agy acp` processes and conversations, applies settings, answers permission requests, and translates ACP updates into app-server threads, turns, items, notifications, and approval requests. |
+| `azel-antigravity` | `codex-rs/antigravity` | Finds and checks `agy`, speaks ACP to `agy acp`, and reads `agy usage --json`. |
+| `azel-antigravity-bridge` | `codex-rs/antigravity-bridge` | Runs the `agy acp` processes and conversations, applies settings, answers permission requests, translates ACP updates into app-server threads, turns, items, notifications, and approval requests, and keeps the quota as rate-limit snapshots, one per group of models. |
 | Harness router | `codex-rs/tui/src/app_shell/harness_backend.rs` and `harness_backend/antigravity_*.rs` | Routes the terminal app's Antigravity sessions to the bridge. |
 | Desktop server | `codex-rs/desktop-server` (`azel-desktop-server antigravity`) | Serves the bridge to the macOS app with the same requests it uses for Claude Code. |
 | macOS app | `apps/macos` | Runs the desktop server as the Antigravity runtime. |
@@ -121,7 +139,7 @@ the `agy` command for signing in.
 | --- | --- |
 | Fork, rename, rewind | Not available. Antigravity names its conversations itself. |
 | `azel resume <id>` | Opens Codex and Claude Code sessions only. Reopen Antigravity conversations from the session list in either app. |
-| Usage limits | ACP reports none, so usage meters leave Antigravity out. Run `agy usage`. |
+| Usage limits | Read with `agy usage` after each reply and every five minutes, so they do not change during a reply. |
 | Speed tiers | Antigravity has none; the speed control is hidden. |
 | Full access | Antigravity has no such mode. |
 | Messages while it works | Sent after the current reply ends. |
