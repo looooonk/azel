@@ -101,3 +101,21 @@ async fn runs_a_prompt_turn() {
     client.shutdown().await;
     forget(&binary, &id);
 }
+
+#[tokio::test]
+#[ignore = "runs the installed agy with the user's sign-in"]
+async fn reads_the_account_quota() {
+    let binary = AntigravityBinary::locate().await.expect("agy is installed");
+    let report = binary.quota().await.unwrap();
+    assert!(!report.groups.is_empty(), "agy usage lists no quota groups");
+    for group in &report.groups {
+        assert!(!group.name.is_empty());
+        assert!(
+            group.buckets.iter().any(|bucket| bucket
+                .remaining_fraction
+                .is_some_and(|left| (0.0..=1.0).contains(&left))),
+            "{} has no limit with a fraction left",
+            group.name
+        );
+    }
+}

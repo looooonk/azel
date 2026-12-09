@@ -5,8 +5,8 @@
 //! itself as Azel. Antigravity owns sign-in, account quota, the agent loop,
 //! and tool decisions; Azel never reads Google credentials or calls Google
 //! services itself. This crate owns everything that depends on the `agy`
-//! binary: locating it, checking that it offers ACP, and the protocol, so
-//! presentation code never has to.
+//! binary: locating it, checking that it offers ACP, the protocol, and
+//! reading the quota `agy usage` reports, so presentation code never has to.
 //!
 //! See <https://antigravity.google/docs/ide/extensions/acp/> for the server's
 //! documented behavior.
@@ -16,6 +16,7 @@ mod client;
 mod connection;
 mod error;
 pub mod protocol;
+mod quota;
 #[cfg(test)]
 mod test_support;
 
@@ -32,3 +33,6 @@ pub use connection::RpcRequestId;
 pub use error::AntigravityError;
 pub use error::RpcError;
 pub use error::RpcErrorKind;
+pub use quota::QuotaBucket;
+pub use quota::QuotaGroup;
+pub use quota::QuotaReport;

@@ -21,10 +21,10 @@ pub enum AntigravityError {
     NoAcp { path: PathBuf, version: String },
     #[error("could not read the version of {path}: {output}", path = path.display())]
     UnrecognizedVersion { path: PathBuf, output: String },
-    #[error("`{path} {argument}` did not answer within {seconds} seconds", path = path.display())]
-    ProbeTimedOut {
+    #[error("`{path} {arguments}` did not answer within {seconds} seconds", path = path.display())]
+    TimedOut {
         path: PathBuf,
-        argument: &'static str,
+        arguments: String,
         seconds: u64,
     },
     #[error("could not start {path}: {source}", path = path.display())]
@@ -39,6 +39,8 @@ pub enum AntigravityError {
     Rpc(RpcError),
     #[error("unexpected answer from Antigravity: {0}")]
     Protocol(String),
+    #[error("Antigravity did not report your quota: {0}")]
+    Quota(String),
     #[error("could not talk to Antigravity: {0}")]
     Io(#[from] std::io::Error),
 }

@@ -10,8 +10,9 @@ use std::time::Duration;
 /// The `agy` release Azel's live tests and fixtures were recorded with.
 pub const TESTED_VERSION: &str = "1.5.26";
 
-/// Probe commands only print text; anything slower than this is treated as hung.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+/// The commands Azel runs besides `agy acp` only print text; anything slower
+/// than this is treated as hung.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What `agy acp --help` says when the installed release includes ACP.
 const ACP_HELP_MARKER: &str = "Agent Client Protocol";
@@ -54,13 +55,13 @@ impl AntigravityBinary {
     /// not print a version, or has no `acp` command.
     pub async fn at_path(path: impl Into<PathBuf>) -> Result<Self, AntigravityError> {
         let path = path.into();
-        let output = probe(&path, &["--version"]).await?;
+        let output = run(&path, &["--version"]).await?;
         let version =
             parse_version(&output).ok_or_else(|| AntigravityError::UnrecognizedVersion {
                 path: path.clone(),
                 output: output.trim().to_string(),
             })?;
-        let help = probe(&path, &["acp", "--help"]).await?;
+        let help = run(&path, &["acp", "--help"]).await?;
         if !help.contains(ACP_HELP_MARKER) {
             return Err(AntigravityError::NoAcp { path, version });
         }
@@ -116,10 +117,7 @@ fn installer_location(home: Option<&Path>) -> Option<PathBuf> {
 
 /// Runs `path arguments` and returns its standard output, or its standard
 /// error when nothing was printed to standard output.
-async fn probe(
-    path: &Path,
-    arguments: &'static [&'static str],
-) -> Result<String, AntigravityError> {
+pub(crate) async fn run(path: &Path, arguments: &[&str]) -> Result<String, AntigravityError> {
     let mut command = tokio::process::Command::new(path);
     command
         .args(arguments)
@@ -127,12 +125,12 @@ async fn probe(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(PROBE_TIMEOUT, command.output())
+    let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
         .await
-        .map_err(|_| AntigravityError::ProbeTimedOut {
+        .map_err(|_| AntigravityError::TimedOut {
             path: path.to_path_buf(),
-            argument: arguments.last().copied().unwrap_or_default(),
-            seconds: PROBE_TIMEOUT.as_secs(),
+            arguments: arguments.join(" "),
+            seconds: COMMAND_TIMEOUT.as_secs(),
         })?
         .map_err(|source| AntigravityError::Spawn {
             path: path.to_path_buf(),
