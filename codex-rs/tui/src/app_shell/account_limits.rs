@@ -5,7 +5,7 @@
 //! own update, and one subscription's quota is never read as another's.
 
 use crate::app_server_session::app_server_rate_limit_snapshots;
-use azel_antigravity_bridge::is_antigravity_limit;
+use azel_antigravity_bridge::ANTIGRAVITY_LIMIT_ID;
 use azel_claude_bridge::CLAUDE_LIMIT_ID;
 use codex_app_server_protocol::GetAccountRateLimitsResponse;
 use codex_app_server_protocol::RateLimitSnapshot;
@@ -24,8 +24,8 @@ pub(super) struct AccountLimitsRefresh {
     pub(super) codex: Option<GetAccountRateLimitsResponse>,
     /// The Claude subscription's limits.
     pub(super) claude: Option<RateLimitSnapshot>,
-    /// Antigravity's limits, one snapshot per group of models.
-    pub(super) antigravity: Option<Vec<RateLimitSnapshot>>,
+    /// The limits of Antigravity's Gemini models.
+    pub(super) antigravity: Option<RateLimitSnapshot>,
 }
 
 impl AccountLimitsRefresh {
@@ -36,7 +36,7 @@ impl AccountLimitsRefresh {
     pub(super) async fn gather(
         codex: impl Future<Output = Result<GetAccountRateLimitsResponse>>,
         claude: impl Future<Output = Option<RateLimitSnapshot>>,
-        antigravity: impl Future<Output = Option<Vec<RateLimitSnapshot>>>,
+        antigravity: impl Future<Output = Option<RateLimitSnapshot>>,
         budget: Duration,
     ) -> Self {
         let (codex, claude, antigravity) = tokio::join!(
@@ -69,24 +69,25 @@ impl AccountLimitsRefresh {
     /// last known limits. Codex's limits come first, where an update without a
     /// limit ID expects to find them, then Claude Code's, then Antigravity's.
     pub(super) fn merge_into(self, limits: &mut Vec<RateLimitSnapshot>) {
-        let is_claude =
-            |limit: &RateLimitSnapshot| limit.limit_id.as_deref() == Some(CLAUDE_LIMIT_ID);
-        let is_antigravity =
-            |limit: &RateLimitSnapshot| limit.limit_id.as_deref().is_some_and(is_antigravity_limit);
-        let claude = self
-            .claude
-            .or_else(|| limits.iter().find(|limit| is_claude(limit)).cloned());
-        let antigravity = self.antigravity.unwrap_or_else(|| {
+        let last_known = |id: &str, limits: &[RateLimitSnapshot]| {
             limits
                 .iter()
-                .filter(|limit| is_antigravity(limit))
+                .find(|limit| limit.limit_id.as_deref() == Some(id))
                 .cloned()
-                .collect()
-        });
+        };
+        let claude = self.claude.or_else(|| last_known(CLAUDE_LIMIT_ID, limits));
+        let antigravity = self
+            .antigravity
+            .or_else(|| last_known(ANTIGRAVITY_LIMIT_ID, limits));
         if let Some(codex) = self.codex {
             *limits = app_server_rate_limit_snapshots(codex);
         }
-        limits.retain(|limit| !is_claude(limit) && !is_antigravity(limit));
+        limits.retain(|limit| {
+            !matches!(
+                limit.limit_id.as_deref(),
+                Some(CLAUDE_LIMIT_ID | ANTIGRAVITY_LIMIT_ID)
+            )
+        });
         limits.extend(claude);
         limits.extend(antigravity);
     }

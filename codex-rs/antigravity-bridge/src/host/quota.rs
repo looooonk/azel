@@ -3,14 +3,14 @@
 //! ACP reports no quota, and `agy usage` takes seconds and asks Google each
 //! time it runs. So the host answers from the last read at once and reads
 //! again in the background: when that read is older than [`MAX_AGE`], and
-//! after each prompt, since prompts spend quota. Each read is announced as one
-//! rate-limit update per group of models.
+//! after each prompt, since prompts spend quota. Each read is announced as a
+//! rate-limit update.
 
 use super::AntigravityHost;
 use super::BridgeError;
 use super::Launcher;
 use super::lock;
-use crate::usage::rate_limit_snapshots;
+use crate::usage::rate_limit_snapshot;
 use azel_antigravity::QuotaReport;
 use codex_app_server_protocol::AccountRateLimitsUpdatedNotification;
 use codex_app_server_protocol::RateLimitSnapshot;
@@ -23,7 +23,7 @@ const MAX_AGE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 pub(super) struct Quota {
-    limits: Option<Vec<RateLimitSnapshot>>,
+    limits: Option<RateLimitSnapshot>,
     /// When the latest read began, whether or not it succeeded, so a missing
     /// or signed-out `agy` is not asked again on every call.
     began: Option<Instant>,
@@ -34,10 +34,10 @@ pub(super) struct Quota {
 }
 
 impl AntigravityHost {
-    /// The account's limits as last read: one snapshot per group of models,
-    /// the main group first. Missing or old limits are read again in the
-    /// background and announced, so the caller never waits for `agy`.
-    pub fn rate_limits(&self) -> Option<Vec<RateLimitSnapshot>> {
+    /// The Gemini models' limits as last read. Missing or old limits are
+    /// read again in the background and announced, so the caller never waits
+    /// for `agy`.
+    pub fn rate_limits(&self) -> Option<RateLimitSnapshot> {
         let (limits, old) = {
             let quota = lock(&self.inner.quota);
             let old = quota.began.is_none_or(|began| began.elapsed() >= MAX_AGE);
@@ -66,8 +66,9 @@ impl AntigravityHost {
     }
 
     async fn read_rate_limits(&self) {
-        let limits = match self.read_quota().await {
-            Ok(report) => Some(rate_limit_snapshots(&report)),
+        // `None` when the read failed; `Some(None)` when it had no limits.
+        let read = match self.read_quota().await {
+            Ok(report) => Some(rate_limit_snapshot(&report)),
             Err(error) => {
                 tracing::debug!("could not read Antigravity's quota: {error}");
                 None
@@ -76,12 +77,12 @@ impl AntigravityHost {
         let again = {
             let mut quota = lock(&self.inner.quota);
             quota.reading = false;
-            if let Some(limits) = &limits {
-                quota.limits = Some(limits.clone());
+            if let Some(limits) = &read {
+                quota.limits.clone_from(limits);
             }
             std::mem::take(&mut quota.read_again)
         };
-        self.emit(limits.into_iter().flatten().map(|rate_limits| {
+        self.emit(read.flatten().map(|rate_limits| {
             ServerNotification::AccountRateLimitsUpdated(AccountRateLimitsUpdatedNotification {
                 rate_limits,
             })

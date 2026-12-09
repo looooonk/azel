@@ -1,63 +1,57 @@
-//! Presents Antigravity's quota in the shape of Codex rate-limit snapshots,
+//! Presents Antigravity's quota in the shape of a Codex rate-limit snapshot,
 //! so the dashboards show every harness's limits the same way.
 //!
 //! Antigravity meters groups of models separately, each with its own
-//! five-hour and weekly limits. Each group becomes one snapshot: its shorter
-//! window is the primary window and its longer one the secondary.
+//! five-hour and weekly limits. Azel runs only the Gemini models,
+//! orchestrators included, so it reports only their group's limits: its
+//! shorter window as the primary window and its longer one as the secondary.
 
 use azel_antigravity::QuotaBucket;
 use azel_antigravity::QuotaReport;
 use codex_app_server_protocol::RateLimitSnapshot;
 use codex_app_server_protocol::RateLimitWindow;
 
-/// The limit ID of the first group Antigravity lists, its own Gemini models,
-/// which the dashboards treat as Antigravity's main limits.
+/// The limit ID of Antigravity's limits.
 pub const ANTIGRAVITY_LIMIT_ID: &str = "antigravity";
 
-/// How the limit IDs of the other groups begin, as in
-/// `antigravity-claude-and-gpt`.
-const GROUP_LIMIT_ID_PREFIX: &str = "antigravity-";
+/// The name the dashboards show for Antigravity's limits.
+const ANTIGRAVITY_LIMIT_NAME: &str = "Antigravity";
 
-/// Antigravity's group names end with this word, as in `Gemini Models`. The
-/// dashboards already say the limits are per model, so it is left out.
-const GROUP_NAME_SUFFIX: &str = " models";
+/// How the name of the Gemini models' group, `Gemini Models`, begins.
+const GEMINI_GROUP_PREFIX: &str = "gemini";
 
 const MINUTES_PER_DAY: i64 = 24 * 60;
 const MINUTES_PER_WEEK: i64 = 7 * MINUTES_PER_DAY;
 
-/// Whether `limit_id` names one of Antigravity's groups.
-pub fn is_antigravity_limit(limit_id: &str) -> bool {
-    limit_id == ANTIGRAVITY_LIMIT_ID || limit_id.starts_with(GROUP_LIMIT_ID_PREFIX)
+/// The Gemini models' limits, unless the report has none to show.
+pub(crate) fn rate_limit_snapshot(report: &QuotaReport) -> Option<RateLimitSnapshot> {
+    let group = report
+        .groups
+        .iter()
+        .find(|group| is_gemini_group(&group.name))?;
+    let mut windows: Vec<RateLimitWindow> = group.buckets.iter().filter_map(window).collect();
+    // Shortest first; a window of unknown length goes last.
+    windows.sort_by_key(|window| window.window_duration_mins.unwrap_or(i64::MAX));
+    let mut windows = windows.into_iter();
+    let primary = windows.next()?;
+    Some(RateLimitSnapshot {
+        limit_id: Some(ANTIGRAVITY_LIMIT_ID.to_string()),
+        limit_name: Some(ANTIGRAVITY_LIMIT_NAME.to_string()),
+        normal_model_slug: None,
+        primary: Some(primary),
+        secondary: windows.next(),
+        credits: None,
+        individual_limit: None,
+        spend_control_reached: None,
+        plan_type: None,
+        rate_limit_reached_type: None,
+    })
 }
 
-/// One snapshot per group with a limit to show, in Antigravity's order. The
-/// first has the limit ID [`ANTIGRAVITY_LIMIT_ID`].
-pub(crate) fn rate_limit_snapshots(report: &QuotaReport) -> Vec<RateLimitSnapshot> {
-    let mut snapshots: Vec<RateLimitSnapshot> = Vec::new();
-    for group in &report.groups {
-        let mut windows: Vec<RateLimitWindow> = group.buckets.iter().filter_map(window).collect();
-        // Shortest first; a window of unknown length goes last.
-        windows.sort_by_key(|window| window.window_duration_mins.unwrap_or(i64::MAX));
-        let mut windows = windows.into_iter();
-        let Some(primary) = windows.next() else {
-            continue;
-        };
-        let name = short_name(&group.name);
-        let limit_id = limit_id(name, &snapshots);
-        snapshots.push(RateLimitSnapshot {
-            limit_id: Some(limit_id),
-            limit_name: (!name.is_empty()).then(|| name.to_string()),
-            normal_model_slug: None,
-            primary: Some(primary),
-            secondary: windows.next(),
-            credits: None,
-            individual_limit: None,
-            spend_control_reached: None,
-            plan_type: None,
-            rate_limit_reached_type: None,
-        });
-    }
-    snapshots
+fn is_gemini_group(name: &str) -> bool {
+    name.trim()
+        .get(..GEMINI_GROUP_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(GEMINI_GROUP_PREFIX))
 }
 
 /// A limit as a window, unless it does not apply or is counted in units,
@@ -102,50 +96,6 @@ fn reset_at(stamp: &str) -> Option<i64> {
         .ok()
         .map(|stamp| stamp.timestamp())
         .filter(|seconds| *seconds > 0)
-}
-
-/// A group's name without the trailing `models`: `Gemini Models` becomes `Gemini`.
-fn short_name(name: &str) -> &str {
-    let name = name.trim();
-    let Some(at) = name.len().checked_sub(GROUP_NAME_SUFFIX.len()) else {
-        return name;
-    };
-    match (name.get(..at), name.get(at..)) {
-        (Some(short), Some(suffix))
-            if !short.trim().is_empty() && suffix.eq_ignore_ascii_case(GROUP_NAME_SUFFIX) =>
-        {
-            short.trim_end()
-        }
-        _ => name,
-    }
-}
-
-/// The first group's limit ID is [`ANTIGRAVITY_LIMIT_ID`]; each other's comes
-/// from its name, as in `antigravity-claude-and-gpt`, or from its position
-/// when its name gives none or one already taken.
-fn limit_id(name: &str, earlier: &[RateLimitSnapshot]) -> String {
-    if earlier.is_empty() {
-        return ANTIGRAVITY_LIMIT_ID.to_string();
-    }
-    let slug: String = name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let id = format!("{GROUP_LIMIT_ID_PREFIX}{slug}");
-    let taken = earlier
-        .iter()
-        .any(|snapshot| snapshot.limit_id.as_deref() == Some(id.as_str()));
-    if slug.is_empty() || taken {
-        format!("{GROUP_LIMIT_ID_PREFIX}{}", earlier.len())
-    } else {
-        id
-    }
 }
 
 fn percent(value: f64) -> i32 {

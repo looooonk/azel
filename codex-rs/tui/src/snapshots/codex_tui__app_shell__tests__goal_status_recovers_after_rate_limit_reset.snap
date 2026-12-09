@@ -27,7 +27,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 34,))"
                                                   │▎Context 100% left
                                                   │
                                                   │▎◆ RATE LIMITS
-                                                  │▎━━━━━━━━━━ 41% ◆ Codex unknown
+                                                  │▎━━━━━━━━━━ 41% Codex unknown
                                                   │
                                                   │
 ╭────────────────────────────────────────────────╮│

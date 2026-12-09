@@ -47,17 +47,14 @@ fn codex_response(used_percent: i32) -> GetAccountRateLimitsResponse {
     }
 }
 
-fn antigravity_limits(used_percent: i32) -> Vec<RateLimitSnapshot> {
-    vec![
-        limits(Some(ANTIGRAVITY_LIMIT_ID), used_percent),
-        limits(Some("antigravity-claude-and-gpt"), 0),
-    ]
+fn antigravity_limits(used_percent: i32) -> RateLimitSnapshot {
+    limits(Some(ANTIGRAVITY_LIMIT_ID), used_percent)
 }
 
 fn refresh(
     codex: Option<GetAccountRateLimitsResponse>,
     claude: Option<RateLimitSnapshot>,
-    antigravity: Option<Vec<RateLimitSnapshot>>,
+    antigravity: Option<RateLimitSnapshot>,
 ) -> AccountLimitsRefresh {
     AccountLimitsRefresh {
         codex,
@@ -158,15 +155,13 @@ async fn a_stalled_harness_costs_only_its_own_answer() {
 
 #[test]
 fn a_harness_that_did_not_answer_keeps_its_known_limits() {
-    let known = || {
-        let mut known = vec![codex_limits(20), claude_limits(10)];
-        known.extend(antigravity_limits(5));
-        known
-    };
+    let known = || vec![codex_limits(20), claude_limits(10), antigravity_limits(5)];
     let expected = |codex, claude, antigravity| {
-        let mut expected = vec![codex_limits(codex), claude_limits(claude)];
-        expected.extend(antigravity_limits(antigravity));
-        expected
+        vec![
+            codex_limits(codex),
+            claude_limits(claude),
+            antigravity_limits(antigravity),
+        ]
     };
 
     let mut without_codex = known();
@@ -209,8 +204,8 @@ fn a_harness_that_answered_drops_limits_it_no_longer_reports() {
         codex_limits(20),
         limits(Some("codex-extra"), 90),
         claude_limits(10),
+        antigravity_limits(5),
     ];
-    known.extend(antigravity_limits(5));
     let mut response = codex_response(25);
     response.rate_limits_by_limit_id =
         Some(HashMap::from([("codex".to_string(), codex_limits(25))]));
@@ -218,24 +213,19 @@ fn a_harness_that_answered_drops_limits_it_no_longer_reports() {
     refresh(
         Some(response),
         Some(claude_limits(15)),
-        Some(vec![limits(Some(ANTIGRAVITY_LIMIT_ID), 8)]),
+        Some(antigravity_limits(8)),
     )
     .merge_into(&mut known);
 
     assert_eq!(
         known,
-        vec![
-            codex_limits(25),
-            claude_limits(15),
-            limits(Some(ANTIGRAVITY_LIMIT_ID), 8),
-        ]
+        vec![codex_limits(25), claude_limits(15), antigravity_limits(8)]
     );
 }
 
 #[test]
 fn codex_limits_stay_ahead_of_the_bridged_harnesses() {
-    let mut known = antigravity_limits(5);
-    known.push(claude_limits(10));
+    let mut known = vec![antigravity_limits(5), claude_limits(10)];
     refresh(
         Some(codex_response(20)),
         /*claude*/ None,
@@ -243,9 +233,10 @@ fn codex_limits_stay_ahead_of_the_bridged_harnesses() {
     )
     .merge_into(&mut known);
 
-    let mut expected = vec![codex_limits(20), claude_limits(10)];
-    expected.extend(antigravity_limits(5));
-    assert_eq!(known, expected);
+    assert_eq!(
+        known,
+        vec![codex_limits(20), claude_limits(10), antigravity_limits(5)]
+    );
 }
 
 #[test]
@@ -275,26 +266,26 @@ fn an_update_without_a_limit_id_never_lands_on_claude_limits() {
 #[test]
 fn an_update_without_a_limit_id_never_lands_on_antigravity_limits() {
     let mut shell = ShellState::snapshot_fixture();
-    shell.rate_limits = antigravity_limits(5);
+    shell.rate_limits = vec![antigravity_limits(5)];
 
     shell.apply_rate_limit_update(limits(/*limit_id*/ None, 70));
 
-    let mut expected = vec![limits(/*limit_id*/ None, 70)];
-    expected.extend(antigravity_limits(5));
-    assert_eq!(shell.rate_limits, expected);
+    assert_eq!(
+        shell.rate_limits,
+        vec![limits(/*limit_id*/ None, 70), antigravity_limits(5)]
+    );
 }
 
 #[test]
-fn every_antigravity_group_reaches_the_dashboard() {
+fn antigravity_updates_reach_the_dashboard() {
     let mut shell = ShellState::snapshot_fixture();
     shell.rate_limits = vec![codex_limits(20), claude_limits(10)];
 
-    for group in antigravity_limits(5) {
-        shell.apply_rate_limit_update(group);
-    }
-    shell.apply_rate_limit_update(limits(Some(ANTIGRAVITY_LIMIT_ID), 9));
+    shell.apply_rate_limit_update(antigravity_limits(5));
+    shell.apply_rate_limit_update(antigravity_limits(9));
 
-    let mut expected = vec![codex_limits(20), claude_limits(10)];
-    expected.extend(antigravity_limits(9));
-    assert_eq!(shell.rate_limits, expected);
+    assert_eq!(
+        shell.rate_limits,
+        vec![codex_limits(20), claude_limits(10), antigravity_limits(9)]
+    );
 }

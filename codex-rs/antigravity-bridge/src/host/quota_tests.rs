@@ -17,8 +17,6 @@ const USAGE: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"gr
     {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.9}]},
     {"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}"#;
 
-const GROUPS: [&str; 2] = ["antigravity", "antigravity-claude-and-gpt"];
-
 fn host_with_quota(
     quota: Option<&str>,
 ) -> (
@@ -32,13 +30,6 @@ fn host_with_quota(
     (host, events, agent)
 }
 
-fn ids(limits: &[RateLimitSnapshot]) -> Vec<&str> {
-    limits
-        .iter()
-        .filter_map(|limit| limit.limit_id.as_deref())
-        .collect()
-}
-
 fn announced(event: &HostEvent) -> Option<&RateLimitSnapshot> {
     match event {
         HostEvent::Notification(notification) => match &**notification {
@@ -49,17 +40,14 @@ fn announced(event: &HostEvent) -> Option<&RateLimitSnapshot> {
     }
 }
 
-/// Receives events until every group's limits were announced, returning those announcements.
-async fn announcements(events: &mut mpsc::UnboundedReceiver<HostEvent>) -> Vec<RateLimitSnapshot> {
-    let last = GROUPS[GROUPS.len() - 1];
-    events_until(events, |event| {
-        announced(event).is_some_and(|limits| limits.limit_id.as_deref() == Some(last))
-    })
-    .await
-    .iter()
-    .filter_map(announced)
-    .cloned()
-    .collect()
+/// Receives events until the limits were announced, returning them.
+async fn announcement(events: &mut mpsc::UnboundedReceiver<HostEvent>) -> RateLimitSnapshot {
+    events_until(events, |event| announced(event).is_some())
+        .await
+        .iter()
+        .find_map(announced)
+        .cloned()
+        .unwrap()
 }
 
 /// Waits for the read under way to end.
@@ -78,8 +66,16 @@ async fn the_first_call_reads_in_the_background_and_later_calls_reuse_it() {
     let (host, mut events, agent) = host_with_quota(Some(USAGE));
 
     assert_eq!(host.rate_limits(), None);
-    let limits = announcements(&mut events).await;
-    assert_eq!(ids(&limits), GROUPS);
+    let limits = announcement(&mut events).await;
+    assert_eq!(
+        limits.limit_id.as_deref(),
+        Some(crate::ANTIGRAVITY_LIMIT_ID)
+    );
+    assert_eq!(
+        limits.primary.as_ref().map(|window| window.used_percent),
+        Some(10),
+        "only the Gemini models' limits are reported"
+    );
     assert_eq!(host.rate_limits(), Some(limits));
     settled(&host).await;
     assert_eq!(agent.lock().unwrap().quota_reads, 1);
@@ -89,7 +85,7 @@ async fn the_first_call_reads_in_the_background_and_later_calls_reuse_it() {
 async fn a_failed_read_keeps_the_last_limits_without_asking_again_at_once() {
     let (host, mut events, agent) = host_with_quota(Some(USAGE));
     host.rate_limits();
-    let limits = announcements(&mut events).await;
+    let limits = announcement(&mut events).await;
 
     agent.lock().unwrap().quota = None;
     host.refresh_rate_limits();
@@ -122,7 +118,7 @@ async fn a_finished_prompt_reads_the_quota_again() {
     .await
     .unwrap();
 
-    assert_eq!(ids(&announcements(&mut events).await), GROUPS);
+    announcement(&mut events).await;
     settled(&host).await;
     assert_eq!(agent.lock().unwrap().quota_reads, 1);
 }
@@ -136,8 +132,8 @@ async fn a_request_during_a_read_reads_again_once_it_ends() {
     assert_eq!(agent.lock().unwrap().quota_reads, 0);
 
     host.read_rate_limits().await;
-    announcements(&mut events).await;
-    announcements(&mut events).await;
+    announcement(&mut events).await;
+    announcement(&mut events).await;
     settled(&host).await;
     assert_eq!(agent.lock().unwrap().quota_reads, 2);
     assert!(!lock(&host.inner.quota).read_again);

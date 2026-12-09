@@ -141,8 +141,7 @@ pub(crate) async fn request(
     params: Value,
 ) -> Result<Value> {
     match method {
-        // The Gemini models' limits first, then each other group's.
-        "account/rateLimits/read" => Ok(rate_limits_result(host.rate_limits().iter().flatten())),
+        "account/rateLimits/read" => Ok(rate_limits_result(host.rate_limits().iter())),
         "model/list" => {
             let catalog = match host.cached_catalog() {
                 Some(catalog) => catalog,

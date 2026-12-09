@@ -141,8 +141,8 @@ fn rows_put_bar_before_right_aligned_percentage_type_and_reset_countdown() {
         .map(|line| line.to_string())
         .collect::<Vec<_>>(),
         vec![
-            "━━━━━━━━━━ 82% ◆ GPT-5.3-Codex-Spark 3d 5h".to_string(),
-            "━━━━━━━━━━  5% ◆ GPT-5.3-Codex-Spark 5h".to_string(),
+            "━━━━━━━━━━ 82% GPT-5.3-Codex-Spark 3d 5h".to_string(),
+            "━━━━━━━━━━  5% GPT-5.3-Codex-Spark 5h".to_string(),
         ],
     );
 }
@@ -177,8 +177,8 @@ fn single_digit_percentages_have_only_one_space_before_the_type() {
             .map(|line| line.to_string())
             .collect::<Vec<_>>(),
         vec![
-            "━━━━━━━━━━ 5% ◆ Codex unknown".to_string(),
-            "━━━━━━━━━━ 8% ◆ Codex unknown".to_string(),
+            "━━━━━━━━━━ 5% Codex unknown".to_string(),
+            "━━━━━━━━━━ 8% Codex unknown".to_string(),
         ],
     );
 }
@@ -246,62 +246,20 @@ fn quota_details_render_on_a_separate_indented_line() {
         .map(|line| line.to_string())
         .collect::<Vec<_>>(),
         vec![
-            "━━━━━━━━━━ 50% ◆ Codex 1h".to_string(),
+            "━━━━━━━━━━ 50% Codex 1h".to_string(),
             "  spend 75% left".to_string(),
         ],
     );
 }
 
 #[test]
-fn both_subscriptions_share_percent_name_and_countdown_columns() {
+fn every_subscription_shares_percent_name_and_countdown_columns() {
     const CURRENT_TIME_AT: i64 = 1_900_000_000;
-    let limit =
-        |limit_id: &str, limit_name: Option<&str>, used_percent, hours: i64| RateLimitSnapshot {
-            limit_id: Some(limit_id.to_string()),
-            limit_name: limit_name.map(str::to_string),
-            normal_model_slug: None,
-            primary: Some(codex_app_server_protocol::RateLimitWindow {
-                used_percent,
-                window_duration_mins: None,
-                resets_at: Some(CURRENT_TIME_AT + hours * 60 * 60),
-            }),
-            secondary: None,
-            credits: None,
-            individual_limit: None,
-            spend_control_reached: None,
-            plan_type: None,
-            rate_limit_reached_type: None,
-        };
-    let limits = [
-        limit("codex", None, 37, 138),
-        limit(
-            azel_claude_bridge::CLAUDE_LIMIT_ID,
-            Some("Claude Code"),
-            7,
-            69,
-        ),
-    ];
-
-    assert_eq!(
-        rate_limit_lines(&limits, /*width*/ 52, CURRENT_TIME_AT)
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>(),
-        vec![
-            "━━━━━━━━━━ 37% ◆ Codex       5d 18h".to_string(),
-            "━━━━━━━━━━  7% ✳ Claude Code 2d 21h".to_string(),
-        ]
-    );
-}
-
-#[test]
-fn antigravity_groups_carry_its_icon_beside_the_other_subscriptions() {
-    const CURRENT_TIME_AT: i64 = 1_900_000_000;
-    let window = |used_percent, minutes, hours: Option<i64>| {
+    let window = |used_percent, hours: i64| {
         Some(codex_app_server_protocol::RateLimitWindow {
             used_percent,
-            window_duration_mins: Some(minutes),
-            resets_at: hours.map(|hours| CURRENT_TIME_AT + hours * 60 * 60),
+            window_duration_mins: None,
+            resets_at: Some(CURRENT_TIME_AT + hours * 60 * 60),
         })
     };
     let limit = |limit_id: &str, limit_name: Option<&str>, primary, secondary| RateLimitSnapshot {
@@ -317,39 +275,31 @@ fn antigravity_groups_carry_its_icon_beside_the_other_subscriptions() {
         rate_limit_reached_type: None,
     };
     let limits = [
-        limit("codex", None, window(37, 10_080, Some(138)), None),
+        limit("codex", None, window(37, 138), None),
         limit(
             azel_claude_bridge::CLAUDE_LIMIT_ID,
             Some("Claude Code"),
-            window(7, 10_080, Some(69)),
+            window(7, 69),
             None,
         ),
         limit(
             azel_antigravity_bridge::ANTIGRAVITY_LIMIT_ID,
-            Some("Gemini"),
-            window(12, 300, Some(4)),
-            window(38, 10_080, Some(147)),
-        ),
-        limit(
-            "antigravity-claude-and-gpt",
-            Some("Claude and GPT"),
-            window(0, 300, None),
-            window(0, 10_080, None),
+            Some("Antigravity"),
+            window(12, 4),
+            window(38, 147),
         ),
     ];
 
     assert_eq!(
-        rate_limit_lines(&limits, /*width*/ 47, CURRENT_TIME_AT)
+        rate_limit_lines(&limits, /*width*/ 52, CURRENT_TIME_AT)
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
         vec![
-            "━━━━━━━━━━ 37% ◆ Codex          5d 18h".to_string(),
-            "━━━━━━━━━━  7% ✳ Claude Code    2d 21h".to_string(),
-            "━━━━━━━━━━ 12% ▲ Gemini         4h".to_string(),
-            "━━━━━━━━━━ 38% ▲ Gemini         6d 3h".to_string(),
-            "━━━━━━━━━━  0% ▲ Claude and GPT unknown".to_string(),
-            "━━━━━━━━━━  0% ▲ Claude and GPT unknown".to_string(),
+            "━━━━━━━━━━ 37% Codex       5d 18h".to_string(),
+            "━━━━━━━━━━  7% Claude Code 2d 21h".to_string(),
+            "━━━━━━━━━━ 12% Antigravity 4h".to_string(),
+            "━━━━━━━━━━ 38% Antigravity 6d 3h".to_string(),
         ]
     );
 }
