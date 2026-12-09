@@ -3,6 +3,7 @@
 //! and the `agy acp` processes; this module only shapes requests and replies
 //! like the Claude Code bindings, so the desktop client treats both alike.
 
+use crate::limits::rate_limits_result;
 use crate::paging::List;
 use crate::paging::page;
 use anyhow::Result;
@@ -140,8 +141,8 @@ pub(crate) async fn request(
     params: Value,
 ) -> Result<Value> {
     match method {
-        // ACP reports no usage limits; Antigravity shows them itself.
-        "account/rateLimits/read" => Ok(json!({"rateLimits": null})),
+        // The Gemini models' limits first, then each other group's.
+        "account/rateLimits/read" => Ok(rate_limits_result(host.rate_limits().iter().flatten())),
         "model/list" => {
             let catalog = match host.cached_catalog() {
                 Some(catalog) => catalog,

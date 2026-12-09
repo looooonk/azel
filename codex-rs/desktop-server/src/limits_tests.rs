@@ -1,5 +1,4 @@
 use super::*;
-use codex_app_server_protocol::RateLimitSnapshot;
 use codex_app_server_protocol::RateLimitWindow;
 use pretty_assertions::assert_eq;
 
@@ -23,11 +22,12 @@ fn snapshot(limit_id: &str, weekly_used_percent: i32) -> RateLimitSnapshot {
 }
 
 #[test]
-fn claude_limits_read_like_codex_limits_with_each_model_by_id() {
-    let result = rate_limits_result(Some(ClaudeRateLimits {
-        overall: snapshot("claude-code", 33),
-        models: vec![snapshot("claude-code-fable", 40)],
-    }));
+fn limits_read_like_codex_limits_with_each_snapshot_by_id() {
+    let snapshots = [
+        snapshot("claude-code", 33),
+        snapshot("claude-code-fable", 40),
+    ];
+    let result = rate_limits_result(&snapshots);
     let used = |limits: &Value| limits["secondary"]["usedPercent"].clone();
     let by_id = &result["rateLimitsByLimitId"];
     assert_eq!(
@@ -39,5 +39,5 @@ fn claude_limits_read_like_codex_limits_with_each_model_by_id() {
         ),
         (json!(33), Some(2), json!(33), json!(40))
     );
-    assert_eq!(rate_limits_result(None), json!({"rateLimits": null}));
+    assert_eq!(rate_limits_result(&[]), json!({"rateLimits": null}));
 }

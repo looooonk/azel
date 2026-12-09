@@ -6,6 +6,7 @@
 
 mod antigravity;
 mod claude;
+mod limits;
 mod paging;
 mod projects;
 mod queue;
