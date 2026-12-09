@@ -275,3 +275,67 @@ async fn says_when_antigravity_has_no_such_conversation() {
     );
     assert!(!host.owns("00000000-0000-4000-8000-000000000099"));
 }
+
+#[tokio::test]
+async fn conversations_run_only_gemini_models() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().default_model = Some("claude-opus-5-5".to_string());
+    let dir = tempfile::tempdir().unwrap();
+    let store_path = dir.path().join("antigravity-sessions.json");
+    let model_of = |id: &str| agent.lock().unwrap().sessions[id].model.clone();
+    let id = {
+        let (host, _events) = fake_host(Store::load(store_path.clone()), agent.clone());
+
+        // Antigravity's own default is a Claude model; a new conversation
+        // moves to the first Gemini model, and the picker offers no other.
+        let id = host
+            .start_thread(project(), Vec::new(), AntigravitySettings::default())
+            .await
+            .unwrap()
+            .thread
+            .id;
+        assert_eq!(model_of(&id), "gemini-4-neon");
+        let catalog = host.cached_catalog().unwrap();
+        let offered: Vec<&str> = catalog
+            .models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect();
+        assert_eq!(
+            offered,
+            ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"]
+        );
+        assert_eq!(catalog.default_model.as_deref(), Some("gemini-4-neon"));
+
+        // A Claude choice is ignored; a Gemini choice applies.
+        let claude = AntigravitySettings {
+            model: Some("claude-opus-5-5".to_string()),
+            ..AntigravitySettings::default()
+        };
+        let kept = host.update_settings(&id, claude).await.unwrap();
+        assert_eq!(kept.model.as_deref(), Some("gemini-4-neon"));
+        let chosen = host.update_settings(&id, hydrogen_medium()).await.unwrap();
+        assert_eq!(chosen.model.as_deref(), Some("gemini-4-hydrogen"));
+        id
+    };
+
+    // Reopening resets the conversation to Antigravity's Claude default;
+    // Azel puts back the saved Gemini choice.
+    let (host, _events) = fake_host(Store::load(store_path), agent.clone());
+    host.resume_thread(&id, project()).await.unwrap();
+    assert_eq!(model_of(&id), "gemini-4-hydrogen");
+    assert_eq!(
+        host.thread_settings(&id)
+            .and_then(|settings| settings.model),
+        Some("gemini-4-hydrogen".to_string())
+    );
+    assert!(
+        !agent
+            .lock()
+            .unwrap()
+            .config_changes()
+            .iter()
+            .any(|(option, value)| option == "model" && value == "claude-opus-5-5"),
+        "Azel never selects a Claude model"
+    );
+}

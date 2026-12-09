@@ -43,6 +43,9 @@ pub(crate) struct Agent {
     next_session: u64,
     /// What `agy usage --json` prints; `None` fails the read.
     pub(crate) quota: Option<String>,
+    /// The model new and reopened sessions start on, in place of Gemini 4
+    /// Neon, as when another model was picked in `agy` itself.
+    pub(crate) default_model: Option<String>,
     pub(crate) quota_reads: usize,
 }
 
@@ -263,11 +266,12 @@ impl Process {
                     let mut agent = self.agent.lock().unwrap();
                     agent.next_session += 1;
                     let session = format!("00000000-0000-4000-8000-{:012}", agent.next_session);
+                    let defaults = FakeSession::defaults_of(&agent);
                     agent.sessions.insert(
                         session.clone(),
                         FakeSession {
                             cwd: params["cwd"].as_str().unwrap().to_string(),
-                            ..FakeSession::defaults()
+                            ..defaults
                         },
                     );
                     session
@@ -288,12 +292,13 @@ impl Process {
             "session/load" | "session/resume" => {
                 let found = {
                     let mut agent = self.agent.lock().unwrap();
+                    let defaults = FakeSession::defaults_of(&agent);
                     agent.sessions.get_mut(&session).map(|fake| {
                         // Reopening resets a session's settings, as agy does.
                         let transcript = fake.transcript.clone();
                         let FakeSession {
                             model, level, mode, ..
-                        } = FakeSession::defaults();
+                        } = defaults;
                         (fake.model, fake.level, fake.mode) = (model, level, mode);
                         transcript
                     })
@@ -520,7 +525,13 @@ impl Process {
     }
 }
 
-const MODELS: [&str; 3] = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"];
+/// The models agy offers, Gemini ones and a model Azel does not offer.
+const MODELS: [&str; 4] = [
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "claude-opus-5-5",
+];
 
 fn models() -> Value {
     let ids: Vec<Value> = [
@@ -543,9 +554,13 @@ fn models() -> Value {
 }
 
 impl FakeSession {
-    fn defaults() -> Self {
+    /// The settings a session starts or reopens with.
+    fn defaults_of(agent: &Agent) -> Self {
         Self {
-            model: "gemini-4-neon".to_string(),
+            model: agent
+                .default_model
+                .clone()
+                .unwrap_or_else(|| "gemini-4-neon".to_string()),
             level: "high".to_string(),
             mode: "default".to_string(),
             ..Self::default()

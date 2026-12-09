@@ -246,10 +246,9 @@ impl AntigravityHost {
         }
         let wanted = {
             let store = lock(&self.inner.store);
-            let record = store
-                .session(thread_id)
-                .map(|record| record.settings.clone());
-            store.defaults().merged(&record.unwrap_or_default())
+            store
+                .settings(thread_id)
+                .unwrap_or_else(|| store.defaults())
         };
         self.apply_settings(&pooled.client, thread_id, &wanted)
             .await?;

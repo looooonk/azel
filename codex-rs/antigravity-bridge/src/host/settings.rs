@@ -5,6 +5,7 @@ use super::AntigravityHost;
 use super::BridgeError;
 use super::lock;
 use crate::AntigravitySettings;
+use crate::catalog::is_gemini_model;
 use azel_antigravity::AcpClient;
 use azel_antigravity::RpcErrorKind;
 use azel_antigravity::protocol::ConfigOption;
@@ -18,6 +19,10 @@ impl AntigravityHost {
     /// Applies the model, then the thinking level the model offers, then
     /// the mode, keeping what Antigravity accepted. A value it rejects is
     /// reported as a warning and leaves its own choice in place.
+    ///
+    /// Only Gemini models run from Azel: a choice of another model is
+    /// ignored, and a conversation on one, such as a conversation started in
+    /// `agy`, moves to the first Gemini model Antigravity offers.
     pub(super) async fn apply_settings(
         &self,
         client: &AcpClient,
@@ -31,8 +36,22 @@ impl AntigravityHost {
             .unwrap_or_default();
         let catalog = self.cached_catalog();
         let mut warnings = Vec::new();
+        if let Some(model) = wanted
+            .model
+            .as_deref()
+            .filter(|model| !is_gemini_model(model))
+        {
+            tracing::debug!("ignoring {model}: Azel offers only Antigravity's Gemini models");
+        }
+        let model = wanted
+            .model
+            .as_deref()
+            .filter(|model| is_gemini_model(model))
+            .or_else(|| current(&options, MODEL_OPTION).filter(|model| is_gemini_model(model)))
+            .or_else(|| first_gemini_model(&options))
+            .map(str::to_string);
         let changes = [
-            (MODEL_OPTION, wanted.model.as_deref()),
+            (MODEL_OPTION, model.as_deref()),
             (THOUGHT_LEVEL_OPTION, wanted.thought_level.as_deref()),
             (MODE_OPTION, wanted.mode.as_deref()),
         ];
@@ -118,4 +137,13 @@ impl AntigravityHost {
 
 fn current<'a>(options: &'a [ConfigOption], id: &str) -> Option<&'a str> {
     azel_antigravity::protocol::config_option(options, id).and_then(ConfigOption::current)
+}
+
+/// The first Gemini model a session's settings offer.
+fn first_gemini_model(options: &[ConfigOption]) -> Option<&str> {
+    azel_antigravity::protocol::config_option(options, MODEL_OPTION)?
+        .options
+        .iter()
+        .map(|choice| choice.value.as_str())
+        .find(|model| is_gemini_model(model))
 }

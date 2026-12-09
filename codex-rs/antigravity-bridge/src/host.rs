@@ -226,7 +226,7 @@ impl AntigravityHost {
     pub fn default_settings(&self) -> AntigravitySettings {
         let mut store = lock(&self.inner.store);
         store.refresh();
-        store.defaults().clone()
+        store.defaults()
     }
 
     /// A conversation's settings: as Antigravity accepted them while it is
@@ -237,10 +237,7 @@ impl AntigravityHost {
         {
             return Some(settings_of(&session.options));
         }
-        let store = lock(&self.inner.store);
-        store
-            .session(thread_id)
-            .map(|record| store.defaults().merged(&record.settings))
+        lock(&self.inner.store).settings(thread_id)
     }
 
     /// Directories besides its working directory that a conversation may use.

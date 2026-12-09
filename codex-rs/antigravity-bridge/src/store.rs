@@ -8,6 +8,7 @@
 //! conversations. Every Azel window shares the file: reads take the latest
 //! file, and edits apply one change to it under a lock.
 
+use crate::catalog::is_gemini_model;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -30,6 +31,13 @@ pub struct AntigravitySettings {
 }
 
 impl AntigravitySettings {
+    /// These settings without a model Azel does not offer, such as a Claude
+    /// model chosen before Azel offered only Gemini models.
+    fn gemini_only(mut self) -> Self {
+        self.model = self.model.filter(|model| is_gemini_model(model));
+        self
+    }
+
     /// These settings with `update`'s choices on top.
     pub fn merged(&self, update: &AntigravitySettings) -> AntigravitySettings {
         AntigravitySettings {
@@ -102,8 +110,17 @@ impl Store {
         }
     }
 
-    pub(crate) fn defaults(&self) -> &AntigravitySettings {
-        &self.records.defaults
+    /// The settings new conversations start with.
+    pub(crate) fn defaults(&self) -> AntigravitySettings {
+        self.records.defaults.clone().gemini_only()
+    }
+
+    /// A conversation's settings: the defaults with its own choices on top.
+    /// Neither brings a model Azel does not offer, so an old choice of one
+    /// never hides a saved Gemini model.
+    pub(crate) fn settings(&self, id: &str) -> Option<AntigravitySettings> {
+        let own = self.session(id)?.settings.clone().gemini_only();
+        Some(self.defaults().merged(&own))
     }
 
     pub(crate) fn session(&self, id: &str) -> Option<&SessionRecord> {

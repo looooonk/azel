@@ -122,3 +122,51 @@ fn offers_every_level_when_the_model_list_is_missing() {
         ["low", "medium", "high", "xhigh"]
     );
 }
+
+/// The test setup with Antigravity's Claude models offered too, one of them
+/// as the default, as when it was picked in `agy` itself.
+fn setup_with_claude_default() -> SessionSetup {
+    let mut setup = setup();
+    let option = setup
+        .config_options
+        .iter_mut()
+        .find(|option| option.id == MODEL_OPTION)
+        .unwrap();
+    *option = serde_json::from_value(serde_json::json!(
+        {"id": "model", "name": "Model", "category": "model", "type": "select",
+         "currentValue": "claude-opus-5-5", "options": [
+            {"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
+            {"value": "gemini-pro-orchestrator-argon", "name": "Orchestrator (Argon)"},
+            {"value": "claude-opus-5-5", "name": "Claude Opus 5.5"},
+            {"value": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5"}]}
+    ))
+    .unwrap();
+    setup
+}
+
+#[test]
+fn offers_only_gemini_models_and_orchestrators() {
+    let catalog = AntigravityCatalog::from_setup("1.5.26", &setup_with_claude_default());
+    let models: Vec<&str> = catalog
+        .models
+        .iter()
+        .map(|model| model.id.as_str())
+        .collect();
+    assert_eq!(models, ["gemini-4-neon", "gemini-pro-orchestrator-argon"]);
+    assert_eq!(catalog.default_model.as_deref(), Some("gemini-4-neon"));
+    assert!(catalog.model("claude-opus-5-5").is_none());
+}
+
+#[test]
+fn recognizes_gemini_models_by_their_ids() {
+    let cases = [
+        ("gemini-4-hydrogen", true),
+        ("gemini-pro-orchestrator", true),
+        ("Gemini-4-Neon", true),
+        ("claude-sonnet-5-5", false),
+        ("gpt-6-luna", false),
+        ("gem", false),
+        ("", false),
+    ];
+    assert_eq!(cases.map(|(id, _)| (id, is_gemini_model(id))), cases);
+}

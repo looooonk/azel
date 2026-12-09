@@ -1,5 +1,9 @@
 //! The models, thinking levels, and permission modes the installed
 //! Antigravity offers, read from the config options of a session.
+//!
+//! Azel offers only Antigravity's Gemini models, orchestrators included, so
+//! every model it runs draws on the one quota it shows: the Gemini models'.
+//! Antigravity's Claude and GPT models are left out.
 
 use azel_antigravity::SessionSetup;
 use azel_antigravity::protocol::AvailableCommand;
@@ -9,6 +13,16 @@ use azel_antigravity::protocol::MODE_OPTION;
 use azel_antigravity::protocol::MODEL_OPTION;
 use azel_antigravity::protocol::THOUGHT_LEVEL_OPTION;
 use azel_antigravity::protocol::config_option;
+
+/// Whether Azel offers a model: one of Antigravity's Gemini models, such as
+/// `gemini-4-hydrogen`, or orchestrators, such as `gemini-pro-orchestrator`.
+pub(crate) fn is_gemini_model(id: &str) -> bool {
+    id.get(..GEMINI_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(GEMINI_PREFIX))
+}
+
+/// How the IDs of Antigravity's Gemini models and orchestrators begin.
+const GEMINI_PREFIX: &str = "gemini";
 
 /// A value the user can pick, as Antigravity names and describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,11 +94,12 @@ impl AntigravityCatalog {
                     .collect()
             })
             .unwrap_or_default();
-        let models = config_option(options, MODEL_OPTION)
+        let models: Vec<CatalogModel> = config_option(options, MODEL_OPTION)
             .map(|option| {
                 option
                     .options
                     .iter()
+                    .filter(|choice| is_gemini_model(&choice.value))
                     .map(|choice| CatalogModel {
                         id: choice.value.clone(),
                         name: choice.name.clone(),
@@ -109,11 +124,15 @@ impl AntigravityCatalog {
         let modes = config_option(options, MODE_OPTION)
             .map(|option| option.options.iter().map(CatalogChoice::from).collect())
             .unwrap_or_default();
+        // Antigravity's own default can be a model Azel does not offer.
+        let default_model = current(MODEL_OPTION)
+            .filter(|model| is_gemini_model(model))
+            .or_else(|| models.first().map(|model| model.id.clone()));
         Self {
             version: version.to_string(),
             models,
             modes,
-            default_model: current(MODEL_OPTION),
+            default_model,
             default_level: current(THOUGHT_LEVEL_OPTION),
             default_mode: current(MODE_OPTION).or_else(|| setup.current_mode.clone()),
             plan: setup.plan.clone(),
