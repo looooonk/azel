@@ -85,7 +85,9 @@ fn thread_result(host: &ClaudeHost, opened: ClaudeThread) -> Value {
     thread.turns = opened.turns;
     let settings = host.thread_settings(&thread.id).unwrap_or_default();
     let model = settings.model.as_ref().or(thread.model.as_ref());
-    json!({"thread": thread, "model": model, "permissionMode": settings.permission_mode, "effort": settings.effort, "fastMode": settings.fast_mode})
+    // A stored chat that is not open still reports the mode chosen in it.
+    let permission = host.permission_mode(&thread.id);
+    json!({"thread": thread, "model": model, "permissionMode": permission, "effort": settings.effort, "fastMode": settings.fast_mode})
 }
 
 fn picker_models(catalog: azel_claude_bridge::ClaudeCatalog) -> Vec<Value> {

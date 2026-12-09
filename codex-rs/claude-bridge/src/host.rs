@@ -248,6 +248,17 @@ impl ClaudeHost {
         Some(settings)
     }
 
+    /// The permission mode an open session runs in, or for one that is not
+    /// open, the mode the user last chose in it.
+    pub fn permission_mode(&self, thread_id: &str) -> Option<PermissionMode> {
+        if let Some(settings) = self.thread_settings(thread_id) {
+            return settings.permission_mode;
+        }
+        let mut store = lock(&self.inner.store);
+        store.refresh();
+        store.session(thread_id).permission_mode
+    }
+
     /// Whether a thread ID names a Claude Code session.
     pub fn owns(&self, thread_id: &str) -> bool {
         lock(&self.inner.sessions).contains_key(thread_id)

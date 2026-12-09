@@ -419,6 +419,14 @@ async fn a_chat_reopens_in_the_permission_mode_chosen_in_it() {
     claude.events_until("status Idle").await;
     claude.host.close(&id).await;
     claude.store_session(STORED);
+    // A chat that is not open still reports its mode, so a client shows it.
+    assert_eq!(
+        (
+            claude.host.thread_settings(&id),
+            claude.host.permission_mode(&id)
+        ),
+        (None, Some(PermissionMode::AcceptEdits))
+    );
 
     // Full access chosen in some other chat becomes the default for new
     // chats, but not the mode of chats that already exist.
