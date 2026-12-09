@@ -41,6 +41,9 @@ pub(crate) struct Agent {
     pub(crate) received: Vec<(String, Value)>,
     pub(crate) processes: usize,
     next_session: u64,
+    /// What `agy usage --json` prints; `None` fails the read.
+    pub(crate) quota: Option<String>,
+    pub(crate) quota_reads: usize,
 }
 
 #[derive(Clone, Default)]
@@ -82,6 +85,16 @@ pub(crate) fn fake_host(
     store: Store,
     agent: Arc<Mutex<Agent>>,
 ) -> (AntigravityHost, mpsc::UnboundedReceiver<HostEvent>) {
+    let reader = agent.clone();
+    let quota: super::ReadQuota = Arc::new(move || {
+        let mut agent = reader.lock().unwrap();
+        agent.quota_reads += 1;
+        let output = agent
+            .quota
+            .clone()
+            .ok_or_else(|| azel_antigravity::AntigravityError::Quota("signed out".to_string()))?;
+        azel_antigravity::QuotaReport::parse(&output)
+    });
     let connect: super::Connect = Arc::new(move |_cwd, handler| {
         let agent = agent.clone();
         Box::pin(async move {
@@ -92,7 +105,7 @@ pub(crate) fn fake_host(
             AcpClient::connect(client_read, client_write, handler).await
         })
     });
-    AntigravityHost::with_launcher(store, Launcher::Test(connect))
+    AntigravityHost::with_launcher(store, Launcher::Test { connect, quota })
 }
 
 /// Receives the next event, failing the test if none comes in time.

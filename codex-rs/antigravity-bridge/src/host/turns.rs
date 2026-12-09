@@ -399,6 +399,8 @@ impl AntigravityHost {
                 Ok(prompt) => prompt.await,
                 Err(error) => Err(error),
             };
+            // Whatever the prompt spent is in the quota now.
+            self.refresh_rate_limits();
             let Ok(translation) = self.with_session(&thread_id, |session| {
                 session.translator.prompt_returned(&result)
             }) else {

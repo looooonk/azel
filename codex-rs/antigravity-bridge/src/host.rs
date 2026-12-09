@@ -5,7 +5,8 @@
 //! Antigravity owns its conversations, sign-in, quota, agent loop, and tool
 //! decisions. Azel keeps only what it shows and what the user chose, in its
 //! own store, and re-applies those choices whenever a conversation is
-//! reopened, because Antigravity resets a reopened session's settings.
+//! reopened, because Antigravity resets a reopened session's settings. It
+//! reads the quota with `agy usage`, since ACP reports none.
 
 use crate::AntigravitySettings;
 use crate::HostEvent;
@@ -34,6 +35,7 @@ use std::sync::MutexGuard;
 use tokio::sync::mpsc;
 
 mod pool;
+mod quota;
 mod sessions;
 mod settings;
 mod turns;
@@ -78,6 +80,11 @@ pub(crate) type Connect = Arc<
         + Sync,
 >;
 
+/// Reads the account's quota in place of `agy usage`.
+#[cfg(test)]
+pub(crate) type ReadQuota =
+    Arc<dyn Fn() -> Result<azel_antigravity::QuotaReport, AntigravityError> + Send + Sync>;
+
 /// Runs Antigravity conversations for one Azel process. Cheap to clone.
 #[derive(Clone)]
 pub struct AntigravityHost {
@@ -93,12 +100,16 @@ struct Inner {
     attach: tokio::sync::Semaphore,
     launcher: Launcher,
     catalog: Mutex<Option<AntigravityCatalog>>,
+    quota: Mutex<quota::Quota>,
 }
 
 enum Launcher {
     Installed(tokio::sync::OnceCell<AntigravityBinary>),
     #[cfg(test)]
-    Test(Connect),
+    Test {
+        connect: Connect,
+        quota: ReadQuota,
+    },
 }
 
 #[derive(Default)]
@@ -152,6 +163,7 @@ impl AntigravityHost {
             attach: tokio::sync::Semaphore::new(1),
             launcher,
             catalog: Mutex::new(None),
+            quota: Mutex::default(),
         };
         (
             Self {
@@ -185,7 +197,7 @@ impl AntigravityHost {
                 Ok(binary.clone())
             }
             #[cfg(test)]
-            Launcher::Test(_) => Err(BridgeError::Unsupported(
+            Launcher::Test { .. } => Err(BridgeError::Unsupported(
                 "test hosts have no agy".to_string(),
             )),
         }
@@ -199,7 +211,7 @@ impl AntigravityHost {
                 .map(|binary| binary.version().to_string())
                 .unwrap_or_default(),
             #[cfg(test)]
-            Launcher::Test(_) => "test".to_string(),
+            Launcher::Test { .. } => "test".to_string(),
         }
     }
 

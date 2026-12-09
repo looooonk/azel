@@ -47,7 +47,7 @@ impl AntigravityHost {
                 AcpClient::spawn(&binary, cwd, handler).await?
             }
             #[cfg(test)]
-            Launcher::Test(connect) => connect(cwd.to_path_buf(), handler).await?,
+            Launcher::Test { connect, .. } => connect(cwd.to_path_buf(), handler).await?,
         };
         let pooled = Pooled {
             client: Arc::new(client),
