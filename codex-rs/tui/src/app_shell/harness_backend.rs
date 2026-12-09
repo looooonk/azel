@@ -83,6 +83,7 @@ use codex_protocol::ThreadId;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use color_eyre::Result;
 use color_eyre::eyre::eyre;
+use futures::future::BoxFuture;
 use std::future::Future;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -1166,15 +1167,29 @@ impl AppShellBackend for HarnessBackend {
 }
 
 /// Awaits whichever of the prepared futures exists, one per harness.
-async fn first_of<T>(
-    claude: Option<impl Future<Output = Result<T>>>,
-    antigravity: Option<impl Future<Output = Result<T>>>,
-    codex: Option<impl Future<Output = Result<T>>>,
-) -> Result<T> {
-    match (claude, antigravity, codex) {
-        (Some(claude), _, _) => claude.await,
-        (None, Some(antigravity), _) => antigravity.await,
-        (None, None, Some(codex)) => codex.await,
-        (None, None, None) => Err(eyre!("no harness owns this session")),
+///
+/// Only the chosen future is kept, on the heap. Holding all three inline made
+/// a resume future about 2 MiB in unoptimized builds, and the action queue's
+/// wrappers copy it onto the stack until the main thread overflows.
+fn first_of<'a, T: 'a>(
+    claude: Option<impl Future<Output = Result<T>> + Send + 'a>,
+    antigravity: Option<impl Future<Output = Result<T>> + Send + 'a>,
+    codex: Option<impl Future<Output = Result<T>> + Send + 'a>,
+) -> impl Future<Output = Result<T>> + Send + 'a {
+    let chosen: Option<BoxFuture<'a, Result<T>>> = match (claude, antigravity, codex) {
+        (Some(claude), _, _) => Some(Box::pin(claude)),
+        (None, Some(antigravity), _) => Some(Box::pin(antigravity)),
+        (None, None, Some(codex)) => Some(Box::pin(codex)),
+        (None, None, None) => None,
+    };
+    async move {
+        match chosen {
+            Some(future) => future.await,
+            None => Err(eyre!("no harness owns this session")),
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "harness_backend_tests.rs"]
+mod tests;
