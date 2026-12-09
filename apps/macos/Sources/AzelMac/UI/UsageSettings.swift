@@ -46,11 +46,11 @@ struct UsageSettings: View {
                 if usage?.remaining == nil && usage?.models.isEmpty ?? true {
                     status(harness)
                 } else {
-                    if let primary = usage?.primary {
-                        LimitMeter(title: primary.label(default: "Short-term limit"), window: primary, now: now)
+                    if let usage, let primary = usage.primary {
+                        LimitMeter(title: usage.title(primary, for: harness, default: "Short-term limit"), window: primary, now: now)
                     }
-                    if let secondary = usage?.secondary {
-                        LimitMeter(title: secondary.label(default: "Long-term limit"), window: secondary, now: now)
+                    if let usage, let secondary = usage.secondary {
+                        LimitMeter(title: usage.title(secondary, for: harness, default: "Long-term limit"), window: secondary, now: now)
                     }
                     ForEach(usage?.models ?? []) { limit in
                         if let primary = limit.primary { LimitMeter(title: limit.title(primary), window: primary, now: now) }
@@ -69,10 +69,7 @@ struct UsageSettings: View {
     @ViewBuilder private func status(_ harness: Harness) -> some View {
         // Connection state isn't published; `settling` and usage updates re-render this often enough.
         let connected = store.peers[harness] != nil || store.connecting[harness] != nil
-        if !harness.reportsUsage {
-            Text("\(harness.title) doesn’t report usage limits to other apps. Run agy usage to see yours.")
-                .foregroundStyle(.secondary)
-        } else if !connected && !settling {
+        if !connected && !settling {
             HStack(spacing: 8) {
                 Text("\(harness.title) isn’t connected.").foregroundStyle(.secondary)
                 Spacer(minLength: 8)

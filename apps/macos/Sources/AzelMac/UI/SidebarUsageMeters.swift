@@ -4,7 +4,7 @@ struct SidebarUsageMeters: View {
     @Environment(DesktopStore.self) private var store
     var body: some View {
         VStack(spacing: 4) {
-            ForEach(Harness.allCases.filter(\.reportsUsage)) { source in
+            ForEach(Harness.allCases) { source in
                 UsageMeter(harness: source, usage: store.usage[source])
             }
         }
@@ -70,8 +70,12 @@ private struct UsageDetails: View {
                 if let plan = usage?.plan { Text(plan.capitalized).foregroundStyle(.secondary) }
             }
             Divider()
-            if let primary = usage?.primary { window(primary.label(default: "Primary limit"), primary) }
-            if let secondary = usage?.secondary { window(secondary.label(default: "Secondary limit"), secondary) }
+            if let usage, let primary = usage.primary {
+                window(usage.title(primary, for: harness, default: "Primary limit"), primary)
+            }
+            if let usage, let secondary = usage.secondary {
+                window(usage.title(secondary, for: harness, default: "Secondary limit"), secondary)
+            }
             ForEach(usage?.models ?? []) { limit in
                 if let primary = limit.primary { window(limit.title(primary), primary) }
                 if let secondary = limit.secondary { window(limit.title(secondary), secondary) }
@@ -87,7 +91,8 @@ private struct UsageDetails: View {
                 Text("Manage usage").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
             }.buttonStyle(HoverButtonStyle())
         }
-        .font(DesktopFont.font(size: 12)).padding(12).frame(width: 240)
+        // Wide enough for the longest window title, "Claude and GPT 5-hour limit", on one line.
+        .font(DesktopFont.font(size: 12)).padding(12).frame(width: 264)
     }
 
     private func window(_ title: String, _ value: AccountUsage.Window) -> some View {

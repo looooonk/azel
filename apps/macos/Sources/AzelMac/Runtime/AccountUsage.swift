@@ -1,6 +1,6 @@
 import Foundation
 
-/// The primary subscription bucket for one harness, and any limits on a single model's usage.
+/// The main usage bucket for one harness, and any limits on other models' usage.
 /// Streamed updates can omit windows and account metadata.
 struct AccountUsage: Equatable {
     struct Window: Equatable {
@@ -27,7 +27,8 @@ struct AccountUsage: Equatable {
         }
     }
 
-    /// A limit on one model's usage, such as Claude's weekly Fable limit. That usage also counts toward the main bucket.
+    /// A limit on one model's usage, such as Claude's weekly Fable limit, which also counts toward the main bucket,
+    /// or on one of Antigravity's other groups of models, which doesn't.
     struct ModelLimit: Equatable, Identifiable {
         let id: String
         let name: String
@@ -44,13 +45,15 @@ struct AccountUsage: Equatable {
         }
 
         /// A window's name, e.g. "Fable weekly limit".
-        func title(_ window: Window) -> String { "\(name) \(window.label(default: "Limit").lowercased())" }
+        func title(_ window: Window) -> String { AccountUsage.title(window, of: name) }
     }
 
     var primary: Window?
     var secondary: Window?
     var credits: String?
     var plan: String?
+    /// The main bucket's name as the harness reports it, e.g. "Gemini". Shown only where `Harness.namesMainLimits`.
+    var name: String?
     /// Sorted by name.
     var models: [ModelLimit]
 
@@ -62,6 +65,7 @@ struct AccountUsage: Equatable {
         primary = Window(raw["primary"]) ?? previous?.primary
         secondary = Window(raw["secondary"]) ?? previous?.secondary
         plan = raw["planType"] as? String ?? previous?.plan
+        name = raw["limitName"] as? String ?? previous?.name
         if let value = raw["credits"] as? JSONObject {
             if value["unlimited"] as? Bool == true {
                 credits = "Unlimited"
@@ -71,6 +75,16 @@ struct AccountUsage: Equatable {
                 credits = value["hasCredits"] as? Bool == false ? "0" : nil
             }
         } else { credits = previous?.credits }
+    }
+
+    /// A main-bucket window's name: after its models where the harness names them, e.g. "Gemini 5-hour limit".
+    func title(_ window: Window, for harness: Harness, default fallback: String) -> String {
+        guard harness.namesMainLimits, let name else { return window.label(default: fallback) }
+        return Self.title(window, of: name)
+    }
+
+    private static func title(_ window: Window, of name: String) -> String {
+        "\(name) \(window.label(default: "Limit").lowercased())"
     }
 
     /// Replaces the model limit with the same ID, or adds it.
@@ -117,8 +131,7 @@ extension DesktopStore {
             guard version == refreshVersion else { return }
             let buckets = result["rateLimitsByLimitId"] as? [String: JSONObject]
             let details = buckets?[peer.harness.limitID] ?? result["rateLimits"] as? JSONObject
-            // Only Claude Code's model limits are shown; Codex's model-specific quotas are left out.
-            let models = peer.harness == .claude ? AccountUsage.models(in: buckets, besides: peer.harness.limitID) : []
+            let models = peer.harness.showsOtherLimits ? AccountUsage.models(in: buckets, besides: peer.harness.limitID) : []
             usage[peer.harness] = AccountUsage.snapshot(details, models: models, before: before, current: usage[peer.harness])
         } catch {
             if version == refreshVersion, usage[peer.harness] == before { usage[peer.harness] = nil }
@@ -130,8 +143,8 @@ extension DesktopStore {
         let id = raw["limitId"] as? String
         if id == nil || id == harness.limitID {
             usage[harness] = AccountUsage(raw, merging: usage[harness])
-        } else if harness == .claude, let limit = AccountUsage.ModelLimit(raw) {
-            // A model's limits must not replace the main subscription meter. Codex's aren't shown.
+        } else if harness.showsOtherLimits, let limit = AccountUsage.ModelLimit(raw) {
+            // Other limits must not replace the main meter.
             var current = usage[harness] ?? AccountUsage([:])
             current.receive(limit)
             usage[harness] = current
