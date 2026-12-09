@@ -46,11 +46,11 @@ struct UsageSettings: View {
                 if usage?.remaining == nil && usage?.models.isEmpty ?? true {
                     status(harness)
                 } else {
-                    if let usage, let primary = usage.primary {
-                        LimitMeter(title: usage.title(primary, for: harness, default: "Short-term limit"), window: primary, now: now)
+                    if let primary = usage?.primary {
+                        LimitMeter(title: primary.label(default: "Short-term limit"), window: primary, now: now)
                     }
-                    if let usage, let secondary = usage.secondary {
-                        LimitMeter(title: usage.title(secondary, for: harness, default: "Long-term limit"), window: secondary, now: now)
+                    if let secondary = usage?.secondary {
+                        LimitMeter(title: secondary.label(default: "Long-term limit"), window: secondary, now: now)
                     }
                     ForEach(usage?.models ?? []) { limit in
                         if let primary = limit.primary { LimitMeter(title: limit.title(primary), window: primary, now: now) }

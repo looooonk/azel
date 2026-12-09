@@ -5,11 +5,9 @@ import XCTest
 /// Antigravity runs in its own desktop server with the bridged harness protocol.
 @MainActor
 final class AntigravityHarnessTests: XCTestCase {
-    func testAntigravityOffersNoFullAccessAndNamesEachGroupOfLimits() {
+    func testAntigravityOffersNoFullAccess() {
         XCTAssertEqual(Harness.antigravity.title, "Antigravity")
         XCTAssertEqual(Harness.antigravity.permissionModes, ["Ask for approval", "Accept edits", "Approve for me"])
-        XCTAssertEqual(Harness.allCases.filter(\.showsOtherLimits), [.claude, .antigravity])
-        XCTAssertEqual(Harness.allCases.filter(\.namesMainLimits), [.antigravity])
         XCTAssertTrue(Harness.antigravity.bridged)
         XCTAssertEqual(Harness(rawValue: "antigravity"), .antigravity)
     }

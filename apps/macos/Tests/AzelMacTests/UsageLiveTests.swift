@@ -6,10 +6,9 @@ import XCTest
 final class UsageLiveTests: XCTestCase {
     func testUsageLimitsAroundATurnOnCodex() async throws { try await limits(.codex) }
     func testUsageAndModelLimitsAroundATurnOnClaudeCode() async throws { try await limits(.claude) }
-    func testEachGroupOfLimitsAroundATurnOnAntigravity() async throws { try await limits(.antigravity) }
+    func testGeminiLimitsAroundATurnOnAntigravity() async throws { try await limits(.antigravity) }
 
-    /// The main limits and Claude's model limits or Antigravity's other groups arrive, outlast a turn's usage updates,
-    /// and read again.
+    /// The overall limits and Claude's model limits arrive, outlast a turn's usage updates, and read again.
     private func limits(_ harness: Harness) async throws {
         guard ProcessInfo.processInfo.environment["AZEL_LIVE_COMPOSER"] == "1" else { throw XCTSkip("Opt-in live model test") }
         let store = DesktopStore()
@@ -32,14 +31,18 @@ final class UsageLiveTests: XCTestCase {
 
         // With no Claude Code process running, the first read can come back empty while a short-lived
         // process reads the limits. They then arrive as events: the overall limits, then each model's.
-        // Antigravity's first read is empty while `agy usage` runs; then each group arrives the same way.
+        // Antigravity's first read is empty while `agy usage` runs; then its limits arrive the same way.
         await store.fetchUsage(peer, version: store.refreshVersion)
         try await until("usage arrives") {
-            store.usage[harness]?.remaining != nil && (harness == .codex || store.usage[harness]?.models.isEmpty == false)
+            store.usage[harness]?.remaining != nil && (harness != .claude || store.usage[harness]?.models.isEmpty == false)
         }
         try check(store.usage[harness], harness, "first read")
 
         try await store.fetchModels(peer, version: store.refreshVersion)
+        if harness == .antigravity {
+            XCTAssertTrue(store.models.allSatisfy { $0.id.hasPrefix("gemini") },
+                          "Azel offers only Antigravity's Gemini models: \(store.models.map(\.id))")
+        }
         let model = try XCTUnwrap(store.models.first { model in
             switch harness {
             case .codex: model.id == "gpt-6-luna"
@@ -65,8 +68,8 @@ final class UsageLiveTests: XCTestCase {
         print("Live usage passed \(harness.title), \(model.name): \(usage.remaining ?? -1)% left overall; \(models)")
     }
 
-    /// Checks the limits a harness reported: main limits always, with Claude's weekly Fable limit or Antigravity's
-    /// other groups beside them.
+    /// Checks the limits a harness reported: overall limits always, Claude's weekly Fable limit beside them, and
+    /// only the Gemini models' five-hour and weekly limits for Antigravity.
     @discardableResult
     private func check(_ usage: AccountUsage?, _ harness: Harness, _ stage: String) throws -> AccountUsage {
         let usage = try XCTUnwrap(usage, stage)
@@ -76,12 +79,9 @@ final class UsageLiveTests: XCTestCase {
             XCTAssertEqual(usage.models, [], "\(stage): Codex's model-specific quotas aren't shown.")
             return usage
         case .antigravity:
-            let main = try XCTUnwrap(usage.secondary, "\(stage): Antigravity reports a weekly limit.")
-            XCTAssertEqual(usage.name, "Gemini", stage)
-            XCTAssertEqual(usage.title(main, for: harness, default: ""), "Gemini weekly limit", stage)
-            let other = try XCTUnwrap(usage.models.first { $0.name == "Claude and GPT" }, "\(stage): Antigravity lists its other group.")
-            XCTAssertEqual(other.secondary.map(other.title), "Claude and GPT weekly limit", stage)
-            XCTAssertFalse(usage.models.contains { $0.id == harness.limitID }, stage)
+            XCTAssertEqual(usage.primary?.label(default: ""), "5-hour limit", stage)
+            XCTAssertEqual(usage.secondary?.label(default: ""), "Weekly limit", stage)
+            XCTAssertEqual(usage.models, [], "\(stage): only the Gemini models' limits are shown.")
             return usage
         case .claude:
             break

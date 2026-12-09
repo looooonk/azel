@@ -70,12 +70,8 @@ private struct UsageDetails: View {
                 if let plan = usage?.plan { Text(plan.capitalized).foregroundStyle(.secondary) }
             }
             Divider()
-            if let usage, let primary = usage.primary {
-                window(usage.title(primary, for: harness, default: "Primary limit"), primary)
-            }
-            if let usage, let secondary = usage.secondary {
-                window(usage.title(secondary, for: harness, default: "Secondary limit"), secondary)
-            }
+            if let primary = usage?.primary { window(primary.label(default: "Primary limit"), primary) }
+            if let secondary = usage?.secondary { window(secondary.label(default: "Secondary limit"), secondary) }
             ForEach(usage?.models ?? []) { limit in
                 if let primary = limit.primary { window(limit.title(primary), primary) }
                 if let secondary = limit.secondary { window(limit.title(secondary), secondary) }
@@ -91,8 +87,7 @@ private struct UsageDetails: View {
                 Text("Manage usage").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
             }.buttonStyle(HoverButtonStyle())
         }
-        // Wide enough for the longest window title, "Claude and GPT 5-hour limit", on one line.
-        .font(DesktopFont.font(size: 12)).padding(12).frame(width: 264)
+        .font(DesktopFont.font(size: 12)).padding(12).frame(width: 240)
     }
 
     private func window(_ title: String, _ value: AccountUsage.Window) -> some View {

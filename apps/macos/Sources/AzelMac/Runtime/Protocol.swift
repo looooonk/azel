@@ -12,8 +12,7 @@ enum Harness: String, CaseIterable, Identifiable {
         case .antigravity: "Antigravity"
         }
     }
-    /// The limit ID of the harness's main usage bucket: the subscription-wide one, or Antigravity's Gemini models'.
-    /// Other IDs are model-specific or, for Antigravity, other groups of models.
+    /// The limit ID of the subscription-wide usage bucket the harness reports. Other IDs are model-specific.
     var limitID: String {
         switch self {
         case .codex: "codex"
@@ -30,12 +29,6 @@ enum Harness: String, CaseIterable, Identifiable {
         case .antigravity: ["Ask for approval", "Accept edits", "Approve for me"]
         }
     }
-    /// Whether limits besides the main bucket are shown: Claude Code's per-model limits and Antigravity's other
-    /// groups of models. Codex's model-specific quotas aren't.
-    var showsOtherLimits: Bool { self != .codex }
-    /// Whether the main bucket covers only some models, so its windows are named after them, e.g. "Gemini weekly limit".
-    /// Antigravity meters each group of models separately.
-    var namesMainLimits: Bool { self == .antigravity }
     /// Whether Azel's desktop server runs the harness, rather than Codex's app-server.
     var bridged: Bool { self != .codex }
 }

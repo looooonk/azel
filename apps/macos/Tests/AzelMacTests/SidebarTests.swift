@@ -198,38 +198,25 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(AccountUsage.snapshot(overall, models: read, before: nil, current: claude)?.models, claude?.models)
     }
 
-    func testAntigravityGroupsSitBesideTheGeminiMeterUnderTheirOwnNames() {
+    func testAntigravityMeterShowsOnlyTheGeminiLimits() {
         let store = DesktopStore()
         func update(_ fields: JSONObject) {
             store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": fields]], from: .antigravity)
         }
         let window = { (used: Int, minutes: Int) -> JSONObject in ["usedPercent": used, "windowDurationMins": minutes] }
-        update(["limitId": "antigravity", "limitName": "Gemini", "primary": window(12, 300), "secondary": window(38, 10080)])
+        update(["limitId": "antigravity", "limitName": "Antigravity", "primary": window(12, 300), "secondary": window(38, 10080)])
+        // Azel runs only the Gemini models, so another group's limits, as an older desktop server sent them, stay off.
         update(["limitId": "antigravity-claude-and-gpt", "limitName": "Claude and GPT",
                 "primary": window(0, 300), "secondary": window(80, 10080)])
         update(["limitId": "antigravity", "primary": window(15, 300)])
         let usage = store.usage[.antigravity]
-        XCTAssertEqual(usage?.remaining, 62, "The sidebar meter tracks the Gemini models, Antigravity's main group.")
-        XCTAssertEqual(usage?.name, "Gemini")
-        XCTAssertEqual(usage.flatMap { usage in usage.primary.map { usage.title($0, for: .antigravity, default: "") } },
-                       "Gemini 5-hour limit")
-        XCTAssertEqual(usage.flatMap { usage in usage.secondary.map { usage.title($0, for: .antigravity, default: "") } },
-                       "Gemini weekly limit")
-        let other = usage?.models.first
-        XCTAssertEqual(usage?.models.map(\.id), ["antigravity-claude-and-gpt"])
-        XCTAssertEqual(other.flatMap { limit in limit.secondary.map(limit.title) }, "Claude and GPT weekly limit")
-        XCTAssertEqual(other?.secondary?.remaining, 20)
-
-        // Other harnesses keep their unnamed titles even though they report a name.
-        store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": [
-            "limitId": "claude-code", "limitName": "Claude Code", "secondary": window(30, 10080),
-        ]]], from: .claude)
-        let claude = store.usage[.claude]
-        XCTAssertEqual(claude.flatMap { usage in usage.secondary.map { usage.title($0, for: .claude, default: "") } },
-                       "Weekly limit")
+        XCTAssertEqual(usage?.remaining, 62)
+        XCTAssertEqual(usage?.primary?.label(default: ""), "5-hour limit")
+        XCTAssertEqual(usage?.secondary?.label(default: ""), "Weekly limit")
+        XCTAssertEqual(usage?.models, [])
     }
 
-    func testAntigravityUsagePanelListsEachGroupOfModels() async throws {
+    func testAntigravityUsagePanelShowsTheGeminiLimits() async throws {
         _ = NSApplication.shared
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let store = DesktopStore()
@@ -239,13 +226,9 @@ final class SidebarTests: XCTestCase {
             fields["resetsAt"] = hours.map { now + $0 * 3_600 }
             return fields
         }
-        for fields: JSONObject in [
-            ["limitId": "antigravity", "limitName": "Gemini", "primary": window(12, 300, 3), "secondary": window(38, 10080, 147)],
-            ["limitId": "antigravity-claude-and-gpt", "limitName": "Claude and GPT",
-             "primary": window(0, 300, nil), "secondary": window(0, 10080, nil)],
-        ] {
-            store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": fields]], from: .antigravity)
-        }
+        let fields: JSONObject = ["limitId": "antigravity", "limitName": "Antigravity",
+                                  "primary": window(12, 300, 3), "secondary": window(38, 10080, 147)]
+        store.receive(["method": "account/rateLimits/updated", "params": ["rateLimits": fields]], from: .antigravity)
         let size = CGSize(width: 420, height: 300)
         let root = VStack(alignment: .leading, spacing: 0) {
             SidebarUsageMeters()
@@ -264,7 +247,7 @@ final class SidebarTests: XCTestCase {
         // The Antigravity meter sits under the Codex and Claude Code ones.
         try click(CGPoint(x: 16, y: size.height - 88), in: testWindow)
         try await settle(host, in: testWindow)
-        try snapshot(host, name: "sidebar-usage-antigravity-groups")
+        try snapshot(host, name: "sidebar-usage-antigravity")
         XCTAssertEqual(store.usage[.antigravity]?.remaining, 62)
     }
 
