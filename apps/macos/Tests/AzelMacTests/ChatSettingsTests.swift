@@ -1,0 +1,146 @@
+import Foundation
+import XCTest
+@testable import AzelMac
+
+/// A chat reopened after a relaunch keeps the settings its latest turn ran with.
+@MainActor
+final class ChatSettingsTests: XCTestCase {
+    /// Answers like a runtime that reports no permissions for a stored chat it hasn't resumed.
+    /// Only `/tmp` has a folder permission configuration.
+    private static let fixture = #"""
+    import json, sys
+    harness = sys.argv[1]
+    for line in sys.stdin:
+        message = json.loads(line)
+        if "id" not in message:
+            continue
+        method, params, result = message.get("method"), message.get("params", {}), {}
+        if method == "thread/start":
+            result = {"thread": {"id": "new", "cwd": params["cwd"]}}
+        elif method == "turn/start":
+            result = {"turn": {"id": "running"}}
+        elif method == "thread/read":
+            result = {"thread": {"id": params["threadId"], "cwd": "/tmp", "turns": [], "model": "runtime-model"},
+                      "effort": "low"}
+            if harness == "claude":
+                result["permissionMode"] = "default"
+        elif method == "config/read" and params["cwd"] == "/tmp":
+            result = {"config": {"sandbox_mode": "read-only", "approval_policy": "never"}, "layers": []}
+        print(json.dumps({"id": message["id"], "result": result}), flush=True)
+    """#
+
+    private func settingsFile() -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return directory.appendingPathComponent("chat-settings.json")
+    }
+
+    private func launch(_ file: URL) throws -> DesktopStore {
+        let store = DesktopStore(makePeer: { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", Self.fixture, source.rawValue])
+        }, chatSettings: ChatSettingsStore(file: file))
+        addTeardownBlock { @MainActor in store.shutdown() }
+        let model = try XCTUnwrap(ModelChoice(["model": "sol", "displayName": "Sol", "serviceTiers": [["id": "fast"]],
+                                               "supportedReasoningEfforts": ["low", "high"].map { ["reasoningEffort": $0] },
+                                               "defaultReasoningEffort": "low"]))
+        let runtime = try XCTUnwrap(ModelChoice(["model": "runtime-model", "displayName": "Runtime", "isDefault": true,
+                                                 "supportedReasoningEfforts": [["reasoningEffort": "low"]]]))
+        store.catalog = [.codex: [runtime, model], .claude: [runtime, model]]
+        return store
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw DesktopError("Timed out waiting for the store.") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func open(_ id: String, on harness: Harness, cwd: String = "/tmp", in store: DesktopStore) async throws {
+        let chat = try XCTUnwrap(DesktopSession(["id": id, "cwd": cwd], harness: harness))
+        store.sessionIndex[chat.id] = chat
+        store.open(chat)
+        try await waitUntil { !store.loading }
+    }
+
+    func testSentSettingsOutliveARelaunchOnEitherHarness() async throws {
+        for harness in [Harness.codex, .claude] {
+            let file = settingsFile()
+            let first = try launch(file)
+            first.setHarness(harness)
+            first.applyCatalog()
+            first.cwd = "/tmp"
+            first.chooseModel("sol")
+            first.effort = "high"
+            first.fastMode = true
+            first.permission = "Full Access"
+            first.planMode = true
+            first.draft = "hello"
+            first.send()
+            try await waitUntil { !first.sending }
+            XCTAssertNil(first.notice)
+            XCTAssertEqual(first.selected?.threadID, "new")
+
+            // The runtime reports other settings, and no permissions, for the stored chat.
+            let relaunched = try launch(file)
+            try await open("new", on: harness, in: relaunched)
+            XCTAssertEqual([relaunched.model, relaunched.effort, relaunched.permission], ["sol", "high", "Full Access"], "\(harness)")
+            XCTAssertTrue(relaunched.fastMode)
+            XCTAssertTrue(relaunched.planMode)
+            XCTAssertEqual(relaunched.composerChoices.turnParameters(roots: [])["model"] as? String, "sol")
+
+            // A chat this app never sent a turn in shows what the runtime reports.
+            try await open("other", on: harness, in: relaunched)
+            XCTAssertEqual([relaunched.model, relaunched.effort, relaunched.permission], ["runtime-model", "low", "Ask for approval"])
+            XCTAssertFalse(relaunched.planMode)
+        }
+    }
+
+    func testRestoredFolderPermissionsAreReadAgain() async throws {
+        let file = settingsFile()
+        let saved = ChatSettingsStore(file: file)
+        let configured = ComposerChoices(harness: .codex, permission: ConfiguredPermissions.title, model: "sol",
+                                         effort: "high", fastTier: nil)
+        for id in ["codex/configured", "codex/moved"] { try saved.save(ChatSettings(configured), for: id) }
+
+        let store = try launch(file)
+        try await open("configured", on: .codex, in: store)
+        XCTAssertEqual(store.permission, ConfiguredPermissions.title)
+        XCTAssertEqual(store.composerChoices.threadParameters["sandbox"] as? String, "read-only")
+
+        // The folder no longer configures permissions, so the chat asks for approval.
+        try await open("moved", on: .codex, cwd: "/", in: store)
+        XCTAssertEqual(store.permission, "Ask for approval")
+        XCTAssertNil(store.selectedPermissions)
+    }
+
+    func testModesAHarnessLacksFallBackToAsking() {
+        let state = ThreadViewState()
+        let fullAccess = ChatSettings(ComposerChoices(harness: .claude, permission: "Full Access", model: "",
+                                                      effort: "", fastTier: nil))
+        fullAccess.apply(to: state, harness: .antigravity)
+        XCTAssertEqual(state.permission, "Ask for approval")
+        let configured = ChatSettings(ComposerChoices(harness: .codex, permission: ConfiguredPermissions.title,
+                                                      model: "", effort: "", fastTier: nil))
+        configured.apply(to: state, harness: .claude)
+        XCTAssertEqual(state.permission, "Ask for approval")
+    }
+
+    func testADamagedFileIsReportedAndReplacedAtTheNextSave() throws {
+        let file = settingsFile()
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: file)
+        let damaged = ChatSettingsStore(file: file)
+        XCTAssertNotNil(damaged.loadError)
+        let settings = ChatSettings(ComposerChoices(harness: .codex, permission: "Full Access", model: "sol",
+                                                    effort: "high", fastTier: "fast", planMode: true))
+        try damaged.save(settings, for: "codex/one")
+
+        let reloaded = ChatSettingsStore(file: file)
+        XCTAssertNil(reloaded.loadError)
+        XCTAssertEqual(reloaded.settings(for: "codex/one"), settings)
+        XCTAssertNil(ChatSettingsStore(file: settingsFile()).loadError, "A missing file is not an error.")
+    }
+}

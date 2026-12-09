@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct AzelApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var store = DesktopStore()
+    @State private var store = DesktopStore(chatSettings: .saved())
     @State private var prefs = DesktopPreferences()
     @State private var navigation = DesktopNavigation()
 

@@ -152,8 +152,12 @@ extension DesktopStore {
         harness = session.harness
         cwd = session.cwd
         draftProjectID = nil
-        let state = threadStates[session.id] ?? ThreadViewState()
+        let known = threadStates[session.id]
+        let state = known ?? ThreadViewState()
         threadStates[session.id] = state
+        // A chat this run hasn't opened takes the settings its latest turn ran with, which the runtime can't report.
+        let restored = known == nil ? chatSettings.settings(for: session.id) : nil
+        restored?.apply(to: state, harness: session.harness)
         draft = state.draft
         images = state.images
         mentions = state.mentions
@@ -186,7 +190,14 @@ extension DesktopStore {
                 }
                 // Codex keeps a stopped turn's queue. A runtime without a queue store has nothing queued.
                 Task { try? await refreshQueue(session.threadID, from: session.harness) }
-                if state.model.isEmpty {
+                if restored?.permission == ConfiguredPermissions.title {
+                    do { try await resolveConfiguredPermissions(of: session, in: state) }
+                    catch { notice = error.localizedDescription }
+                    guard selectionVersion == generation else { return }
+                    permission = state.permission
+                    selectedPermissions = state.configuredPermissions
+                }
+                if restored == nil, state.model.isEmpty {
                     if let saved = (reply["model"] ?? raw["model"]) as? String { model = saved }
                     if let saved = (reply["effort"] ?? raw["reasoningEffort"]) as? String { effort = saved }
                     if session.harness.bridged, let mode = reply["permissionMode"] as? String {
@@ -330,6 +341,7 @@ extension DesktopStore {
                 turn["clientUserMessageId"] = clientID
                 let reply = try await peer.request("turn/start", turn)
                 delivered = true
+                saveSettings(choices, of: thread)
                 if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
                 if cancelStartingTurn, state.turnID != nil { stop() }
                 state.draft = draft

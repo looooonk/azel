@@ -111,14 +111,18 @@ final class DesktopStore {
     @ObservationIgnored var paging = false
     @ObservationIgnored var started = false
     let makePeer: (Harness) -> RuntimePeer
+    /// The settings each chat's latest turn ran with, which reopening it after a relaunch restores.
+    let chatSettings: ChatSettingsStore
 
-    init(makePeer: ((Harness) -> RuntimePeer)? = nil) {
+    init(makePeer: ((Harness) -> RuntimePeer)? = nil, chatSettings: ChatSettingsStore = ChatSettingsStore()) {
         self.makePeer = makePeer ?? { RuntimePeer.bundled($0) }
+        self.chatSettings = chatSettings
     }
 
     func start() {
         guard !started else { return }
         started = true
+        notice = chatSettings.loadError
         pendingLists = Set(Harness.allCases.map(SidebarList.chats)).union([.projects])
         refresh()
     }
