@@ -182,6 +182,7 @@ pub(super) trait AppShellBackend {
         AccountLimitsRefresh::gather(
             self.account_rate_limits_in_background(),
             std::future::ready(None),
+            std::future::ready(None),
             HARNESS_ANSWER_BUDGET,
         )
     }

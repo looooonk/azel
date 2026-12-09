@@ -10,6 +10,7 @@ use super::integrations::McpInventorySummary;
 use super::integrations::PluginInventorySummary;
 use super::navigation::DashboardRoute;
 use super::workspace;
+use azel_antigravity_bridge::is_antigravity_limit;
 use azel_claude_bridge::CLAUDE_LIMIT_ID;
 use azel_claude_bridge::is_claude_model_limit;
 use codex_app_server_protocol::ListMcpServerStatusParams;
@@ -114,12 +115,13 @@ impl ShellState {
         self.request_rate_limits_refresh();
         let Some(limit_id) = snapshot.limit_id.as_deref() else {
             // Only Codex reports a limit without an ID, and its limits come
-            // first. The Claude subscription's limits must not absorb it.
-            match self
-                .rate_limits
-                .first_mut()
-                .filter(|first| first.limit_id.as_deref() != Some(CLAUDE_LIMIT_ID))
-            {
+            // first. Another harness's limits must not absorb it.
+            match self.rate_limits.first_mut().filter(|first| {
+                !first
+                    .limit_id
+                    .as_deref()
+                    .is_some_and(|id| id == CLAUDE_LIMIT_ID || is_antigravity_limit(id))
+            }) {
                 Some(first) => *first = merge_rate_limit_snapshot(first.clone(), snapshot),
                 None => self.rate_limits.insert(0, snapshot),
             }

@@ -581,10 +581,12 @@ impl AppShellBackend for HarnessBackend {
     fn account_limits_refresh_in_background(
         &self,
     ) -> impl Future<Output = AccountLimitsRefresh> + Send + 'static {
-        let host = self.claude.host.clone();
+        let claude = self.claude.host.clone();
+        let antigravity = self.antigravity.host.clone();
         AccountLimitsRefresh::gather(
             AppShellBackend::account_rate_limits_in_background(&self.codex),
-            async move { host.rate_limits().await.map(|limits| limits.overall) },
+            async move { claude.rate_limits().await.map(|limits| limits.overall) },
+            async move { antigravity.rate_limits() },
             HARNESS_ANSWER_BUDGET,
         )
     }

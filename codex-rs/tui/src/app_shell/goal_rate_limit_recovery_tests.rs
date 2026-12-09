@@ -148,11 +148,13 @@ fn only_codex_limits_let_a_usage_limited_goal_continue() {
             limit_id: Some(CLAUDE_LIMIT_ID.to_string()),
             ..available_limits()
         }),
+        antigravity: None,
     });
     let after_claude_only = shell.goal_rate_limit_recovery.resume_after_refresh;
     shell.record_account_limits(AccountLimitsRefresh {
         codex: Some(available_response()),
         claude: None,
+        antigravity: None,
     });
 
     assert_eq!(

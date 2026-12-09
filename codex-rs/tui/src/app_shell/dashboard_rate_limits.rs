@@ -1,6 +1,9 @@
 use super::design::palette;
 use crate::harness::Harness;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
+use azel_antigravity_bridge::is_antigravity_limit;
+use azel_claude_bridge::CLAUDE_LIMIT_ID;
+use azel_claude_bridge::is_claude_model_limit;
 use codex_app_server_protocol::RateLimitSnapshot;
 use ratatui::style::Color;
 use ratatui::style::Stylize;
@@ -54,7 +57,7 @@ pub(super) fn rate_limit_lines(
         .iter()
         .flat_map(|limit| {
             let label = truncate_line_with_ellipsis_if_overflow(
-                Line::from(limit_label(limit).to_string()),
+                Line::from(limit_label(limit)),
                 label_width,
             )
             .to_string();
@@ -94,14 +97,25 @@ pub(super) fn rate_limit_lines(
         .collect()
 }
 
-/// The name a usage row shows: the limit's own name, else its harness.
-fn limit_label(limit: &RateLimitSnapshot) -> &str {
-    match (limit.limit_name.as_deref(), limit.limit_id.as_deref()) {
+/// The name a usage row shows after its harness's icon, as in the session
+/// list: the limit's own name, else its harness's. Antigravity names its
+/// limits after groups of models, such as `Claude and GPT`, and the icon tells
+/// those from Claude Code's.
+fn limit_label(limit: &RateLimitSnapshot) -> String {
+    let id = limit.limit_id.as_deref();
+    let harness = match id {
+        Some(id) if id == CLAUDE_LIMIT_ID || is_claude_model_limit(id) => Harness::ClaudeCode,
+        Some(id) if is_antigravity_limit(id) => Harness::Antigravity,
+        _ => Harness::Codex,
+    };
+    let name = match (limit.limit_name.as_deref(), id) {
         (Some(name), _) => name,
-        (None, Some(CODEX_LIMIT_ID)) => Harness::Codex.label(),
+        (None, Some(CODEX_LIMIT_ID)) => harness.label(),
+        (None, _) if harness != Harness::Codex => harness.label(),
         (None, Some(id)) => id,
         (None, None) => "account",
-    }
+    };
+    format!("{} {name}", harness.icon())
 }
 
 fn percent_label(used_percent: i32) -> String {

@@ -22,8 +22,8 @@ expression: "render_shell(&shell, Rect::new(0, 0, 120, 40))"
                                                                       │▎Context 100% left
                                                                       │
                                                                       │▎◆ RATE LIMITS
-                                                                      │▎━━━━━━━━━━ 37% Codex       5d 18h
-                                                                      │▎━━━━━━━━━━  7% Claude Code 2d 21h
+                                                                      │▎━━━━━━━━━━ 37% ◆ Codex       5d 18h
+                                                                      │▎━━━━━━━━━━  7% ✳ Claude Code 2d 21h
                                                                       │
                                                                       │
                                                                       │
