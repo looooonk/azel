@@ -55,8 +55,8 @@ pickers, dashboards, and agent views.
   dashboard lists it, its trajectory view shows its own turns, and the
   communications view shows the task it was given and the report it sent back.
 - **Usage.** The Status dashboard shows the limits and reset times of every
-  harness's subscription side by side, each row marked with its harness's
-  icon. Every turn shows its duration and output speed.
+  harness's subscription side by side. Every turn shows its duration and
+  output speed.
 
 Run a development build with your live subscriptions with `just azt` from the
 directory you want to work in.

@@ -40,11 +40,14 @@ the `agy` command for signing in.
   in the command palette). In the macOS app, the composer's harness menu lists
   Antigravity. As with the other harnesses, a chat can switch until its first
   message.
-- **Models and thinking levels.** The model picker lists the models the
-  installed Antigravity offers your account, and the effort control lists the
-  thinking levels each model offers (for example, Gemini 4 Hydrogen at Low or
-  Medium). Both come from Antigravity's ACP session settings, not from a list
-  inside Azel. The toolbar and the macOS composer show the model and level
+- **Models and thinking levels.** The model picker lists the Gemini models the
+  installed Antigravity offers your account, orchestrators included, and the
+  effort control lists the thinking levels each model offers (for example,
+  Gemini 4 Hydrogen at Low or Medium). Both come from Antigravity's ACP session
+  settings, not from a list inside Azel. Azel leaves out Antigravity's other
+  models, such as Claude and GPT, and never runs a conversation on one: a
+  conversation started on another model in `agy` moves to a Gemini model when
+  Azel opens it. The toolbar and the macOS composer show the model and level
   Antigravity accepted, which can differ from the one picked when Antigravity
   refuses a choice.
 - **Permissions.** The permission menu offers Antigravity's modes: Plan only
@@ -63,13 +66,11 @@ the `agy` command for signing in.
   waits until that reply ends, then goes as the next prompt, because ACP has no
   way to add to a reply in progress. Queued messages follow in order.
 - **Usage limits.** Antigravity meters each group of models separately, each
-  with a five-hour and a weekly limit. The terminal app's Status dashboard
-  lists every group's limits, marked `▲`, as in `▲ Gemini` and
-  `▲ Claude and GPT`, below Codex's and Claude Code's. The macOS app's
-  Antigravity usage meter follows the Gemini models, and its pop-up and
-  **Settings → Usage** list each group's limits, such as "Gemini weekly limit"
-  and "Claude and GPT 5-hour limit". A limit whose window has not started yet
-  has no reset time.
+  with a five-hour and a weekly limit. Azel runs only the Gemini models, so it
+  shows only their two limits: as two Antigravity rows in the terminal app's
+  Status dashboard, below Codex's and Claude Code's, and in the macOS app's
+  Antigravity usage meter, its pop-up, and **Settings → Usage**. A limit whose
+  window has not started yet has no reset time.
 - **Commands.** The slash menu lists the commands Antigravity advertises, such
   as `/goal` and `/schedule`, and sends them to Antigravity. Azel's `/compact`
   runs Antigravity's own `/compact`, and `/plan` switches plan mode.
@@ -99,8 +100,8 @@ the `agy` command for signing in.
   and reads what it prints. The command takes a few seconds and asks Google
   each time, so Azel shows the last answer at once and reads again in the
   background: when that answer is more than five minutes old, and after each
-  Antigravity reply. Limits counted in units rather than a percentage, and
-  limits marked as not applying to the account, are left out. `agy usage` is
+  Antigravity reply. Other groups' limits, limits counted in units rather than
+  a percentage, and limits marked as not applying to the account are left out. `agy usage` is
   not available when signing in with a Gemini API key, so Azel then shows no
   Antigravity limits.
 - **Separate display data.** Antigravity saves the conversations themselves.
@@ -128,7 +129,7 @@ the `agy` command for signing in.
 | Layer | Where | Role |
 | --- | --- | --- |
 | `azel-antigravity` | `codex-rs/antigravity` | Finds and checks `agy`, speaks ACP to `agy acp`, and reads `agy usage --json`. |
-| `azel-antigravity-bridge` | `codex-rs/antigravity-bridge` | Runs the `agy acp` processes and conversations, applies settings, answers permission requests, translates ACP updates into app-server threads, turns, items, notifications, and approval requests, and keeps the quota as rate-limit snapshots, one per group of models. |
+| `azel-antigravity-bridge` | `codex-rs/antigravity-bridge` | Runs the `agy acp` processes and conversations, applies settings, answers permission requests, translates ACP updates into app-server threads, turns, items, notifications, and approval requests, keeps conversations on Gemini models, and keeps the Gemini models' quota as a rate-limit snapshot. |
 | Harness router | `codex-rs/tui/src/app_shell/harness_backend.rs` and `harness_backend/antigravity_*.rs` | Routes the terminal app's Antigravity sessions to the bridge. |
 | Desktop server | `codex-rs/desktop-server` (`azel-desktop-server antigravity`) | Serves the bridge to the macOS app with the same requests it uses for Claude Code. |
 | macOS app | `apps/macos` | Runs the desktop server as the Antigravity runtime. |
