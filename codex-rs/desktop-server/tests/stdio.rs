@@ -289,13 +289,13 @@ fn the_antigravity_mode_answers_without_starting_antigravity() {
         rpc("account/rateLimits/read", json!({})),
         json!({"id":5,"result":{"rateLimits":null}})
     );
-    // Full access is refused before any conversation starts.
+    // Unknown modes are refused before any conversation starts.
     assert_eq!(
         rpc(
             "thread/start",
-            json!({"cwd":path,"permissionMode":"bypassPermissions"})
+            json!({"cwd":path,"permissionMode":"unknownMode"})
         )["error"]["message"],
-        json!("Antigravity has no bypassPermissions permission mode")
+        json!("Antigravity has no unknownMode permission mode")
     );
     assert_eq!(
         rpc("thread/queue/list", json!({"threadId":"never-opened"})),

@@ -121,6 +121,16 @@ fn maps_efforts_both_ways() {
 }
 
 #[test]
+fn recognizes_full_access_on_a_conversation_reopened_from_the_desktop_app() {
+    assert_eq!(
+        HarnessPermissionMode::from_antigravity(
+            azel_antigravity_bridge::AntigravitySettings::FULL_ACCESS
+        ),
+        Some(HarnessPermissionMode::Bypass)
+    );
+}
+
+#[test]
 fn offers_only_the_permission_modes_antigravity_lists() {
     assert_eq!(
         antigravity_permission_modes(Some(&catalog())),

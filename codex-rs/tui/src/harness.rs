@@ -170,7 +170,7 @@ impl HarnessPermissionMode {
         Self::ALL.into_iter().find(|mode| mode.id() == id)
     }
 
-    /// Antigravity's name for the mode; it has no full-access mode.
+    /// The per-session modes advertised by Antigravity's ACP picker.
     pub(crate) fn antigravity_id(self) -> Option<&'static str> {
         match self {
             Self::Plan => Some("plan"),
@@ -182,6 +182,10 @@ impl HarnessPermissionMode {
     }
 
     pub(crate) fn from_antigravity(id: &str) -> Option<Self> {
+        // The desktop app can reopen this conversation with Antigravity's launch flag.
+        if id == azel_antigravity_bridge::AntigravitySettings::FULL_ACCESS {
+            return Some(Self::Bypass);
+        }
         Self::ALL
             .into_iter()
             .find(|mode| mode.antigravity_id() == Some(id))

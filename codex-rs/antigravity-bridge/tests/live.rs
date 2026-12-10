@@ -155,3 +155,77 @@ async fn runs_only_gemini_models_and_reports_their_limits_before_and_after_a_tur
     host.delete(&id).await.unwrap();
     host.shutdown().await;
 }
+
+/// Switching back to a previous launch policy must reload the latest saved history.
+#[tokio::test]
+#[ignore = "runs three file-edit turns with the installed agy and the user's quota"]
+async fn full_access_can_be_revoked_and_restored_without_losing_a_turn() {
+    use codex_app_server_protocol::ServerRequest;
+
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let cwd = AbsolutePathBuf::from_absolute_path(project.path()).unwrap();
+    let (host, mut events) = AntigravityHost::new(home.path());
+    let full = AntigravitySettings::FULL_ACCESS;
+    let choices = |mode: &str| AntigravitySettings {
+        mode: Some(mode.to_string()),
+        ..settings()
+    };
+    let id = host
+        .start_thread(cwd.clone(), Vec::new(), choices(full))
+        .await
+        .unwrap()
+        .thread
+        .id;
+    let mut outcomes = Vec::new();
+    for (mode, file) in [
+        (full, "first.txt"),
+        ("default", "second.txt"),
+        (full, "third.txt"),
+    ] {
+        let input = UserInput::Text {
+            text: format!(
+                "Use the file editing tool to create {file} here containing cobalt. If permission is declined, stop immediately. Reply briefly."
+            ),
+            text_elements: Vec::new(),
+        };
+        host.start_turn(&id, vec![input], file.to_string(), choices(mode))
+            .await
+            .unwrap();
+        let mut prompted = false;
+        tokio::time::timeout(Duration::from_secs(150), async {
+            loop {
+                match events.recv().await.unwrap() {
+                    HostEvent::Request(request) => {
+                        let request_id = match *request {
+                            ServerRequest::FileChangeRequestApproval { request_id, .. }
+                            | ServerRequest::CommandExecutionRequestApproval {
+                                request_id, ..
+                            } => request_id,
+                            other => panic!("unexpected request: {other:?}"),
+                        };
+                        host.reject(&request_id).await.unwrap();
+                        prompted = true;
+                    }
+                    HostEvent::Notification(n)
+                        if matches!(*n, ServerNotification::TurnCompleted(_)) =>
+                    {
+                        break;
+                    }
+                    HostEvent::Notification(_) => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        outcomes.push((prompted, project.path().join(file).is_file()));
+    }
+    assert!(host.release(&id).await);
+    let reopened = host.resume_thread(&id, cwd).await.unwrap();
+    let restored = host.thread_settings(&id).unwrap();
+    host.delete(&id).await.unwrap();
+    host.shutdown().await;
+    assert_eq!(outcomes, [(false, true), (true, false), (false, true)]);
+    assert_eq!(restored.mode.as_deref(), Some(full));
+    assert_eq!(reopened.turns.len(), 3);
+}

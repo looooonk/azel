@@ -227,6 +227,63 @@ async fn cancels_a_pending_permission_request_when_stopped() {
 }
 
 #[tokio::test]
+async fn switches_full_access_for_one_conversation_in_a_shared_directory() {
+    let (host, mut events, _, regular) = open().await;
+    let cwd = AbsolutePathBuf::from_absolute_path(PROJECT).unwrap();
+    let full = AntigravitySettings {
+        mode: Some(AntigravitySettings::FULL_ACCESS.to_string()),
+        ..AntigravitySettings::default()
+    };
+    let id = host
+        .start_thread(cwd.clone(), Vec::new(), full.clone())
+        .await
+        .unwrap()
+        .thread
+        .id;
+    send(&host, &id, "edit").await;
+    let seen = events_until(&mut events, is_turn_completed).await;
+    assert!(!seen.iter().any(is_request));
+
+    host.update_settings(&id, full.clone()).await.unwrap();
+    assert_ne!(
+        host.default_settings().mode.as_deref(),
+        Some(AntigravitySettings::FULL_ACCESS)
+    );
+
+    // The sibling still prompts, as does the original chat after switching back.
+    for thread in [&regular, &id] {
+        let ask = AntigravitySettings {
+            mode: Some("default".to_string()),
+            ..Default::default()
+        };
+        host.start_turn(thread, text("edit"), "ask".to_string(), ask)
+            .await
+            .unwrap();
+        let seen = events_until(&mut events, is_request).await;
+        let ServerRequest::FileChangeRequestApproval { request_id, .. } =
+            request_of(seen.last().unwrap())
+        else {
+            panic!("expected an edit approval");
+        };
+        host.reject(&request_id).await.unwrap();
+        events_until(&mut events, is_turn_completed).await;
+    }
+    // A normal turn can opt back in, and the choice survives releasing the chat.
+    host.start_turn(&id, text("edit"), "full-again".to_string(), full)
+        .await
+        .unwrap();
+    let seen = events_until(&mut events, is_turn_completed).await;
+    assert!(!seen.iter().any(is_request));
+    assert!(host.release(&id).await);
+    let reopened = host.resume_thread(&id, cwd).await.unwrap();
+    assert_eq!(reopened.turns.len(), 3);
+    assert_eq!(
+        host.thread_settings(&id).unwrap().mode.as_deref(),
+        Some(AntigravitySettings::FULL_ACCESS)
+    );
+}
+
+#[tokio::test]
 async fn recovers_when_antigravity_exits() {
     let (host, mut events, agent, id) = open().await;
     host.update_settings(

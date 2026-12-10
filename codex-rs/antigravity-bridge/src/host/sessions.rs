@@ -45,7 +45,9 @@ impl AntigravityHost {
         additional_dirs: Vec<PathBuf>,
         settings: AntigravitySettings,
     ) -> Result<AntigravityThread, BridgeError> {
-        let pooled = self.client_for(cwd.as_path()).await?;
+        let wanted = self.default_settings().merged(&settings);
+        let permissions = wanted.tool_permissions();
+        let pooled = self.client_for(cwd.as_path(), permissions).await?;
         let setup = pooled
             .client
             .new_session(cwd.as_path(), &additional_dirs)
@@ -56,13 +58,13 @@ impl AntigravityHost {
         lock(&self.inner.state).sessions.insert(
             id.clone(),
             Session {
+                permissions,
                 additional_dirs: additional_dirs.clone(),
                 translator: Translator::new(id.clone(), cwd.clone()),
                 attached: Some(pooled.generation),
                 options: setup.config_options,
             },
         );
-        let wanted = self.default_settings().merged(&settings);
         self.apply_settings(&pooled.client, &id, &wanted).await?;
         lock(&self.inner.store).update_session(&id, |record| {
             record.settings = wanted;
@@ -138,7 +140,9 @@ impl AntigravityHost {
         thread_id: &str,
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<AntigravityThread, BridgeError> {
-        self.attach(thread_id, fallback_cwd).await?;
+        let _opening = self.inner.attach.acquire().await;
+        self.attach(thread_id, fallback_cwd, &AntigravitySettings::default())
+            .await?;
         let cwd = lock(&self.inner.state)
             .sessions
             .get(thread_id)
@@ -161,13 +165,14 @@ impl AntigravityHost {
     }
 
     /// Makes sure a conversation is open in a running process and has the
-    /// user's settings, and returns that process.
+    /// user's settings, and returns that process. The caller holds the attach
+    /// permit until its settings update has been saved.
     pub(super) async fn attach(
         &self,
         thread_id: &str,
         fallback_cwd: AbsolutePathBuf,
+        update: &AntigravitySettings,
     ) -> Result<Arc<AcpClient>, BridgeError> {
-        let _opening = self.inner.attach.acquire().await;
         let open = lock(&self.inner.state)
             .sessions
             .get(thread_id)
@@ -176,10 +181,11 @@ impl AntigravityHost {
                     session.translator.cwd().clone(),
                     session.additional_dirs.clone(),
                     session.attached,
+                    Some(session.permissions),
                 )
             });
         let known = open.is_some();
-        let (cwd, dirs, attached) = match open {
+        let (cwd, dirs, attached, last_permissions) = match open {
             Some(open) => open,
             None => {
                 let dirs = lock(&self.inner.store)
@@ -190,12 +196,41 @@ impl AntigravityHost {
                     .listed_cwd(thread_id, &fallback_cwd)
                     .await
                     .unwrap_or(fallback_cwd);
-                (cwd, dirs, None)
+                (cwd, dirs, None, None)
             }
         };
-        let pooled = self.client_for(cwd.as_path()).await?;
+        let wanted = {
+            let store = lock(&self.inner.store);
+            store
+                .settings(thread_id)
+                .unwrap_or_else(|| store.defaults())
+                .merged(update)
+        };
+        // Reading an open chat or changing its model cannot switch its approval policy,
+        // including when another window has since saved different settings for that chat.
+        let permissions = match (update.mode.as_ref(), last_permissions) {
+            (None, Some(current)) => current,
+            _ => wanted.tool_permissions(),
+        };
+        let pooled = self.client_for(cwd.as_path(), permissions).await?;
         if attached == Some(pooled.generation) {
+            if update != &AntigravitySettings::default() {
+                self.apply_settings(&pooled.client, thread_id, update)
+                    .await?;
+            }
             return Ok(pooled.client);
+        }
+        // Close the previous worker before resuming from Antigravity's saved conversation.
+        let previous = lock(&self.inner.state)
+            .clients
+            .values()
+            .find(|client| Some(client.generation) == attached)
+            .cloned();
+        if let Some(previous) = previous {
+            previous.client.close_session(thread_id).await?;
+            if let Some(session) = lock(&self.inner.state).sessions.get_mut(thread_id) {
+                session.attached = None;
+            }
         }
         let setup = if known {
             // Azel holds the history; reopening without a replay keeps it.
@@ -211,6 +246,7 @@ impl AntigravityHost {
                 state.sessions.insert(
                     thread_id.to_string(),
                     Session {
+                        permissions,
                         additional_dirs: dirs.clone(),
                         translator,
                         attached: Some(pooled.generation),
@@ -241,15 +277,10 @@ impl AntigravityHost {
             if !known {
                 session.translator.end_replay();
             }
+            session.permissions = permissions;
             session.attached = Some(pooled.generation);
             session.options = setup.config_options;
         }
-        let wanted = {
-            let store = lock(&self.inner.store);
-            store
-                .settings(thread_id)
-                .unwrap_or_else(|| store.defaults())
-        };
         self.apply_settings(&pooled.client, thread_id, &wanted)
             .await?;
         Ok(pooled.client)
@@ -326,6 +357,7 @@ impl AntigravityHost {
     /// for it. Returns `false`, keeping it open, while a turn runs or
     /// messages wait; a conversation that is not open has nothing to free.
     pub async fn release(&self, thread_id: &str) -> bool {
+        let _opening = self.inner.attach.acquire().await;
         let pooled = {
             let mut state = lock(&self.inner.state);
             let Some(session) = state.sessions.get(thread_id) else {

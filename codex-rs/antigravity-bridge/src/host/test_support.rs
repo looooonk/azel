@@ -14,6 +14,7 @@ use super::Launcher;
 use crate::HostEvent;
 use crate::store::Store;
 use azel_antigravity::AcpClient;
+use azel_antigravity::ToolPermissions;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ServerRequest;
 use serde_json::Value;
@@ -98,13 +99,13 @@ pub(crate) fn fake_host(
             .ok_or_else(|| azel_antigravity::AntigravityError::Quota("signed out".to_string()))?;
         azel_antigravity::QuotaReport::parse(&output)
     });
-    let connect: super::Connect = Arc::new(move |_cwd, handler| {
+    let connect: super::Connect = Arc::new(move |_cwd, permissions, handler| {
         let agent = agent.clone();
         Box::pin(async move {
             let (client_end, agent_end) = tokio::io::duplex(1 << 20);
             let (client_read, client_write) = tokio::io::split(client_end);
             agent.lock().unwrap().processes += 1;
-            tokio::spawn(run(agent_end, agent));
+            tokio::spawn(run(agent_end, agent, permissions));
             AcpClient::connect(client_read, client_write, handler).await
         })
     });
@@ -171,6 +172,7 @@ type Outgoing = mpsc::UnboundedSender<Option<Value>>;
 
 #[derive(Clone)]
 struct Process {
+    permissions: ToolPermissions,
     agent: Arc<Mutex<Agent>>,
     out: Outgoing,
     answers: Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>,
@@ -178,7 +180,11 @@ struct Process {
     next_request: Arc<Mutex<u64>>,
 }
 
-async fn run(stream: tokio::io::DuplexStream, agent: Arc<Mutex<Agent>>) {
+async fn run(
+    stream: tokio::io::DuplexStream,
+    agent: Arc<Mutex<Agent>>,
+    permissions: ToolPermissions,
+) {
     let (read, mut write) = tokio::io::split(stream);
     let (out, mut outgoing) = mpsc::unbounded_channel::<Option<Value>>();
     tokio::spawn(async move {
@@ -193,6 +199,7 @@ async fn run(stream: tokio::io::DuplexStream, agent: Arc<Mutex<Agent>>) {
         let _ = write.shutdown().await;
     });
     let process = Process {
+        permissions,
         agent,
         out,
         answers: Arc::default(),
@@ -439,7 +446,10 @@ impl Process {
                 fields.remove("content");
             }
             self.update(&session, announced);
-            let answer = self.ask(&session, call.clone()).await;
+            let answer = match self.permissions {
+                ToolPermissions::Configured => self.ask(&session, call.clone()).await,
+                ToolPermissions::FullAccess => json!({"outcome": {"optionId": "allow"}}),
+            };
             let call_id = call["toolCallId"].clone();
             let finished = match answer["outcome"]["optionId"].as_str() {
                 Some("allow") => json!({"sessionUpdate": "tool_call_update", "toolCallId": call_id,

@@ -375,13 +375,12 @@ impl AntigravityHost {
     ) -> Result<(Arc<AcpClient>, Vec<ContentBlock>), BridgeError> {
         let blocks = prompt_blocks(&pending.input)?;
         let cwd = self.with_session(thread_id, |session| session.translator.cwd().clone())?;
-        let client = self.attach(thread_id, cwd).await?;
+        let _opening = self.inner.attach.acquire().await;
+        let client = self.attach(thread_id, cwd, &pending.settings).await?;
         if pending.settings != AntigravitySettings::default() {
             lock(&self.inner.store).update_session(thread_id, |record| {
                 record.settings = record.settings.merged(&pending.settings);
             })?;
-            self.apply_settings(&client, thread_id, &pending.settings)
-                .await?;
         }
         Ok((client, blocks))
     }

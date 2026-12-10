@@ -95,6 +95,13 @@ impl SessionSetup {
     }
 }
 
+/// Tool approval policy fixed at ACP process launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ToolPermissions {
+    Configured,
+    FullAccess,
+}
+
 /// A running `agy acp` server. Dropping it stops the process.
 pub struct AcpClient {
     connection: Connection,
@@ -116,11 +123,24 @@ impl AcpClient {
     pub async fn spawn(
         binary: &AntigravityBinary,
         cwd: &Path,
+        permissions: ToolPermissions,
         handler: Handler,
     ) -> Result<Self, AntigravityError> {
         let mut command = tokio::process::Command::new(binary.path());
+        command.arg("acp");
+        // A shared worker can retain stale history when a chat switches back to this process.
+        if binary.session_workers {
+            command.arg("--process-per-session");
+        }
+        if permissions == ToolPermissions::FullAccess {
+            if !binary.session_workers || !binary.skip_permissions {
+                return Err(AntigravityError::NoFullAccess {
+                    version: binary.version().to_string(),
+                });
+            }
+            command.arg("--dangerously-skip-permissions");
+        }
         command
-            .arg("acp")
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

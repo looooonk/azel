@@ -50,14 +50,14 @@ impl Choices {
     }
 }
 
-/// Antigravity's ID for a desktop permission mode. It has no full-access
-/// mode.
+/// The bridge setting for a desktop permission mode.
 fn antigravity_mode(desktop: &str) -> Result<&'static str> {
     Ok(match desktop {
         "default" => "default",
         "plan" => "plan",
         "acceptEdits" => "accept-edits",
         "auto" => "auto",
+        "bypassPermissions" => AntigravitySettings::FULL_ACCESS,
         other => bail!("Antigravity has no {other} permission mode"),
     })
 }
@@ -69,6 +69,7 @@ fn desktop_mode(antigravity: &str) -> Option<&'static str> {
         "plan" => Some("plan"),
         "accept-edits" => Some("acceptEdits"),
         "auto" => Some("auto"),
+        AntigravitySettings::FULL_ACCESS => Some("bypassPermissions"),
         _ => None,
     }
 }

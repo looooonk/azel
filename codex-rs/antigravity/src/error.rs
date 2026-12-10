@@ -19,6 +19,10 @@ pub enum AntigravityError {
     NotInstalled,
     #[error("agy {version} at {path} has no ACP server; update it with `agy update`", path = path.display())]
     NoAcp { path: PathBuf, version: String },
+    #[error(
+        "Full Access needs a newer Antigravity CLI than {version}. Run `agy update` and try again."
+    )]
+    NoFullAccess { version: String },
     #[error("could not read the version of {path}: {output}", path = path.display())]
     UnrecognizedVersion { path: PathBuf, output: String },
     #[error("`{path} {arguments}` did not answer within {seconds} seconds", path = path.display())]

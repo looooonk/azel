@@ -24,9 +24,7 @@ enum Harness: String, CaseIterable, Identifiable {
     var permissionModes: [String] {
         switch self {
         case .codex: ["Read only", "Ask for approval", "Approve for me", "Full Access"]
-        case .claude: ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
-        // Antigravity has no full-access mode.
-        case .antigravity: ["Ask for approval", "Accept edits", "Approve for me"]
+        case .claude, .antigravity: ["Ask for approval", "Accept edits", "Approve for me", "Full Access"]
         }
     }
     /// Whether Azel's desktop server runs the harness, rather than Codex's app-server.

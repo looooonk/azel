@@ -6,14 +6,12 @@ struct PermissionPicker: View {
     @State private var configured: ConfiguredPermissions?
     let edge: PopupEdge
     private let fullAccessColor = Color(red: 0.9, green: 0.38, blue: 0.18)
-    /// The mode as menus show it.
-    static func label(_ mode: String) -> String { mode == "Full Access" ? "Full access" : mode }
 
     var body: some View {
         PopupButton(title: "Permissions, \(store.permission)", width: 410, edge: edge, trailing: edge == .below) {
             HStack(spacing: 5) {
                 if edge != .above { PermissionIcon(mode: store.permission) }
-                Text(Self.label(store.permission)).lineLimit(1)
+                Text(store.permission).lineLimit(1)
             }
             .font(DesktopFont.font(size: 12)).padding(.horizontal, 5).frame(height: 25)
             .foregroundStyle(store.permission == "Full Access" ? fullAccessColor :
@@ -47,7 +45,7 @@ struct PermissionPicker: View {
                     HStack(spacing: 8) {
                         PermissionIcon(mode: mode)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Self.label(mode))
+                            Text(mode)
                             Text(detail(mode)).font(DesktopFont.caption)
                                 .foregroundStyle(mode == "Full Access" ? fullAccessColor : Color.secondary)
                         }

@@ -104,7 +104,7 @@ const CLAUDE_PERMISSION_ROWS: &[SettingRow] = &[
     )),
 ];
 
-/// Antigravity has no full-access mode.
+/// Antigravity's per-session ACP modes.
 const ANTIGRAVITY_PERMISSION_ROWS: &[SettingRow] = &[
     SettingRow::Heading("Permissions"),
     SettingRow::Action(SettingsAction::HarnessPermission(

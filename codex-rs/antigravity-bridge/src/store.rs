@@ -9,6 +9,7 @@
 //! file, and edits apply one change to it under a lock.
 
 use crate::catalog::is_gemini_model;
+use azel_antigravity::ToolPermissions;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -25,12 +26,22 @@ pub struct AntigravitySettings {
     /// The `thought_level` option's value, such as `medium`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thought_level: Option<String>,
-    /// The `mode` option's value, such as `default` or `plan`.
+    /// The ACP mode, or [`Self::FULL_ACCESS`] for the process-wide override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
 }
 
 impl AntigravitySettings {
+    /// Full Access uses a process flag, while all other modes are ACP session options.
+    pub const FULL_ACCESS: &'static str = "bypassPermissions";
+
+    pub(crate) fn tool_permissions(&self) -> ToolPermissions {
+        match self.mode.as_deref() {
+            Some(Self::FULL_ACCESS) => ToolPermissions::FullAccess,
+            _ => ToolPermissions::Configured,
+        }
+    }
+
     /// These settings without a model Azel does not offer, such as a Claude
     /// model chosen before Azel offered only Gemini models.
     fn gemini_only(mut self) -> Self {
@@ -132,7 +143,15 @@ impl Store {
     }
 
     pub(crate) fn merge_defaults(&mut self, update: &AntigravitySettings) -> io::Result<()> {
-        self.edit(|records| records.defaults = records.defaults.merged(update))
+        self.edit(|records| {
+            let mut defaults = records.defaults.merged(update);
+            // A per-chat Full Access selection must not elevate other chats. The Mac app
+            // sends its own explicit permission choice when it starts each new chat.
+            if update.tool_permissions() == ToolPermissions::FullAccess {
+                defaults.mode.clone_from(&records.defaults.mode);
+            }
+            records.defaults = defaults;
+        })
     }
 
     /// Records a conversation Azel started or opened, with its settings.

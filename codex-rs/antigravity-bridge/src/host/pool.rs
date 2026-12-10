@@ -15,6 +15,7 @@ use azel_antigravity::AcpClient;
 use azel_antigravity::Handler;
 use azel_antigravity::Incoming;
 use azel_antigravity::RpcRequestId;
+use azel_antigravity::ToolPermissions;
 use azel_antigravity::protocol::PermissionOutcome;
 use azel_antigravity::protocol::RequestPermission;
 use azel_antigravity::protocol::SessionNotification;
@@ -29,8 +30,13 @@ use std::sync::Weak;
 
 impl AntigravityHost {
     /// The process for a working directory, started if none is running.
-    pub(super) async fn client_for(&self, cwd: &Path) -> Result<Pooled, BridgeError> {
-        if let Some(pooled) = lock(&self.inner.state).clients.get(cwd)
+    pub(super) async fn client_for(
+        &self,
+        cwd: &Path,
+        permissions: ToolPermissions,
+    ) -> Result<Pooled, BridgeError> {
+        let key = (cwd.to_path_buf(), permissions);
+        if let Some(pooled) = lock(&self.inner.state).clients.get(&key)
             && !pooled.client.is_closed()
         {
             return Ok(pooled.clone());
@@ -44,22 +50,25 @@ impl AntigravityHost {
         let client = match &self.inner.launcher {
             Launcher::Installed(_) => {
                 let binary = self.binary().await?;
-                AcpClient::spawn(&binary, cwd, handler).await?
+                AcpClient::spawn(&binary, cwd, permissions, handler).await?
             }
             #[cfg(test)]
-            Launcher::Test { connect, .. } => connect(cwd.to_path_buf(), handler).await?,
+            Launcher::Test { connect, .. } => {
+                connect(cwd.to_path_buf(), permissions, handler).await?
+            }
         };
         let pooled = Pooled {
             client: Arc::new(client),
             generation,
         };
-        let replaced = lock(&self.inner.state)
-            .clients
-            .insert(cwd.to_path_buf(), pooled.clone());
-        // Another caller started one at the same time; the newer one wins.
-        if let Some(replaced) = replaced {
-            replaced.client.shutdown().await;
+        let mut state = lock(&self.inner.state);
+        // A concurrent launch may already be serving a conversation.
+        if let Some(existing) = state.clients.get(&key)
+            && !existing.client.is_closed()
+        {
+            return Ok(existing.clone());
         }
+        state.clients.insert(key, pooled.clone());
         Ok(pooled)
     }
 
@@ -72,7 +81,7 @@ impl AntigravityHost {
             .cloned();
         match running {
             Some(pooled) => Ok(pooled),
-            None => self.client_for(cwd).await,
+            None => self.client_for(cwd, ToolPermissions::Configured).await,
         }
     }
 
@@ -83,7 +92,9 @@ impl AntigravityHost {
     ///
     /// Fails when Antigravity cannot start or the user is not signed in.
     pub async fn warm_up(&self, cwd: &AbsolutePathBuf) -> Result<AntigravityCatalog, BridgeError> {
-        let pooled = self.client_for(cwd.as_path()).await?;
+        let pooled = self
+            .client_for(cwd.as_path(), ToolPermissions::Configured)
+            .await?;
         let setup = pooled.client.new_session(cwd.as_path(), &[]).await?;
         let catalog = AntigravityCatalog::from_setup(&self.version(), &setup);
         if let Err(error) = pooled.client.close_session(&setup.session_id).await {

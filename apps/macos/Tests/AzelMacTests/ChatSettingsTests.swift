@@ -116,12 +116,12 @@ final class ChatSettingsTests: XCTestCase {
         XCTAssertNil(store.selectedPermissions)
     }
 
-    func testModesAHarnessLacksFallBackToAsking() {
+    func testRestoringPermissionsUsesModesTheHarnessSupports() {
         let state = ThreadViewState()
         let fullAccess = ChatSettings(ComposerChoices(harness: .claude, permission: "Full Access", model: "",
                                                       effort: "", fastTier: nil))
         fullAccess.apply(to: state, harness: .antigravity)
-        XCTAssertEqual(state.permission, "Ask for approval")
+        XCTAssertEqual(state.permission, "Full Access")
         let configured = ChatSettings(ComposerChoices(harness: .codex, permission: ConfiguredPermissions.title,
                                                       model: "", effort: "", fastTier: nil))
         configured.apply(to: state, harness: .claude)

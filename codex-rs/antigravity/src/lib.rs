@@ -27,6 +27,7 @@ pub use client::AcpClient;
 pub use client::CLIENT_NAME;
 pub use client::PromptFuture;
 pub use client::SessionSetup;
+pub use client::ToolPermissions;
 pub use connection::Handler;
 pub use connection::Incoming;
 pub use connection::RpcRequestId;

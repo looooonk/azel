@@ -34,9 +34,14 @@ async fn client(dir: &std::path::Path) -> (AcpClient, Arc<Mutex<String>>, Antigr
             sink.lock().unwrap().push_str(text);
         }
     });
-    let client = AcpClient::spawn(&binary, dir, handler)
-        .await
-        .expect("agy acp starts and completes the handshake");
+    let client = AcpClient::spawn(
+        &binary,
+        dir,
+        azel_antigravity::ToolPermissions::Configured,
+        handler,
+    )
+    .await
+    .expect("agy acp starts and completes the handshake");
     (client, reply, binary)
 }
 

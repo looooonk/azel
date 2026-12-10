@@ -5,9 +5,9 @@ import XCTest
 /// Antigravity runs in its own desktop server with the bridged harness protocol.
 @MainActor
 final class AntigravityHarnessTests: XCTestCase {
-    func testAntigravityOffersNoFullAccess() {
+    func testAntigravityPermissionChoices() {
         XCTAssertEqual(Harness.antigravity.title, "Antigravity")
-        XCTAssertEqual(Harness.antigravity.permissionModes, ["Ask for approval", "Accept edits", "Approve for me"])
+        XCTAssertEqual(Harness.antigravity.permissionModes, ["Ask for approval", "Accept edits", "Approve for me", "Full Access"])
         XCTAssertTrue(Harness.antigravity.bridged)
         XCTAssertEqual(Harness(rawValue: "antigravity"), .antigravity)
     }
@@ -18,6 +18,13 @@ final class AntigravityHarnessTests: XCTestCase {
         let expected: NSDictionary = ["model": "gemini-4-hydrogen", "effort": "medium", "permissionMode": "acceptEdits"]
         XCTAssertEqual(choices.threadParameters as NSDictionary, expected)
         XCTAssertEqual(choices.turnParameters(roots: ["/extra"]) as NSDictionary, expected)
+
+        var full = ComposerChoices(harness: .antigravity, permission: "Full Access", model: "", effort: "",
+                                   fastTier: nil)
+        XCTAssertEqual(full.threadParameters as NSDictionary, ["permissionMode": "bypassPermissions"])
+        XCTAssertEqual(full.turnParameters(roots: []) as NSDictionary, ["permissionMode": "bypassPermissions"])
+        full.planMode = true
+        XCTAssertEqual(full.turnParameters(roots: []) as NSDictionary, ["permissionMode": "plan"])
 
         let planning = ComposerChoices(harness: .antigravity, permission: "Approve for me", model: "", effort: "",
                                        fastTier: nil, planMode: true)

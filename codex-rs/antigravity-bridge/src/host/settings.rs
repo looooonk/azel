@@ -53,7 +53,13 @@ impl AntigravityHost {
         let changes = [
             (MODEL_OPTION, model.as_deref()),
             (THOUGHT_LEVEL_OPTION, wanted.thought_level.as_deref()),
-            (MODE_OPTION, wanted.mode.as_deref()),
+            (
+                MODE_OPTION,
+                match wanted.mode.as_deref() {
+                    Some(AntigravitySettings::FULL_ACCESS) => Some("default"),
+                    mode => mode,
+                },
+            ),
         ];
         for (option, value) in changes {
             let Some(value) = value else {
@@ -108,28 +114,30 @@ impl AntigravityHost {
         thread_id: &str,
         update: AntigravitySettings,
     ) -> Result<AntigravitySettings, BridgeError> {
+        let _opening = self.inner.attach.acquire().await;
+        let cwd = {
+            let state = lock(&self.inner.state);
+            match state.sessions.get(thread_id) {
+                Some(session)
+                    if session.translator.is_busy()
+                        && update.mode.is_some()
+                        && update.tool_permissions() != session.permissions =>
+                {
+                    return Err(BridgeError::Busy);
+                }
+                Some(session) => Some(session.translator.cwd().clone()),
+                None => None,
+            }
+        };
+        if let Some(cwd) = cwd {
+            self.attach(thread_id, cwd, &update).await?;
+        }
         {
             let mut store = lock(&self.inner.store);
             store.update_session(thread_id, |record| {
                 record.settings = record.settings.merged(&update);
             })?;
             store.merge_defaults(&update)?;
-        }
-        let pooled = {
-            let state = lock(&self.inner.state);
-            let attached = state
-                .sessions
-                .get(thread_id)
-                .and_then(|session| session.attached);
-            state
-                .clients
-                .values()
-                .find(|pooled| Some(pooled.generation) == attached)
-                .cloned()
-        };
-        if let Some(pooled) = pooled {
-            self.apply_settings(&pooled.client, thread_id, &update)
-                .await?;
         }
         Ok(self.thread_settings(thread_id).unwrap_or_default())
     }

@@ -33,18 +33,14 @@ fn desktop_choices_become_antigravity_settings() {
 }
 
 #[test]
-fn full_access_is_refused_rather_than_downgraded() {
-    let choices: Choices =
-        serde_json::from_value(json!({"permissionMode": "bypassPermissions"})).unwrap();
-    assert_eq!(
-        choices.settings().unwrap_err().to_string(),
-        "Antigravity has no bypassPermissions permission mode"
-    );
-}
-
-#[test]
 fn permission_modes_round_trip_between_desktop_and_antigravity_names() {
-    for desktop in ["default", "plan", "acceptEdits", "auto"] {
+    for desktop in [
+        "default",
+        "plan",
+        "acceptEdits",
+        "auto",
+        "bypassPermissions",
+    ] {
         let antigravity = antigravity_mode(desktop).unwrap();
         assert_eq!(desktop_mode(antigravity), Some(desktop));
     }

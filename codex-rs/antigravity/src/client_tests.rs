@@ -183,7 +183,7 @@ async fn reports_what_agy_printed_when_it_exits_during_the_handshake() {
          exit 3\n",
     );
     let binary = AntigravityBinary::at_path(&path).await.unwrap();
-    let error = AcpClient::spawn(&binary, dir.path(), ignore())
+    let error = AcpClient::spawn(&binary, dir.path(), ToolPermissions::Configured, ignore())
         .await
         .err()
         .unwrap();

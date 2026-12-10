@@ -52,8 +52,10 @@ the `agy` command for signing in.
   refuses a choice.
 - **Permissions.** The permission menu offers Antigravity's modes: Plan only
   (`plan`), Ask for approval (`default`), Accept edits (`accept-edits`), and
-  Approve for me (`auto`). Antigravity has no full-access mode, so Azel does
-  not offer one. Plan mode in the macOS composer selects `plan`.
+  Approve for me (`auto`). The macOS app also offers **Full Access**, which
+  starts Antigravity with `agy acp --dangerously-skip-permissions`. You can
+  switch permissions between turns in the same chat. Plan mode in the macOS
+  composer selects `plan` and uses the regular process.
 - **Approvals.** When Antigravity asks before an edit, command, or other tool,
   Azel shows the same approval card as for the other harnesses, with
   Antigravity's summary of the action. **Allow** lets that one action run.
@@ -81,9 +83,12 @@ the `agy` command for signing in.
 ## How Azel uses Antigravity
 
 - **The official binary, unmodified.** Azel starts the `agy` you installed as
-  `agy acp`, one process per working directory, and speaks the
+  `agy acp` and speaks the
   [Agent Client Protocol](https://antigravity.google/docs/ide/extensions/acp/)
-  version 1 over its standard input and output. Antigravity remains the
+  version 1 over its standard input and output. Chats in the same directory
+  share an ACP server when they use the same launch flags. Azel passes
+  `--process-per-session` on releases that support it so each chat’s worker
+  releases its history when the chat closes or switches permissions. Antigravity remains the
   harness: its agent loop, tools, tool decisions, and permission settings work
   as they do in a terminal.
 - **Azel identifies itself as Azel.** The `initialize` request names the client
@@ -142,7 +147,7 @@ the `agy` command for signing in.
 | `azel resume <id>` | Opens Codex and Claude Code sessions only. Reopen Antigravity conversations from the session list in either app. |
 | Usage limits | Read with `agy usage` after each reply and every five minutes, so they do not change during a reply. |
 | Speed tiers | Antigravity has none; the speed control is hidden. |
-| Full access | Antigravity has no such mode. |
+| Full Access | Available in the macOS permission picker. |
 | Messages while it works | Sent after the current reply ends. |
 | Goals, Codex apps, voice | Codex only. |
 | MCP servers and plugins | Managed with `agy mcp` and `agy plugin`. |

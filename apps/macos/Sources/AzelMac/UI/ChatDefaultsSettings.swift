@@ -44,7 +44,7 @@ private struct HarnessDefaultsSection: View {
             Toggle("Fast mode", isOn: binding(\.fastMode)).labelsHidden().disabled(model?.fastTier == nil)
         }
         SettingsRow("Permissions", "How \(harness.title) actions are approved.") {
-            ChoiceMenu(value: binding(\.permission), choices: harness.permissionModes, title: PermissionPicker.label)
+            ChoiceMenu(value: binding(\.permission), choices: harness.permissionModes)
         }
     }
 

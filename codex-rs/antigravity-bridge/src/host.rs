@@ -1,5 +1,5 @@
 //! The Antigravity sessions Azel runs: one official `agy acp` process per
-//! working directory, shared by that directory's conversations, and the
+//! working directory and tool permission policy, and the
 //! translation state of each conversation Azel has open.
 //!
 //! Antigravity owns its conversations, sign-in, quota, agent loop, and tool
@@ -17,6 +17,7 @@ use crate::translate::Translator;
 use azel_antigravity::AcpClient;
 use azel_antigravity::AntigravityBinary;
 use azel_antigravity::AntigravityError;
+use azel_antigravity::ToolPermissions;
 use azel_antigravity::protocol::AvailableCommand;
 use azel_antigravity::protocol::ConfigOption;
 use azel_antigravity::protocol::MODE_OPTION;
@@ -73,6 +74,7 @@ pub enum BridgeError {
 pub(crate) type Connect = Arc<
     dyn Fn(
             PathBuf,
+            ToolPermissions,
             azel_antigravity::Handler,
         ) -> std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<AcpClient, AntigravityError>> + Send>,
@@ -114,8 +116,8 @@ enum Launcher {
 
 #[derive(Default)]
 struct State {
-    /// The `agy acp` process of each working directory.
-    clients: HashMap<PathBuf, Pooled>,
+    /// The launch flag applies to all sessions in the process.
+    clients: HashMap<(PathBuf, ToolPermissions), Pooled>,
     sessions: HashMap<String, Session>,
     /// Permission requests waiting for the user, by Azel's request ID.
     prompts: HashMap<String, Prompt>,
@@ -135,6 +137,7 @@ struct Pooled {
 
 /// A conversation Azel has open.
 struct Session {
+    permissions: ToolPermissions,
     additional_dirs: Vec<PathBuf>,
     translator: Translator,
     /// The process generation the session is open in, if any.
@@ -235,7 +238,11 @@ impl AntigravityHost {
         if let Some(session) = lock(&self.inner.state).sessions.get(thread_id)
             && !session.options.is_empty()
         {
-            return Some(settings_of(&session.options));
+            let mut settings = settings_of(&session.options);
+            if session.permissions == ToolPermissions::FullAccess {
+                settings.mode = Some(AntigravitySettings::FULL_ACCESS.to_string());
+            }
+            return Some(settings);
         }
         lock(&self.inner.store).settings(thread_id)
     }

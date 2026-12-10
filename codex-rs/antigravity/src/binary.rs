@@ -29,6 +29,8 @@ pub fn data_home() -> Option<PathBuf> {
 pub struct AntigravityBinary {
     path: PathBuf,
     version: String,
+    pub(crate) session_workers: bool,
+    pub(crate) skip_permissions: bool,
 }
 
 impl AntigravityBinary {
@@ -65,7 +67,12 @@ impl AntigravityBinary {
         if !help.contains(ACP_HELP_MARKER) {
             return Err(AntigravityError::NoAcp { path, version });
         }
-        Ok(Self { path, version })
+        Ok(Self {
+            path,
+            version,
+            session_workers: help.contains("--process-per-session"),
+            skip_permissions: help.contains("--dangerously-skip-permissions"),
+        })
     }
 
     pub fn path(&self) -> &Path {
