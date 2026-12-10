@@ -2,12 +2,15 @@ import SwiftUI
 
 struct SidebarUsageMeters: View {
     @Environment(DesktopStore.self) private var store
+    @State private var pinned: Harness?
+
     var body: some View {
         VStack(spacing: 4) {
             ForEach(Harness.allCases) { source in
-                UsageMeter(harness: source, usage: store.usage[source])
+                UsageMeter(harness: source, usage: store.usage[source], pinned: $pinned)
             }
         }
+        .popupControlGroup()
     }
 }
 
@@ -17,14 +20,15 @@ private struct UsageMeter: View {
     @Environment(\.desktopMotion) private var motion
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopNavigation.self) private var navigation
-    @State private var open = false
+    @Binding var pinned: Harness?
+    private var open: Bool { pinned == harness }
     @State private var previewing = false
 
     var body: some View {
         Button {
             // The hover panel and the popup show the same details in the same place.
             // Replace one with the other directly instead of fading the details out and back in.
-            withTransaction(\.disablesAnimations, previewing) { open.toggle() }
+            withTransaction(\.disablesAnimations, previewing) { pinned = open ? nil : harness }
         } label: {
             ZStack {
                 Circle().strokeBorder(.secondary.opacity(0.28), lineWidth: 2)
@@ -42,15 +46,15 @@ private struct UsageMeter: View {
         .accessibilityLabel("\(harness.title) usage")
         .accessibilityValue(usage?.remaining.map { "\($0)% left" } ?? "Usage unavailable")
         .onHover { inside in if inside { store.refreshUsageIfNeeded(harness) } }
-        .azelHoverPanel(edge: .beside, interactive: true, popup: open, showing: $previewing) {
+        .azelHoverPanel(edge: .beside, interactive: true, popup: pinned != nil, showing: $previewing) {
             UsageDetails(harness: harness, usage: usage, manage: manage).panelSurface()
         }
-        .azelPopup(isPresented: $open, edge: .beside) {
+        .azelPopup(isPresented: Binding(get: { open }, set: { if !$0 && open { pinned = nil } }), edge: .beside) {
             UsageDetails(harness: harness, usage: usage, manage: manage)
         }
     }
     private func manage() {
-        open = false
+        pinned = nil
         navigation.sidebar = true
         navigation.settings = .usage
     }
@@ -98,8 +102,10 @@ private struct UsageDetails: View {
                 Text("\(value.remaining)% left").monospacedDigit()
             }
             if let reset = value.reset {
-                Text("Resets \(reset.formatted(date: .abbreviated, time: .shortened))")
-                    .foregroundStyle(.secondary).font(DesktopFont.caption)
+                TimelineView(.everyMinute) { context in
+                    Text(UsageFormat.meterReset(reset, now: context.date))
+                        .foregroundStyle(.secondary).font(DesktopFont.caption)
+                }
             }
         }
     }

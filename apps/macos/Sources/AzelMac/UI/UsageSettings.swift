@@ -243,6 +243,19 @@ enum UsageFormat {
         return "Resets in \(text)"
     }
 
+    /// Sidebar meters show whole days and hours, even for short windows.
+    static func meterReset(_ reset: Date, now: Date) -> String {
+        let seconds = reset.timeIntervalSince(now)
+        guard seconds > 0 else { return "Reset due" }
+        guard seconds >= 3_600 else { return "Resets in <1h" }
+        let hours = Int(seconds / 3_600)
+        let days = hours / 24
+        let remainder = hours % 24
+        if days == 0 { return "Resets in \(hours)h" }
+        if remainder == 0 { return "Resets in \(days)d" }
+        return "Resets in \(days)d \(remainder)h"
+    }
+
     /// A credit balance line, e.g. "62,500 credits remaining".
     static func credits(_ balance: String) -> String {
         switch balance {

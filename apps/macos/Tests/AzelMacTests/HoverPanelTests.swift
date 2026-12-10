@@ -57,6 +57,29 @@ private struct PopupSwitchView: View {
 }
 
 extension FilePreviewTests {
+    func testOneClickSwitchesBetweenPinnedUsageMeters() async throws {
+        let size = CGSize(width: 420, height: 300)
+        let root = SidebarUsageMeters()
+            .padding(20).frame(width: size.width, height: size.height, alignment: .topLeading)
+            .popupHost().hintHost().environment(DesktopStore()).environment(DesktopNavigation())
+            .environment(\.desktopMotion, .easeOut(duration: 0.16))
+        let window = window(root, size: size)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+
+        for index in [0, 2, 1, 0] {
+            let harness = Harness.allCases[index]
+            // Window coordinates start at the bottom. Each meter is 32 pt with a 4 pt gap.
+            try click(CGPoint(x: 36, y: size.height - CGFloat(36 + index * 36)), in: window)
+            try await settle(window, 0.25)
+            let labels = try visibleText(in: window, snapshot: "pinned-usage-" + harness.rawValue).map(\.0)
+            XCTAssertTrue(labels.contains { $0.contains(harness.title + " usage") }, "\(labels)")
+        }
+        try click(CGPoint(x: 390, y: 24), in: window)
+        try await settle(window, 0.25)
+        XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Codex usage") })
+    }
+
     /// The usage meter swaps its hover panel for the identical popup this way, instead of fading between them.
     func testPopupOpenedWithoutAnimationsSkipsItsFade() async throws {
         let model = PopupSwitch()

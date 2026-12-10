@@ -34,6 +34,7 @@ private struct PopupEntry {
     let trailing: Bool
     let dismiss: () -> Void
     let panel: AnyView
+    var controls: Anchor<CGRect>?
 }
 
 private struct PopupKey: PreferenceKey {
@@ -82,6 +83,13 @@ extension View {
         modifier(PopupAnchor(visible: isPresented, edge: edge, trailing: trailing, panel: content))
     }
 
+    /// Keep sibling controls clickable while one of their popups is presented.
+    func popupControlGroup() -> some View {
+        transformAnchorPreference(key: PopupKey.self, value: .bounds) { entries, bounds in
+            for index in entries.indices { entries[index].controls = bounds }
+        }
+    }
+
     func popupHost() -> some View {
         modifier(PopupHost())
     }
@@ -107,7 +115,11 @@ private struct PopupHost: ViewModifier {
             ZStack {
                 if let popup = entries.last {
                     GeometryReader { proxy in
-                        Color.clear.contentShape(Rectangle()).onTapGesture { popup.dismiss() }
+                        let backdrop = Path { path in
+                            path.addRect(CGRect(origin: .zero, size: proxy.size))
+                            if let controls = popup.controls { path.addRect(proxy[controls]) }
+                        }
+                        Color.clear.contentShape(backdrop, eoFill: true).onTapGesture { popup.dismiss() }
                         PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
                             popup.panel
                                 .font(DesktopFont.font(size: 13))

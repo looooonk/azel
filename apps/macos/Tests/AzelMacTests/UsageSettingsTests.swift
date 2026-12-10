@@ -5,6 +5,14 @@ import XCTest
 
 @MainActor
 final class UsageSettingsTests: XCTestCase {
+    func testSidebarCountdownUsesOnlyWholeDaysAndHours() {
+        let now = Date()
+        for (seconds, label) in [(53 * 3_600 + 3_599, "Resets in 2d 5h"), (86_400, "Resets in 1d"),
+                                 (3_600, "Resets in 1h"), (3_599, "Resets in <1h"), (0, "Reset due")] {
+            XCTAssertEqual(UsageFormat.meterReset(now.addingTimeInterval(Double(seconds)), now: now), label)
+        }
+    }
+
     func testPlanNamesFollowTheHarnessAndSkipUnknownPlans() {
         XCTAssertEqual(UsageFormat.plan("pro", for: .codex), "ChatGPT Pro (More)")
         XCTAssertEqual(UsageFormat.plan("prolite", for: .codex), "ChatGPT Pro")
