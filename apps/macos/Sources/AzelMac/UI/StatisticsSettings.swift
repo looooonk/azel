@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct StatisticsSettings: View {
@@ -35,9 +34,9 @@ struct StatisticsReport: View {
             } else {
                 HStack(spacing: 40) {
                     metric(history.unavailable.isEmpty ? "Total tokens" : "Reported tokens", summary.total)
-                    if period != .day { metric("Daily average", summary.dailyAverage(summary.total)) }
+                    metric("Daily average", summary.dailyAverage(summary.total))
                 }.padding(.vertical, 8)
-                if summary.total > 0 && summary.buckets.count > 1 {
+                if summary.total > 0 {
                     StatisticsChart(summary: summary).padding(.top, 14)
                 }
             }
@@ -76,7 +75,7 @@ struct StatisticsReport: View {
             GridRow {
                 Text("By harness").font(DesktopFont.font(size: 15, weight: .medium))
                     .foregroundStyle(PanelColor.ink).accessibilityAddTraits(.isHeader).frame(maxWidth: .infinity, alignment: .leading)
-                if period != .day { Text("Per day") }
+                Text("Per day")
                 Text("Share")
                 Text("Tokens")
             }.padding(.bottom, 11)
@@ -89,9 +88,9 @@ struct StatisticsReport: View {
                         Text(harness.title).font(DesktopFont.font(size: 13)).foregroundStyle(PanelColor.ink)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if history.unavailable.contains(harness) {
-                        Text("Unavailable").gridCellColumns(period == .day ? 2 : 3)
+                        Text("Unavailable").gridCellColumns(3)
                     } else {
-                        if period != .day { count(summary.dailyAverage(tokens)).gridColumnAlignment(.trailing) }
+                        count(summary.dailyAverage(tokens)).gridColumnAlignment(.trailing)
                         Text(summary.total == 0 ? "—" : (Double(tokens) / Double(summary.total)).formatted(.percent.precision(.fractionLength(0...1))))
                             .monospacedDigit().gridColumnAlignment(.trailing)
                         count(tokens).font(DesktopFont.font(size: 13)).foregroundStyle(PanelColor.ink).gridColumnAlignment(.trailing)
@@ -140,7 +139,7 @@ struct StatisticsReport: View {
         switch period {
         case .month: interval.start.formatted(.dateTime.month(.wide).year())
         case .week: Self.weekFormatter.string(from: interval.start, to: interval.end.addingTimeInterval(-1))
-        case .day, .all: interval.start.formatted(date: .abbreviated, time: .omitted)
+        case .all: period.rawValue
         }
     }
 
@@ -172,7 +171,13 @@ private struct StatisticsPeriodSelector: View {
                 }
                 .buttonStyle(HoverButtonStyle(active: period == choice, radius: 12))
                 .foregroundStyle(period == choice ? PanelColor.ink : PanelColor.secondaryInk)
-                .focusable().focused($focus, equals: choice)
+                .focusable().focusEffectDisabled().focused($focus, equals: choice)
+                .overlay {
+                    if period == choice || focus == choice {
+                        Capsule().strokeBorder(period == choice ? PanelColor.accent : PanelColor.secondaryInk, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .accessibilityAddTraits(period == choice ? .isSelected : [])
             }
         }
@@ -187,63 +192,5 @@ private struct StatisticsPeriodSelector: View {
             self.focus = period
             return .handled
         }
-    }
-}
-
-private func statisticsColor(_ harness: Harness) -> Color {
-    switch harness {
-    case .codex: ProjectPalette.color("blue")
-    case .claude: ProjectPalette.color("orange")
-    case .antigravity: ProjectPalette.color("teal")
-    }
-}
-
-private func statisticsLogo(_ harness: Harness) -> some View {
-    BrandMark.harness(harness, size: 14).foregroundStyle(statisticsColor(harness))
-}
-
-private struct StatisticsChart: View {
-    let summary: TokenSummary
-    @State private var hoveredDay: Date?
-
-    var body: some View {
-        Chart {
-            ForEach(summary.buckets) { bucket in
-                ForEach(Harness.allCases) { harness in
-                    BarMark(x: .value("Date", bucket.day, unit: summary.bucketUnit),
-                            y: .value("Tokens", bucket.tokens[harness] ?? 0))
-                        .foregroundStyle(by: .value("Harness", harness.title))
-                }
-            }
-        }
-        .chartForegroundStyleScale(domain: Harness.allCases.map(\.title), range: Harness.allCases.map(statisticsColor))
-        .chartLegend(.hidden)
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                Color.clear.contentShape(Rectangle()).onContinuousHover { phase in
-                    guard case let .active(point) = phase, let plot = proxy.plotFrame,
-                          geometry[plot].contains(point),
-                          let date: Date = proxy.value(atX: point.x - geometry[plot].minX)
-                    else { hoveredDay = nil; return }
-                    hoveredDay = Calendar.current.dateInterval(of: summary.bucketUnit, for: date)?.start
-                }
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if let bucket = summary.buckets.first(where: { $0.day == hoveredDay }) {
-                let day = summary.bucketUnit == .month ? bucket.day.formatted(.dateTime.month(.wide).year())
-                    : bucket.day.formatted(date: .abbreviated, time: .omitted)
-                Text("\(day) · \(bucket.tokens.values.reduce(0, +).formatted()) tokens")
-                    .font(DesktopFont.caption).padding(6).background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 5))
-                    .allowsHitTesting(false)
-            }
-        }
-        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
-        .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
-            AxisGridLine()
-            AxisValueLabel(format: Decimal.FormatStyle.number.notation(.compactName))
-        } }
-        .frame(height: 132)
-        .accessibilityLabel(summary.bucketUnit == .month ? "Monthly token usage" : "Daily token usage")
     }
 }

@@ -23,11 +23,10 @@ struct DailyTokens {
 }
 
 enum StatisticsPeriod: String, CaseIterable {
-    case day = "Day", week = "Week", month = "Month", all = "All time"
+    case week = "Week", month = "Month", all = "All time"
 
     var component: Calendar.Component? {
         switch self {
-        case .day: .day
         case .week: .weekOfYear
         case .month: .month
         case .all: nil

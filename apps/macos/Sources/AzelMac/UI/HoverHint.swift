@@ -128,6 +128,23 @@ extension View {
     }
 }
 
+/// The workspace positions the tip above this point, including when it extends outside the chart.
+struct CursorTooltip: View {
+    let point: CGPoint
+    let text: String
+    @State private var id = UUID()
+
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .anchorPreference(key: HintKey.self, value: .bounds) { anchor in
+                Hint(id: id, interactive: false, centered: true, panel: AnyView(HelpTooltip(text: text)),
+                     edge: .above, anchor: anchor)
+            }
+            .position(point)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Fades hover panels in and out the way popups do.
 private struct HintHost: ViewModifier {
     @Environment(\.desktopMotion) private var motion

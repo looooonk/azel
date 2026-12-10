@@ -17,7 +17,7 @@ final class StatisticsTests: XCTestCase {
             (.claude, "claude-opus-5-2"), (.antigravity, "claude-opus-5-5-high")
         ]
         let records = models.map { DailyTokens(day: today, harness: $0.0, model: $0.1, tokens: 10) }
-        let summary = TokenSummary(records, period: .day, anchor: today, now: now)
+        let summary = TokenSummary(records, period: .week, anchor: today, now: now)
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: summary.models), [
             .init(harness: .antigravity, name: "Gemini 4 Neon"): 30,
             .init(harness: .antigravity, name: "Gemini 4 Hydrogen"): 10,
@@ -32,7 +32,7 @@ final class StatisticsTests: XCTestCase {
         XCTAssertEqual(summary.models.map(\.value).reduce(0, +), summary.total)
     }
 
-    func testWeekMonthAndDayBoundariesAndAverageAcrossADaylightSavingChange() throws {
+    func testWeekAndMonthBoundariesAndAverageAcrossADaylightSavingChange() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
         calendar.firstWeekday = 2
@@ -56,7 +56,6 @@ final class StatisticsTests: XCTestCase {
         XCTAssertEqual(month.total, 50)
         XCTAssertEqual(month.dailyAverage(month.harnesses[.codex] ?? 0), 10)
         XCTAssertEqual(month.models.map(\.value), [30, 20])
-        XCTAssertEqual(report(.day, day(11, 2)).total, 30)
         XCTAssertEqual(report(.all, day(11, 2)).days, 4)
         XCTAssertEqual(report(.all, day(11, 2)).total, 60)
     }
@@ -99,8 +98,12 @@ extension FilePreviewTests {
                 DailyTokens(day: date, harness: .antigravity, model: n.isMultiple(of: 2) ? "gemini-4-neon-xhigh" : "gemini-4-neon-low", tokens: 800),
             ]
         }
-        let window = window(StatisticsReport(history: history).padding(24),
-                            size: CGSize(width: 680, height: 680), acceptsKeys: true)
+        var dark = ChromeTheme.standard(.dark)
+        dark.accent = "#ee66bb"
+        var theme = ThemeRuntime.Snapshot.standard
+        theme.dark = ThemePalette(theme: dark, variant: .dark)
+        let view = StatisticsReport(history: history).padding(24).environment(\.themeSnapshot, theme)
+        let window = window(view, size: CGSize(width: 680, height: 680), acceptsKeys: true)
         defer { window.orderOut(nil) }
         try await settle(window)
         let labels = try visibleText(in: window, snapshot: "statistics-all-time").map(\.0).joined(separator: " ")
@@ -114,14 +117,12 @@ extension FilePreviewTests {
         try click(try center("Month", in: window), in: window)
         let title = today.formatted(.dateTime.month(.wide).year())
         let month = try await renderedCenter(title, in: window, snapshot: "statistics-month")
-        let day = try center("Day", in: window)
-        XCTAssertLessThan(month.x, day.x)
-        XCTAssertEqual(month.y, day.y, accuracy: 3)
-        try click(day, in: window)
+        let week = try center("Week", in: window)
+        XCTAssertLessThan(month.x, week.x)
+        XCTAssertEqual(month.y, week.y, accuracy: 3)
+        try click(week, in: window)
         try await settle(window)
-        let daily = try visibleText(in: window).map(\.0).joined(separator: " ")
-        XCTAssertTrue(daily.contains("5K"), daily)
         try sendKey(124, "\u{f703}", to: window)
-        _ = try await renderedCenter("Daily average", in: window)
+        _ = try await renderedCenter(title, in: window)
     }
 }
