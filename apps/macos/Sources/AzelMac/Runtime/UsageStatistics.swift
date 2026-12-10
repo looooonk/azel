@@ -65,8 +65,11 @@ struct TokenSummary {
         bucketUnit = unit
         var byModel: [Model: Int64] = [:], byHarness: [Harness: Int64] = [:]
         var timeline: [Date: [Harness: Int64]] = [:]
+        var modelNames: [String: String] = [:]
         for record in records where record.day >= interval.start && record.day < end {
-            byModel[Model(harness: record.harness, name: record.model), default: 0] += record.tokens
+            let name = modelNames[record.model] ?? ModelChoice.historyName(record.model)
+            modelNames[record.model] = name
+            byModel[Model(harness: record.harness, name: name), default: 0] += record.tokens
             byHarness[record.harness, default: 0] += record.tokens
             let bucket = calendar.dateInterval(of: unit, for: record.day)!.start
             timeline[bucket, default: [:]][record.harness, default: 0] += record.tokens

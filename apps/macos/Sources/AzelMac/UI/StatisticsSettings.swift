@@ -3,39 +3,33 @@ import SwiftUI
 
 struct StatisticsSettings: View {
     @Environment(DesktopStore.self) private var store
+    @Environment(\.scenePhase) private var phase
+    var refreshInterval: Duration = .seconds(60)
 
     var body: some View {
-        StatisticsReport(history: store.statistics) { Task { await store.statistics.refresh(store: store) } }
-            .task { await store.statistics.refresh(store: store) }
+        StatisticsReport(history: store.statistics)
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    await store.statistics.refresh(store: store)
+                    try? await Task.sleep(for: refreshInterval)
+                }
+            }
     }
 }
 
 struct StatisticsReport: View {
     let history: StatisticsHistory
-    let refresh: () -> Void
     @State private var period: StatisticsPeriod = .all
-    @State private var anchor = Date()
+    @State private var anchor: Date?
     @State private var expanded = false
 
     var body: some View {
         let now = Date()
-        let summary = TokenSummary(history.records, period: period, anchor: anchor, now: now)
+        let summary = TokenSummary(history.records, period: period, anchor: anchor ?? now, now: now)
+        let initialLoad = history.loading && !history.hasLoaded
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                StatisticsPeriodSelector(period: $period)
-                Spacer()
-                SymbolButton(title: "Refresh statistics", symbol: "arrow.clockwise", side: 25, action: refresh)
-                    .disabled(history.loading)
-            }.padding(.bottom, 16)
-            if let component = period.component {
-                HStack(spacing: 5) {
-                    SymbolButton(title: "Previous \(period.rawValue.lowercased())", symbol: "chevron.left", side: 23) { move(-1, component) }
-                    Text(periodTitle(summary.interval)).fontWeight(.medium)
-                    SymbolButton(title: "Next \(period.rawValue.lowercased())", symbol: "chevron.right", side: 23) { move(1, component) }
-                        .disabled(summary.interval.end > now)
-                }.padding(.bottom, 12)
-            }
-            if history.loading && !history.hasLoaded {
+            if initialLoad {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text(loadingTitle) }
                     .foregroundStyle(.secondary).padding(.vertical, 20)
             } else {
@@ -46,6 +40,13 @@ struct StatisticsReport: View {
                 if summary.total > 0 && summary.buckets.count > 1 {
                     StatisticsChart(summary: summary).padding(.top, 14)
                 }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { periodControls(summary.interval, now: now) }.fixedSize()
+                VStack(alignment: .trailing, spacing: 6) { periodControls(summary.interval, now: now) }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 12)
+            if !initialLoad {
                 harnessBreakdown(summary).padding(.top, 24)
                 UsageSection("By model").padding(.top, 24)
                 if summary.models.isEmpty {
@@ -53,7 +54,7 @@ struct StatisticsReport: View {
                 }
                 ForEach(summary.models.prefix(expanded ? summary.models.count : 6), id: \.key) { model, tokens in
                     HStack(spacing: 8) {
-                        BrandMark.harness(model.harness, size: 13).foregroundStyle(.secondary)
+                        statisticsLogo(model.harness)
                         Text(model.name).lineLimit(2)
                         Spacer()
                         count(tokens)
@@ -84,7 +85,7 @@ struct StatisticsReport: View {
                 let tokens = summary.harnesses[harness] ?? 0
                 GridRow {
                     HStack(spacing: 8) {
-                        Circle().fill(statisticsColor(harness)).frame(width: 7, height: 7)
+                        statisticsLogo(harness)
                         Text(harness.title).font(DesktopFont.font(size: 13)).foregroundStyle(PanelColor.ink)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if history.unavailable.contains(harness) {
@@ -113,9 +114,26 @@ struct StatisticsReport: View {
         return formatter
     }()
 
-    private func move(_ step: Int, _ component: Calendar.Component) {
-        let start = Calendar.current.dateInterval(of: component, for: anchor)!.start
-        anchor = Calendar.current.date(byAdding: component, value: step, to: start) ?? anchor
+    @ViewBuilder private func periodControls(_ interval: DateInterval, now: Date) -> some View {
+        if let component = period.component {
+            HStack(spacing: 5) {
+                SymbolButton(title: "Previous \(period.rawValue.lowercased())", symbol: "chevron.left", side: 23) {
+                    move(-1, from: interval, component: component)
+                }
+                Text(periodTitle(interval)).fontWeight(.medium)
+                SymbolButton(title: "Next \(period.rawValue.lowercased())", symbol: "chevron.right", side: 23) {
+                    move(1, from: interval, component: component)
+                }.disabled(interval.end > now)
+            }
+        }
+        StatisticsPeriodSelector(period: $period)
+    }
+
+    private func move(_ step: Int, from interval: DateInterval, component: Calendar.Component) {
+        let calendar = Calendar.current
+        guard let date = calendar.date(byAdding: component, value: step, to: interval.start) else { return }
+        // Following the current period also lets an open page roll over at midnight.
+        anchor = calendar.isDate(date, equalTo: Date(), toGranularity: component) ? nil : date
     }
 
     private func periodTitle(_ interval: DateInterval) -> String {
@@ -178,6 +196,10 @@ private func statisticsColor(_ harness: Harness) -> Color {
     case .claude: ProjectPalette.color("orange")
     case .antigravity: ProjectPalette.color("teal")
     }
+}
+
+private func statisticsLogo(_ harness: Harness) -> some View {
+    BrandMark.harness(harness, size: 14).foregroundStyle(statisticsColor(harness))
 }
 
 private struct StatisticsChart: View {

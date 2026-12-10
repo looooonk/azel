@@ -25,6 +25,32 @@ struct ModelChoice: Identifiable, Equatable {
                                  with: "$1 $2", options: .regularExpression)
     }
 
+    /// History can contain retired model IDs as well as display names with a thinking level.
+    static func historyName(_ raw: String) -> String {
+        let label = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercase = label.lowercased()
+        guard let brand = lowercase.split(whereSeparator: { $0 == "-" || $0.isWhitespace }).first else { return label }
+
+        // Codex Max is a distinct model. Other trailing levels describe the same model.
+        var base = label
+        if !lowercase.hasSuffix("codex-max") && !lowercase.hasSuffix("codex max") {
+            base = label.replacingOccurrences(
+                of: #"(?i)[\s(-]+(?:minimal|none|low|medium|extra[ -]?high|xhigh|high|ultra(?:code)?|max)\)?$"#,
+                with: "", options: .regularExpression)
+        }
+        guard ["gpt", "claude", "gemini", "codex"].contains(brand) else { return base }
+        if brand == "claude" {
+            // Join the version components while keeping dated snapshots distinguishable.
+            base = base.replacingOccurrences(of: #"\b(\d{1,2})-(\d{1,2})\b"#, with: "$1.$2", options: .regularExpression)
+        }
+        let words = base.split(whereSeparator: { $0 == "-" || $0.isWhitespace })
+        if brand == "gpt", words.count > 1 {
+            let title = "GPT-" + words[1].lowercased()
+            return ([title] + words.dropFirst(2).map { $0.capitalized }).joined(separator: " ")
+        }
+        return words.map { $0.capitalized }.joined(separator: " ")
+    }
+
     private var version: [Int] {
         guard let range = name.range(of: #"[0-9]+(?:\.[0-9]+)*"#, options: .regularExpression) else { return [] }
         return name[range].split(separator: ".").compactMap { Int($0) }
