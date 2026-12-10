@@ -59,9 +59,15 @@ private struct PopupSwitchView: View {
 extension FilePreviewTests {
     func testOneClickSwitchesBetweenPinnedUsageMeters() async throws {
         let size = CGSize(width: 420, height: 300)
+        let store = DesktopStore()
+        let reset = Date().addingTimeInterval(53.5 * 3_600).timeIntervalSince1970
+        for harness in Harness.allCases {
+            store.usage[harness] = AccountUsage(["secondary": ["usedPercent": 25, "resetsAt": reset,
+                                                               "windowDurationMins": 10_080] as JSONObject])
+        }
         let root = SidebarUsageMeters()
             .padding(20).frame(width: size.width, height: size.height, alignment: .topLeading)
-            .popupHost().hintHost().environment(DesktopStore()).environment(DesktopNavigation())
+            .popupHost().hintHost().environment(store).environment(DesktopNavigation())
             .environment(\.desktopMotion, .easeOut(duration: 0.16))
         let window = window(root, size: size)
         defer { window.orderOut(nil) }
@@ -74,6 +80,7 @@ extension FilePreviewTests {
             try await settle(window, 0.25)
             let labels = try visibleText(in: window, snapshot: "pinned-usage-" + harness.rawValue).map(\.0)
             XCTAssertTrue(labels.contains { $0.contains(harness.title + " usage") }, "\(labels)")
+            XCTAssertTrue(labels.contains { $0.contains("Resets in 2d 5h") }, "\(labels)")
         }
         try click(CGPoint(x: 390, y: 24), in: window)
         try await settle(window, 0.25)
