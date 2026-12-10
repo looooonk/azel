@@ -181,9 +181,10 @@ struct UsageSection: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title).font(DesktopFont.font(size: 15, weight: .medium)).accessibilityAddTraits(.isHeader)
-            .padding(.bottom, 11)
-        Divider().opacity(0.55)
+        VStack(alignment: .leading, spacing: 11) {
+            Text(title).font(DesktopFont.font(size: 15, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Divider().opacity(0.55)
+        }
     }
 }
 

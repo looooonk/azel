@@ -15,6 +15,7 @@ enum WorkspaceSheet: Identifiable {
 
 enum SettingsPage: String, CaseIterable, Identifiable {
     case usage = "Usage"
+    case statistics = "Statistics"
     case general = "General"
     case appearance = "Appearance"
     case configuration = "Configuration"
@@ -24,6 +25,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var id: Self { self }
     var symbol: String {
         switch self {
+        case .statistics: "chart.bar.xaxis"
         case .usage: "gauge.with.dots.needle.67percent"
         case .general: "gearshape"
         case .appearance: "sun.max"

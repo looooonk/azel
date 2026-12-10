@@ -20,7 +20,7 @@ struct SettingsSidebar: View {
             .overlay { Capsule().strokeBorder(PanelColor.line) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    section("Account", [.usage])
+                    section("Account", [.usage, .statistics])
                     section("App", [.general, .appearance, .configuration, .personalization, .shortcuts])
                     section("Coding", [.connections])
                 }
@@ -53,6 +53,7 @@ struct SettingsDetail: View {
 
     private var description: String {
         switch page {
+        case .statistics: "Token usage recorded on this Mac."
         case .usage: "Track your usage and check your limits."
         case .general: "Set up your workspace and message preferences."
         case .appearance: "Choose the colors and fonts you see in the app."
@@ -69,6 +70,7 @@ struct SettingsDetail: View {
                 Text(description).foregroundStyle(.secondary).padding(.top, 5).padding(.bottom, 27)
                 switch page {
                 case .usage: UsageSettings()
+                case .statistics: StatisticsSettings()
                 case .general: general
                 case .appearance: AppearanceSettings()
                 case .personalization: personalization

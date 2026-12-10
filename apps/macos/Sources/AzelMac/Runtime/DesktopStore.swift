@@ -41,6 +41,7 @@ final class DesktopStore {
     var notice: String?
     var approval: ApprovalPrompt?
     var draftProjectID: String?
+    let statistics = StatisticsHistory()
     var usage: [Harness: AccountUsage] = [:]
     /// Sidebar lists whose first read hasn't finished. The sidebar draws skeleton rows in their place.
     var pendingLists: Set<SidebarList> = []

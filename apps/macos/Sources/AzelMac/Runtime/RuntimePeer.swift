@@ -111,7 +111,8 @@ final class RuntimePeer {
             pending[id] = continuation
             // A turn can be accepted while its acknowledgment is delayed.
             // Keep ownership-changing requests pending until the reply or disconnect.
-            if !["thread/start", "thread/resume", "turn/start"].contains(method) {
+            // The first Statistics read indexes local history of unbounded size.
+            if !["thread/start", "thread/resume", "turn/start", "statistics/read"].contains(method) {
                 timeouts[id] = Task { [weak self] in
                     do { try await Task.sleep(nanoseconds: 90_000_000_000) } catch { return }
                     self?.timeouts[id] = nil

@@ -52,6 +52,15 @@ final class UsageLiveTests: XCTestCase {
         })
         store.chooseModel(model.id)
         store.effort = "medium"
+        let statistics = try await store.connect(.claude)
+        func modelTokens() async throws -> Int64 {
+            let reply = try await statistics.request("statistics/read", ["harness": harness.rawValue])
+            return try DailyTokens.decode(reply, harness: harness).filter {
+                // The Antigravity history includes the effort suffix; Claude catalogs may use a model alias.
+                $0.model.hasPrefix(model.id) || (harness == .claude && $0.model.contains("haiku-5-5"))
+            }.reduce(0) { $0 + $1.tokens }
+        }
+        let before = try await modelTokens()
         store.draft = "Reply with just the word cobalt. No tools."
         store.send()
         try await until("turn finishes") { store.selected != nil && !store.sending && !store.busy }
@@ -64,6 +73,14 @@ final class UsageLiveTests: XCTestCase {
         let usage = try check(store.usage[harness], harness, "second read")
         if harness.bridged { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": session.threadID])
+        // The official harness can finish flushing its transcript after acknowledging the turn.
+        let deadline = ContinuousClock.now + .seconds(20)
+        var after = try await modelTokens()
+        while after <= before, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .seconds(1))
+            after = try await modelTokens()
+        }
+        XCTAssertGreaterThan(after, before, "The live turn adds to this model’s historical token count")
         let models = usage.models.compactMap { limit in limit.secondary.map { "\(limit.title($0)) \($0.remaining)% left" } }
         print("Live usage passed \(harness.title), \(model.name): \(usage.remaining ?? -1)% left overall; \(models)")
     }
