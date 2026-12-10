@@ -22,9 +22,7 @@ struct StatisticsReport: View {
         let summary = TokenSummary(history.records, period: period, anchor: anchor, now: now)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Picker("Period", selection: $period) {
-                    ForEach(StatisticsPeriod.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 270)
+                StatisticsPeriodSelector(period: $period)
                 Spacer()
                 SymbolButton(title: "Refresh statistics", symbol: "arrow.clockwise", side: 25, action: refresh)
                     .disabled(history.loading)
@@ -137,6 +135,40 @@ struct StatisticsReport: View {
             Text(title).font(DesktopFont.caption).foregroundStyle(.secondary)
             count(value).font(DesktopFont.font(size: 23, weight: .semibold))
         }.accessibilityElement(children: .combine)
+    }
+}
+
+private struct StatisticsPeriodSelector: View {
+    @Binding var period: StatisticsPeriod
+    @FocusState private var focus: StatisticsPeriod?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(StatisticsPeriod.allCases, id: \.self) { choice in
+                Button {
+                    period = choice
+                    focus = choice
+                } label: {
+                    Text(choice.rawValue).font(DesktopFont.font(size: 12, weight: period == choice ? .semibold : .regular))
+                        .padding(.horizontal, 10).frame(height: 24)
+                }
+                .buttonStyle(HoverButtonStyle(active: period == choice, radius: 12))
+                .foregroundStyle(period == choice ? PanelColor.ink : PanelColor.secondaryInk)
+                .focusable().focused($focus, equals: choice)
+                .accessibilityAddTraits(period == choice ? .isSelected : [])
+            }
+        }
+        .padding(3).background(PanelColor.strip, in: Capsule())
+        .overlay { Capsule().strokeBorder(PanelColor.line).allowsHitTesting(false) }
+        .accessibilityElement(children: .contain).accessibilityLabel("Period")
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { event in
+            let choices = StatisticsPeriod.allCases
+            guard let focus, let index = choices.firstIndex(of: focus) else { return .ignored }
+            let next = index + (event.key == .rightArrow ? 1 : -1)
+            period = choices[min(choices.count - 1, max(0, next))]
+            self.focus = period
+            return .handled
+        }
     }
 }
 

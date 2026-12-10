@@ -463,7 +463,7 @@ final class FilePreviewTests: XCTestCase {
         try "## Report\n\nRevised answer\n".write(to: file, atomically: true, encoding: .utf8)
         let prefs = DesktopPreferences(directory: root)
         let window = window(FilePreview(file: PreviewFile(url: file), cwd: root.path)
-            .environment(prefs).environment(\.desktopMotion, nil), acceptsKeys: true)
+            .popupHost().environment(prefs).environment(\.desktopMotion, nil), acceptsKeys: true)
         defer { window.orderOut(nil) }
         try click(await renderedCenter("View source", in: window, snapshot: "file-tab-markdown"), in: window)
         _ = try await renderedCenter("Preview", in: window, snapshot: "file-tab-source")
@@ -485,6 +485,13 @@ final class FilePreviewTests: XCTestCase {
         let open = try center("Open", in: window)
         try click(CGPoint(x: open.x - 40, y: open.y), in: window)
         try await waitForLayout(.split, snapshot: "file-tab-split")
+
+        try click(await renderedCenter("Unstaged", in: window), in: window)
+        try click(await renderedCenter("Staged", in: window, snapshot: "file-diff-scope",
+                                      where: { $0.y < open.y - 10 }), in: window)
+        _ = try await renderedCenter("Original answer", in: window, snapshot: "file-diff-staged",
+                                     where: { $0.x > window.frame.width / 2 })
+        XCTAssertTrue(try visibleText(in: window, matching: "Revised answer").isEmpty)
     }
 
     func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {

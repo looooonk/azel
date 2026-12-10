@@ -58,5 +58,7 @@ extension FilePreviewTests {
         try await settle(window)
         let daily = try visibleText(in: window).map(\.0).joined(separator: " ")
         XCTAssertTrue(daily.contains("5K"), daily)
+        try sendKey(124, "\u{f703}", to: window)
+        _ = try await renderedCenter("Daily average", in: window)
     }
 }

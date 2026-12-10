@@ -6,6 +6,7 @@ struct RepositorySummary: View {
     @State private var repositories: [DesktopRepository] = []
     @State private var loading = true
     @State private var operation: RepositoryOperation?
+    @State private var actionsFor: DesktopRepository.ID?
 
     private struct Request: Equatable {
         let paths: [String]
@@ -54,13 +55,15 @@ struct RepositorySummary: View {
                         if repo.added + repo.removed > 0 { ChangeCount(added: repo.added, removed: repo.removed) }
                     }.padding(6)
                 }.buttonStyle(HoverButtonStyle())
-                    .azelHoverPanel(edge: .beside, interactive: true) { actions(repo).panelSurface() }
-                    .contextMenu {
-                        ForEach(RepositoryAction.allCases, id: \.self) { action in
-                            Button(action.rawValue) { operation = .init(repo: repo, action: action) }
-                                .disabled(disabled(action, repo: repo))
-                        }
+                    .azelHoverPanel(edge: .beside, interactive: true, popup: actionsFor != nil || operation != nil) {
+                        actions(repo).panelSurface()
                     }
+                    .onSecondaryClick { actionsFor = repo.id }
+                    .accessibilityAction(named: "Repository actions") { actionsFor = repo.id }
+                    .azelPopup(isPresented: Binding(
+                        get: { actionsFor == repo.id },
+                        set: { if !$0 && actionsFor == repo.id { actionsFor = nil } }
+                    ), edge: .beside) { actions(repo) }
             }
         }
     }
@@ -77,8 +80,10 @@ struct RepositorySummary: View {
     private func actions(_ repo: DesktopRepository) -> some View {
         VStack(spacing: 1) {
             ForEach(RepositoryAction.allCases, id: \.self) { action in
-                SelectRow(title: action.rawValue, symbol: action.symbol) { operation = .init(repo: repo, action: action) }
-                    .disabled(disabled(action, repo: repo))
+                SelectRow(title: action.rawValue, symbol: action.symbol) {
+                    actionsFor = nil
+                    operation = .init(repo: repo, action: action)
+                }.disabled(disabled(action, repo: repo))
             }
         }.padding(5).frame(width: 155)
     }
@@ -131,9 +136,7 @@ private struct RepositoryActionDialog: View {
             case .push:
                 Text("Push \(repo.ahead) \(repo.ahead == 1 ? "commit" : "commits") to \(repo.remote ?? "")/\(repo.remoteBranch?.dropFirst("refs/heads/".count) ?? "")?")
             case .switchBranch:
-                Picker("Branch", selection: $branch) {
-                    ForEach(repo.branches, id: \.self) { Text($0).tag($0) }
-                }
+                RepositoryBranchSelector(branch: $branch, choices: repo.branches)
             }
             if let error { ScrollView { Text(error).textSelection(.enabled) }.frame(maxHeight: 80) }
             HStack {
@@ -161,6 +164,45 @@ private struct RepositoryActionDialog: View {
                 }
                 dismiss()
             } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+/// The branch list sits inside the confirmation sheet, so even long lists fit in the window.
+private struct RepositoryBranchSelector: View {
+    @Binding var branch: String
+    let choices: [String]
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Branch").font(DesktopFont.caption).foregroundStyle(.secondary)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(choices, id: \.self) { name in
+                            SelectRow(title: name, selected: name == branch) {
+                                branch = name
+                                focused = true
+                            }
+                            .accessibilityAddTraits(name == branch ? .isSelected : [])
+                            .id(name)
+                        }
+                    }.padding(4)
+                }
+                .focusable().focused($focused)
+                .onAppear { focused = true }
+                .onChange(of: branch, initial: true) { _, name in scroll.scrollTo(name) }
+                .onKeyPress(keys: [.upArrow, .downArrow]) { event in
+                    guard !choices.isEmpty else { return .ignored }
+                    let index = choices.firstIndex(of: branch) ?? -1
+                    let next = index + (event.key == .downArrow ? 1 : -1)
+                    branch = choices[min(choices.count - 1, max(0, next))]
+                    return .handled
+                }
+            }
+            .frame(height: min(180, CGFloat(choices.count) * 29 + 8))
+            .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }

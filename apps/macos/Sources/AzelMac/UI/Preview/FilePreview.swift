@@ -184,8 +184,10 @@ struct FilePreview: View {
     @ViewBuilder private var toolbar: some View {
         if isText {
             if changes {
-                Menu(scope.rawValue) { ForEach(PreviewDiffScope.allCases, id: \.self) { mode in Button(mode.rawValue) { scope = mode } } }
-                    .fixedSize()
+                ChangeMenuPicker(title: "Diff scope", label: scope.rawValue, choices: PreviewDiffScope.allCases.map(\.rawValue),
+                                 selected: scope.rawValue) { name in
+                    if let choice = PreviewDiffScope(rawValue: name) { scope = choice }
+                }.fixedSize().background(PanelColor.strip, in: Capsule())
                 SymbolButton(title: "Hide changes", symbol: "xmark", side: 23) { changes = false }
                 if let count = diff?.hunks.count, count > 0 {
                     HStack(spacing: 1) {
@@ -200,7 +202,7 @@ struct FilePreview: View {
             }
             SymbolButton(title: "Search in files", symbol: "doc.text.magnifyingglass", active: workspaceSearch, side: 23) {
                 workspaceSearch.toggle()
-            }.popover(isPresented: $workspaceSearch) {
+            }.azelPopup(isPresented: $workspaceSearch, trailing: true) {
                 PreviewSearch(root: cwd) { selection in workspaceSearch = false; openFile(selection) }
             }
             if changes {
@@ -258,22 +260,32 @@ struct PreviewOpenMenu: View {
         HStack(spacing: 0) {
             Button("Open") { if let primary { primary() } else { NSWorkspace.shared.open(url) } }
                 .buttonStyle(.plain).padding(.leading, 8)
-            Menu {
-                Button("Open in default app") { NSWorkspace.shared.open(url) }
+            PopupButton(title: "Open options", width: 228, trailing: true) {
+                Image(systemName: "chevron.down").font(.system(size: 9)).frame(width: 22, height: 20)
+            } rows: { dismiss in
+                SelectRow(title: "Open in default app", symbol: "arrow.up.forward.app") {
+                    dismiss()
+                    NSWorkspace.shared.open(url)
+                }
                 if url.isFileURL {
                     ForEach(NSWorkspace.shared.urlsForApplications(toOpen: url).prefix(8), id: \.self) { app in
-                        Button("Open in " + app.deletingPathExtension().lastPathComponent) {
-                            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())
+                        SelectRow(title: "Open in " + app.deletingPathExtension().lastPathComponent, symbol: "app") {
+                            dismiss()
+                            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
                         }
                     }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    Divider()
+                    SelectRow(title: "Show in Finder", symbol: "folder") {
+                        dismiss()
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
                 }
-                Button(url.isFileURL ? "Copy path" : "Copy link") {
+                SelectRow(title: url.isFileURL ? "Copy path" : "Copy link", symbol: "doc.on.doc") {
+                    dismiss()
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(url.isFileURL ? url.path : url.absoluteString, forType: .string)
                 }
-            } label: { Image(systemName: "chevron.down").font(.system(size: 9)).padding(5) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            }
         }.fixedSize().padding(.vertical, 3).background(PanelColor.strip, in: Capsule())
     }
 }
