@@ -7,6 +7,7 @@ private struct Hint {
     let panel: AnyView
     let edge: PopupEdge
     let anchor: Anchor<CGRect>
+    var wrapsAtWindowEdge = false
 }
 
 /// Moving from one hinted control to the next shows the next hint sooner, as along the reference's toolbars.
@@ -129,7 +130,7 @@ extension View {
 }
 
 /// The workspace positions the tip above this point, including when it extends outside the chart.
-struct CursorTooltip: View {
+struct BarTooltipAnchor: View {
     let point: CGPoint
     let text: String
     @State private var id = UUID()
@@ -137,8 +138,9 @@ struct CursorTooltip: View {
     var body: some View {
         Color.clear.frame(width: 1, height: 1)
             .anchorPreference(key: HintKey.self, value: .bounds) { anchor in
-                Hint(id: id, interactive: false, centered: true, panel: AnyView(HelpTooltip(text: text)),
-                     edge: .above, anchor: anchor)
+                let label = HelpTooltip(text: text, lineLimit: nil).multilineTextAlignment(.center)
+                return Hint(id: id, interactive: false, centered: true, panel: AnyView(label),
+                            edge: .above, anchor: anchor, wrapsAtWindowEdge: true)
             }
             .position(point)
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -155,7 +157,7 @@ private struct HintHost: ViewModifier {
                 if let hint {
                     GeometryReader { proxy in
                         if hint.centered {
-                            TooltipLayout(anchor: proxy[hint.anchor], edge: hint.edge) { hint.panel }
+                            TooltipLayout(anchor: proxy[hint.anchor], edge: hint.edge, wrapsAtWindowEdge: hint.wrapsAtWindowEdge) { hint.panel }
                         } else {
                             PanelLayout(placement: PopupPlacement(anchor: proxy[hint.anchor], edge: hint.edge, trailing: false)) {
                                 hint.panel
@@ -175,13 +177,14 @@ private struct HintHost: ViewModifier {
 /// and 183 s ("Dictate ⇧⌘D"): a 29 pt capsule with 13 pt text and a 16 pt chip inset like a nested capsule.
 private struct HelpTooltip: View {
     let text: String
+    var lineLimit: Int? = 3
 
     var body: some View {
         let parts = HelpText.split(text)
         // Circular corners clamp to a true capsule on one line; continuous ones flatten its ends.
         let shape = RoundedRectangle(cornerRadius: 14.5, style: .circular)
         HStack(spacing: 9) {
-            Text(parts.label).lineLimit(3)
+            Text(parts.label).lineLimit(lineLimit)
             if let shortcut = parts.shortcut {
                 Text(shortcut).font(DesktopFont.font(size: 12)).fixedSize()
                     .padding(.horizontal, 6.5).frame(height: 16)
@@ -199,6 +202,7 @@ private struct HelpTooltip: View {
 private struct TooltipLayout: Layout {
     let anchor: CGRect
     let edge: PopupEdge
+    let wrapsAtWindowEdge: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -207,9 +211,10 @@ private struct TooltipLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let tip = subviews.first else { return }
         let gap: CGFloat = 5, margin: CGFloat = 6
-        // Long text wraps at 320 pt (or the window). Placing with the measuring proposal, not the measured size,
-        // keeps the layout identical, so rounding can't truncate the key chip or drop a line.
-        let wrap = ProposedViewSize(width: max(1, min(320, bounds.width - 2 * margin)), height: nil)
+        // Chart tips wrap within the space on either side of the bar so even edge bars stay centered.
+        let availableWidth = wrapsAtWindowEdge ? 2 * min(anchor.midX, bounds.width - anchor.midX) : bounds.width
+        // Reuse the measuring proposal for placement so rounding cannot truncate a shortcut or drop a line.
+        let wrap = ProposedViewSize(width: max(1, min(320, availableWidth - 2 * margin)), height: nil)
         let fitted = tip.sizeThatFits(wrap)
         let size = CGSize(width: fitted.width, height: min(fitted.height, bounds.height - 2 * margin))
         let below = anchor.maxY + gap

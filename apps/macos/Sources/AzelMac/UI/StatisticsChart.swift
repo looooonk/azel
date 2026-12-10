@@ -62,13 +62,20 @@ struct StatisticsBarTooltip: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let plot = proxy.plotFrame, geometry[plot].contains(pointer),
-               let date: Date = proxy.value(atX: pointer.x - geometry[plot].minX),
-               let start = Calendar.current.dateInterval(of: summary.bucketUnit, for: date)?.start,
-               let bucket = summary.buckets.first(where: { $0.day == start }) {
-                let day = summary.bucketUnit == .month ? start.formatted(.dateTime.month(.wide).year())
-                    : start.formatted(date: .abbreviated, time: .omitted)
-                CursorTooltip(point: pointer, text: "\(day) · \(bucket.tokenLabel)")
+            if let frame = proxy.plotFrame {
+                let plot = geometry[frame]
+                if plot.contains(pointer), let date: Date = proxy.value(atX: pointer.x - plot.minX),
+                   let interval = Calendar.current.dateInterval(of: summary.bucketUnit, for: date),
+                   let bucket = summary.buckets.first(where: { $0.day == interval.start }) {
+                    // A date-unit bar spans the calendar interval, including short days and unequal months.
+                    let middle = interval.start.addingTimeInterval(interval.duration / 2)
+                    if let top = proxy.position(for: (x: middle, y: bucket.totalTokens)) {
+                        let day = summary.bucketUnit == .month ? bucket.day.formatted(.dateTime.month(.wide).year())
+                            : bucket.day.formatted(date: .abbreviated, time: .omitted)
+                        BarTooltipAnchor(point: CGPoint(x: plot.minX + top.x, y: plot.minY + top.y),
+                                         text: "\(day) · \(bucket.tokenLabel)")
+                    }
+                }
             }
         }
         .allowsHitTesting(false)
@@ -76,8 +83,10 @@ struct StatisticsBarTooltip: View {
 }
 
 extension TokenSummary.Bucket {
+    var totalTokens: Int64 { tokens.values.reduce(0, +) }
+
     var tokenLabel: String {
-        let total = tokens.values.reduce(0, +)
+        let total = totalTokens
         var value = Double(total)
         var unit = ""
         for next in ["thousand", "million", "billion"] {

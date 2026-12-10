@@ -23,42 +23,62 @@ extension StatisticsTests {
 }
 
 extension FilePreviewTests {
-    func testChartTooltipTracksThePointerAndShowsTheHoveredBarTotal() async throws {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
-        let records = [
-            DailyTokens(day: yesterday, harness: .claude, model: "Test", tokens: 1_234_567_890),
-            DailyTokens(day: today, harness: .codex, model: "Test", tokens: 123_456_789)
-        ]
-        let report = TokenSummary(records, period: .all, anchor: today, now: today)
-        let size = CGSize(width: 560, height: 240)
-        let pointer = TestChartPointer()
-        let chart = Chart(report.buckets) { bucket in
-            BarMark(x: .value("Date", bucket.day, unit: report.bucketUnit),
-                    y: .value("Tokens", bucket.tokens.values.reduce(0, +)))
-        }
-        .chartOverlay { proxy in StatisticsBarTooltip(proxy: proxy, summary: report, pointer: pointer.point) }
-        .frame(width: size.width - 48, height: 132)
-        .frame(width: size.width, height: size.height).hintHost()
-        let window = window(chart, size: size)
-        defer { window.orderOut(nil) }
-        try await settle(window)
+    func testTooltipStaysCenteredAboveTheHoveredStack() async throws {
+        let end = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2024, month: 3, day: 11)))
+        for days in [1, 240] {
+            let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -days, to: end))
+            let records = [
+                DailyTokens(day: start, harness: .claude, model: "Test", tokens: 834_567_890),
+                DailyTokens(day: start, harness: .codex, model: "Test", tokens: 400_000_000),
+                DailyTokens(day: end, harness: .codex, model: "Test", tokens: 123_456_789)
+            ]
+            let report = TokenSummary(records, period: .all, anchor: end, now: end)
+            let size = CGSize(width: 560, height: 300)
+            let chartHeight: CGFloat = 132
+            let pointer = TestChartPointer()
+            let chart = Chart(report.buckets) { bucket in
+                ForEach(Harness.allCases) { harness in
+                    BarMark(x: .value("Date", bucket.day, unit: report.bucketUnit),
+                            y: .value("Tokens", bucket.tokens[harness] ?? 0))
+                        .foregroundStyle(.green)
+                }
+            }
+            .chartOverlay { proxy in StatisticsBarTooltip(proxy: proxy, summary: report, pointer: pointer.point) }
+            .frame(width: size.width - 48, height: chartHeight)
+            .frame(width: size.width, height: size.height).hintHost()
+            let window = window(chart, size: size)
+            defer { window.orderOut(nil) }
+            try await settle(window)
 
-        func check(_ date: Date, _ count: String, at point: CGPoint) async throws {
-            pointer.point = CGPoint(x: point.x - 24, y: (size.height + 132) / 2 - point.y)
-            _ = try await renderedCenter(count + " tokens", in: window, snapshot: "statistics-chart-hover")
-            let day = date.formatted(date: .abbreviated, time: .omitted)
-            let tip = try XCTUnwrap(visibleText(in: window).first { $0.0.contains(day) && $0.0.contains(count) }?.1)
-            XCTAssertEqual(tip.x, point.x, accuracy: 5)
-            XCTAssertGreaterThan(tip.y, point.y)
-            XCTAssertLessThan(tip.y - point.y, 32)
+            // Measure the two painted stacks independently of the chart's date and token scales.
+            let image = try bitmap(in: window)
+            let scale = CGFloat(image.pixelsWide) / size.width
+            var bars = [CGRect.null, CGRect.null]
+            for y in stride(from: 0, to: image.pixelsHigh, by: 3) {
+                for x in stride(from: 0, to: image.pixelsWide, by: 3) {
+                    guard let rgb = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          rgb.greenComponent - max(rgb.redComponent, rgb.blueComponent) > 0.25 else { continue }
+                    let pixel = CGRect(x: CGFloat(x) / scale, y: size.height - CGFloat(y) / scale, width: 1, height: 1)
+                    let index = pixel.midX < size.width / 2 ? 0 : 1
+                    bars[index] = bars[index].union(pixel)
+                }
+            }
+            for (index, bar) in bars.enumerated() {
+                XCTAssertFalse(bar.isNull)
+                guard !bar.isNull else { return }
+                let amount = index == 0 ? "1.2" : "123.5"
+                for fraction in [0.25, 0.75] {
+                    let point = CGPoint(x: bar.minX + bar.width * fraction, y: bar.minY + bar.height * fraction)
+                    pointer.point = CGPoint(x: point.x - 24, y: (size.height + chartHeight) / 2 - point.y)
+                    _ = try await renderedCenter(amount, in: window, snapshot: "statistics-bar-\(days)-\(index)")
+                    let tip = try XCTUnwrap(visibleText(in: window).first { $0.0.contains("tokens") }?.1)
+                    XCTAssertEqual(tip.x, bar.midX, accuracy: 4)
+                    XCTAssertEqual(tip.y - bar.maxY, 18, accuracy: 5)
+                }
+            }
+            pointer.point = CGPoint(x: -1, y: -1)
+            try await settle(window)
+            XCTAssertTrue(try visibleText(in: window, matching: "tokens").isEmpty)
         }
-        try await check(yesterday, "1.2 billion", at: CGPoint(x: 150, y: 105))
-        try await check(yesterday, "1.2 billion", at: CGPoint(x: 190, y: 140))
-        try await check(today, "123.5 million", at: CGPoint(x: 385, y: 83))
-        pointer.point = CGPoint(x: -1, y: -1)
-        try await settle(window)
-        XCTAssertTrue(try visibleText(in: window, matching: "tokens").isEmpty)
     }
 }
