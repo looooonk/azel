@@ -12,15 +12,19 @@ anyhow = { workspace = true }
 azel-antigravity-bridge = { workspace = true }
 azel-claude-bridge = { workspace = true }
 azel-projects = { workspace = true }
+chrono = { workspace = true }
 codex-app-server-protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
+memchr = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync"] }
 uuid = { workspace = true, features = ["v4"] }
+walkdir = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 codex-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
-tempfile = { workspace = true }

@@ -10,6 +10,7 @@ mod limits;
 mod paging;
 mod projects;
 mod queue;
+mod statistics;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -113,6 +114,13 @@ impl Runtime {
                     "initialize" => Ok(
                         json!({"userAgent": "azel-desktop-server", "serverInfo": {"name": "azel-desktop-server", "version": env!("CARGO_PKG_VERSION")}}),
                     ),
+                    "statistics/read" => match serde_json::from_value(params["harness"].clone()) {
+                        Ok(source) => tokio::task::spawn_blocking(move || statistics::read(source))
+                            .await
+                            .context("statistics worker stopped")
+                            .and_then(|r| r),
+                        Err(error) => Err(error.into()),
+                    },
                     _ if method.starts_with("project/") => {
                         self.projects.request(method, params).await
                     }

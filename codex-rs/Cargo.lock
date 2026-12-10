@@ -1280,16 +1280,20 @@ dependencies = [
  "azel-antigravity-bridge",
  "azel-claude-bridge",
  "azel-projects",
+ "chrono",
  "codex-app-server-protocol",
  "codex-utils-absolute-path",
  "codex-utils-cargo-bin",
  "codex-utils-home-dir",
+ "memchr",
  "pretty_assertions",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "uuid",
+ "walkdir",
+ "zstd 0.13.3",
 ]
 
 [[package]]
