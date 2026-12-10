@@ -139,7 +139,7 @@ private struct LimitMeter: View {
             Capsule().fill(Color.primary.opacity(0.12)).frame(height: 4)
                 .overlay(alignment: .leading) {
                     GeometryReader { proxy in
-                        Capsule().fill(PanelColor.accent)
+                        Capsule().fill(Color.primary.opacity(0.88))
                             .frame(width: proxy.size.width * CGFloat(window.remaining) / 100)
                     }
                 }
