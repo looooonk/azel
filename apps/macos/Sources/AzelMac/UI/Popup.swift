@@ -34,7 +34,8 @@ private struct PopupEntry {
     let trailing: Bool
     let dismiss: () -> Void
     let panel: AnyView
-    var controls: Anchor<CGRect>?
+    var controls: (id: UUID, bounds: Anchor<CGRect>)?
+    var presentationID: UUID { controls?.id ?? id }
 }
 
 private struct PopupKey: PreferenceKey {
@@ -83,10 +84,10 @@ extension View {
         modifier(PopupAnchor(visible: isPresented, edge: edge, trailing: trailing, panel: content))
     }
 
-    /// Keep sibling controls clickable while one of their popups is presented.
-    func popupControlGroup() -> some View {
+    /// Sibling controls share a popup surface and stay clickable while it is presented.
+    func popupControlGroup(_ id: UUID) -> some View {
         transformAnchorPreference(key: PopupKey.self, value: .bounds) { entries, bounds in
-            for index in entries.indices { entries[index].controls = bounds }
+            for index in entries.indices { entries[index].controls = (id, bounds) }
         }
     }
 
@@ -117,7 +118,7 @@ private struct PopupHost: ViewModifier {
                     GeometryReader { proxy in
                         let backdrop = Path { path in
                             path.addRect(CGRect(origin: .zero, size: proxy.size))
-                            if let controls = popup.controls { path.addRect(proxy[controls]) }
+                            if let controls = popup.controls { path.addRect(proxy[controls.bounds]) }
                         }
                         Color.clear.contentShape(backdrop, eoFill: true).onTapGesture { popup.dismiss() }
                         PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
@@ -128,11 +129,12 @@ private struct PopupHost: ViewModifier {
                                 .onExitCommand(perform: popup.dismiss)
                                 .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
                         }
-                    }.id(popup.id)
+                        .animation(motion?.speed(0.5), value: popup.id)
+                    }.id(popup.presentationID)
                     .transition(.opacity)
                 }
             }
-            .animation(motion, value: entries.last?.id)
+            .animation(motion, value: entries.last?.presentationID)
             .allowsHitTesting(!entries.isEmpty)
         }
         .transformPreference(PopupKey.self) { $0 = [] }

@@ -3,6 +3,7 @@ import SwiftUI
 struct SidebarUsageMeters: View {
     @Environment(DesktopStore.self) private var store
     @State private var pinned: Harness?
+    @State private var popupGroup = UUID()
 
     var body: some View {
         VStack(spacing: 4) {
@@ -10,7 +11,7 @@ struct SidebarUsageMeters: View {
                 UsageMeter(harness: source, usage: store.usage[source], pinned: $pinned)
             }
         }
-        .popupControlGroup()
+        .popupControlGroup(popupGroup)
     }
 }
 
@@ -51,6 +52,7 @@ private struct UsageMeter: View {
         }
         .azelPopup(isPresented: Binding(get: { open }, set: { if !$0 && open { pinned = nil } }), edge: .beside) {
             UsageDetails(harness: harness, usage: usage, manage: manage)
+                .contentTransition(.opacity)
         }
     }
     private func manage() {

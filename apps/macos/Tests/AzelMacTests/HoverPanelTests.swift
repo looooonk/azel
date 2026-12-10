@@ -56,7 +56,49 @@ private struct PopupSwitchView: View {
     }
 }
 
+private struct GroupedPopupSwitchView: View {
+    @ObservedObject var model: PopupSwitch
+    @State private var groupID = UUID()
+
+    var body: some View {
+        VStack(spacing: 120) {
+            ForEach([false, true], id: \.self) { second in
+                Color.clear.frame(width: 40, height: 40)
+                    .azelPopup(isPresented: .constant(model.open == second), edge: .beside) {
+                        Color.white.frame(width: 120, height: 40)
+                    }
+            }
+        }
+        .popupControlGroup(groupID)
+    }
+}
+
 extension FilePreviewTests {
+    func testGroupedPopupTravelsBetweenControlsAtFullOpacity() async throws {
+        let model = PopupSwitch()
+        let size = CGSize(width: 300, height: 300)
+        let root = GroupedPopupSwitchView(model: model)
+            .padding(20).frame(width: size.width, height: size.height, alignment: .topLeading)
+            .popupHost().environment(\.desktopMotion, .linear(duration: 0.5))
+        let window = window(root, size: size)
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.6)
+
+        // The first panel spans y=20...60 and the second y=180...220.
+        // An opaque panel in the gap can only be the surface moving between them.
+        model.open = true
+        try await settle(window, 0.45)
+        let image = try bitmap(in: window)
+        let scale = CGFloat(image.pixelsHigh) / size.height
+        let brightRows = (20..<220).filter { y in
+            let color = image.colorAt(x: Int(100 * scale), y: Int(CGFloat(y) * scale))
+            return (color?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.95
+        }
+        XCTAssertGreaterThanOrEqual(brightRows.count, 38)
+        XCTAssertGreaterThan(try XCTUnwrap(brightRows.first), 60)
+        XCTAssertLessThan(try XCTUnwrap(brightRows.last), 180)
+    }
+
     func testOneClickSwitchesBetweenPinnedUsageMeters() async throws {
         let size = CGSize(width: 420, height: 300)
         let store = DesktopStore()
