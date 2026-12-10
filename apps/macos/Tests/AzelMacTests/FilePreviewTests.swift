@@ -4,6 +4,12 @@ import Vision
 import XCTest
 @testable import AzelMac
 
+/// A window that reports a backing scale of its own, so views lay out as on a display at that scale.
+private final class ScaledWindow: NSWindow {
+    var scale: CGFloat?
+    override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
+}
+
 @MainActor
 final class FilePreviewTests: XCTestCase {
     func directory() throws -> URL {
@@ -13,10 +19,13 @@ final class FilePreviewTests: XCTestCase {
         return url
     }
 
-    func window<V: View>(_ root: V, size: CGSize = CGSize(width: 730, height: 430), acceptsKeys: Bool = false) -> NSWindow {
+    /// A window for `root`. `backingScale` lays it out as if on a display at that scale instead of this Mac's.
+    func window<V: View>(_ root: V, size: CGSize = CGSize(width: 730, height: 430), acceptsKeys: Bool = false,
+                         backingScale: CGFloat? = nil) -> NSWindow {
         _ = NSApplication.shared
         let frame = CGRect(origin: CGPoint(x: -12_000, y: 0), size: size)
-        let window = NSWindow(contentRect: frame, styleMask: acceptsKeys ? [.titled] : [.borderless], backing: .buffered, defer: false)
+        let window = ScaledWindow(contentRect: frame, styleMask: acceptsKeys ? [.titled] : [.borderless], backing: .buffered, defer: false)
+        window.scale = backingScale
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = NSHostingView(rootView: root.frame(width: size.width, height: size.height, alignment: .topLeading).background(PanelColor.canvas).environment(\.colorScheme, .dark))
         window.alphaValue = 0

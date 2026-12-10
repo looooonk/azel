@@ -321,11 +321,26 @@ struct ActiveTranscriptLabel: View {
     }
 }
 
-/// The timing of an active label's glint, which the orbit mark beside it follows.
+/// The timing and color of an active label's glint, which the orbit mark beside it follows.
 private enum ActivityGlint {
     static let period: TimeInterval = 2.5
     /// How long the glint takes to cross the label. It rests past the end for the rest of the period.
     static let sweep: TimeInterval = 0.78
+    static let color = Color.primary.opacity(0.75)
+
+    /// A mask band that sweeps across `label`, a frame in the coordinates of the view that shows it, in step with
+    /// every other glint. A view inside the label passes the label's frame to show its own part of the sweep.
+    static func band(across label: CGRect, height: CGFloat, on host: CALayer) -> CAGradientLayer {
+        let width = max(18, label.width * 0.34)
+        let band = LayerMotion.band(width: width, height: height)
+        let rest = label.maxX + width / 2
+        band.position = CGPoint(x: rest, y: height / 2)
+        let pass = CAKeyframeAnimation(keyPath: "position.x")
+        pass.values = [label.minX - width / 2, rest, rest]
+        pass.keyTimes = [0, NSNumber(value: sweep / period), 1]
+        band.add(LayerMotion.repeating(pass, period: period, on: host), forKey: "sweep")
+        return band
+    }
 }
 
 /// Azel's orbit mark at the label's size. Its planet circles once per sweep of the label's glint.
@@ -335,12 +350,14 @@ private struct ActivityOrbit: View {
     @Environment(\.desktopMotion) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.activityGlintMask) private var glintMask
+    @Environment(\.activityGlintLabel) private var glintLabel
 
     var body: some View {
         Group {
-            // The glint's mask has a square here, which the glint cuts to the mark as the planet moves.
-            if glintMask { Rectangle().fill(.foreground) } else {
-                OrbitLayers(mark: Self.mark, period: ActivityGlint.period, moving: motion != nil && !reduceMotion)
+            // The mark shows its own part of the glint, so the label's glint passes over empty space here.
+            if glintMask { Color.clear } else {
+                OrbitLayers(mark: Self.mark, period: ActivityGlint.period, moving: motion != nil && !reduceMotion,
+                            glint: glintLabel)
             }
         }
         .frame(width: 15, height: 15)
@@ -349,7 +366,7 @@ private struct ActivityOrbit: View {
     }
 }
 
-/// Where a label's orbit mark is, for the glint to take the mark's shape there.
+/// Where a label's orbit mark is, for the mark to find the label's glint.
 private struct ActivityOrbitBounds: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
@@ -359,11 +376,21 @@ private struct ActivityGlintMaskKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct ActivityGlintLabelKey: EnvironmentKey {
+    static let defaultValue: CGRect? = nil
+}
+
 private extension EnvironmentValues {
     /// Whether the view draws into the glint's mask rather than on screen.
     var activityGlintMask: Bool {
         get { self[ActivityGlintMaskKey.self] }
         set { self[ActivityGlintMaskKey.self] = newValue }
+    }
+
+    /// While a label's glint runs, the label's frame in the coordinates of its orbit mark.
+    var activityGlintLabel: CGRect? {
+        get { self[ActivityGlintLabelKey.self] }
+        set { self[ActivityGlintLabelKey.self] = newValue }
     }
 }
 
@@ -373,62 +400,43 @@ private struct ActivityShimmer<Label: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let active: Bool
     @ViewBuilder let label: Label
+    /// The label's frame in the coordinates of its orbit mark, which shows its own part of the glint.
+    @State private var markLabel: CGRect?
 
     var body: some View {
-        label.overlayPreferenceValue(ActivityOrbitBounds.self) { orbit in
-            if active && motion != nil && !reduceMotion {
-                GeometryReader { geometry in
-                    GlintLayers(label: label, orbit: orbit.map { geometry[$0] })
+        let glinting = active && motion != nil && !reduceMotion
+        label.environment(\.activityGlintLabel, glinting ? markLabel : nil)
+            .overlayPreferenceValue(ActivityOrbitBounds.self) { orbit in
+                if glinting {
+                    GeometryReader { geometry in
+                        let frame = orbit.map { anchor in
+                            let mark = geometry[anchor]
+                            return CGRect(origin: CGPoint(x: -mark.minX, y: -mark.minY), size: geometry.size)
+                        }
+                        GlintLayers(label: label).onChange(of: frame, initial: true) { markLabel = $1 }
+                    }
+                    .accessibilityHidden(true).allowsHitTesting(false)
                 }
-                .accessibilityHidden(true).allowsHitTesting(false)
             }
-        }
     }
 }
 
 /// The glint, moved by Core Animation. It shows through the label's own shape and opacity.
 private struct GlintLayers<Label: View>: NSViewRepresentable {
     let label: Label
-    let orbit: CGRect?
 
     func makeNSView(context: Context) -> GlintView { GlintView() }
 
     func updateNSView(_ view: GlintView, context: Context) {
-        view.fill(Rectangle().fill(Color.primary.opacity(0.75)).mask { label.environment(\.activityGlintMask, true) },
+        view.fill(Rectangle().fill(ActivityGlint.color).mask { label.environment(\.activityGlintMask, true) },
                   in: context.environment)
-        view.orbit = orbit
     }
 
     final class GlintView: LayerMotionView {
-        var orbit: CGRect? {
-            didSet { if orbit != oldValue { needsLayout = true } }
-        }
-
         override func layoutMotion(in bounds: CGRect, on host: CALayer) -> Motion {
-            let band = max(18, bounds.width * 0.34)
-            let glint = LayerMotion.band(width: band, height: bounds.height)
-            glint.position = CGPoint(x: bounds.width + band / 2, y: bounds.midY)
-            let sweep = CAKeyframeAnimation(keyPath: "position.x")
-            sweep.values = [-band / 2, bounds.width + band / 2, bounds.width + band / 2]
-            sweep.keyTimes = [0, NSNumber(value: ActivityGlint.sweep / ActivityGlint.period), 1]
-            glint.add(LayerMotion.repeating(sweep, period: ActivityGlint.period, on: host), forKey: "sweep")
             let outer = CALayer()
-            outer.addSublayer(glint)
-            guard let orbit else { return Motion(outer: outer) }
-            // Everywhere but the mark's square, and the mark itself within it.
-            let rest = CGMutablePath()
-            rest.addRect(bounds)
-            rest.addRect(orbit)
-            let inner = CALayer()
-            let around = LayerMotion.shape(rest, fillRule: .evenOdd)
-            around.frame = bounds
-            inner.addSublayer(around)
-            let angle = OrbitMark.angle(after: 0, period: ActivityGlint.period)
-            for part in ActivityOrbit.mark.layers(in: orbit, angle: angle, period: ActivityGlint.period,
-                                                  epoch: LayerMotion.clockEpoch, on: host) {
-                inner.addSublayer(part)
-            }
-            return Motion(outer: outer, inner: inner)
+            outer.addSublayer(ActivityGlint.band(across: bounds, height: bounds.height, on: host))
+            return Motion(outer: outer)
         }
     }
 }
@@ -440,21 +448,36 @@ struct OrbitLayers: NSViewRepresentable {
     let period: TimeInterval
     /// Whether the planet moves. A still one stays where the still logo draws it.
     let moving: Bool
+    /// The frame, in the mark's coordinates, of a label whose glint passes over the mark.
+    ///
+    /// The mark lights its part of the glint inside its own shape. A copy of the mark in the label's glint
+    /// view snapped to the pixel grid apart from this one, and on 1x displays lit thin lines around it.
+    var glint: CGRect?
     var epoch = LayerMotion.clockEpoch
 
     func makeNSView(context: Context) -> OrbitView { OrbitView() }
 
     func updateNSView(_ view: OrbitView, context: Context) {
         view.fill(Rectangle().fill(.foreground), in: context.environment)
-        view.show(mark, period: period, moving: moving, epoch: epoch)
+        view.show(OrbitView.Shown(mark: mark, period: period, moving: moving, epoch: epoch, glint: glint,
+                                  glintColor: ActivityGlint.color.resolve(in: context.environment).cgColor))
     }
 
     final class OrbitView: LayerMotionView {
-        private var shown: (mark: OrbitMark, period: TimeInterval, moving: Bool, epoch: Date)?
+        struct Shown: Equatable {
+            let mark: OrbitMark
+            let period: TimeInterval
+            let moving: Bool
+            let epoch: Date
+            let glint: CGRect?
+            let glintColor: CGColor
+        }
 
-        func show(_ mark: OrbitMark, period: TimeInterval, moving: Bool, epoch: Date) {
-            if let shown, shown.mark == mark, shown.period == period, shown.moving == moving, shown.epoch == epoch { return }
-            shown = (mark, period, moving, epoch)
+        private var shown: Shown?
+
+        func show(_ shown: Shown) {
+            guard shown != self.shown else { return }
+            self.shown = shown
             needsLayout = true
         }
 
@@ -465,7 +488,11 @@ struct OrbitLayers: NSViewRepresentable {
                                           period: shown.moving ? shown.period : nil, epoch: shown.epoch, on: host) {
                 mask.addSublayer(part)
             }
-            return Motion(outer: mask)
+            guard let label = shown.glint else { return Motion(outer: mask) }
+            let glint = CALayer()
+            glint.backgroundColor = shown.glintColor
+            glint.mask = ActivityGlint.band(across: label, height: bounds.height, on: host)
+            return Motion(outer: mask, overlay: glint)
         }
     }
 }
