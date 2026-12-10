@@ -28,6 +28,7 @@ struct WorkspaceView: View {
         .frame(minWidth: 720, minHeight: 480)
         .popupHost()
         .workspaceDialogs(navigation)
+        .workspaceEscapeHost()
         .textEditingMenus()
         .hintHost()
         .transcriptImageLightbox()
@@ -71,6 +72,7 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 if let page = navigation.settings {
                     SettingsDetail(page: page)
+                        .background { Color.clear.workspaceEscape { navigation.settings = nil } }
                 } else {
                     ChatWorkspace(inspector: navigation.inspector)
                 }

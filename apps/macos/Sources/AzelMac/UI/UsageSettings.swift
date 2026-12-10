@@ -22,7 +22,7 @@ struct UsageSettings: View {
     @ViewBuilder private var plans: some View {
         let harnesses = Harness.allCases.filter { UsageFormat.plan(store.usage[$0]?.plan, for: $0) != nil }
         if !harnesses.isEmpty {
-            UsageSection("Your plan", "Each harness uses the subscription of the account signed in on this Mac.")
+            UsageSection("Your plan")
             ForEach(harnesses) { harness in
                 HStack(spacing: 8) {
                     BrandMark.harness(harness, size: 13).foregroundStyle(.secondary)
@@ -35,7 +35,7 @@ struct UsageSettings: View {
     }
 
     @ViewBuilder private func limits(now: Date) -> some View {
-        UsageSection("Plan limits", "Limits reported by each harness. They refresh while this page is open.")
+        UsageSection("Plan limits")
         ForEach(Harness.allCases) { harness in
             HStack(spacing: 7) {
                 BrandMark.harness(harness, size: 13)
@@ -85,12 +85,12 @@ struct UsageSettings: View {
     @ViewBuilder private var credits: some View {
         let harnesses = Harness.allCases.filter { store.usage[$0]?.credits != nil }
         if !harnesses.isEmpty {
-            UsageSection("Credits", "Credits keep a harness working after you reach a usage limit.")
+            UsageSection("Credits")
             ForEach(harnesses) { harness in
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(UsageFormat.credits(store.usage[harness]?.credits ?? "")).monospacedDigit()
-                        Text(harnesses.count > 1 ? "\(harness.title) balance" : "Current balance")
+                        Text("\(harness.title) balance")
                             .font(DesktopFont.font(size: 12)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -139,7 +139,7 @@ private struct LimitMeter: View {
             Capsule().fill(Color.primary.opacity(0.12)).frame(height: 4)
                 .overlay(alignment: .leading) {
                     GeometryReader { proxy in
-                        Capsule().fill(Color.primary.opacity(0.88))
+                        Capsule().fill(PanelColor.accent)
                             .frame(width: proxy.size.width * CGFloat(window.remaining) / 100)
                     }
                 }
@@ -175,17 +175,14 @@ private struct LimitMeterSkeleton: View {
     }
 }
 
-/// A Usage page section header: a title, a one-line description and a rule.
-private struct UsageSection: View {
+/// A section header for the account pages.
+struct UsageSection: View {
     let title: String
-    let detail: String
-    init(_ title: String, _ detail: String) { self.title = title; self.detail = detail }
+    init(_ title: String) { self.title = title }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(DesktopFont.font(size: 15, weight: .medium)).accessibilityAddTraits(.isHeader)
-            Text(detail).font(DesktopFont.font(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
-        }.padding(.bottom, 11)
+        Text(title).font(DesktopFont.font(size: 15, weight: .medium)).accessibilityAddTraits(.isHeader)
+            .padding(.bottom, 11)
         Divider().opacity(0.55)
     }
 }

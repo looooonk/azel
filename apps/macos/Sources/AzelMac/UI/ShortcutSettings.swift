@@ -32,6 +32,9 @@ struct ShortcutSettings: View {
                     .accessibilityLabel("Change shortcut for \(action.title), \(prefs.shortcut(action).label)")
             }
         }
+        if query.isEmpty || "Close settings".localizedCaseInsensitiveContains(query) {
+            SettingsRow("Close settings") { Text("Esc").foregroundStyle(.secondary) }
+        }
         if let issue {
             Text(issue).foregroundStyle(.secondary).padding(.vertical, 8)
         }
@@ -44,7 +47,7 @@ struct ShortcutSettings: View {
                 }
                 issue = prefs.setShortcut(shortcut, for: recording)
                 if issue == nil { self.recording = nil }
-            }.frame(width: 0, height: 0)
+            }.frame(width: 0, height: 0).workspaceEscape { self.recording = nil; issue = nil }
         }
     }
 }

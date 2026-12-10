@@ -127,6 +127,7 @@ private struct PopupHost: ViewModifier {
                                     .font(DesktopFont.font(size: 13))
                                     .modifier(PopupKeyboardNavigation())
                                     .panelSurface()
+                                    .workspaceEscape(popup.dismiss)
                                     .onExitCommand(perform: popup.dismiss)
                                     .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
                             }
@@ -185,9 +186,11 @@ struct ChoiceMenu: View {
     @Binding var value: String
     let choices: [String]
     var title: (String) -> String = { $0 }
+    var harness: (String) -> Harness? = { _ in nil }
     var body: some View {
         PopupButton(title: title(value), trailing: true) {
             HStack(spacing: 6) {
+                if let mark = harness(value) { BrandMark.harness(mark) }
                 Text(title(value)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
             }.padding(.horizontal, 8).frame(height: 25)
@@ -195,7 +198,7 @@ struct ChoiceMenu: View {
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(choices, id: \.self) { choice in
-                        SelectRow(title: title(choice), selected: value == choice) { value = choice; dismiss() }
+                        SelectRow(title: title(choice), harness: harness(choice), selected: value == choice) { value = choice; dismiss() }
                     }
                 }
             }.frame(height: min(300, CGFloat(choices.count) * 28))

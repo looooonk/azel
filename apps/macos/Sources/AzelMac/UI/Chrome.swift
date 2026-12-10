@@ -79,12 +79,14 @@ struct SymbolButton: View {
 struct SelectRow: View {
     let title: String
     var symbol: String?
+    var harness: Harness?
     var subtitle: String?
     var selected = false
     var action: () -> Void
     var body: some View {
         PopupMenuButton(selected: selected, action: action) {
             HStack(spacing: 8) {
+                if let harness { BrandMark.harness(harness).frame(width: 16) }
                 if let symbol { Image(systemName: symbol).frame(width: 16) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).lineLimit(1)

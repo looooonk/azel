@@ -77,6 +77,32 @@ final class PopupKeyboardTests: XCTestCase {
         XCTAssertTrue(store.draft.isEmpty)
     }
 
+    func testEscapeClosesRailPanelsBeforeUnderlyingSettings() async throws {
+        let store = DesktopStore()
+        store.started = true
+        let navigation = DesktopNavigation()
+        navigation.settings = .general
+        let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        prefs.reduceMotion = true
+        let size = CGSize(width: 960, height: 680)
+        let root = WorkspaceView().environment(store).environment(prefs).environment(navigation)
+        let driver = KeyboardTestWindow(root: root, size: size)
+        defer { driver.window.orderOut(nil) }
+        try await driver.settle()
+
+        try await driver.click(25, size.height - 105) // Projects
+        XCTAssertEqual(navigation.sheet?.id, "projects")
+        try await driver.key(53, "\u{1b}")
+        XCTAssertNil(navigation.sheet)
+        XCTAssertEqual(navigation.settings, .general)
+
+        try await driver.click(25, size.height - 191) // More
+        try await driver.key(53, "\u{1b}")
+        XCTAssertEqual(navigation.settings, .general)
+        try await driver.key(53, "\u{1b}")
+        XCTAssertNil(navigation.settings)
+    }
+
     func testArrowNavigationReachesOffscreenLazyRowsAndSkipsDisabledChoices() async throws {
         _ = NSApplication.shared
         let size = CGSize(width: 900, height: 620)

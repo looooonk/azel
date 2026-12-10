@@ -35,7 +35,7 @@ private struct UsageMeter: View {
                 Circle().strokeBorder(.secondary.opacity(0.28), lineWidth: 2)
                 if let remaining = usage?.remaining, remaining > 0 {
                     Circle().inset(by: 1).trim(from: 0, to: CGFloat(remaining) / 100)
-                        .stroke(.primary.opacity(0.76), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .stroke(PanelColor.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
                 BrandMark.harness(harness, size: 12).foregroundStyle(.secondary)

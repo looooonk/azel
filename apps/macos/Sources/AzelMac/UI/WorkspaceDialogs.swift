@@ -45,6 +45,7 @@ private struct WorkspaceDialogs: ViewModifier {
     private func dialog<Panel: View>(close: @escaping () -> Void, @ViewBuilder panel: () -> Panel) -> some View {
         ZStack {
             Color.black.opacity(0.28).ignoresSafeArea().onTapGesture(perform: close)
+            Color.clear.allowsHitTesting(false).workspaceEscape(close)
             panel().buttonStyle(HoverButtonStyle()).panelSurface()
                 .accessibilityAddTraits(.isModal)
                 .transition(.scale(scale: 0.985).combined(with: .opacity))

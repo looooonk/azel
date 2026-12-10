@@ -9,6 +9,7 @@ private struct SearchEntry: Identifiable {
     let group: String
     let title: String
     let symbol: String
+    var project: DesktopProject?
     let detail: String
     let id: String
     let action: () -> Void
@@ -64,7 +65,8 @@ struct ChatSearch: View {
                             }
                             Button(action: row.action) {
                                 HStack(spacing: 8) {
-                                    Image(systemName: row.symbol).frame(width: 16)
+                                    if let project = row.project { ProjectGlyph(project: project) }
+                                    else { Image(systemName: row.symbol).frame(width: 16) }
                                     Text(row.title).lineLimit(1)
                                     Spacer(minLength: 6)
                                     if !row.detail.isEmpty { Text(row.detail).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(1) }
@@ -146,9 +148,9 @@ struct ChatSearch: View {
     private var entries: [SearchEntry] {
         var rows: [SearchEntry] = []
         func add(_ group: String, _ title: String, _ symbol: String, _ detail: String = "", id: String? = nil,
-                 matching: Bool = true, _ action: @escaping () -> Void) {
+                 project: DesktopProject? = nil, matching: Bool = true, _ action: @escaping () -> Void) {
             if matching, !query.isEmpty, !(title + " " + detail).localizedCaseInsensitiveContains(query) { return }
-            rows.append(SearchEntry(group: group, title: title, symbol: symbol, detail: detail, id: id ?? "\(group)/\(title)", action: action))
+            rows.append(SearchEntry(group: group, title: title, symbol: symbol, project: project, detail: detail, id: id ?? "\(group)/\(title)", action: action))
         }
         if category == .all || category == .actions {
             add("Quick actions", "New chat", "square.and.pencil", prefs.shortcut(.newChat).label) {
@@ -183,7 +185,7 @@ struct ChatSearch: View {
         }
         if category == .all || category == .projects {
             for project in store.projects {
-                add("Projects", project.name, "folder", id: project.id) {
+                add("Projects", project.name, "folder", id: project.id, project: project) {
                     prefs.sidebarOptions.priority = false
                     prefs.sidebarOptions.grouping = .project
                     navigation.expandedProjects.insert(project.id)

@@ -59,7 +59,7 @@ struct ComposerView: View {
                 }
                 ZStack(alignment: .topLeading) {
                     if store.draft.isEmpty {
-                        Text(store.busy ? "Send now, or press Tab to queue for after this turn" : "Work with \(store.harness.title)")
+                        Text(store.busy ? "Send now, or press Tab to queue" : "Work with \(store.harness.title)")
                             .foregroundStyle(.tertiary).lineLimit(1)
                             .font(DesktopFont.font(size: 14)).allowsHitTesting(false).accessibilityHidden(true)
                     }

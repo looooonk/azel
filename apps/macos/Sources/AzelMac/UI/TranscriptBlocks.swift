@@ -13,13 +13,21 @@ struct TranscriptBlocks: View {
 
     var body: some View {
         switch node {
-        case is Markdown.Document, is ListItem:
+        case is Markdown.Document:
             VStack(alignment: .leading, spacing: prose.blockSpacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
                     block(child).selectionPart(index).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
                         guard node is Markdown.Document, let messageID else { return [:] }
                         return [TranscriptReadingID(message: messageID, segment: segment, block: index): anchor]
                     }
+                }
+            }
+        case is ListItem:
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
+                    let nested = child is OrderedList || child is UnorderedList
+                    block(child).selectionPart(index)
+                        .padding(.top, index == 0 ? 0 : (nested ? listGap : prose.blockSpacing))
                 }
             }
         case let list as UnorderedList: listRows(Array(list.listItems), start: nil)
@@ -117,12 +125,15 @@ struct TranscriptBlocks: View {
         TranscriptBlocks(result: result, node: child, prose: prose)
     }
 
-    private func listRows(_ items: [ListItem], start: Int?) -> some View {
+    private var listGap: CGFloat {
         let font = prefs.conversationTypeface.appKitFont(size: prose.size)
         // Rows already sit one line apart. Widen the blank band between them,
         // from one line's baseline to the next line's capitals, by 40%.
-        let gap = 0.4 * max(0, Self.linePitch(font) - font.capHeight)
-        return VStack(alignment: .leading, spacing: gap) {
+        return 0.4 * max(0, Self.linePitch(font) - font.capHeight)
+    }
+
+    private func listRows(_ items: [ListItem], start: Int?) -> some View {
+        VStack(alignment: .leading, spacing: listGap) {
             ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     if let check = item.checkbox {

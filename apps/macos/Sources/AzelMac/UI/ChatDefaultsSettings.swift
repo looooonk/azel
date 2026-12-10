@@ -8,10 +8,10 @@ struct ChatDefaultsSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsHeading("New chats")
-            SettingsRow("Harness", "The coding agent a new chat opens with. Each harness starts with its settings below.") {
+            SettingsRow("Harness", "The coding agent a new chat opens with.") {
                 ChoiceMenu(value: Binding(get: { prefs.chatDefaults.harness.rawValue },
                                           set: { if let harness = Harness(rawValue: $0) { prefs.chatDefaults.harness = harness } }),
-                           choices: Harness.allCases.map(\.rawValue), title: { Harness(rawValue: $0)?.title ?? $0 })
+                           choices: Harness.allCases.map(\.rawValue), title: { Harness(rawValue: $0)?.title ?? $0 }, harness: Harness.init(rawValue:))
             }
             ForEach(Harness.allCases) { harness in HarnessDefaultsSection(harness: harness) }
         }
@@ -31,19 +31,19 @@ private struct HarnessDefaultsSection: View {
     private var model: ModelChoice? { models.first { $0.id == settings.model } ?? recommended }
 
     var body: some View {
-        SettingsHeading(harness.title)
-        SettingsRow("Model", "Recommended follows \(harness.title) as new models arrive.") {
+        SettingsHeading(harness.title, harness: harness)
+        SettingsRow("Model") {
             ChoiceMenu(value: Binding(get: { settings.model }, set: chooseModel), choices: [""] + models.map(\.id),
                        title: modelTitle).disabled(models.isEmpty)
         }
-        SettingsRow("Reasoning effort", "How much reasoning the model uses.") {
+        SettingsRow("Reasoning effort") {
             let efforts = model?.efforts ?? []
             ChoiceMenu(value: binding(\.effort), choices: [""] + efforts, title: effortTitle).disabled(efforts.isEmpty)
         }
-        SettingsRow("Fast mode", "Use the model’s faster service tier when it offers one.") {
+        SettingsRow("Fast mode") {
             Toggle("Fast mode", isOn: binding(\.fastMode)).labelsHidden().disabled(model?.fastTier == nil)
         }
-        SettingsRow("Permissions", "How \(harness.title) actions are approved.") {
+        SettingsRow("Permissions") {
             ChoiceMenu(value: binding(\.permission), choices: harness.permissionModes)
         }
     }

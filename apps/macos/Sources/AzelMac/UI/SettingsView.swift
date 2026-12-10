@@ -59,7 +59,7 @@ struct SettingsDetail: View {
         case .configuration: "Choose the harness and settings new chats start with."
         case .personalization: "Choose how your desktop and conversations look."
         case .shortcuts: "Review and change keyboard shortcuts."
-        case .connections: "Connect the coding harnesses on this Mac."
+        case .connections: "Connect coding harnesses"
         }
     }
     var body: some View {
@@ -149,9 +149,13 @@ struct SettingsDetail: View {
 
 struct SettingsHeading: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    var harness: Harness?
+    init(_ title: String, harness: Harness? = nil) { self.title = title; self.harness = harness }
     var body: some View {
-        Text(title).font(DesktopFont.font(size: 13, weight: .semibold)).padding(.top, 19).padding(.bottom, 10)
+        HStack(spacing: 7) {
+            if let harness { BrandMark.harness(harness, size: 13) }
+            Text(title).font(DesktopFont.font(size: 13, weight: .semibold))
+        }.padding(.top, 19).padding(.bottom, 10)
         Divider()
     }
 }
@@ -160,7 +164,7 @@ struct SettingsRow<Control: View>: View {
     let title: String
     let detail: String
     @ViewBuilder var control: () -> Control
-    init(_ title: String, _ detail: String, @ViewBuilder control: @escaping () -> Control) {
+    init(_ title: String, _ detail: String = "", @ViewBuilder control: @escaping () -> Control) {
         self.title = title; self.detail = detail; self.control = control
     }
     var body: some View {
