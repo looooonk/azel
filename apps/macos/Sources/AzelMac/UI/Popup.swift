@@ -84,7 +84,7 @@ extension View {
         modifier(PopupAnchor(visible: isPresented, edge: edge, trailing: trailing, panel: content))
     }
 
-    /// Sibling controls share a popup surface and stay clickable while it is presented.
+    /// Sibling controls stay clickable while their popups crossfade.
     func popupControlGroup(_ id: UUID) -> some View {
         transformAnchorPreference(key: PopupKey.self, value: .bounds) { entries, bounds in
             for index in entries.indices { entries[index].controls = (id, bounds) }
@@ -121,13 +121,17 @@ private struct PopupHost: ViewModifier {
                             if let controls = popup.controls { path.addRect(proxy[controls.bounds]) }
                         }
                         Color.clear.contentShape(backdrop, eoFill: true).onTapGesture { popup.dismiss() }
-                        PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
-                            popup.panel
-                                .font(DesktopFont.font(size: 13))
-                                .modifier(PopupKeyboardNavigation())
-                                .panelSurface()
-                                .onExitCommand(perform: popup.dismiss)
-                                .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
+                        ZStack {
+                            PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
+                                popup.panel
+                                    .font(DesktopFont.font(size: 13))
+                                    .modifier(PopupKeyboardNavigation())
+                                    .panelSurface()
+                                    .onExitCommand(perform: popup.dismiss)
+                                    .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
+                            }
+                            .id(popup.id)
+                            .transition(.opacity)
                         }
                         .animation(motion?.speed(0.5), value: popup.id)
                     }.id(popup.presentationID)

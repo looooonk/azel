@@ -52,7 +52,6 @@ private struct UsageMeter: View {
         }
         .azelPopup(isPresented: Binding(get: { open }, set: { if !$0 && open { pinned = nil } }), edge: .beside) {
             UsageDetails(harness: harness, usage: usage, manage: manage)
-                .contentTransition(.opacity)
         }
     }
     private func manage() {

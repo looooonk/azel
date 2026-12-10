@@ -74,7 +74,7 @@ private struct GroupedPopupSwitchView: View {
 }
 
 extension FilePreviewTests {
-    func testGroupedPopupTravelsBetweenControlsAtFullOpacity() async throws {
+    func testGroupedPopupsFadeAtTheirOwnAnchorsAtHalfSpeed() async throws {
         let model = PopupSwitch()
         let size = CGSize(width: 300, height: 300)
         let root = GroupedPopupSwitchView(model: model)
@@ -84,19 +84,29 @@ extension FilePreviewTests {
         defer { window.orderOut(nil) }
         try await settle(window, 0.6)
 
-        // The first panel spans y=20...60 and the second y=180...220.
-        // An opaque panel in the gap can only be the surface moving between them.
-        model.open = true
-        try await settle(window, 0.45)
-        let image = try bitmap(in: window)
-        let scale = CGFloat(image.pixelsHigh) / size.height
-        let brightRows = (20..<220).filter { y in
-            let color = image.colorAt(x: Int(100 * scale), y: Int(CGFloat(y) * scale))
-            return (color?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.95
+        func brightness(_ image: NSBitmapImageRep, y: CGFloat) throws -> CGFloat {
+            let scale = CGFloat(image.pixelsHigh) / size.height
+            return try XCTUnwrap(image.colorAt(x: Int(100 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)).redComponent
         }
-        XCTAssertGreaterThanOrEqual(brightRows.count, 38)
-        XCTAssertGreaterThan(try XCTUnwrap(brightRows.first), 60)
-        XCTAssertLessThan(try XCTUnwrap(brightRows.last), 180)
+        let before = try bitmap(in: window)
+        let background = try brightness(before, y: 120)
+        XCTAssertGreaterThan(try brightness(before, y: 40), 0.95)
+        XCTAssertEqual(try brightness(before, y: 200), background, accuracy: 0.02)
+
+        model.open = true
+        // Both surfaces should still be fading past the ordinary 0.5-second duration.
+        try await settle(window, 0.6)
+        let during = try bitmap(in: window)
+        for y: CGFloat in [40, 200] {
+            let value = try brightness(during, y: y)
+            XCTAssertGreaterThan(value, background + 0.05)
+            XCTAssertLessThan(value, 0.95)
+        }
+        XCTAssertEqual(try brightness(during, y: 120), background, accuracy: 0.02)
+        try await settle(window, 0.5)
+        let after = try bitmap(in: window)
+        XCTAssertEqual(try brightness(after, y: 40), background, accuracy: 0.02)
+        XCTAssertGreaterThan(try brightness(after, y: 200), 0.95)
     }
 
     func testOneClickSwitchesBetweenPinnedUsageMeters() async throws {
@@ -119,7 +129,7 @@ extension FilePreviewTests {
             let harness = Harness.allCases[index]
             // Window coordinates start at the bottom. Each meter is 32 pt with a 4 pt gap.
             try click(CGPoint(x: 36, y: size.height - CGFloat(36 + index * 36)), in: window)
-            try await settle(window, 0.25)
+            try await settle(window, 0.4)
             let labels = try visibleText(in: window, snapshot: "pinned-usage-" + harness.rawValue).map(\.0)
             XCTAssertTrue(labels.contains { $0.contains(harness.title + " usage") }, "\(labels)")
             XCTAssertTrue(labels.contains { $0.contains("Resets in 2d 5h") }, "\(labels)")
