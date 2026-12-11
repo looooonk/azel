@@ -18,6 +18,9 @@ final class MessageQueueTests: XCTestCase {
         result = {}
         if method == 'turn/steer':
             text = params['input'][0]['text']
+            if text == 'refuse':
+                send({'id':req['id'],'error':{'code':-32000,'message':'Steer rejected'}})
+                continue
             if text == 'too late':
                 send({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':params['expectedTurnId'],'status':'completed','items':[]}}})
                 send({'id':req['id'],'error':{'code':-32600,'message':'no active turn to steer'}})
@@ -80,11 +83,23 @@ final class MessageQueueTests: XCTestCase {
 
         store.draft = "steer this"
         store.deliver(.now)
+        let shownID = try XCTUnwrap(store.messages.last?.id)
+        XCTAssertEqual(store.messages.last?.text, "steer this")
+        XCTAssertTrue(store.draft.isEmpty)
+        XCTAssertTrue(store.submitting)
         try await until(!store.submitting, "steer")
+        XCTAssertEqual(store.messages.last?.id, shownID)
         XCTAssertNil(store.notice)
         XCTAssertEqual(store.messages.map(\.text), ["steer this"])
         XCTAssertTrue(store.draft.isEmpty)
         XCTAssertEqual(state.turnID, "running")
+
+        store.draft = "refuse"
+        store.deliver(.now)
+        store.draft = "new draft"
+        try await until(!store.submitting, "rejected steer")
+        XCTAssertEqual(store.messages.map(\.text), ["steer this"])
+        XCTAssertEqual(store.draft, "refuse\n\nnew draft")
 
         store.draft = "later"
         store.deliver(.afterTurn)
@@ -100,10 +115,14 @@ final class MessageQueueTests: XCTestCase {
         // The runtime finishes the turn before it reads the steer, so the message starts the next turn.
         store.draft = "too late"
         store.deliver(.now)
+        let fallbackID = store.messages.last?.id
+        store.draft = "still editing"
         try await until(!store.submitting && !store.sending, "fallback")
+        XCTAssertEqual(store.messages.last?.id, fallbackID)
+        XCTAssertEqual(store.messages.last?.text, "too late")
         XCTAssertNil(store.notice)
         XCTAssertEqual(state.turnID, "next")
-        XCTAssertTrue(store.draft.isEmpty)
+        XCTAssertEqual(store.draft, "still editing")
 
         // A stopped turn leaves its queue for the user to send.
         store.draft = "left behind"

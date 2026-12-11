@@ -106,7 +106,7 @@ final class DesktopStore {
     @ObservationIgnored var turnStart: Task<Void, Never>?
     /// A request on its way to a chat that has no thread state to hold it yet, as the transcript shows it,
     /// with the ID of the chat it was sent from, or nil for a new chat.
-    @ObservationIgnored var outgoing: (chat: String?, message: ChatMessage)?
+    @ObservationIgnored var outgoing: [(chat: String?, message: ChatMessage)] = []
     /// How many requests the composer has sent. The transcript brings each one into view.
     var sentCount = 0
     @ObservationIgnored var renderTask: Task<Void, Never>?

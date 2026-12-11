@@ -47,6 +47,7 @@ extension DesktopStore {
             threadStates[thread.id] = state
             if let project { pendingProjects[thread.id] = project.id }
             sessionIndex[thread.id] = thread
+            for index in outgoing.indices where outgoing[index].chat == nil { outgoing[index].chat = thread.id }
             selected = thread
             rebuildSessions()
         }

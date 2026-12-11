@@ -27,21 +27,18 @@ final class ThreadViewState {
     var goalRevision = 0
     var permission = "Ask for approval"
     var configuredPermissions: ConfiguredPermissions?
-    /// The client ID of a request shown on sending that the runtime has yet to report.
-    private(set) var outgoingID: String?
-    /// The IDs the runtime gave the requests shown on sending, mapped to the IDs they are shown under.
+    /// Runtime echoes can arrive after another steer has already been sent.
+    private var pendingIDs: [String] = []
     private var shownIDs: [String: String] = [:]
 
-    /// Shows a request on sending, until the runtime's copy takes its place.
     func hold(_ request: ChatMessage) {
-        outgoingID = request.id
+        pendingIDs.append(request.id)
         items.append(request)
     }
 
-    /// Removes a request shown on sending that never reached the runtime.
     func withdraw(_ id: String) {
-        guard outgoingID == id else { return }
-        outgoingID = nil
+        guard pendingIDs.contains(id) else { return }
+        pendingIDs.removeAll { $0 == id }
         items.removeAll { $0.id == id }
     }
 
@@ -49,11 +46,21 @@ final class ThreadViewState {
         var item = incoming
         if let shown = shownIDs[item.id] {
             item.id = shown
-        } else if item.role == .user, let outgoing = outgoingID, item.clientID == outgoing || item.clientID == nil {
-            // Keeping the row's ID keeps the transcript from replacing a row that looks the same.
-            shownIDs[item.id] = outgoing
-            item.id = outgoing
-            outgoingID = nil
+        } else if item.role == .user, !pendingIDs.isEmpty {
+            // Older runtimes may omit clientId. Match the oldest identical pending request
+            // only for a new item, so replaying an earlier message cannot consume a steer.
+            var match = item.clientID ?? item.id
+            if item.clientID == nil, !pendingIDs.contains(match), !items.contains(where: { $0.id == item.id }),
+               let pending = items.first(where: { pendingIDs.contains($0.id) && $0.text == item.text
+                   && $0.assets.map(\.bytes) == item.assets.map(\.bytes)
+                   && $0.assets.filter { $0.bytes == nil } == item.assets.filter { $0.bytes == nil } }) {
+                match = pending.id
+            }
+            if pendingIDs.contains(match) {
+                pendingIDs.removeAll { $0 == match }
+                shownIDs[item.id] = match
+                item.id = match
+            }
         }
         if !item.agents.isEmpty {
             // Spawn and status notifications may carry a name at different times.
@@ -62,14 +69,17 @@ final class ThreadViewState {
             }
             item.agents = namedAgents(item.agents)
         }
-        if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }
         if let index = items.lastIndex(where: { $0.id == item.id }) {
             // Completions can omit aggregated output after the runtime has sent deltas.
             if item.text.isEmpty && (item.role == .tool || item.role == .assistant) {
                 item.text = items[index].text
             }
+            if item.role == .user && item.sentAt == nil { item.sentAt = items[index].sentAt }
             items[index] = item
-        } else { items.append(item) }
+        } else {
+            if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }
+            items.append(item)
+        }
     }
 
     private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] { activity.named(agents) }
@@ -77,7 +87,7 @@ final class ThreadViewState {
     /// Shows `history` in place of the messages shown so far.
     /// - Parameter subscribed: Whether the runtime now sends this thread's events, so its running turn continues here.
     func apply(_ history: ThreadHistory, subscribed: Bool = false) {
-        outgoingID = nil
+        pendingIDs = []
         shownIDs = [:]
         activity = history.activity
         items = history.items
@@ -277,7 +287,7 @@ extension DesktopStore {
             var message = item
             message.text = visible
             return message
-        } ?? []) + (outgoing.flatMap { $0.chat == selected?.id ? [$0.message] : nil } ?? [])
+        } ?? []) + outgoing.filter { $0.chat == selected?.id }.map(\.message)
         activity = state?.activity ?? ConversationActivity()
         activeLabel = state?.activeLabel ?? "Working"
         liveOutputRate = state?.outputRate?.live
@@ -296,79 +306,6 @@ extension DesktopStore {
         }
         // A prompt never changes after it arrives, and it is not Equatable, so every assignment would notify.
         if prompt?.id != approval?.id { approval = prompt }
-    }
-
-    func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !images.isEmpty, !busy, !loading, !sending, !submitting else { return }
-        sending = true
-        startingTurn = true
-        cancelStartingTurn = false
-        busy = true
-        notice = nil
-        let source = harness
-        let choices = composerChoices
-        let attachments = mentions
-        let sentImages = images
-        let directory = cwd
-        let project = currentProject
-        let existing = selected
-        let input = Self.turnInput(text, attachments: sentImages.map(\.input) + attachments.map(\.input))
-        let clientID = UUID().uuidString
-        // Resuming the chat and starting its runtime can take seconds before the runtime reports the request,
-        // so the request shows at once and the composer empties.
-        outgoing = ChatMessage.outgoing(id: clientID, input: input).map { (existing?.id, $0) }
-        draft = ""
-        images = []
-        mentions = []
-        sentCount += 1
-        updateDisplay()
-        turnStart = Task {
-            var holder: ThreadViewState?
-            var delivered = false
-            defer {
-                if !delivered {
-                    outgoing = nil
-                    holder?.withdraw(clientID)
-                    restoreUnsent(text, images: sentImages, mentions: attachments)
-                }
-                startingTurn = false; sending = false; cancelStartingTurn = false; turnStart = nil; updateDisplay()
-            }
-            do {
-                let peer = try await connect(source)
-                if cancelStartingTurn { return }
-                let (thread, state) = try await prepareThread(existing, peer: peer, choices: choices, directory: directory,
-                                                              project: project, title: text.isEmpty ? "Image" : text)
-                if let request = outgoing?.message {
-                    state.hold(request)
-                    outgoing = nil
-                    holder = state
-                }
-                if cancelStartingTurn { return }
-                guard state.turnID == nil else { throw DesktopError("This conversation already has a running turn.") }
-                var turn = choices.turnParameters(roots: project?.roots ?? [])
-                turn["threadId"] = thread.threadID
-                turn["input"] = input
-                turn["clientUserMessageId"] = clientID
-                let reply = try await peer.request("turn/start", turn)
-                delivered = true
-                saveSettings(choices, of: thread)
-                if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
-                if cancelStartingTurn, state.turnID != nil { stop() }
-                state.draft = draft
-                state.images = images
-                state.mentions = mentions
-                savePendingProject(thread)
-            } catch { notice = error.localizedDescription }
-        }
-    }
-
-    /// Puts a request that never started its turn back in the composer, ahead of anything written since.
-    private func restoreUnsent(_ text: String, images sent: [ComposerImage], mentions sentMentions: [ComposerPlugin]) {
-        let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = current.isEmpty ? text : text + "\n\n" + draft
-        images = sent + images
-        mentions = sentMentions + mentions.filter { !sentMentions.contains($0) }
     }
 
     func stop() {

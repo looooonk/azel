@@ -52,6 +52,10 @@ extension DesktopStore {
     func deliver(_ delivery: DraftDelivery) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard busy, !text.isEmpty || !images.isEmpty, !loading, !submitting else { return }
+        if delivery == .now {
+            sendDraft()
+            return
+        }
         submitting = true
         notice = nil
         let sentImages = images
@@ -62,32 +66,19 @@ extension DesktopStore {
             // A new chat has no conversation until its first turn starts.
             await turnStart?.value
             guard let thread = selected, let state = threadStates[thread.id] else { return }
-            guard let turnID = state.turnID else {
+            guard state.turnID != nil else {
                 submitting = false
                 send()
                 return
             }
             do {
                 let peer = try await connect(thread.harness)
-                var params: JSONObject = ["threadId": thread.threadID, "input": input,
+                let params: JSONObject = ["threadId": thread.threadID, "input": input,
                                           "clientUserMessageId": UUID().uuidString]
-                switch delivery {
-                case .now:
-                    params["expectedTurnId"] = turnID
-                    do { _ = try await peer.request("turn/steer", params) }
-                    catch {
-                        // The turn finished before the runtime read the message, so start the next one with it.
-                        guard state.turnID == nil else { throw error }
-                        submitting = false
-                        send()
-                        return
-                    }
-                case .afterTurn:
-                    let reply = try await peer.request("thread/queue/add", params)
-                    if let queued = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init) {
-                        state.queueRevision += 1
-                        if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }
-                    }
+                let reply = try await peer.request("thread/queue/add", params)
+                if let queued = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init) {
+                    state.queueRevision += 1
+                    if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }
                 }
                 clearSent(text, images: sentImages, mentions: attachments, from: state)
             } catch { notice = error.localizedDescription }

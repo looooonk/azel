@@ -151,6 +151,9 @@ final class ComposerLiveTests: XCTestCase {
         // Return sends a message into the running turn.
         store.draft = "Also end that reply with the word amber."
         store.deliver(.now)
+        let steerID = try XCTUnwrap(store.messages.last?.id)
+        XCTAssertEqual(store.messages.last?.text, "Also end that reply with the word amber.")
+        XCTAssertTrue(store.draft.isEmpty)
         try await until("steer") { !store.submitting }
         XCTAssertTrue(store.draft.isEmpty)
 
@@ -160,6 +163,7 @@ final class ComposerLiveTests: XCTestCase {
                 && store.messages.contains { $0.role == .assistant && $0.text.localizedCaseInsensitiveContains("quartz") }
         }
         let users = store.messages.filter { $0.role == .user }.map(\.text)
+        XCTAssertEqual(store.messages.first { $0.text == "Also end that reply with the word amber." }?.id, steerID)
         XCTAssertEqual(users.count, 3, "\(users)")
         XCTAssertEqual(users.last, "Reply with just the word quartz.")
         XCTAssertTrue(users.contains("Also end that reply with the word amber."), "\(users)")

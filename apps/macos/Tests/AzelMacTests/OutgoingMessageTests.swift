@@ -78,6 +78,21 @@ final class OutgoingMessageTests: XCTestCase {
         XCTAssertEqual(store.messages.last?.text, "Took 2s")
     }
 
+    func testDelayedEchoesReconcileByClientIDAndLeaveOtherMessagesAlone() throws {
+        let state = ThreadViewState()
+        for id in ["first", "second"] {
+            state.hold(try XCTUnwrap(ChatMessage.outgoing(id: id, input: DesktopStore.turnInput("same", attachments: []))))
+        }
+        let other = ChatMessage(id: "external", role: .user, text: "from another client", title: "You")
+        state.put(other)
+        state.put(ChatMessage(id: "b", role: .user, text: "same", title: "You", clientID: "second"))
+        for _ in 0..<2 {
+            state.put(ChatMessage(id: "a", role: .user, text: "same", title: "You"))
+        }
+        XCTAssertEqual(state.items.map(\.id), ["first", "second", "external"])
+        XCTAssertEqual(state.items.last, other)
+    }
+
     func testRequestThatNeverStartsReturnsToTheComposer() async throws {
         let store = store("fail")
         store.send()
