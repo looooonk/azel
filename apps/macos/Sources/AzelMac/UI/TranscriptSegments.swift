@@ -17,7 +17,7 @@ enum TranscriptSegments {
         var text = source
         // Byte offsets map back to string indices in constant time only in native UTF-8 storage.
         text.makeContiguousUTF8()
-        let runs = text.utf8.withContiguousStorageIfAvailable { runs(in: $0, minimumLength: minimumLength) } ?? []
+        let runs = text.utf8.withContiguousStorageIfAvailable { Self.runs(in: $0, minimumLength: minimumLength) } ?? []
         guard runs.count > 1 else { return [source[...]] }
         let utf8 = text.utf8
         return runs.map { run in
