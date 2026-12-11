@@ -80,7 +80,7 @@ private struct TranscriptContent: View {
             TranscriptRows(turns: store.turns, cwd: store.cwd, layout: layout)
         }
         if store.busy && !(store.messages.isEmpty && store.loading) {
-            ActiveTranscriptLabel(title: store.activeLabel)
+            ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate)
         }
     }
 }

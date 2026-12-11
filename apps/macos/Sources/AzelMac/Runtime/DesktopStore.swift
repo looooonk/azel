@@ -51,6 +51,7 @@ final class DesktopStore {
     var activity = ConversationActivity()
     /// What the open chat's running turn is doing, mirrored like `activity`.
     var activeLabel = "Working"
+    var liveOutputRate: Int?
     /// When the open chat's running turn started, mirrored like `activity`.
     var liveTurnStarted: Date?
 
@@ -113,11 +114,14 @@ final class DesktopStore {
     @ObservationIgnored var started = false
     let makePeer: (Harness) -> RuntimePeer
     /// The settings each chat's latest turn ran with, which reopening it after a relaunch restores.
+    let turnSpeedHistory: TurnSpeedHistory
     let chatSettings: ChatSettingsStore
 
-    init(makePeer: ((Harness) -> RuntimePeer)? = nil, chatSettings: ChatSettingsStore = ChatSettingsStore()) {
+    init(makePeer: ((Harness) -> RuntimePeer)? = nil, chatSettings: ChatSettingsStore = ChatSettingsStore(),
+         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory()) {
         self.makePeer = makePeer ?? { RuntimePeer.bundled($0) }
         self.chatSettings = chatSettings
+        self.turnSpeedHistory = turnSpeedHistory
     }
 
     func start() {
@@ -133,7 +137,7 @@ final class DesktopStore {
         if let task = connecting[harness] { return try await task.value }
         let peer = makePeer(harness)
         let task = Task { @MainActor [self, peer] in
-            peer.onMessage = { [weak self] message in self?.receive(message, from: harness) }
+            peer.onMessage = { [weak self] message, time in self?.receive(message, from: harness, at: time) }
             peer.onExit = { [weak self, weak peer] reason in
                 guard let self, let peer, self.peers[harness] === peer else { return }
                 self.peers[harness] = nil
@@ -141,6 +145,7 @@ final class DesktopStore {
                 if harness == .codex { self.loginID = nil }
                 for (id, state) in self.threadStates where id.hasPrefix(harness.rawValue + "/") {
                     state.turnID = nil
+                    state.liveTurnStarted = nil
                     state.resumed = false
                 }
                 self.approvals.removeAll { $0.harness == harness }

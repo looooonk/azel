@@ -310,11 +310,13 @@ private struct ToolOutput: View {
 /// The filmed active label has a short sweep followed by a longer dim interval.
 struct ActiveTranscriptLabel: View {
     let title: String
+    var rate: Int?
     var body: some View {
         ActivityShimmer(active: true) {
             HStack(spacing: 6) {
                 ActivityOrbit()
                 Text(title)
+                if let rate { Text("· \(rate) tok/s").monospacedDigit() }
             }
         }
         .font(DesktopFont.callout).foregroundStyle(.secondary)

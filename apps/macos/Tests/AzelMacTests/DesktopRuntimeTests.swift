@@ -25,7 +25,7 @@ final class DesktopRuntimeTests: XCTestCase {
         let peer = RuntimePeer(harness: .codex, executable: URL(fileURLWithPath: "/usr/bin/python3"),
                                arguments: ["-u", "-c", script])
         let approval = expectation(description: "Server receives the user's response")
-        peer.onMessage = { message in
+        peer.onMessage = { message, _ in
             if message["method"] as? String == "approvalReceived" {
                 XCTAssertEqual((message["params"] as? JSONObject)?["decision"] as? String, "decline")
                 approval.fulfill()

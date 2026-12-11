@@ -103,7 +103,7 @@ extension ChatMessage {
     }
 
     /// Older histories can omit both precise duration and timestamps.
-    static func turnEnding(_ turn: JSONObject, observedStart: Date? = nil) -> [ChatMessage] {
+    static func turnEnding(_ turn: JSONObject, observedStart: Date? = nil, speed: OutputSpeed? = nil, savedDuration: Int? = nil) -> [ChatMessage] {
         guard let id = turn["id"] as? String, let status = turn["status"] as? String,
               ["completed", "interrupted", "failed"].contains(status) else { return [] }
         var ending: [ChatMessage] = []
@@ -116,7 +116,7 @@ extension ChatMessage {
         } else if let start = turn["startedAt"] as? Int, let end = turn["completedAt"] as? Int, end >= start {
             duration = (end - start) * 1000
         } else {
-            duration = observedStart.map { max(0, Int(Date().timeIntervalSince($0) * 1000)) }
+            duration = savedDuration ?? observedStart.map { max(0, Int(Date().timeIntervalSince($0) * 1000)) }
         }
         var labels: [String] = status == "interrupted" ? ["Interrupted"] : []
         if let duration {
@@ -128,6 +128,7 @@ extension ChatMessage {
             }
             labels.append("Took " + time)
         }
+        if let speed { labels.append(speed.label) }
         ending.append(ChatMessage(id: "\(id)-separator", role: .separator, text: labels.joined(separator: " · "), title: ""))
         return ending
     }

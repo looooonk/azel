@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 extension DesktopStore {
-    func receive(_ event: JSONObject, from source: Harness) {
+    func receive(_ event: JSONObject, from source: Harness, at receivedAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let method = event["method"] as? String else { return }
         let params = event["params"] as? JSONObject ?? [:]
         if let id = event["id"] {
@@ -72,32 +72,71 @@ extension DesktopStore {
         }
         guard let state = threadStates[key] else { return }
         let turn = params["turn"] as? JSONObject ?? [:]
+        if let id = params["turnId"] as? String, id == state.turnID {
+            if state.outputRate == nil {
+                state.outputRate = TurnOutputRate(id: id, harness: source, witnessedStart: false)
+            }
+            state.outputRate?.record(method, params, at: receivedAt)
+            if key == selected?.id, liveOutputRate != state.outputRate?.live { liveOutputRate = state.outputRate?.live }
+        }
         switch method {
+        case "thread/tokenUsage/updated":
+            guard source == .codex, let usage = params["tokenUsage"] as? JSONObject,
+                  let total = (usage["total"] as? JSONObject)?["outputTokens"] as? Int else { return }
+            let previous = state.lastTotalOutput
+            state.lastTotalOutput = total
+            if total > (previous ?? 0), let id = params["turnId"] as? String, id == state.turnID,
+               let last = (usage["last"] as? JSONObject)?["outputTokens"] as? Int, last > 0 {
+                state.outputRate?.codexReport(last, at: receivedAt)
+                if key == selected?.id { liveOutputRate = state.outputRate?.live }
+            }
+            return
         case "thread/closed":
             state.turnID = nil
             state.resumed = false
+            state.liveTurnStarted = nil
         case "turn/started":
-            state.turnID = turn["id"] as? String
+            guard let id = turn["id"] as? String else { return }
+            state.turnID = id
+            if state.outputRate?.witnessedStart != true {
+                state.outputRate = TurnOutputRate(id: id, harness: source, witnessedStart: true)
+            }
             state.liveTurnStarted = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? Date()
             state.activeLabel = "Working"
             sessionIndex[key]?.updatedAt = Date()
             rebuildSessions()
         case "turn/modelActivity":
+            guard let id = params["turnId"] as? String, id == state.turnID else { return }
             switch (params["activity"] as? JSONObject)?["type"] as? String {
             case "toolInput": state.activeLabel = "Preparing a tool call"
             case "waitingForTool": state.activeLabel = "Waiting for tool results"
             case "generating": state.activeLabel = "Working"
             default: return
             }
+            if key == selected?.id { activeLabel = state.activeLabel }
+            return
         case "turn/completed":
             state.lastFinishedTurnID = turn["id"] as? String
-            if state.turnID == state.lastFinishedTurnID { state.turnID = nil }
+            let isCurrent = state.turnID != nil && state.turnID == state.lastFinishedTurnID
             for raw in turn["items"] as? [JSONObject] ?? [] {
                 state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
-            for message in ChatMessage.turnEnding(turn, observedStart: state.liveTurnStarted) { state.put(message) }
-            state.liveTurnStarted = nil
+            let id = turn["id"] as? String
+            if isCurrent, let id, let speed = state.outputRate?.summary(at: receivedAt), let status = turn["status"] as? String {
+                let start = state.items.lastIndex { $0.role == .separator }.map { $0 + 1 } ?? 0
+                let record = TurnSpeedRecord(id: id, speed: speed, durationMs: turn["durationMs"] as? Int, status: status,
+                                             fingerprint: TurnSpeedRecord.fingerprint(state.items[start...]))
+                state.speeds[id] = record
+                turnSpeedHistory.save(record, for: key)
+            }
+            let record = id.flatMap { state.speeds[$0] }
+            for message in ChatMessage.turnEnding(turn, observedStart: isCurrent ? state.liveTurnStarted : nil,
+                                                  speed: record?.speed, savedDuration: record?.durationMs) { state.put(message) }
+            if isCurrent {
+                state.turnID = nil
+                state.liveTurnStarted = nil
+            }
         case "item/started", "item/completed":
             if let raw = params["item"] as? JSONObject {
                 state.activity.record(raw, cwd: sessionIndex[key]?.cwd)

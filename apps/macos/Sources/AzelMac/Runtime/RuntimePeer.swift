@@ -14,7 +14,7 @@ final class RuntimePeer {
     private var pending: [Int: CheckedContinuation<JSONObject, Error>] = [:]
     private var timeouts: [Int: Task<Void, Never>] = [:]
     private var closed = false
-    var onMessage: ((JSONObject) -> Void)?
+    var onMessage: ((JSONObject, TimeInterval) -> Void)?
     var onExit: ((String) -> Void)?
 
     init(harness: Harness, executable: URL, arguments: [String], environment: [String: String]? = nil) {
@@ -60,7 +60,7 @@ final class RuntimePeer {
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
         let reader = output.fileHandleForReading
-        let packets = AsyncStream<JSONObject> { stream in
+        let packets = AsyncStream<(JSONObject, TimeInterval)> { stream in
             DispatchQueue.global(qos: .userInitiated).async {
                 // Read once per available chunk. Foundation may try to fill
                 // the entire requested size before returning a pipe read.
@@ -71,12 +71,13 @@ final class RuntimePeer {
                     let count = Darwin.read(reader.fileDescriptor, &buffer, buffer.count)
                     if count < 0 && errno == EINTR { continue }
                     guard count > 0 else { break }
+                    let receivedAt = ProcessInfo.processInfo.systemUptime
                     var start = 0
                     for index in 0..<count where buffer[index] == 10 {
                         if !oversized {
                             tail.append(contentsOf: buffer[start..<index])
                             if let message = (try? JSONSerialization.jsonObject(with: tail)) as? JSONObject {
-                                stream.yield(message)
+                                stream.yield((message, receivedAt))
                             }
                         }
                         start = index + 1
@@ -95,9 +96,9 @@ final class RuntimePeer {
             }
         }
         Task { [weak self] in
-            for await message in packets {
+            for await (message, receivedAt) in packets {
                 guard let self, !self.closed else { return }
-                self.receive(message)
+                self.receive(message, at: receivedAt)
             }
             self?.finish("The runtime disconnected. Refresh to reconnect.")
         }
@@ -139,8 +140,8 @@ final class RuntimePeer {
         }
     }
 
-    private func receive(_ message: JSONObject) {
-        if message["method"] != nil { onMessage?(message); return }
+    private func receive(_ message: JSONObject, at receivedAt: TimeInterval) {
+        if message["method"] != nil { onMessage?(message, receivedAt); return }
         guard let id = message["id"] as? Int, let waiter = pending.removeValue(forKey: id) else { return }
         timeouts.removeValue(forKey: id)?.cancel()
         if let error = message["error"] as? JSONObject {

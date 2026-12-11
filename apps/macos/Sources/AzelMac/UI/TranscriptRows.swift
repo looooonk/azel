@@ -253,18 +253,19 @@ private struct TurnRows: View {
     var body: some View {
         let messages = turn.messages
         if let end = turn.ending, let (workStart, lastReply) = turn.fold {
+            let duration = end.text.dropFirst(5).prefix { $0 != "·" }.trimmingCharacters(in: .whitespaces)
             rows(Array(messages.prefix(workStart)))
             let earlier = Array(messages[workStart..<lastReply])
             VStack(alignment: .leading, spacing: 0) {
                 if earlier.isEmpty {
-                    Text("Worked for " + end.text.dropFirst(5)).font(DesktopFont.callout).foregroundStyle(.secondary)
+                    Text("Worked for " + duration).font(DesktopFont.callout).foregroundStyle(.secondary)
                 } else {
                     Button {
                         folding?.hold()
                         withAnimation(motion) { showWork.toggle() }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("Worked for " + end.text.dropFirst(5))
+                            Text("Worked for " + duration)
                             Image(systemName: showWork ? "chevron.down" : "chevron.forward").font(.system(size: 9))
                         }
                     }.buttonStyle(ClickButtonStyle()).font(DesktopFont.callout).foregroundStyle(.secondary)

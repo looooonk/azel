@@ -3,7 +3,12 @@ import Foundation
 final class ThreadViewState {
     var items: [ChatMessage] = []
     var activity = ConversationActivity()
-    var turnID: String?
+    var turnID: String? {
+        didSet { if outputRate?.id != turnID { outputRate = nil } }
+    }
+    var outputRate: TurnOutputRate?
+    var speeds: [String: TurnSpeedRecord] = [:]
+    var lastTotalOutput: Int?
     var lastFinishedTurnID: String?
     var liveTurnStarted: Date?
     var activeLabel = "Working"
@@ -80,7 +85,7 @@ final class ThreadViewState {
     }
 
     func applyHistory(_ raw: JSONObject, subscribed: Bool = false) {
-        apply(ThreadHistory(raw), subscribed: subscribed)
+        apply(ThreadHistory(raw, speeds: speeds), subscribed: subscribed)
     }
 }
 
@@ -92,7 +97,7 @@ struct ThreadHistory {
     let runningTurn: String?
 
     /// Reads the thread of a `thread/read` or `thread/resume` result.
-    init(_ raw: JSONObject) {
+    init(_ raw: JSONObject, speeds: [String: TurnSpeedRecord] = [:]) {
         // Bridging items from Foundation took most of the time to read a long history, so each turn's are bridged once.
         let turns = (raw["turns"] as? [JSONObject] ?? []).map { turn in (turn: turn, items: turn["items"] as? [JSONObject] ?? []) }
         let cwd = raw["cwd"] as? String
@@ -108,7 +113,9 @@ struct ThreadHistory {
                 if item.role == .user && item.sentAt == nil { item.sentAt = start }
                 return item
             }
-            return entries + ChatMessage.turnEnding(turn.turn)
+            let record = (turn.turn["id"] as? String).flatMap { speeds[$0] }
+            let matched = record.flatMap { $0.matches(turn.turn, messages: entries[...]) ? $0 : nil }
+            return entries + ChatMessage.turnEnding(turn.turn, speed: matched?.speed, savedDuration: matched?.durationMs)
         }
         self.activity = activity
         let latest = turns.last?.turn
@@ -116,8 +123,8 @@ struct ThreadHistory {
     }
 
     /// Reads `raw` off the main thread. A history of thousands of items took tens of milliseconds to read.
-    static func read(_ raw: JSONObject) async -> Self {
-        await Task.detached(priority: .userInitiated) { Self(raw) }.value
+    static func read(_ raw: JSONObject, speeds: [String: TurnSpeedRecord] = [:]) async -> Self {
+        await Task.detached(priority: .userInitiated) { Self(raw, speeds: speeds) }.value
     }
 }
 
@@ -182,7 +189,10 @@ extension DesktopStore {
                 // Read history without taking writer ownership from another Azel window.
                 let reply = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
                 guard selectionVersion == generation, let raw = reply["thread"] as? JSONObject else { return }
-                let history = await ThreadHistory.read(raw)
+                let cache = turnSpeedHistory
+                let saved = await Task.detached { cache.records(for: session.id) }.value
+                state.speeds.merge(saved) { live, _ in live }
+                let history = await ThreadHistory.read(raw, speeds: state.speeds)
                 guard selectionVersion == generation else { return }
                 state.apply(history)
                 if session.harness == .codex {
@@ -270,6 +280,7 @@ extension DesktopStore {
         } ?? []) + (outgoing.flatMap { $0.chat == selected?.id ? [$0.message] : nil } ?? [])
         activity = state?.activity ?? ConversationActivity()
         activeLabel = state?.activeLabel ?? "Working"
+        liveOutputRate = state?.outputRate?.live
         liveTurnStarted = state?.liveTurnStarted
         busy = startingTurn || state?.turnID != nil
         queue = state?.queue ?? []
