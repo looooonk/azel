@@ -18,15 +18,17 @@ struct AgentQuestionCard: View {
                 fields.fixedSize(horizontal: false, vertical: true)
                 ScrollView { fields }.id(form.index)
             }.frame(maxHeight: 240, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
-            HStack {
+            HStack(spacing: 6) {
                 Button("Dismiss") { store.answer(prompt.id, choice: "decline") }
                 Spacer()
                 if form.index > 0 { Button("Back") { form.index -= 1 } }
                 Button(form.index + 1 == form.questions.count ? "Send answer" : "Next") {
                     if form.index + 1 < form.questions.count { form.index += 1 }
                     else { store.answer(prompt.id, choice: "submit") }
-                }.disabled(form.answers(for: form.current).isEmpty)
-            }.controlSize(.small)
+                }
+                .buttonStyle(QuestionActionStyle(primary: true))
+                .disabled(form.answers(for: form.current).isEmpty)
+            }.buttonStyle(QuestionActionStyle())
         }.disabled(waitingForDelivery)
     }
 
@@ -66,5 +68,28 @@ struct AgentQuestionCard: View {
                     .accessibilityLabel(placeholder)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct QuestionActionStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.desktopMotion) private var motion
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let fill = primary ? PanelColor.ink : PanelColor.hover
+        return configuration.label
+            .font(DesktopFont.callout.weight(.medium))
+            .foregroundStyle(primary ? PanelColor.canvas : PanelColor.secondaryInk)
+            .padding(.horizontal, 11).frame(height: 26)
+            .background(primary || hovered || configuration.isPressed ? fill : .clear, in: shape)
+            .contentShape(shape)
+            .opacity(enabled ? 1 : 0.38)
+            .opacity(configuration.isPressed ? 0.70 : 1)
+            .opacity(primary && hovered ? 0.88 : 1)
+            .animation(motion, value: hovered)
+            .onHover { hovered = $0 }
     }
 }
