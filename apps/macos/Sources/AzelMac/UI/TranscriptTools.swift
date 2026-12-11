@@ -316,7 +316,10 @@ struct ActiveTranscriptLabel: View {
             HStack(spacing: 6) {
                 ActivityOrbit()
                 Text(title)
-                if let rate { Text("· \(rate) tok/s").monospacedDigit() }
+                if let rate {
+                    Text("·").accessibilityHidden(true)
+                    Text("\(rate) tok/s").monospacedDigit()
+                }
             }
         }
         .font(DesktopFont.callout).foregroundStyle(.secondary)
