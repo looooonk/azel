@@ -136,3 +136,30 @@ fn compaction_activity_only_spans_the_current_turns_compaction_item() {
     shell.record_active_turn_started("next".into());
     assert!(render_shell(&shell, area).contains("Thinking..."));
 }
+
+#[test]
+fn shows_the_last_measured_rate_during_a_tool_wait() {
+    use super::super::tests::render_shell;
+    use std::time::Instant;
+
+    let mut shell = ShellState::snapshot_fixture();
+    shell.dashboard_visible = false;
+    shell.record_active_turn_started("current".into());
+    let now = Instant::now();
+    shell.output_rate.begin_request(now);
+    shell.output_rate.add_tokens(now, 12.0);
+    shell
+        .output_rate
+        .add_tokens(now + Duration::from_secs(1), 40.0);
+    shell.output_rate.end_request(now + Duration::from_secs(2));
+    shell.status = "waiting for tool results".into();
+    insta::assert_snapshot!(
+        "rate_during_tool_wait",
+        render_shell(
+            &shell,
+            Rect::new(
+                /*x*/ 0, /*y*/ 0, /*width*/ 66, /*height*/ 18,
+            )
+        )
+    );
+}

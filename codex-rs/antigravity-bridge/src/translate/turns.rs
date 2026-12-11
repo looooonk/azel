@@ -92,6 +92,8 @@ impl Translator {
             let usage = breakdown(usage);
             add_usage(&mut turn.usage, &usage);
             add_usage(&mut self.total, &usage);
+        } else {
+            turn.complete_usage = false;
         }
         let ended_normally =
             matches!(result, Ok(response) if response.stop() == StopReason::EndTurn);
@@ -174,6 +176,14 @@ impl Translator {
         for item in unfinished {
             events.extend(self.item_completed(item));
         }
+        if let Some(turn) = &self.turn
+            && turn.complete_usage
+            && turn.usage.output_tokens > 0
+        {
+            events.extend(self.activity(super::TurnModelActivity::Usage {
+                output_tokens: turn.usage.output_tokens,
+            }));
+        }
         let Some(turn) = self.turn.take() else {
             return events;
         };
@@ -231,6 +241,8 @@ impl ActiveTurn {
             steers: VecDeque::new(),
             prompts: 0,
             usage: empty_usage(),
+            complete_usage: true,
+            foreground_tools: HashSet::new(),
             interrupted: false,
             held: None,
         }

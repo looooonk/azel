@@ -114,6 +114,7 @@ impl Translator {
                 },
             }),
         ];
+        events.extend(self.activity(super::TurnModelActivity::Generating));
         events.extend(self.item_started(item.clone()));
         events.extend(self.item_completed(item));
         if queued {

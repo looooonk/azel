@@ -1,6 +1,5 @@
 //! Streamed model output, complete responses, and tool results.
 
-use super::CHARS_PER_TOKEN;
 use super::StreamBlock;
 use super::Translator;
 use super::breakdown;
@@ -86,6 +85,10 @@ impl Translator {
                 events.extend(self.block_stop(*index));
             }
             StreamEventPayload::MessageDelta { delta, usage } => {
+                // Interim usage is cumulative and doesn't mark the end of generation.
+                if delta.stop_reason.is_none() {
+                    return events;
+                }
                 events.push(self.activity(TurnModelActivity::Usage {
                     output_tokens: i64::try_from(usage.output_tokens).unwrap_or(i64::MAX),
                 }));
@@ -129,8 +132,10 @@ impl Translator {
                 )]
             }
             (Some(StreamBlock::Tool { json, .. }), ContentDelta::InputJson(fragment)) => {
+                let mut previous = json.chars().next_back().unwrap_or_default();
+                let estimated_tokens =
+                    codex_protocol::output_tokens::estimate_tokens(fragment, &mut previous);
                 json.push_str(fragment);
-                let estimated_tokens = fragment.chars().count() as f64 / CHARS_PER_TOKEN;
                 vec![self.activity(TurnModelActivity::ToolInput { estimated_tokens })]
             }
             _ => Vec::new(),

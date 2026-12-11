@@ -82,9 +82,31 @@ impl OutputRate {
         // A provider can return an entire reasoning response without streaming
         // any measurable intervals. Its count (including reasoning) is then
         // the first direct observation of output over this request.
-        if !self.live.sampled && output_tokens > 0 && duration >= SAMPLE_INTERVAL {
+        if self.live.rate.is_none() && output_tokens > 0 && duration >= SAMPLE_INTERVAL {
             self.live.rate = Some(output_tokens as f64 / duration.as_secs_f64());
         }
+    }
+
+    pub(super) fn record_message_usage(&mut self, now: Instant, output_tokens: i64) {
+        if let Some(request) = &mut self.request
+            && request.reported.is_some()
+        {
+            request.reported = Some(output_tokens);
+            return;
+        }
+        if self.outstanding_reports > 0 {
+            self.invalidate_timing();
+        }
+        self.record_usage(now, output_tokens);
+    }
+
+    pub(super) fn message_output(&self) -> i64 {
+        self.closed_output_tokens.saturating_add(
+            self.request
+                .as_ref()
+                .and_then(|request| request.reported)
+                .unwrap_or_default(),
+        )
     }
 
     pub(super) fn model_time(&self, now: Instant, turn_output: i64) -> Option<Duration> {
@@ -115,7 +137,8 @@ impl OutputRate {
     }
 
     pub(super) fn begin_reasoning(&mut self) {
-        self.live.begin_stream();
+        // Reasoning and answer text can alternate inside one uninterrupted request.
+        self.live.previous = '\0';
     }
 
     pub(super) fn record(&mut self, now: Instant, text: &str) {
@@ -142,42 +165,56 @@ impl OutputRate {
 #[derive(Default)]
 struct StreamRate {
     rate: Option<f64>,
-    interval_start: Option<Instant>,
+    first_packet: Option<Instant>,
+    last_packet: Option<Instant>,
     pending_tokens: f64,
+    pending_time: Duration,
+    last_sample_gain: f64,
     previous: char,
-    sampled: bool,
 }
 
 impl StreamRate {
     fn begin_stream(&mut self) {
-        // Wait for the first packet before advancing the sample clock. Keep the
-        // last measured rate throughout the tool wait and the next request's prefill.
-        self.interval_start = None;
-        self.pending_tokens = 0.0;
+        self.first_packet = None;
+        self.last_packet = None;
         self.previous = '\0';
-        self.sampled = false;
+        // Short, timed intervals on either side of a tool call can share one sample.
     }
 
     fn add(&mut self, now: Instant, tokens: f64) {
-        let start = *self.interval_start.get_or_insert(now);
-        let elapsed = now.saturating_duration_since(start);
-        // The first packet has no preceding decode interval. Counting it in a
-        // short second packet's interval can produce a large startup spike.
-        if !self.sampled && elapsed.is_zero() {
+        let last = self.last_packet.replace(now);
+        let Some(elapsed) = last.map(|at| now.saturating_duration_since(at)) else {
+            self.first_packet = Some(now);
+            return;
+        };
+        // A plugin or server-side tool can pause output without a request boundary.
+        // Leave out the quiet gap and the entire buffered first packet back.
+        if elapsed > Duration::from_secs(3) {
+            self.first_packet = Some(now);
+            return;
+        }
+        if self.first_packet == Some(now) {
+            return;
+        }
+        if elapsed.is_zero()
+            && self.pending_time.is_zero()
+            && let Some(rate) = &mut self.rate
+        {
+            *rate += self.last_sample_gain * tokens;
             return;
         }
         self.pending_tokens += tokens;
-        if elapsed < SAMPLE_INTERVAL {
+        self.pending_time += elapsed;
+        if self.pending_time < SAMPLE_INTERVAL {
             return;
         }
-        let seconds = elapsed.as_secs_f64();
+        let seconds = std::mem::take(&mut self.pending_time).as_secs_f64();
         let sample = std::mem::take(&mut self.pending_tokens) / seconds;
         let weight = -(-seconds / SMOOTHING_SECONDS).exp_m1();
+        self.last_sample_gain = if self.rate.is_none() { 1.0 } else { weight } / seconds;
         self.rate = Some(
             self.rate
                 .map_or(sample, |rate| rate + weight * (sample - rate)),
         );
-        self.interval_start = Some(now);
-        self.sampled = true;
     }
 }

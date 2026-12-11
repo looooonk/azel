@@ -180,3 +180,33 @@ fn attaching_mid_turn_does_not_publish_a_partial_turn_rate() {
     rate.record_usage(start + Duration::from_secs(1), 100);
     assert_eq!(rate.model_time(start + Duration::from_secs(2), 100), None);
 }
+
+#[test]
+fn a_plugin_gap_keeps_the_live_estimate_across_interleaved_reasoning() {
+    let mut rate = OutputRate::default();
+    let start = Instant::now();
+    rate.add_tokens(start, 400.0);
+    rate.begin_reasoning();
+    rate.add_tokens(start + Duration::from_secs(1), 10.0);
+    rate.add_tokens(start + Duration::from_secs(1), 30.0);
+    rate.add_tokens(start + Duration::from_secs(10), 400.0);
+    assert_eq!(rate.tokens_per_second(), Some(40));
+    rate.add_tokens(start + Duration::from_secs(11), 40.0);
+    assert_eq!(rate.tokens_per_second(), Some(40));
+}
+
+#[test]
+fn claude_message_counts_cover_every_completed_request_once() {
+    let mut rate = OutputRate::default();
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    rate.observe_turn_start();
+    rate.begin_request(at(1));
+    rate.record_message_usage(at(3), 90);
+    rate.record_message_usage(at(3), 100);
+    rate.end_request(at(4));
+    rate.begin_request(at(40));
+    rate.record_message_usage(at(44), 200);
+    assert_eq!(rate.message_output(), 300);
+    assert_eq!(rate.model_time(at(66), 300), Some(Duration::from_secs(6)));
+}

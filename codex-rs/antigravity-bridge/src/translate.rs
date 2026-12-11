@@ -28,6 +28,8 @@ use codex_app_server_protocol::ThreadStatus;
 use codex_app_server_protocol::ThreadStatusChangedNotification;
 use codex_app_server_protocol::TokenUsageBreakdown;
 use codex_app_server_protocol::Turn;
+use codex_app_server_protocol::TurnModelActivity;
+use codex_app_server_protocol::TurnModelActivityNotification;
 use codex_app_server_protocol::TurnPlanStep;
 use codex_app_server_protocol::TurnPlanStepStatus;
 use codex_app_server_protocol::TurnPlanUpdatedNotification;
@@ -81,6 +83,10 @@ struct ActiveTurn {
     /// Prompts of this turn sent so far.
     prompts: usize,
     usage: TokenUsageBreakdown,
+    /// ACP has no model request events. Track overlapping foreground calls until
+    /// the last one returns or new model output proves generation resumed.
+    foreground_tools: HashSet<String>,
+    complete_usage: bool,
     interrupted: bool,
     /// The user turn this was reserved for, until its start is reported.
     held: Option<queue::Held>,
@@ -260,6 +266,13 @@ impl Translator {
 
     fn text_chunk(&mut self, thought: bool, delta: &str) -> Vec<ServerNotification> {
         let mut events = self.ensure_replay_turn();
+        if !delta.is_empty()
+            && let Some(turn) = &mut self.turn
+            && !turn.foreground_tools.is_empty()
+        {
+            turn.foreground_tools.clear();
+            events.extend(self.activity(TurnModelActivity::Generating));
+        }
         let same_kind = self
             .turn
             .as_ref()
@@ -325,12 +338,20 @@ impl Translator {
             return events;
         };
         let id = update.tool_call_id.clone();
+        let new_call = !turn.tools.contains_key(&id);
         let (call, shown) = turn
             .tools
             .entry(id.clone())
             .and_modify(|(call, _)| merge_call(call, update.clone()))
             .or_insert_with(|| (update, false));
         let outcome = Outcome::of(call, turn.declined.contains(&id));
+        let was_generating = turn.foreground_tools.is_empty();
+        if outcome == Outcome::Running && new_call {
+            turn.foreground_tools.insert(id.clone());
+        } else if outcome != Outcome::Running {
+            turn.foreground_tools.remove(&id);
+        }
+        let generating = turn.foreground_tools.is_empty();
         // A file change's card waits for its diff, unless it never gets one.
         let ready = !changes_files(call) || has_diff(call) || outcome != Outcome::Running;
         let item = tool_item(call, &cwd, outcome);
@@ -338,9 +359,18 @@ impl Translator {
         *shown |= ready;
         if start {
             turn.items.push(started(item.clone()));
-            events.extend(self.item_started(item.clone()));
         } else if let Some(existing) = turn.items.iter_mut().find(|existing| existing.id() == id) {
             existing.payload = item.clone();
+        }
+        if was_generating != generating {
+            events.extend(self.activity(if generating {
+                TurnModelActivity::Generating
+            } else {
+                TurnModelActivity::WaitingForTool
+            }));
+        }
+        if start {
+            events.extend(self.item_started(item.clone()));
         }
         if outcome != Outcome::Running {
             events.extend(self.item_completed(item));
@@ -382,6 +412,16 @@ impl Translator {
             self.turn = Some(ActiveTurn::new(id, turns::now_ms()));
         }
         Vec::new()
+    }
+
+    fn activity(&self, activity: TurnModelActivity) -> Option<ServerNotification> {
+        Some(ServerNotification::TurnModelActivity(
+            TurnModelActivityNotification {
+                thread_id: self.thread_id.clone(),
+                turn_id: self.turn.as_ref()?.id.clone(),
+                activity,
+            },
+        ))
     }
 
     fn next_turn_id(&self) -> String {

@@ -42,9 +42,6 @@ pub use tasks::BackgroundTask;
 pub use tasks::TaskKind;
 pub use tasks::TaskStatus;
 
-/// Characters per token used to estimate streamed tool input.
-const CHARS_PER_TOKEN: f64 = 4.0;
-
 /// Per-session translation state.
 pub(crate) struct Translator {
     thread_id: String,

@@ -100,7 +100,9 @@ fn waits_for_an_edits_diff_before_showing_it() {
     translator.announce_turn();
     let announced = translator.update(&update(serde_json::json!({"sessionUpdate": "tool_call",
         "toolCallId": "call_1", "kind": "edit", "status": "pending", "title": "File a.txt"})));
-    assert!(announced.is_empty());
+    assert!(
+        matches!(&announced[..], [ServerNotification::TurnModelActivity(n)] if n.activity == TurnModelActivity::WaitingForTool)
+    );
     let with_diff = translator.update(&update(
         serde_json::json!({"sessionUpdate": "tool_call_update",
         "toolCallId": "call_1", "content": [{"type": "diff", "path": "/workspace/project/a.txt",
@@ -189,5 +191,48 @@ fn reports_the_plan_and_title() {
             thread_id: "thread".to_string(),
             thread_name: Some("Fix the parser".to_string()),
         }
+    );
+}
+
+#[test]
+fn parallel_calls_share_one_wait_and_background_completions_leave_generation_running() {
+    let mut translator = translator();
+    let pending = PendingTurn::new(Vec::new(), "client".into(), Default::default());
+    translator.reserve_turn(&pending).unwrap();
+    fn activity(events: Vec<ServerNotification>) -> Vec<TurnModelActivity> {
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                ServerNotification::TurnModelActivity(n) => Some(n.activity),
+                _ => None,
+            })
+            .collect()
+    }
+    let tool = |id, status| {
+        update(serde_json::json!({"sessionUpdate": "tool_call_update",
+        "toolCallId": id, "kind": "other", "status": status}))
+    };
+    assert_eq!(
+        activity(translator.announce_turn()),
+        [TurnModelActivity::Generating]
+    );
+    assert_eq!(
+        activity(translator.update(&tool("a", "pending"))),
+        [TurnModelActivity::WaitingForTool]
+    );
+    assert!(activity(translator.update(&tool("b", "pending"))).is_empty());
+    assert!(activity(translator.update(&tool("a", "completed"))).is_empty());
+    assert_eq!(
+        activity(translator.update(&agent("continuing"))),
+        [TurnModelActivity::Generating]
+    );
+    assert!(activity(translator.update(&tool("b", "completed"))).is_empty());
+    assert_eq!(
+        activity(translator.update(&tool("c", "pending"))),
+        [TurnModelActivity::WaitingForTool]
+    );
+    assert_eq!(
+        activity(translator.update(&tool("c", "completed"))),
+        [TurnModelActivity::Generating]
     );
 }

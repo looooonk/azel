@@ -90,6 +90,7 @@ async fn streams_a_reply_as_a_turn() {
         [
             "turn/started",
             "thread/status/changed",
+            "turn/modelActivity",
             "item/started",
             "item/completed",
             "item/started",
@@ -99,6 +100,7 @@ async fn streams_a_reply_as_a_turn() {
             "item/agentMessage/delta",
             "item/agentMessage/delta",
             "item/completed",
+            "turn/modelActivity",
             "thread/tokenUsage/updated",
             "turn/completed",
         ]

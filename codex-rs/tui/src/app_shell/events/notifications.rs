@@ -150,7 +150,15 @@ impl ShellState {
                             self.output_rate.add_tokens(now, estimated_tokens)
                         }
                         TurnModelActivity::Usage { output_tokens } => {
-                            self.turn_outputs.insert(update.turn_id, output_tokens);
+                            if self.harness() == crate::harness::Harness::ClaudeCode {
+                                // Claude reports cumulative usage of this message. Its end-of-turn
+                                // context update can describe only the last partial assistant block.
+                                self.output_rate.record_message_usage(now, output_tokens);
+                                self.turn_outputs
+                                    .insert(update.turn_id, self.output_rate.message_output());
+                            } else {
+                                self.turn_outputs.insert(update.turn_id, output_tokens);
+                            }
                         }
                     }
                 }
@@ -159,6 +167,7 @@ impl ShellState {
                 if usage.thread_id == self.thread_id.to_string() {
                     // Rate-limit and hydration events can replay the same usage.
                     if self.active_turn_id.as_deref() == Some(&usage.turn_id)
+                        && self.harness() == crate::harness::Harness::Codex
                         && usage.token_usage.total.output_tokens > self.token_usage.output_tokens
                         && usage.token_usage.last.output_tokens > 0
                     {
