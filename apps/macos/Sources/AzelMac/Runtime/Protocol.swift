@@ -105,23 +105,15 @@ struct ChatMessage: Identifiable, Equatable {
     var hasImageOutput: Bool { assets.contains { $0.mime.hasPrefix("image/") } }
 }
 
-struct ApprovalQuestion: Identifiable {
-    let id: String
-    let header: String
-    let question: String
-    let options: [String]
-    let isSecret: Bool
-}
-
 struct ApprovalPrompt: Identifiable {
     let id: String
-    let method: String
-    let wireID: Any
+    enum Source { case server(id: Any, method: String), assistant(itemID: String) }
+    let source: Source
     let harness: Harness
-    let threadID: String?
+    let threadID: String
     let title: String
     let detail: String
     let choices: [String]
-    let questions: [ApprovalQuestion]
+    let form: QuestionForm?
     let requestedPermissions: JSONObject
 }

@@ -119,6 +119,7 @@ extension DesktopStore {
             state.lastFinishedTurnID = turn["id"] as? String
             let isCurrent = state.turnID != nil && state.turnID == state.lastFinishedTurnID
             for raw in turn["items"] as? [JSONObject] ?? [] {
+                receiveQuestions(in: raw, thread: threadID, state: state, harness: source)
                 state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
@@ -139,6 +140,7 @@ extension DesktopStore {
             }
         case "item/started", "item/completed":
             if let raw = params["item"] as? JSONObject {
+                receiveQuestions(in: raw, thread: threadID, state: state, harness: source)
                 state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
                 if let item = ChatMessage.fromItem(raw) { state.put(item) }
             }
@@ -176,7 +178,7 @@ extension DesktopStore {
         let choices: [String]
         let title: String
         var detail = [params["command"], params["reason"], params["cwd"]].compactMap { $0 as? String }.joined(separator: "\n\n")
-        var questions: [ApprovalQuestion] = []
+        var form: QuestionForm?
         let permissions = params["permissions"] as? JSONObject ?? [:]
         switch method {
         case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
@@ -189,12 +191,11 @@ extension DesktopStore {
                let scope = String(data: data, encoding: .utf8) { detail += "\n" + scope }
             choices = ["decline", "accept"]
         case "item/tool/requestUserInput":
-            title = "Input requested"
-            questions = (params["questions"] as? [JSONObject] ?? []).compactMap { q in
-                guard let id = q["id"] as? String, let question = q["question"] as? String else { return nil }
-                return ApprovalQuestion(id: id, header: q["header"] as? String ?? "", question: question,
-                                        options: (q["options"] as? [JSONObject] ?? []).compactMap { $0["label"] as? String },
-                                        isSecret: q["isSecret"] as? Bool ?? false)
+            title = "Question from \(source.title)"
+            form = QuestionForm((params["questions"] as? [JSONObject] ?? []).compactMap { AgentQuestion(request: $0, harness: source) })
+            guard form != nil else {
+                try? peers[source]?.write(["id": id, "result": ["answers": [:] as JSONObject]])
+                return
             }
             choices = ["decline", "submit"]
         default:
@@ -206,31 +207,46 @@ extension DesktopStore {
             return
         }
         let origin = sessionIndex["\(source.rawValue)/\(thread)"]?.title
-        let prompt = ApprovalPrompt(id: "\(source.rawValue):\(id)", method: method, wireID: id, harness: source, threadID: thread,
+        let prompt = ApprovalPrompt(id: "\(source.rawValue):\(id)", source: .server(id: id, method: method), harness: source, threadID: thread,
                                     title: title, detail: ([source.title, origin].compactMap { $0 }.joined(separator: " · ") + "\n\n" + detail),
-                                    choices: choices, questions: questions, requestedPermissions: permissions)
+                                    choices: choices, form: form, requestedPermissions: permissions)
         approvals.append(prompt)
         updateDisplay()
     }
 
-    func answer(_ promptID: String, choice: String, answers: [String: String] = [:]) {
-        guard let prompt = approval, prompt.id == promptID, prompt.choices.contains(choice), let peer = peers[prompt.harness] else { return }
-        var packet: JSONObject = ["id": prompt.wireID]
-        switch prompt.method {
-        case "item/tool/requestUserInput":
+    func answer(_ promptID: String, choice: String) {
+        guard let prompt = approval, prompt.id == promptID, prompt.choices.contains(choice) else { return }
+        if choice == "submit", let form = prompt.form, form.questions.contains(where: { form.answers(for: $0).isEmpty }) { return }
+        switch prompt.source {
+        case let .assistant(itemID):
             if choice == "submit" {
-                let values = answers.mapValues { ["answers": [$0]] }
-                packet["result"] = ["answers": values]
-            } else {
-                packet["error"] = ["code": -32000, "message": "The user declined to answer."] as JSONObject
+                guard !submitting, !sending, !loading, selected?.threadID == prompt.threadID, let form = prompt.form else { return }
+                do {
+                    let input = try form.reply(to: itemID)
+                    submitInput(input, title: form.current.title) { delivered in
+                        if delivered { self.approvals.removeAll { $0.id == prompt.id } }
+                    }
+                } catch { notice = error.localizedDescription }
+                return
             }
-        case "item/permissions/requestApproval":
-            packet["result"] = ["permissions": choice == "accept" ? prompt.requestedPermissions : [:], "scope": "turn"] as JSONObject
-        default:
-            packet["result"] = ["decision": choice]
+        case let .server(id, method):
+            guard let peer = peers[prompt.harness] else { return }
+            var packet: JSONObject = ["id": id]
+            switch method {
+            case "item/tool/requestUserInput":
+                var values: [String: [String: [String]]] = [:]
+                if choice == "submit", let form = prompt.form {
+                    for question in form.questions { values[question.id] = ["answers": form.answers(for: question)] }
+                }
+                packet["result"] = ["answers": values]
+            case "item/permissions/requestApproval":
+                packet["result"] = ["permissions": choice == "accept" ? prompt.requestedPermissions : [:], "scope": "turn"] as JSONObject
+            default:
+                packet["result"] = ["decision": choice]
+            }
+            do { try peer.write(packet) }
+            catch { notice = error.localizedDescription; return }
         }
-        do { try peer.write(packet) }
-        catch { notice = error.localizedDescription; return }
         approvals.removeAll { $0.id == prompt.id }
         updateDisplay()
     }

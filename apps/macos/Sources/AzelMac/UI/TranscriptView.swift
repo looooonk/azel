@@ -213,49 +213,41 @@ private struct WaveLayers: NSViewRepresentable {
 struct ApprovalCard: View {
     @Environment(DesktopStore.self) private var store
     let prompt: ApprovalPrompt
-    @State private var answers: [String: String] = [:]
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(prompt.title, systemImage: "hand.raised").font(DesktopFont.headline)
-            if !prompt.detail.isEmpty || !prompt.questions.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    details.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { details }
-                }.frame(maxHeight: 190, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                Spacer()
-                ForEach(prompt.choices, id: \.self) { choice in
-                    Button(choiceLabel(choice)) { store.answer(prompt.id, choice: choice, answers: answers) }
-                        .disabled(choice == "submit" && prompt.questions.contains { answers[$0.id, default: ""].isEmpty })
+        Group {
+            if let form = prompt.form {
+                AgentQuestionCard(prompt: prompt, form: form)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(prompt.title, systemImage: "hand.raised").font(DesktopFont.headline)
+                    if !prompt.detail.isEmpty {
+                        ViewThatFits(in: .vertical) {
+                            detail.fixedSize(horizontal: false, vertical: true)
+                            ScrollView { detail }
+                        }.frame(maxHeight: 190, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack {
+                        Spacer()
+                        ForEach(prompt.choices, id: \.self) { choice in
+                            Button(choiceLabel(choice)) { store.answer(prompt.id, choice: choice) }
+                        }
+                    }
                 }
             }
         }.padding(12).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 13))
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(PanelColor.line) }
     }
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if !prompt.detail.isEmpty { Text(prompt.detail).textSelection(.enabled).foregroundStyle(.secondary) }
-            ForEach(prompt.questions) { question in
-                Text(question.question).fontWeight(.medium)
-                let binding = Binding(get: { answers[question.id, default: ""] }, set: { answers[question.id] = $0 })
-                if !question.options.isEmpty {
-                    ChoiceMenu(value: binding, choices: question.options, title: { $0.isEmpty ? "Choose…" : $0 })
-                        .accessibilityLabel(question.header)
-                }
-                if question.isSecret { SecureField("Answer", text: binding) }
-                else { TextField("Answer", text: binding) }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+
+    private var detail: some View {
+        Text(prompt.detail).textSelection(.enabled).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
+
     private func choiceLabel(_ value: String) -> String {
         switch value {
         case "accept": "Allow once"
         case "acceptForSession": "Allow for session"
         case "decline": "Decline"
         case "cancel": "Cancel"
-        case "submit": "Submit"
         default: value.capitalized
         }
     }

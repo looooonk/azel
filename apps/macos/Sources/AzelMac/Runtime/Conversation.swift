@@ -3,6 +3,7 @@ import Foundation
 final class ThreadViewState {
     var items: [ChatMessage] = []
     var activity = ConversationActivity()
+    var seenQuestions: Set<String> = []
     var turnID: String? {
         didSet { if outputRate?.id != turnID { outputRate = nil } }
     }
@@ -280,8 +281,14 @@ extension DesktopStore {
     func updateDisplay() {
         let state = selected.flatMap { threadStates[$0.id] }
         let streaming = state?.turnID == nil ? nil : state?.items.last?.id
+        let openQuestions = Set(approvals.compactMap { prompt -> String? in
+            guard case let .assistant(id) = prompt.source, prompt.threadID == selected?.threadID,
+                  prompt.harness == selected?.harness else { return nil }
+            return id
+        })
         messages = (state?.items.compactMap { item in
             guard item.role == .assistant else { return item }
+            if openQuestions.contains(item.id) { return nil }
             let visible = TranscriptPresentation.assistantText(item.text, streaming: item.id == streaming)
             guard !visible.isEmpty || !item.assets.isEmpty else { return nil }
             var message = item
@@ -295,7 +302,8 @@ extension DesktopStore {
         busy = startingTurn || state?.turnID != nil
         queue = state?.queue ?? []
         let prompt = approvals.first { prompt in
-            guard let selected, selected.harness == prompt.harness, var id = prompt.threadID else { return false }
+            guard let selected, selected.harness == prompt.harness else { return false }
+            var id = prompt.threadID
             var visited = Set<String>()
             while visited.insert(id).inserted {
                 if selected.threadID == id || state?.activity.agents[id] != nil { return true }
