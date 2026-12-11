@@ -13,6 +13,7 @@ enum PanelColor {
 
     /// The theme background behind app content.
     static let canvas = ThemeRuntime.color(.canvas)
+    static let titleBar = ThemeRuntime.color(.titleBar)
     static let sidebar = ThemeRuntime.color(.sidebar)
     static let strip = ThemeRuntime.color(.strip)
     static let panel = ThemeRuntime.color(.panel)

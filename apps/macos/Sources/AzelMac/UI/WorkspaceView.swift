@@ -33,6 +33,8 @@ struct WorkspaceView: View {
                     .disabled(navigation.historyDestination(1, store: store) == nil)
             }
         }
+        .toolbarBackground(PanelColor.titleBar, for: .windowToolbar)
+        .toolbarBackground(.visible, for: .windowToolbar)
         .popupHost()
         .workspaceDialogs(navigation)
         .workspaceEscapeHost()

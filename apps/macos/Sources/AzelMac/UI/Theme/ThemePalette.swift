@@ -16,6 +16,7 @@ struct ThemeColor: Equatable, Sendable {
 struct ThemePalette: Equatable, Sendable {
     let variant: ThemeVariant
     let canvas: ThemeColor
+    let titleBar: ThemeColor
     let sidebar: ThemeColor
     let panel: ThemeColor
     let strip: ThemeColor
@@ -49,6 +50,7 @@ struct ThemePalette: Equatable, Sendable {
 
         self.variant = variant
         canvas = ThemeColor(rgb: background)
+        titleBar = surface(0.01)
         // A dark sidebar sinks below the canvas; a light one takes a faint tint of the text color.
         sidebar = variant == .dark
             ? ThemeColor(rgb: background.blended(toward: .black, shares.sidebar * strength))
@@ -108,7 +110,7 @@ struct ThemePalette: Equatable, Sendable {
 
 /// Theme colors that static, appearance-independent call sites resolve at draw time.
 enum ThemeRole: Hashable, Sendable {
-    case canvas, sidebar, panel, strip, raised, line, hover, bubble
+    case canvas, titleBar, sidebar, panel, strip, raised, line, hover, bubble
     case ink, secondaryInk, tertiaryInk, accent, onAccent
 }
 
@@ -116,6 +118,7 @@ extension ThemePalette {
     subscript(role: ThemeRole) -> ThemeColor {
         switch role {
         case .canvas: canvas
+        case .titleBar: titleBar
         case .sidebar: sidebar
         case .panel: panel
         case .strip: strip
