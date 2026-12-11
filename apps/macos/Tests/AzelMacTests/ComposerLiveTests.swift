@@ -11,6 +11,7 @@ final class ComposerLiveTests: XCTestCase {
     func testImagePastesOnClaudeCode() async throws { try await imageConversation(.claude) }
 
     func testSteerAndQueueOnCodex() async throws { try await steerAndQueue(.codex) }
+    func testSteerAndQueueOnAntigravity() async throws { try await steerAndQueue(.antigravity) }
     func testSteerAndQueueOnClaudeCode() async throws { try await steerAndQueue(.claude) }
 
     func testReopeningAChatReadsItsHistoryOnCodex() async throws { try await reopen(.codex) }
@@ -119,7 +120,13 @@ final class ComposerLiveTests: XCTestCase {
         store.harness = harness
         let peer = try await store.connect(harness)
         try await store.fetchModels(peer, version: store.refreshVersion)
-        let model = try XCTUnwrap(store.models.first { harness == .codex ? $0.id == "gpt-6-luna" : ($0.name.contains("Haiku") && $0.name.contains("5.5")) })
+        let model = try XCTUnwrap(store.models.first { model in
+            switch harness {
+            case .codex: model.id == "gpt-6-luna"
+            case .claude: model.name.contains("Haiku") && model.name.contains("5.5")
+            case .antigravity: model.id == "gemini-4-hydrogen"
+            }
+        })
         store.chooseModel(model.id)
         store.effort = "medium"
         store.permission = "Full Access"
@@ -168,6 +175,11 @@ final class ComposerLiveTests: XCTestCase {
         XCTAssertEqual(users.last, "Reply with just the word quartz.")
         XCTAssertTrue(users.contains("Also end that reply with the word amber."), "\(users)")
         XCTAssertFalse(users.contains { $0.contains("granite") || $0.contains("basalt") }, "\(users)")
+        if harness == .antigravity {
+            _ = try await peer.request("thread/release", ["threadId": session.threadID])
+            _ = try await peer.request("thread/archive", ["threadId": session.threadID])
+            return
+        }
         let read = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
         let turns = try XCTUnwrap((read["thread"] as? JSONObject)?["turns"] as? [JSONObject])
         XCTAssertEqual(turns.count, 2, "The steer joined the first turn and the queued message started the second.")
