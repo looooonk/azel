@@ -168,8 +168,13 @@ final class TranscriptSegmentsTests: XCTestCase {
             ChatMessage(id: "end\(index)", role: .separator, text: text, title: "")
         }
         // Interrupted turns split into runs, and finished ones fold whole.
-        let chat = turn(0, steps: 30) + [end(0)] + turn(1, steps: 2) + [end(1, "Took 4s")] + turn(2, steps: 30) + [end(2)]
-            + turn(3, steps: 5)
+        var chat = turn(0, steps: 30)
+        chat.append(end(0))
+        chat += turn(1, steps: 2)
+        chat.append(end(1, "Took 4s"))
+        chat += turn(2, steps: 30)
+        chat.append(end(2))
+        chat += turn(3, steps: 5)
         let before = TranscriptTurn.partition(chat, splittingAtRequests: true)
         func storage(_ turn: TranscriptTurn) -> UnsafePointer<ChatMessage>? { turn.messages.withUnsafeBufferPointer(\.baseAddress) }
         func assertSplitsAfresh(_ items: [ChatMessage], keeping kept: Int, line: UInt = #line) {
