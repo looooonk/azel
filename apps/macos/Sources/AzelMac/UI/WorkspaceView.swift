@@ -24,8 +24,15 @@ struct WorkspaceView: View {
             workspace.frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
         }
         .background(PanelColor.canvas)
-        .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 720, minHeight: 480)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button("Back", systemImage: "chevron.left") { navigation.navigateHistory(-1, store: store) }
+                    .disabled(navigation.historyDestination(-1, store: store) == nil)
+                Button("Forward", systemImage: "chevron.right") { navigation.navigateHistory(1, store: store) }
+                    .disabled(navigation.historyDestination(1, store: store) == nil)
+            }
+        }
         .popupHost()
         .workspaceDialogs(navigation)
         .workspaceEscapeHost()
@@ -51,17 +58,7 @@ struct WorkspaceView: View {
         HStack(spacing: 0) {
             rail
             if navigation.sidebar {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 4) {
-                        SymbolButton(title: "Hide sidebar \(prefs.shortcut(.sidebar).label)", symbol: "sidebar.left", side: 24) {
-                            navigation.sidebar = false
-                        }
-                        Spacer()
-                        SymbolButton(title: "Back", symbol: "chevron.left", side: 23) { navigation.navigateHistory(-1, store: store) }
-                            .disabled(navigation.historyDestination(-1, store: store) == nil)
-                        SymbolButton(title: "Forward", symbol: "chevron.right", side: 23) { navigation.navigateHistory(1, store: store) }
-                            .disabled(navigation.historyDestination(1, store: store) == nil)
-                    }.padding(.leading, 38).padding(.trailing, 9).frame(height: 40)
+                Group {
                     if navigation.settings != nil { SettingsSidebar() } else { ProjectSidebar() }
                 }
                 .frame(width: sidebarWidth)
@@ -100,7 +97,8 @@ struct WorkspaceView: View {
 
     private var rail: some View {
         VStack(spacing: 9) {
-            Color.clear.frame(height: 36)
+            SymbolButton(title: "\(navigation.sidebar ? "Hide" : "Show") sidebar \(prefs.shortcut(.sidebar).label)",
+                         symbol: "sidebar.left", side: 34) { navigation.sidebar.toggle() }
             SymbolButton(title: "Chats", symbol: navigation.settings == nil ? "house.fill" : "house",
                          active: navigation.settings == nil, side: 34) { navigation.settings = nil }
             SymbolButton(title: "Projects", symbol: "square.stack", side: 34) { navigation.sheet = .projects }
@@ -114,16 +112,13 @@ struct WorkspaceView: View {
                     dismiss(); navigation.settings = .connections; navigation.sidebar = true
                 }
             }
-            if !navigation.sidebar {
-                SymbolButton(title: "Show sidebar \(prefs.shortcut(.sidebar).label)", symbol: "sidebar.left", side: 34) { navigation.sidebar = true }
-                if navigation.settings != nil {
-                    PopupButton(title: "Settings pages", edge: .beside) {
-                        Image(systemName: "list.bullet").frame(width: 34, height: 34)
-                    } rows: { dismiss in
-                        ForEach(SettingsPage.allCases) { page in
-                            SelectRow(title: page.rawValue, symbol: page.symbol, selected: page == navigation.settings) {
-                                navigation.settings = page; dismiss()
-                            }
+            if !navigation.sidebar && navigation.settings != nil {
+                PopupButton(title: "Settings pages", edge: .beside) {
+                    Image(systemName: "list.bullet").frame(width: 34, height: 34)
+                } rows: { dismiss in
+                    ForEach(SettingsPage.allCases) { page in
+                        SelectRow(title: page.rawValue, symbol: page.symbol, selected: page == navigation.settings) {
+                            navigation.settings = page; dismiss()
                         }
                     }
                 }
@@ -135,7 +130,7 @@ struct WorkspaceView: View {
             }
 
         }
-        .padding(.bottom, 9).frame(width: 51)
+        .padding(.top, 3).padding(.bottom, 9).frame(width: 51)
         .background(PanelColor.sidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(PanelColor.line).frame(width: 1) }
     }

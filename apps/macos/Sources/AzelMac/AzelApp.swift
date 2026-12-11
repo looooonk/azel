@@ -18,7 +18,7 @@ struct AzelApp: App {
                 .themeHost(prefs)
         }
         .defaultSize(width: 1180, height: 775)
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) { command(.newChat); command(.openFolder) }
             CommandGroup(replacing: .appSettings) { command(.settings) }

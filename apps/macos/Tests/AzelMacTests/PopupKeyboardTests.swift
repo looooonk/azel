@@ -90,13 +90,19 @@ final class PopupKeyboardTests: XCTestCase {
         defer { driver.window.orderOut(nil) }
         try await driver.settle()
 
-        try await driver.click(25, size.height - 105) // Projects
+        let railTop = driver.window.contentLayoutRect.maxY
+        try await driver.click(25, railTop - 20) // Hide sidebar
+        XCTAssertFalse(navigation.sidebar)
+        try await driver.click(25, railTop - 20) // Show sidebar at the same point
+        XCTAssertTrue(navigation.sidebar)
+
+        try await driver.click(25, railTop - 105) // Projects
         XCTAssertEqual(navigation.sheet?.id, "projects")
         try await driver.key(53, "\u{1b}")
         XCTAssertNil(navigation.sheet)
         XCTAssertEqual(navigation.settings, .general)
 
-        try await driver.click(25, size.height - 191) // More
+        try await driver.click(25, railTop - 191) // More
         try await driver.key(53, "\u{1b}")
         XCTAssertEqual(navigation.settings, .general)
         try await driver.key(53, "\u{1b}")

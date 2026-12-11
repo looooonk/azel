@@ -4,7 +4,6 @@ import SwiftUI
 struct ChatWorkspace: View {
     @Environment(DesktopPreferences.self) private var prefs
     @Environment(DesktopStore.self) private var store
-    @Environment(DesktopNavigation.self) private var navigation
 
     @Environment(\.desktopMotion) private var motion
     let inspector: InspectorNavigation
@@ -64,7 +63,6 @@ struct ChatWorkspace: View {
     private func conversation(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                if !navigation.sidebar { Spacer().frame(width: 24) }
                 if let selected = store.selected {
                     if let project = store.currentProject {
                         ProjectGlyph(project: project).azelHelp(project.name).accessibilityLabel(project.name)

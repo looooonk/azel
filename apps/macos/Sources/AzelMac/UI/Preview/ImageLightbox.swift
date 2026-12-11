@@ -29,6 +29,7 @@ private struct ImageLightboxHost: ViewModifier {
     func body(content: Content) -> some View {
         ZStack {
             content.environment(\.openTranscriptImages, { group = $0 })
+                .disabled(group != nil)
                 .accessibilityHidden(group != nil)
             if let group {
                 // The lightbox covers the workspace's hint host, so it hosts its own control tooltips.
