@@ -178,13 +178,12 @@ extension FilePreviewTests {
             let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
             scroll.scrollerStyle = .legacy
             let expand = try await renderedCenter("Show all 14 models", in: window)
-            let indicator = try XCTUnwrap(scroll.verticalScroller)
-            XCTAssertTrue(indicator.isHidden)
+            XCTAssertTrue(try XCTUnwrap(scroll.verticalScroller).isHidden)
             let heading = try center("Total tokens", in: window)
             let selector = try center("All time", in: window)
             try click(expand, in: window)
-            try await settle(window)
-            XCTAssertFalse(indicator.isHidden)
+            _ = try await renderedCenter("Model 2", in: window)
+            XCTAssertFalse(try XCTUnwrap(scroll.verticalScroller).isHidden)
             XCTAssertEqual(try center("Total tokens", in: window).x, heading.x, accuracy: 1)
             XCTAssertEqual(try center("All time", in: window).x, selector.x, accuracy: 1)
         }
