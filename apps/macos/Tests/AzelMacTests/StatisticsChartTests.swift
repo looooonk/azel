@@ -8,11 +8,11 @@ extension StatisticsTests {
         func label(_ first: Int64, _ second: Int64 = 0) -> String {
             TokenSummary.Bucket(day: Date(), tokens: [.codex: first, .claude: second]).tokenLabel
         }
-        XCTAssertEqual(label(123_410_000, 50_000), "123.5 million tokens")
-        XCTAssertEqual(label(850_000_000, 400_000_000), "1.3 billion tokens")
-        XCTAssertEqual(label(999_949_999), "999.9 million tokens")
-        XCTAssertEqual(label(999_950_000), "1.0 billion tokens")
-        XCTAssertEqual(label(999_950), "1.0 million tokens")
+        XCTAssertEqual(label(123_410_000, 50_000), "123.5M")
+        XCTAssertEqual(label(850_000_000, 400_000_000), "1.3B")
+        XCTAssertEqual(label(999_949_999), "999.9M")
+        XCTAssertEqual(label(999_950_000), "1.0B")
+        XCTAssertEqual(label(999_950), "1.0M")
         XCTAssertEqual(label(45_600), "45.6 thousand tokens")
         XCTAssertEqual(label(17), "17 tokens")
     }
@@ -66,19 +66,20 @@ extension FilePreviewTests {
             for (index, bar) in bars.enumerated() {
                 XCTAssertFalse(bar.isNull)
                 guard !bar.isNull else { return }
-                let amount = index == 0 ? "1.2" : "123.5"
+                let amount = index == 0 ? "1.2B" : "123.5M"
                 for fraction in [0.25, 0.75] {
                     let point = CGPoint(x: bar.minX + bar.width * fraction, y: bar.minY + bar.height * fraction)
                     pointer.point = CGPoint(x: point.x - 24, y: (size.height + chartHeight) / 2 - point.y)
                     _ = try await renderedCenter(amount, in: window, snapshot: "statistics-bar-\(days)-\(index)")
-                    let tip = try XCTUnwrap(visibleText(in: window).first { $0.0.contains("tokens") }?.1)
-                    XCTAssertEqual(tip.x, bar.midX, accuracy: 4)
-                    XCTAssertEqual(tip.y - bar.maxY, 18, accuracy: 5)
+                    let bubble = try XCTUnwrap(visibleText(in: window).first { $0.0.contains(amount) }?.1)
+                    XCTAssertEqual(bubble.x, bar.midX, accuracy: 4)
+                    XCTAssertEqual(bubble.y - bar.maxY, 18, accuracy: 5)
                 }
             }
             pointer.point = CGPoint(x: -1, y: -1)
             try await settle(window)
-            XCTAssertTrue(try visibleText(in: window, matching: "tokens").isEmpty)
+            let labels = try visibleText(in: window).map(\.0)
+            XCTAssertFalse(labels.contains { $0.contains("1.2B") || $0.contains("123.5M") })
         }
     }
 }

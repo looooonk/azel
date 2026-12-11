@@ -64,31 +64,43 @@ struct SettingsDetail: View {
         }
     }
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(page.rawValue).font(DesktopFont.font(size: 25, weight: .semibold))
-                Text(description).foregroundStyle(.secondary).padding(.top, 5).padding(.bottom, 27)
-                switch page {
-                case .usage: UsageSettings()
-                case .statistics: StatisticsSettings()
-                case .general: general
-                case .appearance: AppearanceSettings()
-                case .personalization: personalization
-                case .configuration: ChatDefaultsSettings()
-                case .shortcuts: ShortcutSettings()
-                case .connections: connections
+        GeometryReader { viewport in
+            ScrollView {
+                if page == .statistics {
+                    // Center in the viewport even when a legacy scroller takes space from the document.
+                    let margin = max(30, (viewport.size.width - 660) / 2)
+                    content.frame(width: max(0, viewport.size.width - 2 * margin))
+                        .padding(.leading, margin).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    content.padding(.horizontal, 30).frame(maxWidth: 720).frame(maxWidth: .infinity)
                 }
-                if let error = prefs.fileError { Text(error).foregroundStyle(.red).padding(.top, 10) }
-                if let notice = store.notice {
-                    HStack {
-                        Text(notice).textSelection(.enabled); Spacer()
-                        SymbolButton(title: "Dismiss message", symbol: "xmark", side: 22) { store.notice = nil }
-                    }.foregroundStyle(.secondary).padding(.top, 16)
-                }
+            }.id(page).background(PanelColor.canvas)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(page.rawValue).font(DesktopFont.font(size: 25, weight: .semibold))
+            Text(description).foregroundStyle(.secondary).padding(.top, 5).padding(.bottom, 27)
+            switch page {
+            case .usage: UsageSettings()
+            case .statistics: StatisticsSettings()
+            case .general: general
+            case .appearance: AppearanceSettings()
+            case .personalization: personalization
+            case .configuration: ChatDefaultsSettings()
+            case .shortcuts: ShortcutSettings()
+            case .connections: connections
             }
-            .padding(.horizontal, 30).padding(.top, 56).padding(.bottom, 40)
-            .frame(maxWidth: 720).frame(maxWidth: .infinity)
-        }.id(page).background(PanelColor.canvas)
+            if let error = prefs.fileError { Text(error).foregroundStyle(.red).padding(.top, 10) }
+            if let notice = store.notice {
+                HStack {
+                    Text(notice).textSelection(.enabled); Spacer()
+                    SymbolButton(title: "Dismiss message", symbol: "xmark", side: 22) { store.notice = nil }
+                }.foregroundStyle(.secondary).padding(.top, 16)
+            }
+        }
+        .padding(.top, 56).padding(.bottom, 40)
     }
 
     @ViewBuilder private var general: some View {

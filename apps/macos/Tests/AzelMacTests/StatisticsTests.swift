@@ -1,9 +1,30 @@
 import AppKit
+import Charts
 import SwiftUI
 import XCTest
 @testable import AzelMac
 
 final class StatisticsTests: XCTestCase {
+    func testStatisticsPeriodTitleSnapshot() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let locale = Locale(identifier: "en_US")
+        let samples: [(StatisticsPeriod, Int, Int)] = [
+            (.month, 5, 1), (.month, 9, 1), (.month, 12, 1),
+            (.week, 12, 6), (.week, 9, 27), (.week, 12, 27)
+        ]
+        let titles = try samples.map { period, month, day in
+            let start = try XCTUnwrap(calendar.date(from: .init(year: 2026, month: month, day: day)))
+            let end = try XCTUnwrap(calendar.date(byAdding: period == .month ? .month : .day,
+                                                 value: period == .month ? 1 : 7, to: start))
+            let title = period.title(for: DateInterval(start: start, end: end), locale: locale)
+            return title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let snapshot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Snapshots/desktop_ui__statistics_periods.snap")
+        let expected = try String(contentsOf: snapshot, encoding: .utf8).components(separatedBy: "\n---\n").last
+        XCTAssertEqual(titles.joined(separator: "\n") + "\n", expected)
+    }
+
     func testModelEffortsCombineWithoutMergingVersionsOrHarnesses() {
         let now = Date()
         let today = Calendar.current.startOfDay(for: now)
@@ -102,7 +123,12 @@ extension FilePreviewTests {
         dark.accent = "#ee66bb"
         var theme = ThemeRuntime.Snapshot.standard
         theme.dark = ThemePalette(theme: dark, variant: .dark)
-        let view = StatisticsReport(history: history).padding(24).environment(\.themeSnapshot, theme)
+        var plotCenter: CGFloat = 0
+        let view = StatisticsReport(history: history)
+            .chartPlotStyle { plot in
+                plot.onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("report")).midX } action: { plotCenter = $0 }
+            }
+            .padding(24).coordinateSpace(name: "report").environment(\.themeSnapshot, theme)
         let window = window(view, size: CGSize(width: 680, height: 680), acceptsKeys: true)
         defer { window.orderOut(nil) }
         try await settle(window)
@@ -115,14 +141,52 @@ extension FilePreviewTests {
         XCTAssertLessThan(selector.y, try center("68K", in: window).y)
         XCTAssertGreaterThan(selector.y, try center("By harness", in: window).y)
         try click(try center("Month", in: window), in: window)
-        let title = today.formatted(.dateTime.month(.wide).year())
+        let interval = try XCTUnwrap(Calendar.current.dateInterval(of: .month, for: today))
+        let title = StatisticsPeriod.month.title(for: interval)
         let month = try await renderedCenter(title, in: window, snapshot: "statistics-month")
         let week = try center("Week", in: window)
-        XCTAssertLessThan(month.x, week.x)
+        XCTAssertEqual(month.x, plotCenter, accuracy: 3)
         XCTAssertEqual(month.y, week.y, accuracy: 3)
         try click(week, in: window)
+        let weekInterval = try XCTUnwrap(Calendar.current.dateInterval(of: .weekOfYear, for: today))
+        let weekTitle = StatisticsPeriod.week.title(for: weekInterval)
+        _ = try await renderedCenter(String(weekTitle.prefix(4)), in: window, snapshot: "statistics-week")
         try await settle(window)
         try sendKey(124, "\u{f703}", to: window)
         _ = try await renderedCenter(title, in: window)
+
+        let narrow = self.window(view, size: CGSize(width: 400, height: 740), acceptsKeys: true)
+        defer { narrow.orderOut(nil) }
+        try click(try await renderedCenter("Month", in: narrow), in: narrow)
+        let narrowTitle = try await renderedCenter(title, in: narrow, snapshot: "statistics-month-narrow")
+        XCTAssertEqual(narrowTitle.x, plotCenter, accuracy: 3)
+        XCTAssertGreaterThan(narrowTitle.y, try center("Month", in: narrow).y + 20)
+    }
+
+    func testExpandingModelsKeepsStatisticsInPlaceWithALegacyScroller() async throws {
+        let store = DesktopStore()
+        let prefs = DesktopPreferences(directory: try directory())
+        store.statistics.records = (1...14).map {
+            DailyTokens(day: Date(), harness: .codex, model: "Model \($0)", tokens: 1_000)
+        }
+        for width in [600, 900] {
+            let page = SettingsDetail(page: .statistics).environment(store).environment(prefs)
+                .environment(DesktopNavigation()).environment(\.scenePhase, .inactive)
+            let window = window(page, size: CGSize(width: width, height: 885), acceptsKeys: true)
+            defer { window.orderOut(nil) }
+            try await settle(window)
+            let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
+            scroll.scrollerStyle = .legacy
+            let expand = try await renderedCenter("Show all 14 models", in: window)
+            let indicator = try XCTUnwrap(scroll.verticalScroller)
+            XCTAssertTrue(indicator.isHidden)
+            let heading = try center("Total tokens", in: window)
+            let selector = try center("All time", in: window)
+            try click(expand, in: window)
+            try await settle(window)
+            XCTAssertFalse(indicator.isHidden)
+            XCTAssertEqual(try center("Total tokens", in: window).x, heading.x, accuracy: 1)
+            XCTAssertEqual(try center("All time", in: window).x, selector.x, accuracy: 1)
+        }
     }
 }

@@ -22,6 +22,7 @@ struct StatisticsReport: View {
     @State private var period: StatisticsPeriod = .all
     @State private var anchor: Date?
     @State private var expanded = false
+    @State private var plotCenterOffset: CGFloat = 0
 
     var body: some View {
         let now = Date()
@@ -37,14 +38,23 @@ struct StatisticsReport: View {
                     metric("Daily average", summary.dailyAverage(summary.total))
                 }.padding(.vertical, 8)
                 if summary.total > 0 {
-                    StatisticsChart(summary: summary).padding(.top, 14)
+                    StatisticsChart(summary: summary, plotCenterOffset: $plotCenterOffset).padding(.top, 14)
                 }
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { periodControls(summary.interval, now: now) }.fixedSize()
-                VStack(alignment: .trailing, spacing: 6) { periodControls(summary.interval, now: now) }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 12)
+            StatisticsPeriodLayout(centerOffset: !initialLoad && summary.total > 0 ? plotCenterOffset : 0) {
+                if let component = period.component {
+                    HStack(spacing: 5) {
+                        SymbolButton(title: "Previous \(period.rawValue.lowercased())", symbol: "chevron.left", side: 23) {
+                            move(-1, from: summary.interval, component: component)
+                        }
+                        Text(period.title(for: summary.interval)).fontWeight(.medium)
+                        SymbolButton(title: "Next \(period.rawValue.lowercased())", symbol: "chevron.right", side: 23) {
+                            move(1, from: summary.interval, component: component)
+                        }.disabled(summary.interval.end > now)
+                    }
+                }
+                StatisticsPeriodSelector(period: $period)
+            }.padding(.top, 12)
             if !initialLoad {
                 harnessBreakdown(summary).padding(.top, 24)
                 UsageSection("By model").padding(.top, 24)
@@ -106,41 +116,11 @@ struct StatisticsReport: View {
         return "Reading token history…"
     }
 
-    private static let weekFormatter: DateIntervalFormatter = {
-        let formatter = DateIntervalFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter
-    }()
-
-    @ViewBuilder private func periodControls(_ interval: DateInterval, now: Date) -> some View {
-        if let component = period.component {
-            HStack(spacing: 5) {
-                SymbolButton(title: "Previous \(period.rawValue.lowercased())", symbol: "chevron.left", side: 23) {
-                    move(-1, from: interval, component: component)
-                }
-                Text(periodTitle(interval)).fontWeight(.medium)
-                SymbolButton(title: "Next \(period.rawValue.lowercased())", symbol: "chevron.right", side: 23) {
-                    move(1, from: interval, component: component)
-                }.disabled(interval.end > now)
-            }
-        }
-        StatisticsPeriodSelector(period: $period)
-    }
-
     private func move(_ step: Int, from interval: DateInterval, component: Calendar.Component) {
         let calendar = Calendar.current
         guard let date = calendar.date(byAdding: component, value: step, to: interval.start) else { return }
         // Following the current period also lets an open page roll over at midnight.
         anchor = calendar.isDate(date, equalTo: Date(), toGranularity: component) ? nil : date
-    }
-
-    private func periodTitle(_ interval: DateInterval) -> String {
-        switch period {
-        case .month: interval.start.formatted(.dateTime.month(.wide).year())
-        case .week: Self.weekFormatter.string(from: interval.start, to: interval.end.addingTimeInterval(-1))
-        case .all: period.rawValue
-        }
     }
 
     private func count(_ value: Int64) -> some View {
@@ -152,6 +132,61 @@ struct StatisticsReport: View {
             Text(title).font(DesktopFont.caption).foregroundStyle(.secondary)
             count(value).font(DesktopFont.font(size: 23, weight: .semibold))
         }.accessibilityElement(children: .combine)
+    }
+}
+
+extension StatisticsPeriod {
+    func title(for interval: DateInterval, locale: Locale = .autoupdatingCurrent) -> String {
+        let title: String
+        switch self {
+        case .month:
+            title = interval.start.formatted(.dateTime.month(.abbreviated).year().locale(locale))
+        case .week:
+            let lastDay = interval.end.addingTimeInterval(-1)
+            title = (interval.start..<lastDay).formatted(.interval.month(.abbreviated).day().year().locale(locale))
+        case .all:
+            return rawValue
+        }
+        // Keep Foundation's localized date order and range elision. English month labels use three letters and a dot.
+        guard locale.language.languageCode == .english else { return title }
+        return title.replacingOccurrences(of: #"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"#,
+                                          with: "$1.", options: .regularExpression)
+    }
+}
+
+/// Keep the navigator on the plot's centerline. Drop the trailing picker to a second row when it would overlap.
+private struct StatisticsPeriodLayout: Layout {
+    let centerOffset: CGFloat
+
+    private func frames(width: CGFloat, subviews: Subviews) -> (navigator: CGRect, picker: CGRect) {
+        let pickerSize = subviews.last!.sizeThatFits(.unspecified)
+        var picker = CGRect(origin: CGPoint(x: width - pickerSize.width, y: 0), size: pickerSize)
+        guard subviews.count == 2 else { return (.zero, picker) }
+
+        let size = subviews[0].sizeThatFits(.unspecified)
+        let x = min(max(0, (width - size.width) / 2 + centerOffset), max(0, width - size.width))
+        var navigator = CGRect(origin: CGPoint(x: x, y: 0), size: size)
+        if navigator.maxX + 12 > picker.minX {
+            picker.origin.y = navigator.maxY + 6
+        } else {
+            let height = max(size.height, picker.height)
+            navigator.origin.y = (height - size.height) / 2
+            picker.origin.y = (height - picker.height) / 2
+        }
+        return (navigator, picker)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let (navigator, picker) = frames(width: width, subviews: subviews)
+        return CGSize(width: width, height: max(navigator.maxY, picker.maxY))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (navigator, picker) = frames(width: bounds.width, subviews: subviews)
+        for (view, frame) in zip(subviews.reversed(), [picker, navigator]) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .unspecified)
+        }
     }
 }
 

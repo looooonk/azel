@@ -15,6 +15,7 @@ func statisticsLogo(_ harness: Harness) -> some View {
 
 struct StatisticsChart: View {
     let summary: TokenSummary
+    @Binding var plotCenterOffset: CGFloat
 
     var body: some View {
         Chart {
@@ -28,7 +29,13 @@ struct StatisticsChart: View {
         }
         .chartForegroundStyleScale(domain: Harness.allCases.map(\.title), range: Harness.allCases.map(statisticsColor))
         .chartLegend(.hidden)
-        .chartOverlay { proxy in StatisticsChartHover(proxy: proxy, summary: summary) }
+        .chartOverlay { proxy in
+            StatisticsChartHover(proxy: proxy, summary: summary)
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    guard let frame = proxy.plotFrame else { return 0 }
+                    return geometry[frame].midX - geometry.size.width / 2
+                } action: { plotCenterOffset = $0 }
+        }
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
         .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
             AxisGridLine()
@@ -88,15 +95,15 @@ extension TokenSummary.Bucket {
     var tokenLabel: String {
         let total = totalTokens
         var value = Double(total)
-        var unit = ""
-        for next in ["thousand", "million", "billion"] {
+        var suffix = ""
+        for next in [" thousand tokens", "M", "B"] {
             // Promote a rounded 1,000.0 to 1.0 of the next unit.
             guard (value * 10).rounded() >= 10_000 else { break }
             value /= 1_000
-            unit = next
+            suffix = next
         }
-        guard !unit.isEmpty else { return total == 1 ? "1 token" : "\(total.formatted()) tokens" }
+        guard !suffix.isEmpty else { return total == 1 ? "1 token" : "\(total.formatted()) tokens" }
         let amount = value.formatted(.number.precision(.fractionLength(1)).rounded(rule: .toNearestOrAwayFromZero))
-        return "\(amount) \(unit) tokens"
+        return amount + suffix
     }
 }
