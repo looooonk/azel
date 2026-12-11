@@ -85,13 +85,18 @@ extension FilePreviewTests {
         let form = try XCTUnwrap(prompt.form)
         let size = CGSize(width: 560, height: 340)
         let card = ApprovalCard(prompt: prompt).environment(store).padding(12)
-        let window = window(card, size: size)
+        let window = window(card, size: size, acceptsKeys: true)
         defer { window.orderOut(nil) }
         XCTAssertTrue(form.selected(form.current.options[0].label))
         try click(try await renderedCenter("32,768", in: window), in: window)
         XCTAssertTrue(form.selected(form.current.options[1].label))
         try click(try await renderedCenter("Next", in: window, snapshot: "agent-question"), in: window)
         XCTAssertEqual(form.index, 1)
+        try click(try await renderedCenter("Your answer", in: window), in: window)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.insertText("Recorded bound\nacross attempts", replacementRange: editor.selectedRange())
+        _ = try await renderedCenter("across attempts", in: window, snapshot: "agent-question-editing")
+        XCTAssertEqual(form.note, "Recorded bound\nacross attempts")
         try click(try await renderedCenter("Back", in: window, snapshot: "agent-question-free-text"), in: window)
         XCTAssertEqual(form.index, 0)
         XCTAssertTrue(form.selected(form.current.options[1].label))
@@ -100,5 +105,25 @@ extension FilePreviewTests {
         defer { light.orderOut(nil) }
         try click(try await renderedCenter("Dismiss", in: light, snapshot: "agent-question-light"), in: light)
         XCTAssertNil(store.approval)
+    }
+
+    func testMaskedQuestionAnswerField() async throws {
+        let store = DesktopStore()
+        store.selected = DesktopSession(["id": "thread"], harness: .codex)
+        let question: JSONObject = ["id": "private", "question": "Enter a test value", "isSecret": true]
+        store.handleRequest(id: "request", method: "item/tool/requestUserInput",
+                            params: ["threadId": "thread", "questions": [question]], from: .codex)
+        let prompt = try XCTUnwrap(store.approval)
+        let form = try XCTUnwrap(prompt.form)
+        let window = window(ApprovalCard(prompt: prompt).environment(store).padding(12),
+                            size: CGSize(width: 460, height: 220), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        try click(try await renderedCenter("Your answer", in: window), in: window)
+        let secure = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? NSSecureTextField }.first)
+        let editor = try XCTUnwrap(secure.currentEditor() as? NSTextView)
+        editor.insertText("sample", replacementRange: editor.selectedRange())
+        try await settle(window)
+        XCTAssertEqual(form.answers(for: form.current), ["sample"])
+        XCTAssertTrue(try visibleText(in: window, snapshot: "agent-question-masked", matching: "sample").isEmpty)
     }
 }

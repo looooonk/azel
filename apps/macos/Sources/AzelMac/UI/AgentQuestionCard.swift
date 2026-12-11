@@ -60,14 +60,34 @@ struct AgentQuestionCard: View {
                 }.buttonStyle(HoverButtonStyle(active: checked)).accessibilityAddTraits(checked ? .isSelected : [])
             }
             if form.current.allowsText {
-                let placeholder = form.current.options.isEmpty ? "Your answer" : "Write another answer"
-                Group {
-                    if form.current.isSecret { SecureField(placeholder, text: $form.note) }
-                    else { TextField(placeholder, text: $form.note, axis: .vertical).lineLimit(1...4) }
-                }.textFieldStyle(.roundedBorder).font(DesktopFont.callout).padding(.top, 3)
-                    .accessibilityLabel(placeholder)
+                QuestionAnswerField(placeholder: form.current.options.isEmpty ? "Your answer" : "Write another answer",
+                                    isSecret: form.current.isSecret, text: $form.note)
+                    .padding(.top, 3)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct QuestionAnswerField: View {
+    let placeholder: String
+    let isSecret: Bool
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let prompt = Text(placeholder).foregroundColor(PanelColor.tertiaryInk)
+        Group {
+            if isSecret { SecureField(placeholder, text: $text, prompt: prompt) }
+            else { TextField(placeholder, text: $text, prompt: prompt, axis: .vertical).lineLimit(1...4) }
+        }
+        .textFieldStyle(.plain).font(DesktopFont.callout)
+        .foregroundStyle(PanelColor.ink).tint(PanelColor.accent)
+        .focused($focused).focusEffectDisabled()
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background { shape.fill(PanelColor.raised).onTapGesture { focused = true } }
+        .overlay { shape.strokeBorder(focused ? PanelColor.accent : PanelColor.line).allowsHitTesting(false) }
+        .accessibilityLabel(placeholder)
     }
 }
 
