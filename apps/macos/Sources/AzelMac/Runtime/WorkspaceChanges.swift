@@ -126,7 +126,7 @@ struct WorkspaceChanges {
         let (listing, untracked) = try concurrently({
             try git(root, diffOptions + ["--raw", "--numstat", "--no-abbrev", "-z"] + revisions, limit: 16_000_000)
         }, {
-            scope == .worktree ? try untracked(in: root) : []
+            scope == .worktree ? try Self.untracked(in: root) : []
         })
         let (listed, objects) = parseListing(listing)
         let directory = URL(fileURLWithPath: root, isDirectory: true)
