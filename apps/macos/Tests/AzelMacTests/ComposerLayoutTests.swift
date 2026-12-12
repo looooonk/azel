@@ -4,6 +4,29 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testDelayedDraftMeasurementCannotResizeANewerEdit() async throws {
+        var height: CGFloat = 38
+        let composer = MessageEditor(text: .constant(""), height: Binding(get: { height }, set: { height = $0 }),
+                                     focusRequest: 0, sendKey: "Return", onSend: {})
+        let coordinator = composer.makeCoordinator()
+        let editor = MessageEditor.Editor(frame: CGRect(x: 0, y: 0, width: 500, height: 200))
+        editor.string = String(repeating: "Pasted text\n", count: 16)
+        coordinator.measure(editor)
+        editor.string = "A quick edit"
+        coordinator.measure(editor, deferred: false)
+        XCTAssertEqual(height, 38)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(height, 38)
+        editor.string = String(repeating: "Pasted text\n", count: 16)
+        coordinator.measure(editor)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(height, 166)
+    }
+
     func testTypingANewLineGrowsTheComposerWithoutScrollingTheDraft() async throws {
         let window = window(GrowingEditor(), size: CGSize(width: 600, height: 500), acceptsKeys: true)
         defer { window.orderOut(nil) }

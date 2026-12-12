@@ -175,6 +175,8 @@ struct MessageEditor: NSViewRepresentable {
         var parent: MessageEditor
         var focusRequest: Int?
         var dictationRequest: Int?
+        private var pendingHeight: CGFloat?
+
         init(_ parent: MessageEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? Editor else { return }
@@ -189,11 +191,21 @@ struct MessageEditor: NSViewRepresentable {
             guard let layout = editor.layoutManager, let container = editor.textContainer else { return }
             layout.ensureLayout(for: container)
             let measured = min(166, max(38, ceil(layout.usedRect(for: container).height) + 4))
+            // A paste, resize or chat switch can queue a measurement just
+            // before the user edits again, even back to the current height.
+            let queued = pendingHeight != nil
+            pendingHeight = nil
             guard abs(parent.height - measured) > 0.9 else { return }
-            if deferred {
-                DispatchQueue.main.async { [weak self] in self?.parent.height = measured }
-            } else {
+            if !deferred {
                 parent.height = measured
+                return
+            }
+            pendingHeight = measured
+            guard !queued else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let height = pendingHeight else { return }
+                pendingHeight = nil
+                parent.height = height
             }
         }
     }
