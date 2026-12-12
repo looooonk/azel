@@ -11,7 +11,7 @@ struct ToolGroup: View {
     /// The layout of the transcript the group is in. With a window in the environment, a long group lays out
     /// only the rows near the viewport.
     var layout: TranscriptWindow.Layout?
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     @State private var hovering = false
 
     /// The space between the rows of the group's calls.
@@ -219,7 +219,7 @@ private struct ToolDetailRow: View {
     @Environment(\.openTranscriptAgent) private var openAgent
     let call: ChatMessage
     let cwd: String
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     @State private var hovered = false
 
     var body: some View {

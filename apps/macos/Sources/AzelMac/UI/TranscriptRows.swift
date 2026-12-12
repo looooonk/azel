@@ -231,7 +231,7 @@ private struct TurnRows: View {
     let turn: TranscriptTurn
     let cwd: String
     var layout: TranscriptWindow.Layout?
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
 
     var body: some View {
         let messages = turn.messages
@@ -391,7 +391,7 @@ private struct MessageBubble: View {
     let lastReply: Bool
     var turnAssets: [TranscriptAsset] = []
     @State private var copyMenu: String?
-    private var disclosure = TranscriptDisclosure()
+    var disclosure = TranscriptDisclosure()
     @State private var hoveringUser = false
     @State private var tall: String?
     @Environment(\.desktopMotion) private var motion
