@@ -76,7 +76,7 @@ private struct TextMenus: ViewModifier {
                                         if editor is MessageEditor.Editor { editor.paste(nil) } else { editor.pasteAsPlainText(nil) }
                                         self.request = nil
                                     }
-                                        .disabled(!editor.isEditable || (NSPasteboard.general.availableType(from: [.string]) == nil && (editor as? MessageEditor.Editor)?.canPasteImages != true))
+                                        .disabled(!editor.isEditable || (NSPasteboard.general.availableType(from: [.string]) == nil && (editor as? MessageEditor.Editor)?.canPasteAttachments != true))
                                     SelectRow(title: "Select all", symbol: "selection.pin.in.out") { editor.selectAll(nil); self.request = nil }
                                 }.padding(5).frame(width: 155)
                             }

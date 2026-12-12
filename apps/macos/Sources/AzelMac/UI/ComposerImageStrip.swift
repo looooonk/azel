@@ -10,32 +10,44 @@ struct ComposerImageStrip: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(Array(store.images.enumerated()), id: \.element.id) { index, image in
+                ForEach(Array(store.attachments.enumerated()), id: \.element.id) { index, attachment in
                     ZStack(alignment: .topTrailing) {
+                        Group {
+                            switch attachment.content {
+                            case .image(_, _, let thumbnail):
+                                Button {
+                                    let assets = store.attachments.compactMap(\.imageAsset)
+                                    if let position = assets.firstIndex(where: { $0.id == attachment.id.uuidString }) {
+                                        open?(TranscriptImageGroup(assets: assets, cwd: store.cwd, index: position))
+                                    }
+                                } label: {
+                                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
+                                        .frame(width: Self.side, height: Self.side)
+                                }.buttonStyle(.plain).accessibilityLabel("Open image \(index + 1)")
+                            case .file(_, let kind):
+                                VStack(spacing: 8) {
+                                    Image(systemName: kind.symbol).font(.title2)
+                                    Text(attachment.title).font(DesktopFont.caption).lineLimit(2).truncationMode(.middle)
+                                }.padding(6).frame(width: Self.side, height: Self.side)
+                                    .background(PanelColor.raised)
+                            }
+                        }.clipShape(RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(PanelColor.line) }
                         Button {
-                            open?(TranscriptImageGroup(assets: store.images.map(\.asset), cwd: store.cwd, index: index))
-                        } label: {
-                            Image(decorative: image.thumbnail, scale: 1).resizable().scaledToFill()
-                                .frame(width: Self.side, height: Self.side)
-                                .overlay { if hovered == image.id { Color.white.opacity(0.09) } }
-                                .clipShape(RoundedRectangle(cornerRadius: 9))
-                                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(PanelColor.line) }
-                        }.buttonStyle(.plain).accessibilityLabel("Open image \(index + 1)")
-                        Button {
-                            store.images.removeAll { $0.id == image.id }
+                            store.attachments.removeAll { $0.id == attachment.id }
                         } label: {
                             Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(PanelColor.canvas).frame(width: 16, height: 16)
                                 .background(PanelColor.ink, in: Circle())
                         }.buttonStyle(.plain).padding(3)
-                            .opacity(hovered == image.id ? 1 : 0)
-                            .accessibilityLabel("Remove image \(index + 1)")
+                            .opacity(hovered == attachment.id ? 1 : 0)
+                            .accessibilityLabel(attachment.imageAsset == nil ? "Remove \(attachment.title)" : "Remove image \(index + 1)")
                     }
                     .onHover { inside in
-                        if inside { hovered = image.id } else if hovered == image.id { hovered = nil }
+                        if inside { hovered = attachment.id } else if hovered == attachment.id { hovered = nil }
                     }
-                    .animation(motion, value: hovered == image.id)
-                    .accessibilityAction(named: "Remove image") { store.images.removeAll { $0.id == image.id } }
+                    .animation(motion, value: hovered == attachment.id)
+                    .accessibilityAction(named: "Remove attachment") { store.attachments.removeAll { $0.id == attachment.id } }
                 }
             }.padding(.horizontal, 4)
         }

@@ -136,7 +136,7 @@ private struct ConversationContent: View {
             ViewThatFits(in: .vertical) {
                 // Opening the thumbnail strip grows the composer upward.
                 // Keep the greeting stationary while there is room for both.
-                greeting.padding(.top, store.images.isEmpty ? 0 : ComposerImageStrip.side + 7)
+                greeting.padding(.top, store.attachments.isEmpty ? 0 : ComposerImageStrip.side + 7)
                 greeting
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

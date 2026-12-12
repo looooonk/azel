@@ -9,7 +9,8 @@ struct MessageEditor: NSViewRepresentable {
     var focusRequest: Int
     var dictationRequest = 0
     var sendKey: String
-    var onPasteImages: (([ComposerImage]) -> Void)?
+    var onPasteFiles: (([URL]) -> Void)?
+    var onPasteAttachments: (([ComposerAttachment]) -> Void)?
     var onDictationUnavailable: () -> Void = {}
     /// While set, Tab outside a list hands the draft to this instead of inserting a tab.
     var onQueue: (() -> Void)?
@@ -41,26 +42,35 @@ struct MessageEditor: NSViewRepresentable {
             super.didChangeText()
         }
 
-        var pasteImages: (([ComposerImage]) -> Void)?
-        var canPasteImages: Bool {
-            pasteImages != nil && (NSPasteboard.general.types ?? []).contains {
+        var pasteFiles: (([URL]) -> Void)?
+        var pasteAttachments: (([ComposerAttachment]) -> Void)?
+        var canPasteAttachments: Bool {
+            pasteAttachments != nil && (NSPasteboard.general.types ?? []).contains {
                 $0 == .fileURL || UTType($0.rawValue)?.conforms(to: .image) == true
             }
         }
         override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-            if menuItem.action == #selector(paste(_:)), isEditable, canPasteImages { return true }
+            if menuItem.action == #selector(paste(_:)), isEditable, canPasteAttachments { return true }
             return super.validateMenuItem(menuItem)
         }
         override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-            guard pasteImages != nil else { return super.readablePasteboardTypes }
+            guard pasteAttachments != nil else { return super.readablePasteboardTypes }
             let images = [UTType.png, .jpeg, .tiff, .gif, .webP, .heic].map { NSPasteboard.PasteboardType($0.identifier) }
             return images + [.fileURL] + super.readablePasteboardTypes
         }
 
         override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-            if isEditable, let pasteImages {
-                let images = ComposerImage.read(board)
-                if !images.isEmpty { pasteImages(images); return true }
+            if isEditable, let pasteFiles,
+               let items = board.pasteboardItems, !items.isEmpty {
+                let urls = items.compactMap { $0.string(forType: .fileURL).flatMap(URL.init(string:)) }
+                if urls.count == items.count, urls.allSatisfy(\.isFileURL) {
+                    pasteFiles(urls)
+                    return true
+                }
+            }
+            if isEditable, let pasteAttachments {
+                let images = ComposerAttachment.read(board)
+                if !images.isEmpty { pasteAttachments(images); return true }
             }
             return super.readSelection(from: board, type: type)
         }
@@ -176,7 +186,8 @@ struct MessageEditor: NSViewRepresentable {
         editor.send = enabled ? onSend : nil
         editor.queue = enabled ? onQueue : nil
         editor.sendKey = sendKey
-        editor.pasteImages = onPasteImages
+        editor.pasteFiles = onPasteFiles
+        editor.pasteAttachments = onPasteAttachments
         if editor.string != text && !editor.hasMarkedText() {
             editor.string = text
             editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))

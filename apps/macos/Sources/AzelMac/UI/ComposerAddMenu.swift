@@ -82,8 +82,7 @@ struct ComposerAddMenu: View {
         let harness = store.harness
         let complete: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, store.selectionVersion == generation, store.harness == harness else { return }
-            let paths = panel.urls.map(\.path).joined(separator: "\n")
-            store.draft += (store.draft.isEmpty ? "" : "\n") + paths
+            store.addComposerFiles(panel.urls)
             navigation.composerFocus += 1
         }
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: complete) }

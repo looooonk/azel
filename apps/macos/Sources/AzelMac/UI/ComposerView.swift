@@ -20,7 +20,7 @@ struct ComposerView: View {
     private var isExisting: Bool { store.selected != nil || store.busy || store.loading }
     private var model: ModelChoice? { store.models.first { $0.id == store.model } }
     private var hasDraft: Bool {
-        !store.images.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !store.attachments.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     private var canSend: Bool {
         !store.loading && !store.sending && !store.busy && !store.model.isEmpty && hasDraft
@@ -38,7 +38,7 @@ struct ComposerView: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                if !store.images.isEmpty { ComposerImageStrip() }
+                if !store.attachments.isEmpty { ComposerImageStrip() }
                 if !store.mentions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
@@ -65,7 +65,8 @@ struct ComposerView: View {
                     }
                     MessageEditor(text: Bindable(store).draft, height: $editorHeight, focusRequest: navigation.composerFocus,
                                   dictationRequest: dictationRequest, sendKey: prefs.sendKey,
-                                  onPasteImages: { store.images.append(contentsOf: $0) },
+                                  onPasteFiles: store.addComposerFiles,
+                                  onPasteAttachments: { store.attachments.append(contentsOf: $0) },
                                   onDictationUnavailable: {
                                       store.notice = "Dictation is unavailable. Enable Dictation in System Settings → Keyboard."
                                   },
@@ -126,6 +127,10 @@ struct ComposerView: View {
             .padding(8).padding(.top, 4)
             .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(PanelColor.line.opacity(0.85)) }
+            .dropDestination(for: URL.self) { urls, _ in
+                store.addComposerFiles(urls)
+                return !urls.isEmpty
+            }
             .shadow(color: .black.opacity(0.055), radius: 7, y: 2)
             .background {
                 GeometryReader { proxy in

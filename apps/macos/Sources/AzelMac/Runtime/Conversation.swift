@@ -20,7 +20,7 @@ final class ThreadViewState {
     var effort = ""
     var fastMode = false
     var planMode = false
-    var images: [ComposerImage] = []
+    var attachments: [ComposerAttachment] = []
     var mentions: [ComposerPlugin] = []
     var queue: [QueuedMessage] = []
     var queueRevision = 0
@@ -150,7 +150,7 @@ extension DesktopStore {
         draftProjectID = project?.id
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
-        images = []
+        attachments = []
         mentions = []
         goal = nil
         notice = nil
@@ -177,7 +177,7 @@ extension DesktopStore {
         let restored = known == nil ? chatSettings.settings(for: session.id) : nil
         restored?.apply(to: state, harness: session.harness)
         draft = state.draft
-        images = state.images
+        attachments = state.attachments
         mentions = state.mentions
         goal = state.goal
         model = state.model
@@ -240,7 +240,7 @@ extension DesktopStore {
     private func rememberSelection(leaving: Bool = true) {
         guard let key = selected?.id, let state = threadStates[key] else { return }
         state.draft = draft
-        state.images = images
+        state.attachments = attachments
         state.mentions = mentions
         if !loading {
             state.model = model

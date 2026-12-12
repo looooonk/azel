@@ -18,12 +18,20 @@ transcript, tool cards, approvals, pickers, dashboards, and agent views.
   [Authentication](authentication.md).
 - **Models, effort, speed, permissions.** The model picker lists the models
   in Codex's catalog for your account, newest generation first, with names such
-  as `GPT-6.2 Sol`. The effort slider offers the levels the selected model
-  supports, up to Ultra on models that offer it, and **Default** returns to the
-  model's own default. The speed picker offers the service tiers your model and
+  as `GPT-6.3 Astra`. The effort slider offers the levels the selected model
+  supports. Choose **Persistent** on Astra for longer-running tasks, or
+  **Default** to use the model's own default. The speed picker offers the service tiers your model and
   account support, such as Fast. The permission picker offers Codex's modes:
   Read only, Ask for approval, Approve for me (Codex's automatic review answers
   approval requests instead of you), and Full access. See [Sandboxing and approvals](sandbox.md).
+- **Audio and video.** Drop a recording into the macOS composer or paste its file
+  path into the terminal composer. The TUI also accepts `/attach "path to file"`.
+  WAV, MP3, M4A and Ogg recordings use Codex audio input. For an MP4 or WebM,
+  Astra uses OpenAI’s Video Understanding app to read the selected file. Keep the
+  video available on the local computer until the tool opens it. This workflow
+  requires access to Video Understanding on your account. Videos can be up to
+  512 MiB and audio recordings up to 50 MiB, subject to the TUI’s combined
+  encoded attachment limit.
 - **Settings.** Azel reads Codex's `config.toml` and writes its own changes to
   `azel.toml` beside it, so the Codex CLI and app keep their settings. See
   [Configuration](config.md).

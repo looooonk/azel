@@ -234,21 +234,21 @@ final class ComposerLiveTests: XCTestCase {
                 return item
             }
             XCTAssertTrue(board.writeObjects(items))
-            store.images.append(contentsOf: ComposerImage.read(board))
-            XCTAssertEqual(store.images.count, colors.count)
+            store.attachments.append(contentsOf: ComposerAttachment.read(board))
+            XCTAssertEqual(store.attachments.count, colors.count)
         }
         try paste([.red, .blue])
         store.send()
         try await settle(store)
         let first = try XCTUnwrap(store.messages.last { $0.role == .assistant }).text.lowercased()
         XCTAssertNotNil(first.range(of: "(?s)red.*blue", options: [.regularExpression, .caseInsensitive]), first)
-        XCTAssertTrue(store.images.isEmpty)
+        XCTAssertTrue(store.attachments.isEmpty)
         try paste([.green])
         store.send()
         try await settle(store)
         let second = try XCTUnwrap(store.messages.last { $0.role == .assistant }).text.lowercased()
         XCTAssertTrue(second.contains("green"), second)
-        XCTAssertTrue(store.images.isEmpty)
+        XCTAssertTrue(store.attachments.isEmpty)
         let thread = try XCTUnwrap(store.selected)
         let history = try await peer.request("thread/read", ["threadId": thread.threadID, "includeTurns": true])
         let restored = ThreadViewState()
@@ -334,6 +334,53 @@ final class ComposerLiveTests: XCTestCase {
         if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": session.threadID])
         print("Live composer passed \(harness.title), \(model.name), plan and regular turns.")
+    }
+
+    /// The opt-in fixtures contain a spoken "copper lantern" and a blue-then-yellow clip.
+    func testAstraMediaAndPersistentEffort() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["AZEL_LIVE_COMPOSER"] == "1", let path = env["AZEL_LIVE_MEDIA_DIR"] else {
+            throw XCTSkip("Set AZEL_LIVE_COMPOSER and AZEL_LIVE_MEDIA_DIR to run media turns.")
+        }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        let store = DesktopStore()
+        defer { store.shutdown() }
+        store.started = true
+        store.harness = .codex
+        store.cwd = folder.path
+        let peer = try await store.connect(.codex)
+        try await store.fetchModels(peer, version: store.refreshVersion)
+        let model = try XCTUnwrap(store.models.first { $0.id == "gpt-6.3-astra" })
+        XCTAssertTrue(model.efforts.contains("persistent"))
+        store.chooseModel(model.id)
+        store.effort = "low"
+
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(board.writeObjects([folder.appendingPathComponent("recording.wav") as NSURL]))
+        store.attachments = ComposerAttachment.read(board)
+        XCTAssertEqual(store.attachments.map(\.title), ["recording.wav"])
+        store.draft = "Transcribe the spoken secret phrase. Reply with just the phrase. No tools."
+        store.send()
+        try await settle(store)
+        let audio = try XCTUnwrap(store.messages.last { $0.role == .assistant })
+        XCTAssertTrue(audio.text.localizedCaseInsensitiveContains("copper lantern"), audio.text)
+
+        store.addComposerFiles([folder.appendingPathComponent("clip.mp4")])
+        store.draft = "Use Video Understanding to inspect the clip. Name the two colors in order."
+        store.send()
+        try await settle(store)
+        let video = try XCTUnwrap(store.messages.last { $0.role == .assistant })
+        XCTAssertNotNil(video.text.range(of: "blue.*yellow", options: [.regularExpression, .caseInsensitive]), video.text)
+        XCTAssertTrue(store.attachments.isEmpty)
+
+        store.effort = "persistent"
+        store.draft = "Reply with exactly PERSISTENT-42 and finish this turn. No tools."
+        store.send()
+        try await settle(store)
+        XCTAssertEqual(store.messages.last { $0.role == .assistant }?.text.trimmingCharacters(in: .whitespacesAndNewlines), "PERSISTENT-42")
+        let session = try XCTUnwrap(store.selected)
+        _ = try await peer.request("thread/archive", ["threadId": session.threadID])
     }
 
     private func settle(_ store: DesktopStore) async throws {

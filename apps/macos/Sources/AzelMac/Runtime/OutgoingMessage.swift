@@ -8,19 +8,20 @@ extension DesktopStore {
     }
 
     func sendDraft() {
+        guard validateMediaAttachments() else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sentImages = images
+        let sentAttachments = attachments
         let sentMentions = mentions
-        guard !text.isEmpty || !sentImages.isEmpty else { return }
-        let input = Self.turnInput(text, attachments: sentImages.map(\.input) + sentMentions.map(\.input))
+        guard !text.isEmpty || !sentAttachments.isEmpty else { return }
+        let input = Self.turnInput(text, attachments: sentAttachments.map(\.input) + sentMentions.map(\.input))
         draft = ""
-        images = []
+        attachments = []
         mentions = []
-        submitInput(input, title: text.isEmpty ? "Image" : text) { delivered in
+        submitInput(input, title: text.isEmpty ? sentAttachments.first?.title ?? "Attachment" : text) { delivered in
             guard !delivered else { return }
             let current = self.draft.trimmingCharacters(in: .whitespacesAndNewlines)
             self.draft = current.isEmpty ? text : [text, self.draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            self.images = sentImages + self.images
+            self.attachments = sentAttachments + self.attachments
             self.mentions = sentMentions + self.mentions.filter { !sentMentions.contains($0) }
         }
     }
@@ -56,7 +57,7 @@ extension DesktopStore {
                 else { startingTurn = false; sending = false; cancelStartingTurn = false; turnStart = nil }
                 completed(delivered)
                 holder?.draft = draft
-                holder?.images = images
+                holder?.attachments = attachments
                 holder?.mentions = mentions
                 updateDisplay()
             }

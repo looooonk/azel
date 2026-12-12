@@ -6,11 +6,13 @@ struct ModelChoice: Identifiable, Equatable {
     let efforts: [String]
     let defaultEffort: String
     let fastTier: String?
+    let inputModalities: Set<String>
     let isDefault: Bool
 
     init?(_ data: JSONObject) {
         guard let id = (data["model"] as? String) ?? (data["id"] as? String),
               data["hidden"] as? Bool != true else { return nil }
+        inputModalities = Set(data["inputModalities"] as? [String] ?? ["text", "image"])
         self.id = id
         name = Self.displayName(data["displayName"] as? String ?? id)
         let tiers = (data["serviceTiers"] as? [JSONObject] ?? []).compactMap { $0["id"] as? String }
@@ -35,7 +37,7 @@ struct ModelChoice: Identifiable, Equatable {
         var base = label
         if !lowercase.hasSuffix("codex-max") && !lowercase.hasSuffix("codex max") {
             base = label.replacingOccurrences(
-                of: #"(?i)[\s(-]+(?:minimal|none|low|medium|extra[ -]?high|xhigh|high|ultra(?:code)?|max)\)?$"#,
+                of: #"(?i)[\s(-]+(?:minimal|none|low|medium|extra[ -]?high|xhigh|high|ultra(?:code)?|persistent|max)\)?$"#,
                 with: "", options: .regularExpression)
         }
         guard ["gpt", "claude", "gemini", "codex"].contains(brand) else { return base }

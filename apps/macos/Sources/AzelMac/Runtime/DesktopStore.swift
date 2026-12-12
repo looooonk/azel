@@ -29,7 +29,7 @@ final class DesktopStore {
     }
     var selectedPermissions: ConfiguredPermissions?
     var planMode = false
-    var images: [ComposerImage] = []
+    var attachments: [ComposerAttachment] = []
     var mentions: [ComposerPlugin] = []
     /// The open chat's messages waiting for its running turn to end.
     var queue: [QueuedMessage] = []

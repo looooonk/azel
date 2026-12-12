@@ -14,6 +14,9 @@ extension ChatMessage {
             role = .user; title = "You"
             let input = native((raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
                 if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
+                if let url = ComposerAttachment.videoURL(block) { return "[Video: \(url.lastPathComponent)]" }
+                if block["type"] as? String == "audio" { return "[Audio]" }
+                if block["type"] as? String == "localAudio", let path = block["path"] as? String { return "[Audio: \(URL(fileURLWithPath: path).lastPathComponent)]" }
                 if let text = block["text"] as? String { return TranscriptPresentation.userText(text) }
                 return (block["path"] as? String) ?? (block["name"] as? String)
             }.joined(separator: "\n"))

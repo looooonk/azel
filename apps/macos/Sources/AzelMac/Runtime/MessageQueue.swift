@@ -5,7 +5,7 @@ import Foundation
 struct QueuedMessage: Identifiable, Equatable {
     let id: String
     let text: String
-    /// Images and mentions, which keep their place when the text is edited.
+    /// Media attachments and mentions, which keep their place when the text is edited.
     let attachments: [JSONObject]
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -16,9 +16,9 @@ struct QueuedMessage: Identifiable, Equatable {
         guard let id = raw["id"] as? String else { return nil }
         let input = raw["input"] as? [JSONObject] ?? []
         self.id = id
-        text = input.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+        text = input.compactMap { $0["type"] as? String == "text" && ComposerAttachment.videoURL($0) == nil ? $0["text"] as? String : nil }
             .joined(separator: "\n")
-        attachments = input.filter { $0["type"] as? String != "text" }
+        attachments = input.filter { $0["type"] as? String != "text" || ComposerAttachment.videoURL($0) != nil }
     }
 }
 
@@ -37,30 +37,31 @@ extension DesktopStore {
     }
 
     /// Removes what was just sent from the composer, keeping anything the user added since.
-    func clearSent(_ text: String, images sent: [ComposerImage], mentions sentMentions: [ComposerPlugin],
+    func clearSent(_ text: String, attachments sent: [ComposerAttachment], mentions sentMentions: [ComposerPlugin],
                    from state: ThreadViewState) {
         if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
         let sentIDs = Set(sent.map(\.id))
-        images.removeAll { sentIDs.contains($0.id) }
+        attachments.removeAll { sentIDs.contains($0.id) }
         mentions.removeAll { sentMentions.contains($0) }
         state.draft = draft
-        state.images = images
+        state.attachments = attachments
         state.mentions = mentions
     }
 
     /// Sends the draft while a turn runs. A turn that ends first starts the next one with the draft instead.
     func deliver(_ delivery: DraftDelivery) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard busy, !text.isEmpty || !images.isEmpty, !loading, !submitting else { return }
+        guard busy, !text.isEmpty || !attachments.isEmpty, !loading, !submitting else { return }
+        guard validateMediaAttachments() else { return }
         if delivery == .now {
             sendDraft()
             return
         }
         submitting = true
         notice = nil
-        let sentImages = images
-        let attachments = mentions
-        let input = Self.turnInput(text, attachments: sentImages.map(\.input) + attachments.map(\.input))
+        let sentAttachments = attachments
+        let sentMentions = mentions
+        let input = Self.turnInput(text, attachments: sentAttachments.map(\.input) + sentMentions.map(\.input))
         Task {
             defer { submitting = false; updateDisplay() }
             // A new chat has no conversation until its first turn starts.
@@ -80,7 +81,7 @@ extension DesktopStore {
                     state.queueRevision += 1
                     if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }
                 }
-                clearSent(text, images: sentImages, mentions: attachments, from: state)
+                clearSent(text, attachments: sentAttachments, mentions: sentMentions, from: state)
             } catch { notice = error.localizedDescription }
         }
     }
