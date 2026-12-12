@@ -32,20 +32,26 @@ final class DesktopStore {
     /// how those rows split or which reply signs the turn.
     func displayTranscript(_ state: ThreadViewState?, hiding questions: Set<String>) {
         let reuse = displayedState === state && displayedQuestions == questions
-        let start = reuse ? state?.displayedThrough ?? 0 : 0
-        let kept = start == 0 ? 0 : turns.lastIndex(where: \.ended).map { $0 + 1 } ?? 0
+        var boundary = reuse ? state?.displayedThrough ?? 0 : 0
+        let tail = reuse ? state?.displayedTailStart : nil
+        let start = tail ?? boundary
+        let kept: Int
+        if tail != nil { kept = turns.count - 2 }
+        else { kept = start == 0 ? 0 : turns.lastIndex(where: \.ended).map { $0 + 1 } ?? 0 }
         let items = state?.items ?? []
-        let streaming = state?.turnID == nil ? nil : items.last?.id
+        let streaming = state?.turnID == nil ? nil : items.indices.last
         var visible: [ChatMessage] = []
         visible.reserveCapacity(items.count - start + outgoing.count)
-        var boundary = start
+        var hidden: [Int] = []
         for index in start..<items.count {
             var item = items[index]
             if item.role == .separator { boundary = index + 1 }
             if item.role == .assistant {
-                if questions.contains(item.id) { continue }
-                item.text = TranscriptPresentation.assistantText(item.text, streaming: item.id == streaming)
-                if item.text.isEmpty && item.assets.isEmpty { continue }
+                item.text = TranscriptPresentation.assistantText(item.text, streaming: index == streaming)
+                if questions.contains(item.id) || (item.text.isEmpty && item.assets.isEmpty) {
+                    hidden.append(index)
+                    continue
+                }
             }
             visible.append(item)
         }
@@ -56,6 +62,20 @@ final class DesktopStore {
         displayedState = state
         displayedQuestions = questions
         state?.displayedThrough = boundary
+        // An unfinished turn is partitioned from left to right. Leave two
+        // runs editable, so changes to the last row (including a tool joining
+        // its neighbor) cannot affect the previous split. Convert the visible
+        // message count back to a raw index, including any omitted replies.
+        state?.displayedTailStart = nil
+        if outgoing.isEmpty, suffix.count >= 2, !suffix.suffix(2).contains(where: \.ended) {
+            var offset = items.count
+            for run in suffix.suffix(2) { offset -= run.messages.count }
+            for index in hidden.reversed() {
+                if index < offset { break }
+                offset -= 1
+            }
+            state?.displayedTailStart = offset
+        }
     }
 
     var models: [ModelChoice] = []

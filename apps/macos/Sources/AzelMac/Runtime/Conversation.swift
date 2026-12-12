@@ -4,14 +4,23 @@ final class ThreadViewState {
     /// Number of raw items through the last separator already displayed. Untracked
     /// edits (history replacement, withdrawal, agent renames) invalidate the prefix.
     var displayedThrough = 0
+    /// First raw item of the last two runs of an unfinished turn. Only edits
+    /// after this item can keep the split before it intact.
+    var displayedTailStart: Int?
     var items: [ChatMessage] = [] {
-        didSet { displayedThrough = 0 }
+        didSet {
+            displayedThrough = 0
+            displayedTailStart = nil
+        }
     }
 
     private func edit(from index: Int, _ change: (inout [ChatMessage]) -> Void) {
         let boundary = displayedThrough
+        let tail = displayedTailStart
         change(&items)
         if index >= boundary { displayedThrough = boundary }
+        // A separator assigns a final reply and may fold the whole turn.
+        if let tail, index > tail, items[index].role != .separator { displayedTailStart = tail }
     }
 
     func appendDelta(_ delta: String, at index: Int) {
@@ -136,7 +145,10 @@ final class ThreadViewState {
         if !item.agents.isEmpty {
             // Spawn and status notifications may carry a name at different times.
             for index in items.indices where !items[index].agents.isEmpty {
-                items[index].agents = namedAgents(items[index].agents)
+                let named = namedAgents(items[index].agents)
+                if named != items[index].agents {
+                    edit(from: index) { $0[index].agents = named }
+                }
             }
             item.agents = namedAgents(item.agents)
         }
