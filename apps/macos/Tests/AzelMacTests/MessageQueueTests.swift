@@ -34,6 +34,9 @@ final class MessageQueueTests: XCTestCase {
             send({'method':'turn/started','params':{'threadId':thread,'turn':{'id':'next'}}})
             result = {'turn':{'id':'next'}}
         elif method == 'thread/queue/add':
+            if params['input'][0].get('text') == 'denied':
+                send({'id':req['id'],'error':{'code':-32000,'message':'Queue rejected'}})
+                continue
             added += 1
             item = {'id':'q%d' % added,'input':params['input'],'clientUserMessageId':params['clientUserMessageId']}
             queue.append(item)
@@ -328,5 +331,92 @@ extension MessageQueueTests {
         XCTAssertEqual(store.queue.first?.text, "Inspect this")
         let url = try XCTUnwrap(store.queue.first?.attachments.first?["url"] as? String)
         XCTAssertTrue(url.hasPrefix("data:image/png;base64,"))
+    }
+}
+
+extension MessageQueueTests {
+    func testQueuingClearsImmediatelyAndPreservesNewTypingOnSuccessAndFailure() async throws {
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", Self.runtime])
+        }
+        defer { store.shutdown() }
+        let session = try XCTUnwrap(DesktopSession(["id": "chat"], harness: .codex))
+        let state = ThreadViewState()
+        state.resumed = true
+        state.turnID = "running"
+        store.threadStates[session.id] = state
+        store.selected = session
+        store.updateDisplay()
+        store.draft = "Repeat"
+        store.deliver(.afterTurn)
+        XCTAssertTrue(store.draft.isEmpty)
+        store.draft.append("Repeat")
+        try await until(!store.submitting, "queued while typing")
+        XCTAssertEqual(store.queue.map(\.text), ["Repeat"])
+        XCTAssertEqual(store.draft, "Repeat")
+        XCTAssertEqual(state.draft, "Repeat")
+
+        store.draft = "Repeat"
+        store.deliver(.afterTurn)
+        store.draft = "Repeat"
+        try await until(!store.submitting, "an identical later draft")
+        XCTAssertEqual(store.draft, "Repeat")
+
+        store.draft = "denied"
+        store.deliver(.afterTurn)
+        XCTAssertTrue(store.draft.isEmpty)
+        store.draft = "new text"
+        try await until(!store.submitting, "queue error")
+        XCTAssertEqual(store.notice, "Queue rejected")
+        XCTAssertEqual(store.draft, "denied\n\nnew text")
+        XCTAssertEqual(state.draft, store.draft)
+    }
+}
+
+extension MessageQueueTests {
+    func testFollowUpsDoNotStartAloneWhenFirstSendIsRejectedOrStopped() async throws {
+        for stop in [true, false] {
+            for delivery in [DraftDelivery.now, .afterTurn] {
+                let store = DesktopStore { source in
+                    RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                                arguments: ["-u", "-c", Self.runtime])
+                }
+                defer { store.shutdown() }
+                let session = try XCTUnwrap(DesktopSession(["id": "chat"], harness: .codex))
+                let state = ThreadViewState()
+                state.resumed = true
+                store.threadStates[session.id] = state
+                store.selected = session
+                store.model = "example"
+                store.draft = stop ? "stopped" : "fail to start"
+                let original = store.draft
+                store.send()
+                XCTAssertTrue(store.busy)
+                store.draft = "dependent request"
+                store.deliver(delivery)
+                store.draft = "later"
+                if stop { store.stop() }
+                try await until(!store.sending && !store.submitting, "first send failed")
+                XCTAssertEqual(store.draft, original + "\n\ndependent request\n\nlater")
+                XCTAssertEqual(state.draft, store.draft)
+                XCTAssertTrue(store.messages.isEmpty)
+                XCTAssertTrue(store.queue.isEmpty)
+                XCTAssertNil(state.turnID)
+                if !stop { XCTAssertEqual(store.notice, "Start rejected") }
+
+                store.draft = "retry"
+                store.send()
+                store.draft = "next message"
+                store.deliver(delivery)
+                store.draft = "unrelated changes"
+                try await until(!store.sending && !store.submitting, "follow-up after a retry")
+                XCTAssertNil(store.notice)
+                XCTAssertEqual(store.draft, "unrelated changes")
+                XCTAssertEqual(state.turnID, "next")
+                XCTAssertEqual(store.queue.map(\.text), delivery == .now ? [] : ["next message"])
+                XCTAssertEqual(store.messages.map(\.text), delivery == .now ? ["retry", "next message"] : ["retry"])
+            }
+        }
     }
 }

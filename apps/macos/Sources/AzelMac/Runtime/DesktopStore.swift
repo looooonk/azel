@@ -172,6 +172,9 @@ final class DesktopStore {
     var startingTurn = false
     @ObservationIgnored var cancelStartingTurn = false
     @ObservationIgnored var turnStart: Task<Void, Never>?
+    /// If a follow-up is already waiting on a failed start, prepend the
+    /// original request only after the follow-up has returned to the draft.
+    @ObservationIgnored var failedStartRecovery: (() -> Void)?
     /// A request on its way to a chat that has no thread state to hold it yet, as the transcript shows it,
     /// with the ID of the chat it was sent from, or nil for a new chat.
     @ObservationIgnored var outgoing: [(chat: String?, message: ChatMessage)] = []

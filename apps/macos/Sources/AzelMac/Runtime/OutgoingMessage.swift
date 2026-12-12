@@ -4,30 +4,38 @@ import Foundation
 extension DesktopStore {
     func send() {
         guard !busy, !sending, !loading, !submitting else { return }
-        sendDraft()
-    }
-
-    func sendDraft() {
         guard validateMediaAttachments() else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
+        sendCapturedDraft(takeDraft(text: text), text: text)
+    }
+
+    func takeDraft(text: String) -> ComposerInput {
         let input = ComposerInput(text: text, attachments: attachments, mentions: mentions)
         draft = ""
         attachments = []
         mentions = []
-        sendCapturedDraft(input, text: text)
+        return input
+    }
+
+    func restoreDraft(_ input: ComposerInput, text: String) {
+        let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = current.isEmpty ? text : [text, draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        attachments = input.attachments + attachments
+        mentions = input.mentions + mentions.filter { !input.mentions.contains($0) }
     }
 
     func sendCapturedDraft(_ input: ComposerInput, text: String) {
-        let sentAttachments = input.attachments
-        let sentMentions = input.mentions
-        submitInput(input, title: text.isEmpty ? sentAttachments.first?.title ?? "Attachment" : text) { delivered in
-            guard !delivered else { return }
-            let current = self.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.draft = current.isEmpty ? text : [text, self.draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            self.attachments = sentAttachments + self.attachments
-            self.mentions = sentMentions + self.mentions.filter { !sentMentions.contains($0) }
+        let title = text.isEmpty ? input.attachments.first?.title ?? "Attachment" : text
+        submitInput(input, title: title) { delivered in
+            if !delivered { self.restoreDraft(input, text: text) }
         }
+    }
+
+    func finishFollowUp() {
+        submitting = false
+        failedStartRecovery?()
+        failedStartRecovery = nil
     }
 
     /// Shows the input before any runtime round trip, whether it starts or steers a turn.
@@ -61,12 +69,22 @@ extension DesktopStore {
             defer {
                 outgoing.removeAll { $0.message.id == clientID }
                 if !delivered { holder?.withdraw(clientID) }
-                if steering { submitting = false }
-                else { startingTurn = false; sending = false; cancelStartingTurn = false; turnStart = nil }
-                completed(delivered)
-                holder?.draft = draft
-                holder?.attachments = attachments
-                holder?.mentions = mentions
+                if !steering {
+                    startingTurn = false
+                    sending = false
+                    cancelStartingTurn = false
+                    turnStart = nil
+                }
+                if !steering && !delivered && submitting {
+                    failedStartRecovery = { completed(false) }
+                } else {
+                    completed(delivered)
+                }
+                if steering { finishFollowUp() }
+                let current = holder ?? selected.flatMap { threadStates[$0.id] }
+                current?.draft = draft
+                current?.attachments = attachments
+                current?.mentions = mentions
                 updateDisplay()
             }
             do {
@@ -82,6 +100,7 @@ extension DesktopStore {
                     request = message
                 }
                 await priorStart?.value
+                guard failedStartRecovery == nil else { return }
                 let target = existing ?? (steering ? selected : nil)
                 if steering && target == nil { throw DesktopError("The conversation could not be started.") }
                 let peer = try await connect(choices.harness)

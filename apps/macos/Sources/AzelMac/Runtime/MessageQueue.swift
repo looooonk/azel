@@ -36,58 +36,54 @@ extension DesktopStore {
         (text.isEmpty ? [] : [["type": "text", "text": text, "text_elements": [] as [Any]]]) + attachments
     }
 
-    /// Removes what was just sent from the composer, keeping anything the user added since.
-    func clearSent(_ text: String, attachments sent: [ComposerAttachment], mentions sentMentions: [ComposerPlugin],
-                   from state: ThreadViewState) {
-        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
-        let sentIDs = Set(sent.map(\.id))
-        attachments.removeAll { sentIDs.contains($0.id) }
-        mentions.removeAll { sentMentions.contains($0) }
-        state.draft = draft
-        state.attachments = attachments
-        state.mentions = mentions
-    }
-
     /// Sends the draft while a turn runs. A turn that ends first starts the next one with the draft instead.
     func deliver(_ delivery: DraftDelivery) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard busy, !text.isEmpty || !attachments.isEmpty, !loading, !submitting else { return }
         guard validateMediaAttachments() else { return }
+        // Clear synchronously. A delay here would let a later keystroke
+        // extend the submitted text, or erase a second, identical draft.
+        let input = takeDraft(text: text)
         if delivery == .now {
-            sendDraft()
+            sendCapturedDraft(input, text: text)
             return
         }
         submitting = true
         notice = nil
-        let sentAttachments = attachments
-        let sentMentions = mentions
-        let input = ComposerInput(text: text, attachments: sentAttachments, mentions: sentMentions)
+        let start = turnStart
         Task {
-            defer { submitting = false; updateDisplay() }
-            // A new chat has no conversation until its first turn starts.
-            let start = turnStart
-            let ready: ComposerInput
-            do { ready = try await input.prepared() }
-            catch { notice = error.localizedDescription; return }
-            await start?.value
-            guard let thread = selected, let state = threadStates[thread.id] else { return }
-            guard state.turnID != nil else {
-                // The composer is still editable while delivery waits on
-                // turn/start. Only send the input captured by the Queue key.
-                submitting = false
-                clearSent(text, attachments: sentAttachments, mentions: sentMentions, from: state)
-                sendCapturedDraft(ready, text: text)
-                return
+            var handedOff = false
+            defer {
+                if !handedOff { restoreDraft(input, text: text) }
+                finishFollowUp()
+                if let thread = selected, let state = threadStates[thread.id] {
+                    state.draft = draft
+                    state.attachments = attachments
+                    state.mentions = mentions
+                }
+                updateDisplay()
             }
             do {
+                let ready = try await input.prepared()
+                await start?.value
+                guard failedStartRecovery == nil,
+                      let thread = selected, let state = threadStates[thread.id] else { return }
+                if state.turnID == nil {
+                    // The turn finished while preparing this input. A new
+                    // send now owns it, including restoring it on failure.
+                    handedOff = true
+                    submitting = false
+                    sendCapturedDraft(ready, text: text)
+                    return
+                }
                 let peer = try await connect(thread.harness)
                 let params: JSONObject = ["threadId": thread.threadID, "clientUserMessageId": UUID().uuidString]
                 let reply = try await peer.request("thread/queue/add", params, input: ready)
+                handedOff = true
                 if let queued = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init) {
                     state.queueRevision += 1
                     if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }
                 }
-                clearSent(text, attachments: sentAttachments, mentions: sentMentions, from: state)
             } catch { notice = error.localizedDescription }
         }
     }
