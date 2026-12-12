@@ -73,7 +73,9 @@ extension DesktopStore {
     func goalsEnabled() async throws -> Bool {
         let peer = try await connect(.codex)
         var cursor: String?
+        var seen = Set<String>()
         repeat {
+            try Task.checkCancellation()
             var params: JSONObject = ["limit": 500]
             if let cursor { params["cursor"] = cursor }
             let reply = try await peer.request("experimentalFeature/list", params)
@@ -81,6 +83,7 @@ extension DesktopStore {
                 return feature["enabled"] as? Bool == true
             }
             cursor = reply["nextCursor"] as? String
+            if let cursor, !seen.insert(cursor).inserted { throw DesktopError("The feature list repeated a page.") }
         } while cursor != nil
         return false
     }

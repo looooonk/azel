@@ -34,8 +34,9 @@ struct ComposerAddMenu: View {
             if !plugins.isEmpty {
                 section("Plugins")
                 ForEach(plugins) { plugin in
-                    PopupMenuButton(selected: store.mentions.contains(plugin)) {
-                        if !store.mentions.contains(plugin) { store.mentions.append(plugin) }
+                    let selected = store.mentions.contains { $0.id == plugin.id }
+                    PopupMenuButton(selected: selected) {
+                        if !store.mentions.contains(where: { $0.id == plugin.id }) { store.mentions.append(plugin) }
                         close()
                         navigation.composerFocus += 1
                     } label: {
@@ -44,7 +45,7 @@ struct ComposerAddMenu: View {
                             Text(plugin.title)
                             if let detail = plugin.detail { Text(detail).foregroundStyle(.secondary) }
                             Spacer(minLength: 4)
-                            if store.mentions.contains(plugin) { Image(systemName: "checkmark") }
+                            if selected { Image(systemName: "checkmark") }
                         }.lineLimit(1).padding(.horizontal, 8).frame(height: 27)
                     }.buttonStyle(HoverButtonStyle())
                 }

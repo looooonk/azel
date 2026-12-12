@@ -22,7 +22,8 @@ extension DesktopStore {
         let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = current.isEmpty ? text : [text, draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
         attachments = input.attachments + attachments
-        mentions = input.mentions + mentions.filter { !input.mentions.contains($0) }
+        var plugins = Set(input.mentions.map(\.id))
+        mentions = input.mentions + mentions.filter { plugins.insert($0.id).inserted }
     }
 
     func sendCapturedDraft(_ input: ComposerInput, text: String) {

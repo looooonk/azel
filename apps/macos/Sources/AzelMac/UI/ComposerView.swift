@@ -14,6 +14,16 @@ struct ComposerView: View {
     @State private var plugins: [ComposerPlugin] = []
     @State private var goalsEnabled = false
 
+    private struct MenuSource: Equatable {
+        let peer: ObjectIdentifier
+        let directory: String
+    }
+
+    private var menuSource: MenuSource? {
+        guard store.harness == .codex, !store.models.isEmpty, let peer = store.peers[.codex] else { return nil }
+        return MenuSource(peer: ObjectIdentifier(peer), directory: store.cwd)
+    }
+
     private enum Popover { case project, harness, add, goal, model }
     private func showing(_ popover: Popover) -> Binding<Bool> {
         Binding(get: { open == popover }, set: { if !$0 && open == popover { open = nil } })
@@ -37,6 +47,7 @@ struct ComposerView: View {
     private var stops: Bool { store.busy && !canSteer }
 
     var body: some View {
+        let source = menuSource
         VStack(spacing: -8) {
             if !store.queue.isEmpty { ComposerQueue(visibleRows: short ? 1 : 4).id(store.selectionVersion) }
             if store.selected == nil { projectStrip }
@@ -165,15 +176,20 @@ struct ComposerView: View {
         }
         .onChange(of: store.selectionVersion) { _, _ in open = nil }
         .onChange(of: store.harness) { _, _ in open = nil }
-        .task(id: "\(store.harness.rawValue)/\(store.cwd)/\(store.models.isEmpty)") {
-            plugins = []
+        // Goal support belongs to the connection. Plugins also depend on
+        // the directory, and neither list should wait for the other.
+        .task(id: source?.peer) {
+            guard !Task.isCancelled else { return }
             goalsEnabled = false
-            guard store.harness == .codex, !store.models.isEmpty, store.peers[.codex] != nil else { return }
-            async let installed = try? store.installedPlugins(in: store.cwd)
-            async let available = try? store.goalsEnabled()
-            let supported = await available
+            guard source != nil else { return }
+            let supported = try? await store.goalsEnabled()
             if !Task.isCancelled { goalsEnabled = supported == true }
-            let catalog = await installed
+        }
+        .task(id: source) {
+            guard !Task.isCancelled else { return }
+            plugins = []
+            guard let source else { return }
+            let catalog = try? await store.installedPlugins(in: source.directory)
             if !Task.isCancelled { plugins = catalog ?? [] }
         }
     }
