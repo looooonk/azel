@@ -53,14 +53,14 @@ struct SettingsDetail: View {
 
     private var description: String {
         switch page {
-        case .statistics: "Token usage recorded on this Mac."
+        case .statistics: "Recorded token usages."
         case .usage: "Track your usage and check your limits."
         case .general: "Set up your workspace and message preferences."
         case .appearance: "Choose the colors and fonts you see in the app."
         case .configuration: "Choose the harness and settings new chats start with."
         case .personalization: "Choose how your desktop and conversations look."
         case .shortcuts: "Review and change keyboard shortcuts."
-        case .connections: "Connect coding harnesses"
+        case .connections: "Connect coding harnesses."
         }
     }
     var body: some View {

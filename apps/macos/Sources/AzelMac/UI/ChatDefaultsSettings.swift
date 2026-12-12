@@ -37,7 +37,7 @@ private struct HarnessDefaultsSection: View {
     var body: some View {
         SettingsHeading(harness.title, harness: harness)
         SettingsRow("Model") {
-            ChoiceMenu(value: Binding(get: { settings.model }, set: chooseModel), choices: [""] + models.map(\.id),
+            ChoiceMenu(value: Binding(get: { model?.id ?? "" }, set: chooseModel), choices: models.map(\.id),
                        width: 340, title: modelTitle).disabled(models.isEmpty)
         }
         SettingsRow("Reasoning effort") {
@@ -67,7 +67,7 @@ private struct HarnessDefaultsSection: View {
     }
 
     private func modelTitle(_ id: String) -> String {
-        guard !id.isEmpty else { return recommended.map { "Recommended (\($0.name))" } ?? "Recommended" }
+        guard !id.isEmpty else { return store.catalog[harness] == nil && !store.catalogFailures.contains(harness) ? "Loading…" : "No models available" }
         return models.first { $0.id == id }?.name ?? id
     }
 

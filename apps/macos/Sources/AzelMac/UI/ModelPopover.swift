@@ -91,9 +91,6 @@ struct ModelList: View {
 
     private var rows: some View {
         VStack(spacing: 1) {
-            if let recommended = models.first(where: \.isDefault), recommended.id != "default" {
-                SelectRow(title: "Default", subtitle: "Recommended model · \(recommended.name)") { choose(recommended.id) }
-            }
             ForEach(models) { model in
                 SelectRow(title: model.name, selected: model.id == selected) { choose(model.id) }
             }
@@ -153,11 +150,6 @@ private struct EffortSlider: View {
         }
         .frame(height: 26).focusable().focusEffectDisabled().textSelection(.disabled)
         .modifier(PopupKeyboardControl(id: id))
-        .overlay {
-            if focus?.wrappedValue == id {
-                Capsule().strokeBorder(PanelColor.accent).allowsHitTesting(false)
-            }
-        }
         .onKeyPress(.leftArrow) { step(-1); return .handled }
         .onKeyPress(.rightArrow) { step(1); return .handled }
         .accessibilityElement(children: .ignore).accessibilityLabel("Reasoning effort")

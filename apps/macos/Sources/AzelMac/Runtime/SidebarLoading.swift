@@ -96,10 +96,10 @@ extension DesktopStore {
             params["cursor"] = next
         }
         guard version == refreshVersion else { return }
-        let choices = await Task.detached(priority: .userInitiated) { [models, source = peer.harness] in
+        let choices = await Task.detached(priority: .userInitiated) { [models] in
             var seen = Set<String>()
             return models.compactMap { data -> ModelChoice? in
-                guard let item = ModelChoice(data), source != .claude || item.id != "default",
+                guard let item = ModelChoice(data), !item.id.isEmpty, item.id != "default", item.id != "recommended",
                       seen.insert(item.id).inserted else { return nil }
                 return item
             }.sorted(by: ModelChoice.pickerOrder)

@@ -12,7 +12,7 @@ final class ModelCatalogTests: XCTestCase {
         if not page:
             models = [{"id":"a","displayName":"Model-1","isDefault":True},
                       {"model":"a","displayName":"Repeated"},
-                      {"id":"hidden","hidden":True}]
+                      {"id":"default"}, {"model":"recommended"}, {"id":"hidden","hidden":True}]
             next_page = "page-two"
         elif page == "page-two":
             models = [{"id":"a"}, {"id":"b","displayName":"Model-10"}]

@@ -95,7 +95,7 @@ struct UsageSettings: View {
                     }
                     Spacer(minLength: 8)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.vertical, 12)
                 .accessibilityElement(children: .combine)
             }
         }
