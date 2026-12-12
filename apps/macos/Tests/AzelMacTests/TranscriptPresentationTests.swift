@@ -178,3 +178,14 @@ extension TranscriptPresentationTests {
         XCTAssertTrue(store.messages.isEmpty)
     }
 }
+
+extension TranscriptPresentationTests {
+    func testMultiLineQuestionQuotePreservesIntentionalBlankLines() {
+        let envelope = #"""
+        <send_user_message_question_reply>
+        [{"question":"First\r\nNext\r\n\r\nLast\ror final","answer":"Keep it."}]
+        </send_user_message_question_reply>
+        """#
+        XCTAssertEqual(TranscriptPresentation.userText(envelope), "> First\n> Next\n> \n> Last\n> or final\n\nKeep it.")
+    }
+}

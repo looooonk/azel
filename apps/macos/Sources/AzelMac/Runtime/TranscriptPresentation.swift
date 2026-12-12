@@ -8,13 +8,15 @@ enum TranscriptPresentation {
 
     static func userText(_ text: String) -> String {
         let open = "<send_user_message_question_reply>", close = "</send_user_message_question_reply>"
+        guard text.containsBytes("<send_user_message_question_reply>") else { return text }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix(open), trimmed.hasSuffix(close) else { return text }
         let json = trimmed.dropFirst(open.count).dropLast(close.count)
         guard let replies = try? JSONDecoder().decode([QuestionReply].self, from: Data(json.utf8)),
               !replies.isEmpty else { return text }
         return replies.map { reply in
-            let quoted = reply.question.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
+            let lines = reply.question.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            let quoted = lines.map { "> " + $0 }.joined(separator: "\n")
             return quoted + "\n\n" + reply.answer
         }.joined(separator: "\n\n")
     }
