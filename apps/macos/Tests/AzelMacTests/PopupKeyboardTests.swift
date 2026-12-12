@@ -109,6 +109,26 @@ final class PopupKeyboardTests: XCTestCase {
         XCTAssertNil(navigation.settings)
     }
 
+    func testSearchAndReturnSelectsBranchBeyondTheFirstPage() async throws {
+        _ = NSApplication.shared
+        let size = CGSize(width: 520, height: 455)
+        let choices = (0..<500).map { "topic-\($0)" } + ["origin/maintenance"]
+        var chosen: String?
+        let root = ChangeMenuPicker(title: "Base branch", label: "topic-1", choices: { choices },
+                                    selected: "topic-1") { chosen = $0 }
+            .frame(width: size.width, height: size.height, alignment: .top).popupHost().environment(\.desktopMotion, nil)
+        let driver = KeyboardTestWindow(root: root, size: size)
+        defer { driver.window.orderOut(nil) }
+        try await driver.settle()
+        try await driver.click(size.width / 2, size.height - 12)
+        try await driver.key(46, "m")
+        try await driver.key(0, "a")
+        try await driver.key(34, "i")
+        XCTAssertEqual((driver.window.firstResponder as? NSTextView)?.string, "mai")
+        try await driver.key(36, "\r")
+        XCTAssertEqual(chosen, "origin/maintenance")
+    }
+
     func testArrowNavigationReachesOffscreenLazyRowsAndSkipsDisabledChoices() async throws {
         _ = NSApplication.shared
         let size = CGSize(width: 900, height: 620)

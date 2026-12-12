@@ -225,7 +225,7 @@ struct FilePreview: View {
     @ViewBuilder private var reviewControls: some View {
         if isText {
             if changes {
-                ChangeMenuPicker(title: "Diff scope", label: scope.rawValue, choices: PreviewDiffScope.allCases.map(\.rawValue),
+                ChangeMenuPicker(title: "Diff scope", label: scope.rawValue, choices: { PreviewDiffScope.allCases.map(\.rawValue) },
                                  selected: scope.rawValue) { name in
                     if let choice = PreviewDiffScope(rawValue: name) { scope = choice }
                 }.fixedSize().background(PanelColor.strip, in: Capsule())

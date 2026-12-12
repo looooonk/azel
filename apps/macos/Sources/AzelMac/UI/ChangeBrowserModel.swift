@@ -68,7 +68,7 @@ final class ChangeBrowserModel {
 
     var headChoices: [String] {
         guard let refs else { return [] }
-        var choices = Array(refs.local.prefix(200))
+        var choices = refs.local
         if let current = refs.current, !choices.contains(current) { choices.insert(current, at: 0) }
         if refs.current == nil { choices.insert("HEAD", at: 0) }
         if let head, !choices.contains(head) { choices.append(head) }
@@ -78,7 +78,7 @@ final class ChangeBrowserModel {
     var baseChoices: [String] {
         guard let refs else { return [] }
         let head = headLabel
-        var choices = Array((refs.local + refs.remote).lazy.filter { $0 != head }.prefix(300))
+        var choices = refs.comparisonBranches.filter { $0 != head }
         if let current = base ?? refs.defaultBase(for: self.head), !choices.contains(current) { choices.insert(current, at: 0) }
         return choices
     }

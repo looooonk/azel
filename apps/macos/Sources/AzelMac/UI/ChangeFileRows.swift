@@ -95,7 +95,7 @@ struct ChangeFileHeader: View {
 struct ChangeMenuPicker: View {
     let title: String
     let label: String
-    let choices: [String]
+    let choices: () -> [String]
     let selected: String
     let choose: (String) -> Void
 
@@ -106,17 +106,47 @@ struct ChangeMenuPicker: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
             }.padding(.horizontal, 8).frame(height: 25)
         } rows: { dismiss in
-            if choices.isEmpty {
-                Text("No branches").foregroundStyle(.secondary).padding(8)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 1) {
-                        ForEach(choices, id: \.self) { choice in
-                            SelectRow(title: choice, selected: choice == selected) { choose(choice); dismiss() }
-                        }
-                    }
-                }.frame(height: min(300, CGFloat(choices.count) * 29))
+            ChangeMenuRows(choices: choices(), selected: selected) { choice in
+                choose(choice)
+                dismiss()
             }
+        }
+    }
+}
+
+private struct ChangeMenuRows: View {
+    let choices: [String]
+    let selected: String
+    let choose: (String) -> Void
+    @State private var searchID = UUID()
+    @State private var query = ""
+
+    var body: some View {
+        let matches = query.isEmpty ? choices : choices.filter { $0.localizedCaseInsensitiveContains(query) }
+        if choices.count > 10 {
+            TextField("Find branch", text: $query)
+                .textFieldStyle(.plain)
+                .modifier(PopupKeyboardControl(id: searchID, search: true))
+                .padding(8)
+                .onSubmit {
+                    if let exact = matches.first(where: { $0 == query }) { choose(exact) }
+                    else if matches.count == 1, let match = matches.first { choose(match) }
+                }
+            Divider()
+        }
+        if matches.isEmpty {
+            Text(query.isEmpty ? "No branches" : "No matching branches").foregroundStyle(.secondary).padding(8)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 1) {
+                    ForEach(matches, id: \.self) { choice in
+                        SelectRow(title: choice, selected: choice == selected) { choose(choice) }
+                            .azelHelp(choice)
+                    }
+                }
+            }
+            .frame(height: min(300, CGFloat(matches.count) * 29))
+            .id(query)
         }
     }
 }

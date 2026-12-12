@@ -72,9 +72,9 @@ private struct ChangePane: View {
 
     private var comparisonCapsule: some View {
         HStack(spacing: 0) {
-            ChangeMenuPicker(title: "Head branch", label: model.headLabel, choices: model.headChoices,
+            ChangeMenuPicker(title: "Head branch", label: model.headLabel, choices: { model.headChoices },
                              selected: model.headLabel) { model.select(head: $0) }
-            ChangeMenuPicker(title: "Compare", label: model.scope.rawValue, choices: ChangeScope.allCases.map(\.rawValue),
+            ChangeMenuPicker(title: "Compare", label: model.scope.rawValue, choices: { ChangeScope.allCases.map(\.rawValue) },
                              selected: model.scope.rawValue) { if let scope = ChangeScope(rawValue: $0) { model.select(scope: scope) } }
             if let changes = model.changes {
                 ChangeCount(added: changes.added, removed: changes.removed, font: DesktopFont.font(size: 12))
@@ -90,7 +90,7 @@ private struct ChangePane: View {
                 Text(model.headLabel).lineLimit(1).padding(.leading, 9)
                 Image(systemName: "arrow.right").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
                     .accessibilityLabel("compared with")
-                ChangeMenuPicker(title: "Base branch", label: model.baseLabel, choices: model.baseChoices,
+                ChangeMenuPicker(title: "Base branch", label: model.baseLabel, choices: { model.baseChoices },
                                  selected: model.baseLabel) { model.select(base: $0) }
             }
             .padding(2).background(PanelColor.strip, in: Capsule())

@@ -130,6 +130,30 @@ final class WorkspaceChangesTests: XCTestCase {
         assertSameCountsNewSignatures(stagedBefore, stagedAfter, .staged)
     }
 
+    @MainActor
+    func testBranchChoicesIncludeOlderRefsAndDisambiguateTheRemote() async throws {
+        try makeFeatureRepository()
+        try git(["tag", "feature"])
+        // Deliberately give the local and remote-tracking branches different tips.
+        try git(["branch", "origin/main", "HEAD"])
+        let updates = (0..<310).map { "create refs/heads/extra-\($0) HEAD\n" }.joined()
+        try git(["update-ref", "--stdin"], input: updates)
+        let model = ChangeBrowserModel(cwd: repo.path)
+        model.reload()
+        try await waitUntil { model.refs != nil && model.changes != nil }
+        let refs = try XCTUnwrap(model.refs)
+        XCTAssertEqual(refs.current, "feature")
+        XCTAssertEqual(model.headChoices.count, refs.local.count)
+        XCTAssertEqual(model.baseChoices.count, refs.local.count - 1 + refs.remote.count)
+        XCTAssertEqual(Set(model.baseChoices).count, model.baseChoices.count)
+        XCTAssertEqual(refs.qualified("origin/main"), "refs/heads/origin/main")
+        let base = try XCTUnwrap(refs.defaultBase(for: nil))
+        XCTAssertEqual(refs.qualified(base), "refs/remotes/origin/main")
+        XCTAssertTrue(model.baseChoices.contains(base))
+        let changes = try await WorkspaceChanges.load(refs: refs, scope: .branch, head: nil, base: nil)
+        XCTAssertEqual(changes.files.map(\.path), ["docs/b.txt", "a.txt"])
+    }
+
     func testDefaultBaseNeverPicksAnotherRemoteImplicitly() {
         let refs = WorkspaceRefs(root: "/repo", current: "main", headCommit: "c0ffee", local: ["main", "feature", "topic"],
                                  remote: ["upstream/main", "origin/feature"], upstreams: ["feature": "origin/feature"])
@@ -476,16 +500,19 @@ final class WorkspaceChangesTests: XCTestCase {
         try git(["init", "-q", "-b", "main"])
     }
 
-    private func git(_ arguments: [String]) throws {
+    private func git(_ arguments: [String], input: String? = nil) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         process.arguments = ["-C", repo.path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                              "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"] + arguments
         process.environment = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
-        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardInput = pipe
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
+        if let input { try pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8)) }
+        try pipe.fileHandleForWriting.close()
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0, arguments.joined(separator: " "))
     }

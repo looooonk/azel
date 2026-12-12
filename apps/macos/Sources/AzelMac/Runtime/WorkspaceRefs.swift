@@ -20,17 +20,32 @@ struct WorkspaceRefs: Equatable {
     /// Name shown for the checked-out head.
     var headLabel: String { current ?? "HEAD" }
 
+    // A space cannot occur in a Git ref. The suffix keeps both choices
+    // unambiguous even when a local branch is also named "origin/main".
+    private static let remoteSuffix = " (remote)"
+
+    var comparisonBranches: [String] {
+        let names = Set(local)
+        return local + remote.map { names.contains($0) ? $0 + Self.remoteSuffix : $0 }
+    }
+
     /// Base branch for comparing `head` (nil for the checked-out head): origin's default branch, then
     /// the head's upstream, then a local `main` or `master` other than the head itself. Other remotes,
     /// such as the original project of a fork, are never chosen implicitly.
     func defaultBase(for head: String?) -> String? {
         let name = head ?? current
-        let candidates = [remoteDefault, "origin/main", "origin/master", name.flatMap { upstreams[$0] }, "main", "master"]
-        return candidates.lazy.compactMap { $0 }.first { $0 != name && (local.contains($0) || remote.contains($0)) }
+        for candidate in [remoteDefault, "origin/main", "origin/master"].compactMap({ $0 }) where remote.contains(candidate) {
+            return local.contains(candidate) ? candidate + Self.remoteSuffix : candidate
+        }
+        let candidates = [name.flatMap { upstreams[$0] }, "main", "master"]
+        return candidates.lazy.compactMap { $0 }.first {
+            $0 != name && (local.contains($0) || remote.contains($0) || $0.hasSuffix(Self.remoteSuffix))
+        }
     }
 
     /// Fully qualified ref for a branch name, so a tag with the same name cannot shadow it.
     func qualified(_ branch: String) -> String {
+        if branch.hasSuffix(Self.remoteSuffix) { return "refs/remotes/" + branch.dropLast(Self.remoteSuffix.count) }
         if local.contains(branch) { return "refs/heads/" + branch }
         if remote.contains(branch) { return "refs/remotes/" + branch }
         return branch
@@ -49,17 +64,19 @@ struct WorkspaceRefs: Equatable {
         var refs = WorkspaceRefs(root: root)
         let ((current, headCommit), listing) = try WorkspaceChanges.concurrently({
             WorkspaceChanges.concurrently({
-                (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trimmedGitOutput
+                (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "HEAD"]))?.trimmedGitOutput
             }, {
                 (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
             })
         }, {
             // Most repositories have a handful of branches; the bound only protects against mirrors.
             try WorkspaceChanges.run(root, ["for-each-ref", "--sort=-committerdate",
-                                            "--format=%(refname)%00%(upstream:short)%00%(symref)",
+                                            "--format=%(refname)%00%(upstream)%00%(symref)",
                                             "refs/heads", "refs/remotes"], limit: 1_000_000)
         })
-        refs.current = current
+        if let current, current.hasPrefix("refs/heads/") {
+            refs.current = String(current.dropFirst("refs/heads/".count))
+        }
         refs.headCommit = headCommit
         var lines = String(decoding: listing.data, as: UTF8.self).split(separator: "\n")
         if listing.truncated, !lines.isEmpty { lines.removeLast() }
@@ -80,6 +97,15 @@ struct WorkspaceRefs: Equatable {
             }
         }
         if let current = refs.current, !refs.local.contains(current) { refs.local.insert(current, at: 0) }
+        let local = Set(refs.local)
+        for (name, upstream) in refs.upstreams {
+            if upstream.hasPrefix("refs/remotes/") {
+                let target = String(upstream.dropFirst("refs/remotes/".count))
+                refs.upstreams[name] = local.contains(target) ? target + remoteSuffix : target
+            } else if upstream.hasPrefix("refs/heads/") {
+                refs.upstreams[name] = String(upstream.dropFirst("refs/heads/".count))
+            }
+        }
         return refs
     }
 }
