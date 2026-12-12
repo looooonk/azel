@@ -7,7 +7,6 @@ struct WorkspaceView: View {
     @Environment(DesktopNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var sidebarWidth: CGFloat = 238
-    @State private var initialWidth: CGFloat?
 
     private var animate: Animation? {
         (systemReduceMotion || prefs.reduceMotion) ? nil : .easeOut(duration: 0.16)
@@ -81,19 +80,9 @@ struct WorkspaceView: View {
     }
 
     private var sidebarDivider: some View {
-        Rectangle().fill(PanelColor.line).frame(width: 1)
-            .overlay {
-                Color.clear.frame(width: 6).contentShape(Rectangle())
-                    .onHover { inside in
-                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-                    }
-                    .gesture(DragGesture(coordinateSpace: .global)
-                        .onChanged { value in
-                            let start = initialWidth ?? sidebarWidth
-                            initialWidth = start
-                            sidebarWidth = min(330, max(188, start + value.translation.width))
-                        }.onEnded { _ in initialWidth = nil })
-            }
+        WorkspaceDivider { [sidebarWidth] translation in
+            self.sidebarWidth = min(330, max(188, sidebarWidth + translation))
+        }
     }
 
     private var rail: some View {

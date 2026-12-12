@@ -9,7 +9,6 @@ struct ChatWorkspace: View {
     @Environment(\.desktopMotion) private var motion
     let inspector: InspectorNavigation
     @State private var fraction: CGFloat = 0.5
-    @State private var startFraction: CGFloat?
 
     var body: some View {
         GeometryReader { bounds in
@@ -57,18 +56,10 @@ struct ChatWorkspace: View {
     }
 
     private func resizeHandle(width: CGFloat, right: CGFloat) -> some View {
-        Rectangle().fill(PanelColor.line).frame(width: 1).overlay {
-            Color.clear.frame(width: 8).contentShape(Rectangle())
-                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                .gesture(DragGesture(coordinateSpace: .global)
-                    .onChanged { value in
-                        guard width > 0 else { return }
-                        let start = startFraction ?? right / width
-                        startFraction = start
-                        fraction = min(1 - 365 / width, max(324 / width, start - value.translation.width / width))
-                    }.onEnded { _ in startFraction = nil })
-                .onTapGesture(count: 2) { fraction = 0.5 }
-        }.zIndex(1)
+        WorkspaceDivider(reset: { fraction = 0.5 }) { translation in
+            guard width > 0 else { return }
+            fraction = min(width - 365, max(324, right - translation)) / width
+        }
     }
 
     private func conversation(width: CGFloat, height: CGFloat, obscured: Bool) -> some View {
