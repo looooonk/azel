@@ -90,22 +90,25 @@ struct ConversationInspector: View {
                                 .onHover { inside in if inside { hoveredTab = tab.id } else if hoveredTab == tab.id { hoveredTab = nil } }
                                 .id(tab.id)
                             }
-                            SymbolButton(title: "New tab ⌘T", symbol: "plus", active: navigation.addingTab, side: 24) {
-                                navigation.addingTab.toggle()
-                            }
-                            .azelPopup(isPresented: $navigation.addingTab) {
-                                VStack(spacing: 1) {
-                                    ForEach(available) { item in
-                                        Button { navigation.open(item); navigation.addingTab = false } label: {
-                                            HStack { item.icon; Text(item.title); Spacer() }.padding(6)
-                                        }.buttonStyle(HoverButtonStyle())
-                                    }
-                                }.padding(5).frame(width: 170)
-                            }
                         }
-                    }.onChange(of: navigation.pages.selection?.id) { _, id in if let id { reader.scrollTo(id) } }
+                    }
+                    .onChange(of: navigation.pages.selection?.id, initial: true) { _, id in
+                        if let id { reader.scrollTo(id) }
+                    }
                 }
                 Spacer(minLength: 0)
+                SymbolButton(title: "New tab ⌘T", symbol: "plus", active: navigation.addingTab, side: 24) {
+                    navigation.addingTab.toggle()
+                }
+                .azelPopup(isPresented: $navigation.addingTab) {
+                    VStack(spacing: 1) {
+                        ForEach(available) { item in
+                            Button { navigation.open(item); navigation.addingTab = false } label: {
+                                HStack { item.icon; Text(item.title); Spacer() }.padding(6)
+                            }.buttonStyle(HoverButtonStyle())
+                        }
+                    }.padding(5).frame(width: 170)
+                }
                 if canExpand {
                     SymbolButton(title: navigation.pages.maximized ? "Restore split view" : "Expand details",
                                  symbol: navigation.pages.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", side: 24) {

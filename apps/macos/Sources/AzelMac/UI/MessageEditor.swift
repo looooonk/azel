@@ -181,8 +181,14 @@ struct MessageEditor: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         let enabled = context.environment.isEnabled
-        editor.isEditable = enabled
-        editor.isSelectable = enabled
+        if editor.isEditable != enabled { editor.isEditable = enabled }
+        if editor.isSelectable != enabled { editor.isSelectable = enabled }
+        if !enabled, editor.window?.firstResponder === editor {
+            DispatchQueue.main.async { [weak editor] in
+                guard let editor, !editor.isEditable, let window = editor.window, window.firstResponder === editor else { return }
+                window.makeFirstResponder(nil)
+            }
+        }
         editor.send = enabled ? onSend : nil
         editor.queue = enabled ? onQueue : nil
         editor.sendKey = sendKey
@@ -206,7 +212,7 @@ struct MessageEditor: NSViewRepresentable {
             }
         }
         coordinator.dictationRequest = dictationRequest
-        if coordinator.focusRequest != focusRequest {
+        if enabled, coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
             DispatchQueue.main.async { [weak editor] in
                 if let editor, editor.isEditable, let window = editor.window {

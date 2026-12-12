@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatWorkspace: View {
     @Environment(DesktopPreferences.self) private var prefs
     @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
 
     @Environment(\.desktopMotion) private var motion
     let inspector: InspectorNavigation
@@ -24,6 +25,7 @@ struct ChatWorkspace: View {
                     .frame(width: chatWidth)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(focused ? 0 : 1)
+                    .disabled(focused)
                     .allowsHitTesting(!focused)
                     .accessibilityHidden(focused)
                 HStack(spacing: 0) {
@@ -36,6 +38,11 @@ struct ChatWorkspace: View {
                     }
                 }
                 .animation(motion, value: docked)
+            }
+            .onChange(of: navigation.composerFocus) {
+                guard focused else { return }
+                inspector.pages.maximized = false
+                if width < 720 { inspector.pages.visible = false }
             }
         }
         .environment(\.openTranscriptFile, { inspector.open(.file($0)) })
