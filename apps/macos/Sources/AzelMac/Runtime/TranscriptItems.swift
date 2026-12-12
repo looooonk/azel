@@ -117,21 +117,26 @@ extension ChatMessage {
         if let error = turn["error"] as? JSONObject, let message = error["message"] as? String {
             ending.append(ChatMessage(id: "\(id)-error", role: .system, text: message, title: "Turn failed"))
         }
-        let duration: Int?
+        func roundedSeconds(_ milliseconds: Int) -> Int {
+            milliseconds / 1000 + (milliseconds % 1000 >= 500 ? 1 : 0)
+        }
+        let seconds: Int?
         if let milliseconds = turn["durationMs"] as? Int, milliseconds >= 0 {
-            duration = milliseconds
-        } else if let start = turn["startedAt"] as? Int, let end = turn["completedAt"] as? Int, end >= start {
-            duration = (end - start) * 1000
+            seconds = roundedSeconds(milliseconds)
+        } else if let start = turn["startedAt"] as? Int, let end = turn["completedAt"] as? Int,
+                  end >= start, !end.subtractingReportingOverflow(start).overflow {
+            seconds = end - start
+        } else if let savedDuration, savedDuration >= 0 {
+            seconds = roundedSeconds(savedDuration)
         } else {
-            duration = savedDuration ?? observedStart.map { max(0, Int(Date().timeIntervalSince($0) * 1000)) }
+            seconds = observedStart.flatMap { Int(exactly: max(0, Date().timeIntervalSince($0)).rounded()) }
         }
         var labels: [String] = status == "interrupted" ? ["Interrupted"] : []
-        if let duration {
-            let seconds = (duration + 500) / 1000
+        if let seconds {
             let time = switch seconds {
             case ..<60: "\(seconds)s"
             case ..<3600: String(format: "%dm %02ds", seconds / 60, seconds % 60)
-            default: String(format: "%dh %dm %02ds", seconds / 3600, seconds / 60 % 60, seconds % 60)
+            default: "\(seconds / 3600)h " + String(format: "%dm %02ds", seconds / 60 % 60, seconds % 60)
             }
             labels.append("Took " + time)
         }

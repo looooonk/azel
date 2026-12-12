@@ -36,13 +36,18 @@ struct ComposerGoal: Equatable {
         self.status = status
         tokenBudget = raw["tokenBudget"] as? Int
         tokensUsed = raw["tokensUsed"] as? Int ?? 0
-        timeUsedSeconds = raw["timeUsedSeconds"] as? Int ?? 0
+        timeUsedSeconds = max(0, raw["timeUsedSeconds"] as? Int ?? 0)
         updatedAt = (raw["updatedAt"] as? TimeInterval).map(Date.init(timeIntervalSince1970:)) ?? Date()
     }
 
     func elapsed(at now: Date, runningSince: Date?) -> String {
-        let extra = runningSince.map { Int(max(0, now.timeIntervalSince(max($0, updatedAt)))) } ?? 0
-        let seconds = max(0, timeUsedSeconds + (status == "active" ? extra : 0))
+        var seconds = timeUsedSeconds
+        if status == "active", let runningSince {
+            let elapsed = now.timeIntervalSince(max(runningSince, updatedAt))
+            if elapsed > 0, let extra = Int(exactly: elapsed.rounded(.down)) {
+                seconds += min(extra, Int.max - seconds)
+            }
+        }
         if seconds >= 3600 { return "\(seconds / 3600)h \(seconds / 60 % 60)m" }
         if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
         return "\(seconds)s"

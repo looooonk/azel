@@ -29,10 +29,15 @@ struct ComposerGoalBanner: View {
                     Spacer(minLength: 0)
                 }.padding(.horizontal, 3).frame(height: 23)
             }.buttonStyle(HoverButtonStyle()).accessibilityHint("Show goal details")
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(goal.elapsed(at: context.date, runningSince: runningSince))
-                    .monospacedDigit().foregroundStyle(.secondary).fixedSize()
-            }
+            Group {
+                if let runningSince {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(goal.elapsed(at: context.date, runningSince: runningSince))
+                    }
+                } else {
+                    Text(goal.elapsed(at: .now, runningSince: nil))
+                }
+            }.monospacedDigit().foregroundStyle(.secondary).fixedSize()
             SymbolButton(title: "Clear goal", symbol: "trash", side: 22) { change(.clear) }
                 .imageScale(.small).foregroundStyle(.secondary)
                 .disabled(store.sending || store.loading)

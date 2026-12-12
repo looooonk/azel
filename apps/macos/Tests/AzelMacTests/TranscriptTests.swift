@@ -180,3 +180,34 @@ final class TranscriptTests: XCTestCase {
         }
     }
 }
+
+extension TranscriptTests {
+    func testOutlyingHistoryDurationsDoNotOverflowOrWrap() {
+        let turn: JSONObject = ["id": "t", "status": "completed", "durationMs": Int.max]
+        let rounded = Int.max / 1000 + 1
+        XCTAssertTrue(ChatMessage.turnEnding(turn).first?.text.hasPrefix("Took \(rounded / 3600)h ") == true)
+
+        let invalid: JSONObject = ["id": "t", "status": "completed", "startedAt": Int.min, "completedAt": Int.max]
+        XCTAssertEqual(ChatMessage.turnEnding(invalid, savedDuration: 6_500).first?.text, "Took 7s")
+        XCTAssertEqual(ChatMessage.turnEnding(invalid).first?.text, "")
+        let seconds: JSONObject = ["id": "t", "status": "completed", "startedAt": -5, "completedAt": 60]
+        XCTAssertEqual(ChatMessage.turnEnding(seconds).first?.text, "Took 1m 05s")
+    }
+
+    func testOnlyActiveGoalsWithARunningTurnAccumulateTimeFromTheLatestUpdate() throws {
+        let now = Date(timeIntervalSince1970: 10_000)
+        func goal(_ status: String, _ used: Int) throws -> ComposerGoal {
+            try XCTUnwrap(ComposerGoal(["objective": "Check the chart", "status": status, "timeUsedSeconds": used,
+                                        "updatedAt": 9_940.0]))
+        }
+        let earlier = now.addingTimeInterval(-180)
+        let recent = now.addingTimeInterval(-15)
+        XCTAssertEqual(try goal("paused", 90).elapsed(at: now, runningSince: earlier), "1m 30s")
+        XCTAssertEqual(try goal("active", 90).elapsed(at: now, runningSince: nil), "1m 30s")
+        XCTAssertEqual(try goal("active", 90).elapsed(at: now, runningSince: earlier), "2m 30s")
+        XCTAssertEqual(try goal("active", 90).elapsed(at: now, runningSince: recent), "1m 45s")
+        XCTAssertEqual(try goal("active", -1).elapsed(at: now, runningSince: recent), "15s")
+        XCTAssertEqual(try goal("active", .max).elapsed(at: now, runningSince: recent),
+                       "\(Int.max / 3600)h \(Int.max / 60 % 60)m")
+    }
+}
