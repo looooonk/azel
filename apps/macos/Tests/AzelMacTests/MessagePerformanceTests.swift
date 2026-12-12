@@ -10,7 +10,7 @@ extension FilePreviewTests {
         let count = Int(env["AZEL_PERF_ROWS"] ?? "") ?? 800
         let root = try directory()
         let prefs = DesktopPreferences(directory: root)
-        let lines = (0..<count).map { "Requirement \($0). Check **all** results in \u{60}Store.swift\u{60}." }
+        let lines = (0..<count).map { "Requirement \($0). Check **all** results in `Store.swift`." }
         let input: String
         switch env["AZEL_PERF_BODY"] {
         case "paragraphs": input = lines.joined(separator: "\n\n")

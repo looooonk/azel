@@ -263,7 +263,9 @@ extension EnvironmentValues {
 
     /// A table row wraps each cell in its column, which the estimate takes as an equal share of the width.
     private func row(_ cells: [Int], width: CGFloat) -> CGFloat {
-        let column = (width - 18 * CGFloat(max(0, cells.count - 1))) / CGFloat(max(1, cells.count))
+        let minimum = TranscriptTableLayout.minimumWidth(columns: cells.count, size: layout.textSize)
+        let gaps = TranscriptTableLayout.spacing * CGFloat(max(0, cells.count - 1))
+        let column = (max(minimum, width) - gaps) / CGFloat(max(1, cells.count))
         let tallest = cells.map { lines($0, width: column, advance: advance) }.max() ?? 1
         return tallest * pitch + 16
     }

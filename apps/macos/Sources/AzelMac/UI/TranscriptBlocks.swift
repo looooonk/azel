@@ -45,14 +45,17 @@ struct TranscriptBlocks: View {
                 }
             }
         case let table as Markdown.Table:
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 0) {
-                cells(table.head, table: table).selectionPart(0).fontWeight(.semibold)
-                ForEach(visible(table.body.rows), id: \.offset) { index, row in
-                    Rectangle().fill(PanelColor.ink.opacity(index == 0 ? 0.28 : 0.10))
-                        .frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                    cells(row, table: table).selectionPart(index + 1)
+            let minimum = TranscriptTableLayout.minimumWidth(columns: table.head.childCount, size: prose.size)
+            TranscriptTableWidth(minimum: minimum) {
+                Grid(alignment: .leading, horizontalSpacing: TranscriptTableLayout.spacing, verticalSpacing: 0) {
+                    cells(table.head, table: table).selectionPart(0).fontWeight(.semibold)
+                    ForEach(visible(table.body.rows), id: \.offset) { index, row in
+                        Rectangle().fill(PanelColor.ink.opacity(index == 0 ? 0.28 : 0.10))
+                            .frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                        cells(row, table: table).selectionPart(index + 1)
+                    }
                 }
-            }.frame(maxWidth: .infinity, alignment: .center)
+            }
         case let p as Paragraph:
             formatted(p)
         case let h as Heading:
