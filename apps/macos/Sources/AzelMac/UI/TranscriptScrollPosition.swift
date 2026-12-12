@@ -299,7 +299,9 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             let draggingScroller = event?.type == .leftMouseDragged && scroller?.window === event?.window &&
                 scroller.map { $0.bounds.contains($0.convert(event?.locationInWindow ?? .zero, from: nil)) } == true
             let text = scroll?.window?.firstResponder as? DocumentTextView
-            let selecting = text?.trackingSelection == true && text?.enclosingScrollView === scroll
+            // A table's horizontal scroll view sits between its selectable
+            // text and the transcript that auto-scrolls during a drag.
+            let selecting = if let text, let scroll { text.trackingSelection && text.isDescendant(of: scroll) } else { false }
             // A mouse wheel scrolls without live scroll notifications.
             let wheel = event?.type == .scrollWheel && event?.window === scroll?.window
             if liveScrolling || draggingScroller || navigationKey || selecting || wheel {

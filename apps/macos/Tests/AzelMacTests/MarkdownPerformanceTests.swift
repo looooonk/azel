@@ -41,7 +41,8 @@ extension FilePreviewTests {
         let (line, views) = try XCTUnwrap(matches(target), "Did not reveal \(target)")
         let label = file ? "file" : "reply"
         print("PERF open \(label) \(format) \(count) rows \(ContinuousClock.now - start), \(views) native views")
-        let scroll = try XCTUnwrap(line.enclosingScrollView)
+        var scroll = try XCTUnwrap(line.enclosingScrollView)
+        while let parent = scroll.superview?.enclosingScrollView { scroll = parent }
         try await settle(window, 0.16)
         let jump = ContinuousClock.now
         let clip = scroll.contentView

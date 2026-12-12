@@ -70,3 +70,59 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testWindowedTableStaysAlignedAndScrollableAtBothEdges() async throws {
+        let directory = try directory()
+        let prefs = DesktopPreferences(directory: directory)
+        let head = "| Step | Application | Result | Verdict | Notes |\n|---:|:---|:---:|:---|:---|\n"
+        let lines = (1...350).map { index in
+            let name = index == 151 ? "A considerably longer application name" : "Desktop"
+            return "| \(index) | \(name) | Done | Pass | Note \(index) |"
+        }
+        let text = head + lines.joined(separator: "\n")
+        let view = MarkdownPreview(text: text, cwd: directory.path).environment(prefs)
+        let window = window(view, size: CGSize(width: 370, height: 535))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.4)
+        let host = try XCTUnwrap(window.contentView)
+        func rows() -> [DocumentTextView] {
+            descendants(of: host).compactMap { $0 as? DocumentTextView }
+        }
+
+        let step = try XCTUnwrap(rows().first { $0.string == "Step" })
+        let start = try XCTUnwrap(rows().first { $0.string == "1" })
+        let horizontal = try XCTUnwrap(step.enclosingScrollView)
+        let vertical = try XCTUnwrap(horizontal.superview?.enclosingScrollView)
+        let leading = start.convert(start.bounds, to: horizontal).maxX
+        XCTAssertEqual(step.convert(step.bounds, to: horizontal).maxX, leading, accuracy: 2)
+        XCTAssertLessThan(rows().count, 500)
+        XCTAssertGreaterThan(horizontal.contentView.documentRect.width, horizontal.contentView.bounds.width)
+        _ = try visibleText(in: window, snapshot: "long-table-start")
+        let clip = vertical.contentView
+        func jump(_ destination: CGFloat) async throws {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: vertical)
+            let origin = CGPoint(x: 0, y: destination * (clip.documentRect.height - clip.bounds.height))
+            clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
+            vertical.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: vertical)
+            try await settle(window, 0.3)
+        }
+        for fraction in [0.35, 0.65, 1] {
+            try await jump(fraction)
+            let visible = rows().filter { $0.convert($0.bounds, to: host).intersects(host.bounds) && Int($0.string) != nil }
+            XCTAssertFalse(visible.isEmpty)
+            for item in visible {
+                XCTAssertEqual(item.convert(item.bounds, to: horizontal).maxX, leading, accuracy: 2, item.string)
+            }
+            XCTAssertLessThan(rows().count, 650)
+        }
+        let right = horizontal.contentView
+        right.scroll(to: right.constrainBoundsRect(right.bounds.offsetBy(dx: 1_000, dy: 0)).origin)
+        horizontal.reflectScrolledClipView(right)
+        try await settle(window)
+        let last = try XCTUnwrap(rows().first { $0.string == "Note 350" })
+        XCTAssertTrue(last.convert(last.bounds, to: host).intersects(host.bounds))
+        _ = try visibleText(in: window, snapshot: "long-table-end")
+    }
+}

@@ -48,17 +48,7 @@ struct TranscriptBlocks: View {
                 }
             }
         case let table as Markdown.Table:
-            let minimum = TranscriptTableLayout.minimumWidth(columns: table.head.childCount, size: prose.size)
-            TranscriptTableWidth(minimum: minimum) {
-                Grid(alignment: .leading, horizontalSpacing: TranscriptTableLayout.spacing, verticalSpacing: 0) {
-                    cells(table.head, table: table).selectionPart(0).fontWeight(.semibold)
-                    ForEach(visible(table.body.rows), id: \.offset) { index, row in
-                        Rectangle().fill(PanelColor.ink.opacity(index == 0 ? 0.28 : 0.10))
-                            .frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                        cells(row, table: table).selectionPart(index + 1)
-                    }
-                }
-            }
+            tableView(table)
         case let p as Paragraph:
             formatted(p)
         case let h as Heading:
@@ -168,7 +158,42 @@ struct TranscriptBlocks: View {
         }.padding(.leading, 10)
     }
 
-    private func cells(_ row: any TableCellContainer, table: Markdown.Table) -> some View {
+    @ViewBuilder private func tableView(_ table: Markdown.Table) -> some View {
+        let minimum = TranscriptTableLayout.minimumWidth(columns: table.head.childCount, size: prose.size)
+        let rows = visible(table.body.rows)
+        if rows.count >= 100, let columns = MarkdownTableColumns(
+            table: table, font: prefs.conversationTypeface.appKitFont(size: prose.size),
+            heading: prefs.conversationTypeface.appKitFont(size: prose.size, bold: true)
+        ) {
+            TranscriptTableWidth(minimum: minimum) { limit in
+                let widths = columns.widths(fitting: limit)
+                let gaps = CGFloat(widths.count - 1) * TranscriptTableLayout.spacing
+                MarkdownWindow(count: rows.count + 1, groupSize: 8, spacing: 0,
+                               estimatedRowHeight: prose.size * 23 / 15 + 17, fromStart: prose.fromStart) { range in
+                    grid(table, rows: rows, range: range, widths: widths)
+                }
+                .frame(width: widths.reduce(gaps, +))
+            }
+        } else {
+            TranscriptTableWidth(minimum: minimum) { _ in
+                grid(table, rows: rows, range: 0..<(rows.count + 1), widths: nil)
+            }
+        }
+    }
+
+    private func grid(_ table: Markdown.Table, rows: [(offset: Int, element: Markdown.Table.Row)],
+                      range: Range<Int>, widths: [CGFloat]?) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: TranscriptTableLayout.spacing, verticalSpacing: 0) {
+            if range.contains(0) { cells(table.head, table: table, widths: widths).selectionPart(0).fontWeight(.semibold) }
+            ForEach(max(1, range.lowerBound)..<range.upperBound, id: \.self) { index in
+                Rectangle().fill(PanelColor.ink.opacity(index == 1 ? 0.28 : 0.10))
+                    .frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                cells(rows[index - 1].element, table: table, widths: widths).selectionPart(index)
+            }
+        }
+    }
+
+    private func cells(_ row: any TableCellContainer, table: Markdown.Table, widths: [CGFloat]? = nil) -> some View {
         GridRow(alignment: .top) {
             ForEach(Array(row.cells.enumerated()), id: \.offset) { index, cell in
                 let alignments = table.columnAlignments
@@ -179,6 +204,7 @@ struct TranscriptBlocks: View {
                               alignment: alignment == .right ? .right : alignment == .center ? .center : .left)
                         .selectionPart(index)
                         .multilineTextAlignment(alignment == .right ? .trailing : alignment == .center ? .center : .leading)
+                        .frame(width: widths?[index], alignment: Alignment(horizontal: edge, vertical: .top))
                         .padding(.vertical, 8).gridCellColumns(Int(cell.colspan)).gridColumnAlignment(edge)
                 }
             }
