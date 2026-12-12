@@ -19,8 +19,12 @@ func clickTestWindow(_ window: NSWindow, at point: CGPoint, dispatch: ((NSEvent)
     send(down)
 
     // SwiftUI can return immediately. Deliver the release if it is still waiting.
+    // Posting converts coordinates through screen space. The round trip can
+    // change a fractional Vision hit point by a few floating-point units.
     if let pending = window.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false),
-       pending.windowNumber == up.windowNumber, pending.locationInWindow == point,
+       pending.windowNumber == up.windowNumber,
+       abs(pending.locationInWindow.x - point.x) < 0.000001,
+       abs(pending.locationInWindow.y - point.y) < 0.000001,
        abs(pending.timestamp - up.timestamp) < 0.000001 {
         _ = window.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
         send(up)
