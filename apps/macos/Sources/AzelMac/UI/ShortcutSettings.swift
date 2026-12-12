@@ -17,7 +17,8 @@ struct ShortcutSettings: View {
         SettingsHeading("Desktop")
         ForEach(DesktopAction.allCases.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { action in
             let active = recording == action
-            SettingsRow(action.title, active ? "Press a shortcut, or Escape to cancel." : "") {
+            let prompt = issue ?? "Press a shortcut, or Escape to cancel."
+            SettingsRow(action.title, active ? prompt : "") {
                 Button {
                     issue = nil
                     recording = active ? nil : action
@@ -34,9 +35,6 @@ struct ShortcutSettings: View {
         }
         if query.isEmpty || "Close settings".localizedCaseInsensitiveContains(query) {
             SettingsRow("Close settings") { Text("Esc").foregroundStyle(.secondary) }
-        }
-        if let issue {
-            Text(issue).foregroundStyle(.secondary).padding(.vertical, 8)
         }
         if let recording {
             KeyCapture { event in

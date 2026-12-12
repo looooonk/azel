@@ -297,6 +297,8 @@ final class DesktopPreferences {
     func setShortcut(_ key: Shortcut, for action: DesktopAction) -> String? {
         let reserved = ["cmd+q", "cmd+w", "cmd+h", "cmd+m", "cmd+c", "cmd+v", "cmd+x", "cmd+a", "cmd+z", "cmd+shift+z"]
         if reserved.contains(key.value) { return "macOS uses that shortcut. Choose another." }
+        let fixed = ["cmd+t": "New detail tab", "cmd+f": "Find in file", "cmd+shift+d": "Dictate"]
+        if let title = fixed[key.value] { return "\(title) already uses that shortcut." }
         if let other = DesktopAction.allCases.first(where: { $0 != action && shortcut($0) == key }) {
             return "\(other.title) already uses that shortcut."
         }

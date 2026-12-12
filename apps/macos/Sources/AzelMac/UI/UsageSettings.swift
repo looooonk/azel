@@ -216,7 +216,8 @@ enum UsageFormat {
     /// - Returns: A display name, or `nil` when no plan is known.
     static func plan(_ raw: String?, for harness: Harness) -> String? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty, raw.lowercased() != "unknown" else { return nil }
-        let name = codexPlans[raw.lowercased()] ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
+        let tier = harness == .codex ? codexPlans[raw.lowercased()] : nil
+        let name = tier ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
         let provider = switch harness {
         case .codex: "ChatGPT"
         case .claude: "Claude"

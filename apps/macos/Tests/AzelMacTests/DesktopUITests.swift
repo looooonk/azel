@@ -16,6 +16,10 @@ final class DesktopUITests: XCTestCase {
         prefs.togglePin("demo")
         XCTAssertNotNil(prefs.setShortcut(Shortcut("cmd+q"), for: .search))
         XCTAssertNotNil(prefs.setShortcut(Shortcut("cmd+n"), for: .search))
+        for key in ["cmd+t", "cmd+f", "cmd+shift+d"] {
+            XCTAssertNotNil(prefs.setShortcut(Shortcut(key), for: .search), key)
+            XCTAssertEqual(prefs.shortcut(.search).value, DesktopAction.search.defaultBinding)
+        }
         XCTAssertNil(prefs.setShortcut(Shortcut("cmd+shift+j"), for: .search))
 
         let reopened = DesktopPreferences(directory: directory)

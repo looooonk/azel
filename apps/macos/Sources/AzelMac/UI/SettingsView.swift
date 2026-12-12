@@ -72,7 +72,8 @@ struct SettingsDetail: View {
                     content.frame(width: max(0, viewport.size.width - 2 * margin))
                         .padding(.leading, margin).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    content.padding(.horizontal, 30).frame(maxWidth: 720).frame(maxWidth: .infinity)
+                    content.padding(.horizontal, viewport.size.width < 410 ? 16 : 30)
+                        .frame(maxWidth: 720).frame(maxWidth: .infinity)
                 }
             }.id(page).background(PanelColor.canvas)
         }
@@ -181,15 +182,26 @@ struct SettingsRow<Control: View>: View {
     init(_ title: String, _ detail: String = "", @ViewBuilder control: @escaping () -> Control) {
         self.title = title; self.detail = detail; self.control = control
     }
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).fontWeight(.medium)
+            if !detail.isEmpty { Text(detail).font(DesktopFont.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).fontWeight(.medium)
-                if !detail.isEmpty { Text(detail).font(DesktopFont.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                label.frame(idealWidth: detail.isEmpty ? 126 : 180, maxWidth: .infinity, alignment: .leading)
+                control().fixedSize(horizontal: true, vertical: false)
             }
-            Spacer(minLength: 8)
-            control().toggleStyle(.switch).controlSize(.small)
-        }.padding(.vertical, 12)
+            VStack(alignment: .leading, spacing: 7) {
+                label
+                control()
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch).controlSize(.small)
+        .padding(.vertical, 12)
         Divider().opacity(0.55)
     }
 }

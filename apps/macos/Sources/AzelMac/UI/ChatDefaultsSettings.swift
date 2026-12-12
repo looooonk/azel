@@ -34,11 +34,11 @@ private struct HarnessDefaultsSection: View {
         SettingsHeading(harness.title, harness: harness)
         SettingsRow("Model") {
             ChoiceMenu(value: Binding(get: { settings.model }, set: chooseModel), choices: [""] + models.map(\.id),
-                       title: modelTitle).disabled(models.isEmpty)
+                       width: 340, title: modelTitle).disabled(models.isEmpty)
         }
         SettingsRow("Reasoning effort") {
             let efforts = model?.efforts ?? []
-            ChoiceMenu(value: binding(\.effort), choices: [""] + efforts, title: effortTitle).disabled(efforts.isEmpty)
+            ChoiceMenu(value: binding(\.effort), choices: [""] + efforts, width: 252, title: effortTitle).disabled(efforts.isEmpty)
         }
         SettingsRow("Fast mode") {
             Toggle("Fast mode", isOn: binding(\.fastMode)).labelsHidden().disabled(model?.fastTier == nil)

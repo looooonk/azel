@@ -185,15 +185,16 @@ struct PopupButton<Label: View, Rows: View>: View {
 struct ChoiceMenu: View {
     @Binding var value: String
     let choices: [String]
+    var width: CGFloat = 206
     var title: (String) -> String = { $0 }
     var harness: (String) -> Harness? = { _ in nil }
     var body: some View {
-        PopupButton(title: title(value), trailing: true) {
+        PopupButton(title: title(value), width: width, trailing: true) {
             HStack(spacing: 6) {
                 if let mark = harness(value) { BrandMark.harness(mark) }
-                Text(title(value)).lineLimit(1)
+                Text(title(value)).lineLimit(2).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
-            }.padding(.horizontal, 8).frame(height: 25)
+            }.padding(.horizontal, 8).frame(minHeight: 25)
         } rows: { dismiss in
             ScrollView {
                 VStack(spacing: 1) {
