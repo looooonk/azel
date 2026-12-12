@@ -76,6 +76,13 @@ struct ToolOutputLines {
 /// TextKit instead of laying out every preceding line after a scrollbar jump.
 final class ToolLogTextView: NSTextView {
     var lines: ToolOutputLines?
+    let outputFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+
+    // NSTextView.font and the first character's attributes can refer to a
+    // fallback font (e.g. emoji), which would change every subsequent line.
+    var outputAttributes: [NSAttributedString.Key: Any] {
+        [.font: outputFont, .foregroundColor: textColor ?? .textColor]
+    }
 
     private var drawsSlice: Bool {
         guard let lines, lines.length >= 64 * 1024, lines.length == textStorage?.length else { return false }
@@ -93,10 +100,8 @@ final class ToolLogTextView: NSTextView {
             super.draw(dirtyRect)
             return
         }
-        // Output has one style. Looking up attributes in the middle asks
-        // NSTextStorage to fix fonts through all the intervening characters.
         let value = textStorage.mutableString.substring(with: slice.range)
-        let visible = NSTextStorage(string: value, attributes: textStorage.attributes(at: 0, effectiveRange: nil))
+        let visible = NSTextStorage(string: value, attributes: outputAttributes)
         let manager = NSLayoutManager()
         manager.backgroundLayoutEnabled = false
         let container = NSTextContainer(containerSize: CGSize(width: CGFloat.greatestFiniteMagnitude,

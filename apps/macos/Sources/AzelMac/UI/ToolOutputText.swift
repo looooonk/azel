@@ -25,7 +25,7 @@ struct ToolOutputText: NSViewRepresentable {
             text.isEditable = false
             text.isSelectable = true
             text.drawsBackground = false
-            text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            text.font = text.outputFont
             text.textContainerInset = .zero
             text.textContainer?.lineFragmentPadding = 0
             text.textContainer?.widthTracksTextView = false
@@ -45,7 +45,8 @@ struct ToolOutputText: NSViewRepresentable {
 
         func updateDocument(_ value: String) {
             guard value != shown || text.frame.isEmpty else { return }
-            guard let font = text.font, let manager = text.layoutManager, let container = text.textContainer,
+            let font = text.outputFont
+            guard let manager = text.layoutManager, let container = text.textContainer,
                   let storage = text.textStorage else { return }
             let whole = value as NSString
             let previous = NSRange(location: 0, length: storage.length)
@@ -54,13 +55,12 @@ struct ToolOutputText: NSViewRepresentable {
                 // Replacing the entire string lost the reader's selection and
                 // invalidated layout even when only one line had been added.
                 let suffix = whole.substring(from: storage.length)
-                let attributes = storage.attributes(at: 0, effectiveRange: nil)
-                storage.append(NSAttributedString(string: suffix, attributes: attributes))
+                storage.append(NSAttributedString(string: suffix, attributes: text.outputAttributes))
                 if text.lines?.append(suffix) != true { text.lines = nil }
             } else {
                 var lines = ToolOutputLines(advance: Self.advance(of: font), lineHeight: manager.defaultLineHeight(for: font))
                 text.lines = !value.isEmpty && lines.append(value) ? lines : nil
-                text.string = value
+                storage.setAttributedString(NSAttributedString(string: value, attributes: text.outputAttributes))
             }
             shown = value
             text.setFrameSize(text.lines?.size ?? Self.laidOutSize(manager, container))

@@ -119,3 +119,20 @@ extension ToolOutputTextTests {
         XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
     }
 }
+
+extension ToolOutputTextTests {
+    func testLeadingEmojiDoNotChangeTheFontOfAppendedOrReplacementText() throws {
+        let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 312, height: 148))
+        let logFont = try XCTUnwrap(pane.text.font)
+        for output in ["🐱\n", "🐱\nnew text", "replacement"] {
+            pane.updateDocument(output)
+            let actualSize = try laidOutSize(in: pane)
+            let storage = try XCTUnwrap(pane.text.textStorage)
+            if output.hasSuffix("t") {
+                let font = storage.attribute(.font, at: storage.length - 1, effectiveRange: nil) as? NSFont
+                XCTAssertEqual(font, logFont)
+                XCTAssertEqual(pane.text.frame.size, actualSize)
+            }
+        }
+    }
+}
