@@ -24,6 +24,38 @@ extension FilePreviewTests {
         }
     }
 
+    func testLinkedFileVersionTracksAtomicSavesToItsDestination() throws {
+        let folder = try directory()
+        let source = folder.appendingPathComponent("input.txt")
+        let link = folder.appendingPathComponent("link.txt")
+        let manager = FileManager.default
+        let date = Date(timeIntervalSince1970: 1_750_000_000)
+        try "First".write(to: source, atomically: true, encoding: .utf8)
+        try manager.setAttributes([.modificationDate: date], ofItemAtPath: source.path)
+        try manager.createSymbolicLink(at: link, withDestinationURL: source)
+        let first = PreviewFileVersion(link)
+        try "Other".write(to: source, atomically: true, encoding: .utf8)
+        try manager.setAttributes([.modificationDate: date], ofItemAtPath: source.path)
+        let changed = PreviewFileVersion(link)
+        XCTAssertNotEqual(changed, first)
+        XCTAssertEqual(changed, PreviewFileVersion(source))
+        try manager.removeItem(at: source)
+        XCTAssertNotEqual(PreviewFileVersion(link), changed)
+    }
+
+    func testFindReturnsEachMatchingLineOnceAcrossSparseAndDenseRanges() {
+        var lines = Array(repeating: "Text", count: 1060)
+        for i in [0, 1, 255, 256, 257, 515, 1024, 1059] { lines[i] = "🇨🇭 Café cafe\u{301} 😊" }
+        for i in [2, 127, 254, 258, 514, 1023] { lines[i] = "" }
+        for separator in ["\n", "\r", "\r\n", "\u{2028}"] {
+            let document = PreviewSource(lines.joined(separator: separator), ext: "txt", dark: false)
+            for query in ["CAFÉ", "cafe\u{301}", "🇨🇭", "😊", "text", "Z", separator, "t" + separator + "T"] {
+                let expected = lines.indices.filter { lines[$0].localizedCaseInsensitiveContains(query) }
+                XCTAssertEqual(document.matchingLines(query), expected, query.debugDescription)
+            }
+        }
+    }
+
     func testCRLFChangesKeepSeparateHunksAndNumberedRows() throws {
         let root = try directory()
         let file = PreviewFile(url: root.appendingPathComponent("crlf.txt"))

@@ -44,20 +44,18 @@ struct FileTree: View {
             }
         }
         .task(id: directory) {
-            var previous: PreviewFileVersion?
-            while !Task.isCancelled {
-                let version = PreviewFileVersion(directory)
-                if previous != version { previous = version; await refresh() }
-                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            await PreviewFileVersion.observe([directory], every: .seconds(1.5)) { _, _ in
+                await refresh()
             }
         }
     }
 
     @ViewBuilder private var rows: some View {
+        let selectedPath = current.standardizedFileURL.path
         ForEach(contents, id: \.self) { item in
             let folder = item.hasDirectoryPath
             let path = item.standardizedFileURL.path
-            let selected = path == current.standardizedFileURL.path
+            let selected = path == selectedPath
             PopupMenuButton(selected: selected) {
                 if folder {
                     if !expanded.insert(path).inserted { expanded.remove(path) }

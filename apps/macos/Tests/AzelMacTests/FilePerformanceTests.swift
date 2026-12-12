@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import XCTest
 @testable import AzelMac
 
@@ -36,5 +37,35 @@ final class FilePerformanceTests: XCTestCase {
             print("PERF search 4k files for '\(query)' in \(ContinuousClock.now - start)")
             XCTAssertEqual(hits.count, query == "missing" ? 0 : 100)
         }
+    }
+}
+
+extension FilePreviewTests {
+    func testOpeningDeepFileLink() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let count = max(100, min(100_000, Int(env["AZEL_PERF_LINES"] ?? "") ?? 100_000))
+        let root = try directory()
+        let file = root.appendingPathComponent("results.txt")
+        let body = String(repeating: "Example row of output.\r\n", count: count - 50) + "Matching line\r\n"
+            + String(repeating: "Remaining lines.\r\n", count: 49)
+        try body.write(to: file, atomically: true, encoding: .utf8)
+        let prefs = DesktopPreferences(directory: root)
+        let view = FilePreview(file: PreviewFile(url: file, line: count - 49), cwd: root.path).environment(prefs)
+        let start = ContinuousClock.now
+        let window = window(view, size: CGSize(width: 500, height: 600))
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        let deadline = start + .seconds(12)
+        repeat {
+            try await settle(window, 0.005)
+            let rows = descendants(of: host).compactMap { $0 as? DocumentTextView }
+            if let line = rows.first(where: { $0.string == "Matching line" && !$0.visibleRect.isEmpty }) {
+                print("PERF opened deep link in \(count) lines in \(ContinuousClock.now - start), \(rows.count) native rows")
+                XCTAssertEqual(line.convert(line.bounds, to: host).midY, host.bounds.midY, accuracy: 60)
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("The file did not reveal the matching row")
     }
 }

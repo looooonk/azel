@@ -99,16 +99,9 @@ struct FilePreview: View {
                 if let path, !path.isEmpty { urls.append(URL(fileURLWithPath: path)) }
             }
 
-            // Observe the file before each read so an atomic save during a load cannot be missed.
-            var previous: [PreviewFileVersion]?
-            while !Task.isCancelled {
-                let current = urls.map(PreviewFileVersion.init)
-                if current != previous {
-                    if previous != nil { revision += 1 }
-                    previous = current
-                    await loadPreview()
-                }
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            await PreviewFileVersion.observe(urls, every: .seconds(1)) { refresh, readable in
+                if refresh { revision += 1 }
+                await loadPreview(readable: readable)
             }
         }
         .task(id: searchKey) {
@@ -146,9 +139,11 @@ struct FilePreview: View {
         let activation: Int
     }
 
-    private func loadPreview() async {
+    private func loadPreview(readable: Bool) async {
         let dark = darkSource, currentScope = scope, showChanges = changes
-        if !showChanges && !FileManager.default.isReadableFile(atPath: file.url.path) {
+        if !showChanges && !readable {
+            source = nil
+            diff = nil
             error = "This file is missing or cannot be read."
             return
         }
@@ -169,7 +164,12 @@ struct FilePreview: View {
                 source = document; diff = nil
             }
             error = nil
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch {
+            guard !Task.isCancelled else { return }
+            source = nil
+            diff = nil
+            self.error = error.localizedDescription
+        }
     }
 
     @ViewBuilder private var content: some View {

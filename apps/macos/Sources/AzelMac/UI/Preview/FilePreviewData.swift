@@ -51,12 +51,29 @@ struct PreviewSource {
         guard !query.isEmpty else { return [] }
         var hits: [Int] = []
         let locale = Locale.current
-        for index in lines.indices {
-            if index.isMultiple(of: 256), Task.isCancelled { return [] }
-            let range = lines.ranges[index]
-            if lines.source.range(of: query, options: .caseInsensitive, range: range, locale: locale).location != NSNotFound {
+        var index = 0
+        var consecutive = false
+        while index < lines.count {
+            if (!consecutive || index.isMultiple(of: 256)), Task.isCancelled { return [] }
+            // Skip whole runs of nonmatching lines in a single localized
+            // search. After a hit try one row, so dense matches stay cheap.
+            let limit = min(index + (consecutive ? 1 : 256), lines.count)
+            let start = lines.ranges[index].location
+            let end = NSMaxRange(lines.ranges[limit - 1])
+            let range = NSRange(location: start, length: end - start)
+            let match = lines.source.range(of: query, options: .caseInsensitive, range: range, locale: locale)
+            guard match.location != NSNotFound else {
+                index = limit
+                consecutive = false
+                continue
+            }
+            while index < limit, NSMaxRange(lines.ranges[index]) <= match.location { index += 1 }
+            if index < limit, lines.ranges[index].location <= match.location,
+               NSMaxRange(match) <= NSMaxRange(lines.ranges[index]) {
                 hits.append(index)
             }
+            index += 1
+            consecutive = true
         }
         return hits
     }

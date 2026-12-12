@@ -6,12 +6,40 @@ struct PreviewFileVersion: Equatable {
     private let modified: Date?
     private let size: UInt64?
     private let inode: UInt64?
+    private let permissions: Int?
 
     init(_ url: URL) {
-        let info = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let manager = FileManager.default
+        var info = try? manager.attributesOfItem(atPath: url.path)
+        if info?[.type] as? FileAttributeType == .typeSymbolicLink {
+            info = try? manager.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
+        }
         modified = info?[.modificationDate] as? Date
         size = (info?[.size] as? NSNumber)?.uint64Value
         inode = (info?[.systemFileNumber] as? NSNumber)?.uint64Value
+        permissions = info?[.posixPermissions] as? Int
+    }
+
+    /// Snapshot before each read so an atomic save during the load is picked
+    /// up next time. File metadata can block on a network or removable volume.
+    static func observe(_ urls: [URL], every interval: Duration,
+                        change: @MainActor (_ refresh: Bool, _ readable: Bool) async -> Void) async {
+        guard let file = urls.first else { return }
+        var previous: [Self]?
+        while !Task.isCancelled {
+            let last = previous
+            let update = await Task.detached(priority: last == nil ? .userInitiated : .utility) { () -> ([Self], Bool)? in
+                let versions = urls.map(Self.init)
+                guard versions != last else { return nil }
+                return (versions, FileManager.default.isReadableFile(atPath: file.path))
+            }.value
+            guard !Task.isCancelled else { return }
+            if let (versions, readable) = update {
+                previous = versions
+                await change(last != nil, readable)
+            }
+            do { try await Task.sleep(for: interval, tolerance: .milliseconds(100)) } catch { return }
+        }
     }
 }
 

@@ -48,7 +48,7 @@ struct WorkspaceRefs: Equatable {
         guard !root.isEmpty else { throw DesktopError("This folder is not in a Git repository.") }
         var refs = WorkspaceRefs(root: root)
         let ((current, headCommit), listing) = try WorkspaceChanges.concurrently({
-            try WorkspaceChanges.concurrently({
+            WorkspaceChanges.concurrently({
                 (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trimmedGitOutput
             }, {
                 (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
