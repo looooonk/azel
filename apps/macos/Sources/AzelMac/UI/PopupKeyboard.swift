@@ -138,7 +138,7 @@ struct PopupKeyboardNavigation: ViewModifier {
                         // Wait for preference delivery after the scroll. A
                         // lazy list reports only the buttons it has laid out.
                         if movement.steps != 0 {
-                            try? await Task.sleep(for: .milliseconds(16))
+                            try? await Task.sleep(for: .milliseconds(24))
                         } else {
                             await Task.yield()
                         }
@@ -176,13 +176,12 @@ struct PopupKeyboardNavigation: ViewModifier {
             }
             return
         }
-        // Combine repeats within the current group of visible choices,
-        // then let centering the last one bring the next group into view.
+        // Walk adjacent enabled rows, just like individually delivered key
+        // repeats. On macOS 15 a jump to the last reported lazy child can
+        // recycle the focused view before its successor accepts focus.
         let direction = movement.steps.signum()
-        let available = direction > 0 ? rows.count - index - 1 : index
-        let distance = direction * min(abs(movement.steps), max(1, available))
-        movement.steps -= distance
-        let next = rows[(index + distance + rows.count) % rows.count].id
+        movement.steps -= direction
+        let next = rows[(index + direction + rows.count) % rows.count].id
         guard next != focus else { movement.clear(); return }
         movement.destination = next
         var transaction = Transaction(animation: nil)

@@ -161,7 +161,9 @@ final class PopupKeyboardTests: XCTestCase {
         try await driver.click(size.width / 2, size.height / 2)
         for _ in 0..<down { try await driver.key(125, "\u{f701}", delay: interval) }
         try await driver.key(36, "\r")
-        let deadline = ContinuousClock.now + .seconds(2)
+        // The key burst has no delays. Allow a loaded runner to lay out
+        // every intermediate focus change before checking the result.
+        let deadline = ContinuousClock.now + .seconds(4)
         while chosen == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(chosen, expected)
     }
