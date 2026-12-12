@@ -110,7 +110,7 @@ struct ProjectRow: View {
             mainMenu
             if sectionsShown && (panel == .actions || panel == .context) {
                 Divider()
-                sectionChoices.padding(5).frame(width: 160)
+                sectionChoices.padding(5).frame(width: 200)
             }
         }.fixedSize()
     }
@@ -147,7 +147,7 @@ struct ProjectRow: View {
                 }
                 SelectRow(title: "Cancel") { menu = false }
             }
-        }.padding(5).frame(width: 192)
+        }.padding(5).frame(width: 228)
     }
 
     private var sectionChoices: some View {
@@ -155,10 +155,28 @@ struct ProjectRow: View {
             if prefs.sidebarOptions.assignment[project.id] != nil {
                 SelectRow(title: "No section", symbol: "minus") { assignSection(nil) }
             }
-            ForEach(prefs.sidebarOptions.sections, id: \.self) { section in
-                SelectRow(title: section, selected: prefs.sidebarOptions.assignment[project.id] == section) { assignSection(section) }
+            if prefs.sidebarOptions.sections.count > 9 {
+                ScrollViewReader { reader in
+                    ScrollView { VStack(spacing: 1) { sectionRows } }
+                        .frame(height: 270)
+                        .onAppear {
+                            if let current = prefs.sidebarOptions.assignment[project.id] {
+                                reader.scrollTo(current, anchor: .center)
+                            }
+                        }
+                }
+            } else {
+                sectionRows
             }
             SelectRow(title: "New section…", symbol: "plus") { sectionName = ""; panel = .createSection }
+        }
+    }
+
+    private var sectionRows: some View {
+        ForEach(prefs.sidebarOptions.sections, id: \.self) { section in
+            SelectRow(title: section, selected: prefs.sidebarOptions.assignment[project.id] == section) {
+                assignSection(section)
+            }.id(section)
         }
     }
 
