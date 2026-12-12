@@ -130,6 +130,14 @@ final class PopupKeyboardTests: XCTestCase {
     }
 
     func testArrowNavigationReachesOffscreenLazyRowsAndSkipsDisabledChoices() async throws {
+        try await navigateLazyRows(keyInterval: .milliseconds(40))
+    }
+
+    func testArrowBurstAndImmediateReturnConfirmTheFinalEnabledRow() async throws {
+        try await navigateLazyRows(keyInterval: .zero)
+    }
+
+    private func navigateLazyRows(keyInterval: Duration) async throws {
         _ = NSApplication.shared
         let size = CGSize(width: 900, height: 620)
         var chosen: Int?
@@ -147,8 +155,10 @@ final class PopupKeyboardTests: XCTestCase {
         defer { driver.window.orderOut(nil) }
         try await driver.settle()
         try await driver.click(size.width / 2, size.height / 2)
-        for _ in 0..<32 { try await driver.key(125, "\u{f701}", delay: .milliseconds(40)) }
+        for _ in 0..<32 { try await driver.key(125, "\u{f701}", delay: keyInterval) }
         try await driver.key(36, "\r")
+        let deadline = ContinuousClock.now + .seconds(2)
+        while chosen == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(chosen, 33)
     }
 }
@@ -183,6 +193,7 @@ private final class KeyboardTestWindow {
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
         if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        if delay == .zero { return }
         try await Task.sleep(for: delay)
         window.contentView?.layoutSubtreeIfNeeded()
     }

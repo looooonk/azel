@@ -15,7 +15,32 @@ private enum PopupRowFocusKey: EnvironmentKey {
     static let defaultValue: FocusState<UUID?>.Binding? = nil
 }
 
+/// A key repeat can arrive before SwiftUI moves focus. Keep the remaining
+/// moves until the lazy stack has published the rows around the new focus.
+@MainActor @Observable private final class PopupMovement {
+    var destination: UUID?
+    var steps = 0
+    var confirm = false
+    var activate: UUID?
+
+    func clear() {
+        destination = nil
+        steps = 0
+        confirm = false
+        activate = nil
+    }
+}
+
+private enum PopupMovementKey: EnvironmentKey {
+    static let defaultValue: PopupMovement? = nil
+}
+
 extension EnvironmentValues {
+    fileprivate var popupMovement: PopupMovement? {
+        get { self[PopupMovementKey.self] }
+        set { self[PopupMovementKey.self] = newValue }
+    }
+
     var popupRowFocus: FocusState<UUID?>.Binding? {
         get { self[PopupRowFocusKey.self] }
         set { self[PopupRowFocusKey.self] = newValue }
@@ -25,6 +50,7 @@ extension EnvironmentValues {
 /// Buttons opt in to menu selection. Other controls keep their own key bindings.
 struct PopupMenuButton<Label: View>: View {
     @Environment(\.popupRowFocus) private var focus
+    @Environment(\.popupMovement) private var movement
     @Environment(\.isEnabled) private var enabled
     @State private var id = UUID()
     var selected = false
@@ -39,9 +65,18 @@ struct PopupMenuButton<Label: View>: View {
                 .focused(focus, equals: id)
                 .onKeyPress(.return) {
                     guard enabled else { return .ignored }
+                    if let movement, movement.destination != nil {
+                        movement.confirm = true
+                        return .handled
+                    }
                     // Native key delivery can happen inside a SwiftUI focus update.
                     DispatchQueue.main.async(execute: action)
                     return .handled
+                }
+                .onChange(of: movement?.activate) { _, target in
+                    guard enabled, target == id, focus.wrappedValue == id else { return }
+                    movement?.activate = nil
+                    DispatchQueue.main.async(execute: action)
                 }
                 .overlay {
                     if showsFocusRing, focus.wrappedValue == id {
@@ -74,18 +109,41 @@ struct PopupKeyboardControl: ViewModifier {
 struct PopupKeyboardNavigation: ViewModifier {
     @FocusState private var focus: UUID?
     @State private var rows: [PopupRowID] = []
+    @State private var movement = PopupMovement()
 
     func body(content: Content) -> some View {
         ScrollViewReader { scroll in
             content
                 .environment(\.popupRowFocus, $focus)
+                .environment(\.popupMovement, movement)
                 .onPreferenceChange(PopupRowsKey.self) { newRows in
                     let previous = rows
                     rows = newRows
+                    if let destination = movement.destination, !newRows.contains(where: { $0.id == destination }) {
+                        movement.clear()
+                    }
                     guard let first = newRows.first, !newRows.contains(where: { $0.id == focus }) else { return }
                     let enteringMenu = Set(previous.map(\.id)).isDisjoint(with: newRows.map(\.id))
                     if enteringMenu || previous.contains(where: { $0.id == focus }) {
                         focus = (newRows.first(where: \.search) ?? newRows.first(where: \.selected) ?? first).id
+                    }
+                }
+                .onDisappear { movement.clear() }
+                .onChange(of: focus) { _, current in
+                    guard movement.destination != nil else { return }
+                    guard let current, current == movement.destination else { movement.clear(); return }
+                    Task { @MainActor in
+                        // Wait for preference delivery after the scroll. A
+                        // lazy list reports only the buttons it has laid out.
+                        await Task.yield()
+                        guard current == movement.destination, focus == current else { return }
+                        movement.destination = nil
+                        if movement.steps != 0 {
+                            advance(scroll: scroll)
+                        } else if movement.confirm {
+                            movement.confirm = false
+                            movement.activate = current
+                        }
                     }
                 }
                 .onKeyPress(.downArrow) { move(1, scroll: scroll) }
@@ -94,10 +152,28 @@ struct PopupKeyboardNavigation: ViewModifier {
     }
 
     private func move(_ step: Int, scroll: ScrollViewProxy) -> KeyPress.Result {
-        guard let index = rows.firstIndex(where: { $0.id == focus }) else { return .ignored }
-        let next = rows[(index + step + rows.count) % rows.count].id
-        scroll.scrollTo(next, anchor: .center)
-        focus = next
+        guard rows.contains(where: { $0.id == focus }) else { return .ignored }
+        if !movement.confirm { movement.steps += step }
+        if movement.destination == nil { advance(scroll: scroll) }
         return .handled
+    }
+
+    private func advance(scroll: ScrollViewProxy) {
+        guard let index = rows.firstIndex(where: { $0.id == focus }) else { movement.clear(); return }
+        // Combine repeats within the current group of visible choices,
+        // then let centering the last one bring the next group into view.
+        let direction = movement.steps.signum()
+        let available = direction > 0 ? rows.count - index - 1 : index
+        let distance = direction * min(abs(movement.steps), max(1, available))
+        movement.steps -= distance
+        let next = rows[(index + distance + rows.count) % rows.count].id
+        guard next != focus else { movement.clear(); return }
+        movement.destination = next
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            scroll.scrollTo(next, anchor: .center)
+            focus = next
+        }
     }
 }
