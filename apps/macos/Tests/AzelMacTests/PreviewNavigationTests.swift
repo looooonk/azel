@@ -172,16 +172,18 @@ extension FilePreviewTests {
 
         try await waitForRow("First revised paragraph")
         _ = try await renderedCenter("development team.txt", in: window, snapshot: "narrow-deep-diff")
-        _ = try center("1/2", in: window)
-        let scope = try center("Unstaged", in: window)
+        // The 20 pt step buttons flank this counter. The scope picker
+        // changes width with its title and the system font.
+        let counter = try center("1/2", in: window)
+        _ = try center("Unstaged", in: window)
         let open = try center("Open", in: window)
         XCTAssertLessThan(open.x + 66, host.bounds.width)
-        try click(CGPoint(x: scope.x + 133, y: scope.y), in: window)
+        try click(CGPoint(x: counter.x + 20, y: counter.y), in: window)
         try await waitForRow("Second revised paragraph")
         try click(CGPoint(x: open.x - 38, y: open.y), in: window)
         _ = try await renderedCenter("2/2", in: window, snapshot: "narrow-deep-split")
         try await waitForRow("Second revised paragraph")
-        try click(CGPoint(x: scope.x + 93, y: scope.y), in: window)
+        try click(CGPoint(x: counter.x - 20, y: counter.y), in: window)
         try await waitForRow("First revised paragraph")
 
         navigation.open(link)

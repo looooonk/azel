@@ -515,7 +515,7 @@ final class FilePreviewTests: XCTestCase {
         try "Revised".write(to: file, atomically: true, encoding: .utf8)
         try await awaitText("Revised")
         try FileManager.default.removeItem(at: file)
-        try await awaitText("This file is missing or cannot be read.")
+        try await awaitText("This file is missing or cannot be read")
         try "Recovered".write(to: file, atomically: true, encoding: .utf8)
         try await awaitText("Recovered")
     }
