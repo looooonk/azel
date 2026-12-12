@@ -358,18 +358,25 @@ private struct SystemFilePreview: NSViewRepresentable {
 
 private struct LocalImagePreview: View {
     let url: URL
-    @State private var zoom = 1.0
+    // Keep the step at both limits so the reverse path always reaches Fit.
+    @State private var step = 0
+    private var zoom: CGFloat { min(4, max(0.5, pow(1.5, CGFloat(step)))) }
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView([.horizontal, .vertical]) {
                 AssetImage(asset: TranscriptAsset(address: url.absoluteString), cwd: "/",
                            pixels: Int(max(proxy.size.width, proxy.size.height) * 2 * zoom))
                     .frame(width: max(1, proxy.size.width) * zoom, height: max(1, proxy.size.height) * zoom)
-            }.overlay(alignment: .bottomTrailing) {
+                    .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
+            }
+            .defaultScrollAnchor(.center)
+            .overlay(alignment: .bottomTrailing) {
                 HStack {
-                    SymbolButton(title: "Zoom out", symbol: "minus", side: 24) { zoom = max(0.5, zoom / 1.5) }
-                    Button("\(Int(zoom * 100))%") { zoom = 1 }.buttonStyle(.plain)
-                    SymbolButton(title: "Zoom in", symbol: "plus", side: 24) { zoom = min(4, zoom * 1.5) }
+                    SymbolButton(title: "Zoom out", symbol: "minus", side: 24) { step = max(-2, step - 1) }
+                    Button("\(Int((zoom * 100).rounded()))%") { step = 0 }
+                        .buttonStyle(.plain).monospacedDigit().frame(minWidth: 40)
+                    SymbolButton(title: "Zoom in", symbol: "plus", side: 24) { step = min(4, step + 1) }
                 }.padding(5).panelSurface().padding(8)
             }
         }

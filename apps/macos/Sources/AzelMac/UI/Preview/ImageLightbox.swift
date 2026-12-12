@@ -103,7 +103,7 @@ private struct ImageLightbox: View {
             .onKeyPress(.rightArrow) { page(1); return .handled }
             .onKeyPress("+") { adjust(1); return .handled }
             .onKeyPress("-") { adjust(-1); return .handled }
-            .task(id: image.id) {
+            .task(id: index) {
                 let image = image
                 let size = await Task.detached(priority: .userInitiated) { () -> CGSize? in
                     let source: CGImageSource?
@@ -132,7 +132,9 @@ private struct ImageLightbox: View {
     }
 
     private func adjust(_ direction: Int) {
-        zoom = min(8, max(0.25, zoom + (zoom > 2 ? 1 : 0.25) * Double(direction)))
+        // At the 200% boundary the next step up is 300%, the next down 175%.
+        let largeStep = direction > 0 ? zoom >= 2 : zoom > 2
+        zoom = min(8, max(0.25, zoom + (largeStep ? 1 : 0.25) * Double(direction)))
     }
 
     private func icon(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {

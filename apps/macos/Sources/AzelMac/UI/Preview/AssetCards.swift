@@ -106,11 +106,11 @@ struct AssetCards: View {
             if !images.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        ForEach(images) { asset in
+                        // An address can appear more than once, with different embedded bytes.
+                        ForEach(images.indices, id: \.self) { index in
+                            let asset = images[index]
                             Button {
-                                if let index = images.firstIndex(where: { $0.id == asset.id }) {
-                                    openImages?(TranscriptImageGroup(assets: images, cwd: cwd, index: index))
-                                }
+                                openImages?(TranscriptImageGroup(assets: images, cwd: cwd, index: index))
                             } label: {
                                 AssetImage(asset: asset, cwd: cwd, pixels: 270)
                                     .frame(width: 122, height: 82)
@@ -123,7 +123,9 @@ struct AssetCards: View {
                     }
                 }.scrollIndicators(.hidden).frame(height: 82)
             }
-            ForEach(assets.filter { !$0.isImage(cwd: cwd) }) { asset in
+            let files = assets.filter { !$0.isImage(cwd: cwd) }
+            ForEach(files.indices, id: \.self) { index in
+                let asset = files[index]
                 if let url = asset.destination(cwd: cwd) {
                     HStack(spacing: 9) {
                         Button { show(asset) } label: {
@@ -142,6 +144,7 @@ struct AssetCards: View {
                     .font(DesktopFont.callout).padding(10)
                     .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(PanelColor.line) }
+                    .id(asset.id)
                 }
             }
         }

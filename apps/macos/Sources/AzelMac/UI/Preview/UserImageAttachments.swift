@@ -7,7 +7,8 @@ struct UserImageAttachments: View {
 
     var body: some View {
         ThumbnailRows {
-            ForEach(Array(images.enumerated()), id: \.element.id) { index, asset in
+            ForEach(images.indices, id: \.self) { index in
+                let asset = images[index]
                 Button {
                     open?(TranscriptImageGroup(assets: images, cwd: cwd, index: index))
                 } label: {
