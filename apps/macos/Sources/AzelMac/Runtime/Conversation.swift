@@ -52,6 +52,7 @@ final class ThreadViewState {
     var mentions: [ComposerPlugin] = []
     var queue: [QueuedMessage] = []
     var queueRevision = 0
+    var queueRead: Task<Void, Error>?
     var goal: ComposerGoal?
     var goalRevision = 0
     var permission = "Ask for approval"

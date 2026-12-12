@@ -78,38 +78,22 @@ extension DesktopStore {
                 }
                 let peer = try await connect(thread.harness)
                 let params: JSONObject = ["threadId": thread.threadID, "clientUserMessageId": UUID().uuidString]
+                let revision = state.queueRevision
                 let reply = try await peer.request("thread/queue/add", params, input: ready)
                 handedOff = true
                 if let queued = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init) {
-                    state.queueRevision += 1
-                    if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }
+                    guard !state.queue.contains(where: { $0.id == queued.id }) else { return }
+                    if state.queueRevision != revision && state.queueRead == nil {
+                        // An intervening listing may already have seen this
+                        // entry leave the queue. Confirm before showing it.
+                        try await refreshQueue(thread.threadID, from: thread.harness)
+                    } else {
+                        state.confirmQueueChange(since: revision)
+                        state.queue.append(queued)
+                    }
                 }
             } catch { notice = error.localizedDescription }
         }
-    }
-
-    func refreshQueue(_ threadID: String, from source: Harness) async throws {
-        let key = "\(source.rawValue)/\(threadID)"
-        guard let state = threadStates[key], let peer = peers[source] else { return }
-        state.queueRevision += 1
-        let revision = state.queueRevision
-        var queue: [QueuedMessage] = []
-        var cursor: String?
-        var requested = Set<String>()
-        while true {
-            var params: JSONObject = ["threadId": threadID, "limit": 100]
-            if let cursor { params["cursor"] = cursor }
-            let reply = try await peer.request("thread/queue/list", params)
-            guard revision == state.queueRevision else { return }
-            queue += (reply["data"] as? [JSONObject] ?? []).compactMap(QueuedMessage.init)
-            guard let next = reply["nextCursor"] as? String, !next.isEmpty else { break }
-            guard requested.insert(next).inserted else {
-                throw DesktopError("The runtime returned a repeated message queue page.")
-            }
-            cursor = next
-        }
-        state.queue = queue
-        if selected?.id == key { updateDisplay() }
     }
 
     func editQueued(_ message: QueuedMessage, text: String) {
@@ -144,10 +128,11 @@ extension DesktopStore {
                 // Codex starts queued messages only on a conversation it has loaded.
                 let (thread, state) = try await prepareThread(existing, peer: peer, choices: choices, directory: directory,
                                                               project: project, title: message.text)
+                let revision = state.queueRevision
                 let reply = try await peer.request("thread/queue/start", ["threadId": thread.threadID,
                                                                           "queuedSubmissionId": message.id])
                 state.acknowledgeStart(reply)
-                state.queueRevision += 1
+                state.confirmQueueChange(since: revision)
                 state.queue.removeAll { $0.id == message.id }
             } catch { notice = error.localizedDescription }
         }
@@ -161,11 +146,20 @@ extension DesktopStore {
                 let peer = try await connect(thread.harness)
                 var params = fields
                 params["threadId"] = thread.threadID
+                let revision = state.queueRevision
                 let reply = try await peer.request(method, params)
-                state.queueRevision += 1
+                state.confirmQueueChange(since: revision)
                 apply(state, reply)
                 updateDisplay()
             } catch { notice = error.localizedDescription }
         }
+    }
+}
+
+private extension ThreadViewState {
+    /// Invalidate a listing that predates the request. A listing already
+    /// prompted by its change notification should be allowed to finish.
+    func confirmQueueChange(since revision: Int) {
+        if queueRevision == revision { queueRevision += 1 }
     }
 }
