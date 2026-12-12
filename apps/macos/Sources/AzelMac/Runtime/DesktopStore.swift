@@ -141,7 +141,8 @@ final class DesktopStore {
     @ObservationIgnored var loginStarting = false
     var selectionVersion = 0
     @ObservationIgnored var refreshVersion = 0
-    @ObservationIgnored private var projectListVersion = 0
+    @ObservationIgnored var projectListVersion = 0
+    @ObservationIgnored var catalogLoads: [Harness: Int] = [:]
     @ObservationIgnored var usageReadAt: [Harness: Date] = [:]
     var sending = false
     /// A draft is on its way into the running turn or the queue.
@@ -156,7 +157,7 @@ final class DesktopStore {
     var sentCount = 0
     @ObservationIgnored var lastStreamRender: ContinuousClock.Instant?
     @ObservationIgnored var renderTask: Task<Void, Never>?
-    @ObservationIgnored var paging = false
+    @ObservationIgnored var paging: [Harness: Int] = [:]
     @ObservationIgnored var started = false
     let makePeer: (Harness) -> RuntimePeer
     /// The settings each chat's latest turn ran with, which reopening it after a relaunch restores.
@@ -217,121 +218,12 @@ final class DesktopStore {
         return try await task.value
     }
 
-    func refresh() {
-        refreshVersion += 1
-        let version = refreshVersion
-        catalogFailures = []
-        for source in Harness.allCases {
-            Task {
-                do {
-                    let peer = try await connect(source)
-                    async let limits: Void = fetchUsage(peer, version: version)
-                    async let threads: Void = fetchSessions(peer, after: nil, version: version)
-                    if source == .claude { try await fetchProjects(peer) }
-                    if source == harness { try await fetchModels(peer, version: version) }
-                    try await threads
-                    await limits
-                } catch {
-                    pendingLists.remove(.chats(source))
-                    if source == .claude { pendingLists.remove(.projects) }
-                    if catalog[source] == nil { catalogFailures.insert(source) }
-                    // Antigravity is optional: say why it is unavailable once someone picks it.
-                    let quiet = source == .antigravity && harness != .antigravity
-                    if version == refreshVersion && !quiet { notice = "\(source.title): \(error.localizedDescription)" }
-                }
-            }
-        }
-    }
-
-    func fetchModels(_ peer: RuntimePeer, version: Int) async throws {
-        let result = try await peer.request("model/list", ["limit": 100])
-        guard version == refreshVersion else { return }
-        let choices = (result["data"] as? [JSONObject] ?? []).compactMap(ModelChoice.init)
-        catalog[peer.harness] = choices.filter { peer.harness != .claude || $0.id != "default" }.sorted(by: ModelChoice.pickerOrder)
-        if harness == peer.harness { applyCatalog() }
-    }
-
-    func fetchProjects(_ peer: RuntimePeer) async throws {
-        projectListVersion += 1
-        let version = projectListVersion
-        let reply = try await peer.request("project/list")
-        guard version == projectListVersion else { return }
-        projects = (reply["data"] as? [JSONObject] ?? []).compactMap(DesktopProject.init)
-        rebuildSessions()
-        pendingLists.remove(.projects)
-    }
-
-    func fetchSessions(_ peer: RuntimePeer, after cursor: String?, version: Int) async throws {
-        let atStart = archiveRevision
-        var params: JSONObject = ["limit": 80, "sortKey": "recency_at"]
-        if let cursor { params["cursor"] = cursor }
-        let reply = try await peer.request("thread/list", params)
-        guard version == refreshVersion else { return }
-        if cursor == nil {
-            sessionIndex = sessionIndex.filter { id, session in
-                session.harness != peer.harness || selected?.id == id || threadStates[id]?.turnID != nil
-            }
-        }
-        nextPage[peer.harness] = reply["nextCursor"] as? String
-        let listed = (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: peer.harness) }
-        mergeListedSessions(listed, requestedAt: atStart)
-        rebuildSessions()
-        if cursor == nil { pendingLists.remove(.chats(peer.harness)) }
-    }
-
-    func mergeListedSessions(_ sessions: [DesktopSession], requestedAt revision: Int) {
-        for session in sessions {
-            if let archived = archivedAt[session.id], archived > revision { continue }
-            // A newer list can report a chat restored in another window.
-            archivedAt[session.id] = nil
-            sessionIndex[session.id] = session
-        }
-    }
-
-    func rebuildSessions() {
-        var memberships: [String: String] = [:]
-        for project in projects {
-            for member in project.members { memberships[member] = project.id }
-        }
-        for id in sessionIndex.keys { sessionIndex[id]?.projectID = pendingProjects[id] ?? memberships[id] }
-        sessions = sessionIndex.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
-        if let id = selected?.id, let current = sessionIndex[id] { selected = current }
-        hasMore = !nextPage.isEmpty
-    }
-
-    func loadMore() {
-        guard !paging else { return }
-        paging = true
-        let version = refreshVersion
-        let pages = nextPage
-        Task {
-            defer { paging = false }
-            for (source, cursor) in pages {
-                do { try await fetchSessions(connect(source), after: cursor, version: version) }
-                catch { notice = error.localizedDescription }
-            }
-        }
-    }
-
     func setHarness(_ source: Harness) {
         guard selected == nil, !sending, harness != source else { return }
         harness = source
         mentions = []
         goal = nil
         useDefaults(of: source)
-    }
-
-    func loadCatalogIfNeeded(_ source: Harness) {
-        // Before the store starts, its first refresh reads the open harness's catalog.
-        guard started, catalog[source] == nil else { return }
-        catalogFailures.remove(source)
-        Task {
-            do { try await fetchModels(connect(source), version: refreshVersion) }
-            catch {
-                if catalog[source] == nil { catalogFailures.insert(source) }
-                if harness == source { notice = error.localizedDescription }
-            }
-        }
     }
 
     func applyCatalog() {

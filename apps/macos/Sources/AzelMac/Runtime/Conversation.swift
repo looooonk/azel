@@ -212,13 +212,18 @@ extension DesktopStore {
             defer { if selectionVersion == generation { loading = false } }
             do {
                 if let release = state.release { await release.value }
+                guard selectionVersion == generation, !state.resumed else { return }
                 let peer = try await connect(session.harness)
+                guard selectionVersion == generation else { return }
+                let cache = turnSpeedHistory
+                let saved = Task.detached(priority: .userInitiated) { cache.records(for: session.id) }
+                defer { saved.cancel() }
                 // Read history without taking writer ownership from another Azel window.
                 let reply = try await peer.request("thread/read", ["threadId": session.threadID, "includeTurns": true])
                 guard selectionVersion == generation, let raw = reply["thread"] as? JSONObject else { return }
-                let cache = turnSpeedHistory
-                let saved = await Task.detached { cache.records(for: session.id) }.value
-                state.speeds.merge(saved) { live, _ in live }
+                let records = await saved.value
+                guard selectionVersion == generation else { return }
+                state.speeds.merge(records) { live, _ in live }
                 let history = await ThreadHistory.read(raw, speeds: state.speeds)
                 guard selectionVersion == generation else { return }
                 state.apply(history)
@@ -227,9 +232,9 @@ extension DesktopStore {
                 }
                 // Codex keeps a stopped turn's queue. A runtime without a queue store has nothing queued.
                 Task { try? await refreshQueue(session.threadID, from: session.harness) }
-                if restored?.permission == ConfiguredPermissions.title {
+                if state.permission == ConfiguredPermissions.title, state.configuredPermissions == nil {
                     do { try await resolveConfiguredPermissions(of: session, in: state) }
-                    catch { notice = error.localizedDescription }
+                    catch { if selectionVersion == generation { notice = error.localizedDescription } }
                     guard selectionVersion == generation else { return }
                     permission = state.permission
                     selectedPermissions = state.configuredPermissions

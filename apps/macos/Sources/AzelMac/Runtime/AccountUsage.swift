@@ -108,6 +108,7 @@ extension DesktopStore {
     }
 
     func fetchUsage(_ peer: RuntimePeer, version: Int) async {
+        guard version == refreshVersion else { return }
         // A first Claude read can return null while its ephemeral CLI usage probe runs.
         // If an event wins that race, retain it.
         usageReadAt[peer.harness] = Date()

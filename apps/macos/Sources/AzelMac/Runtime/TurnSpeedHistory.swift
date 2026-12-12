@@ -34,6 +34,7 @@ struct TurnSpeedHistory {
               let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [:] }
         var records: [String: TurnSpeedRecord] = [:]
         for file in files where file.pathExtension == "json" {
+            if Task.isCancelled { break }
             if let data = try? Data(contentsOf: file), let record = try? JSONDecoder().decode(TurnSpeedRecord.self, from: data) {
                 records[record.id] = record
             }
