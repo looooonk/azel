@@ -135,7 +135,8 @@ extension FilePreviewTests {
             XCTAssertTrue(labels.contains { $0.contains("Resets in 2d 5h") }, "\(labels)")
         }
         try click(CGPoint(x: 390, y: 24), in: window)
-        try await settle(window, 0.25)
+        // PopupHost fades the outgoing panel at half the supplied speed.
+        try await settle(window, 0.45)
         XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Codex usage") })
     }
 
