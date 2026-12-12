@@ -7,6 +7,7 @@ import Foundation
 final class RuntimePeer {
     let harness: Harness
     private let process = Process()
+    private let packetLimit: Int
     private let input = Pipe()
     private let output = Pipe()
     private let writer = DispatchQueue(label: "azel.desktop.runtime.write", qos: .userInitiated, autoreleaseFrequency: .workItem)
@@ -24,7 +25,9 @@ final class RuntimePeer {
     var onMessage: (@MainActor (JSONObject, TimeInterval) async -> Void)?
     var onExit: ((String) -> Void)?
 
-    init(harness: Harness, executable: URL, arguments: [String], environment: [String: String]? = nil) {
+    init(harness: Harness, executable: URL, arguments: [String], environment: [String: String]? = nil,
+         packetLimit: Int = RuntimePacketLimit.bytes) {
+        self.packetLimit = packetLimit
         self.harness = harness
         process.executableURL = executable
         process.arguments = arguments
@@ -66,7 +69,7 @@ final class RuntimePeer {
     func launch() throws {
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
-        let packets = RuntimePackets(reader: output.fileHandleForReading)
+        let packets = RuntimePackets(reader: output.fileHandleForReading, limit: packetLimit)
         Task { [weak self] in
             defer { packets.cancel() }
             for await batch in packets.batches {

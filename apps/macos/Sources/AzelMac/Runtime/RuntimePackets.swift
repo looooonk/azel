@@ -23,7 +23,7 @@ struct RuntimePackets {
     private let stream: AsyncStream<Batch>.Continuation
     let batches: AsyncStream<Batch>
 
-    init(reader: FileHandle) {
+    init(reader: FileHandle, limit: Int) {
         let permits = permits
         let (batches, stream) = AsyncStream.makeStream(of: Batch.self)
         self.batches = batches
@@ -31,7 +31,7 @@ struct RuntimePackets {
         // A consumer may go away while the producer is waiting for space.
         stream.onTermination = { _ in permits.signal() }
         DispatchQueue.global(qos: .userInitiated).async {
-            var decoder = Decoder()
+            var decoder = Decoder(limit: limit)
             var buffer = [UInt8](repeating: 0, count: 64 * 1024)
             defer { stream.finish() }
             while true {

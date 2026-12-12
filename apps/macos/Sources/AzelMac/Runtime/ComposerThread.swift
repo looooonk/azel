@@ -21,13 +21,7 @@ extension DesktopStore {
             if let release = state.release { await release.value }
             if !state.resumed {
                 start["threadId"] = thread.threadID
-                _ = try await peer.request("thread/resume", start) { reply in
-                    if let raw = reply["thread"] as? JSONObject {
-                        let history = await ThreadHistory.read(raw, speeds: state.speeds)
-                        state.apply(history, subscribed: true)
-                    }
-                    state.resumed = true
-                }
+                try await peer.resume(thread.threadID, parameters: start, state: state)
             }
         } else {
             if directory == Self.defaultWorkspace.path {

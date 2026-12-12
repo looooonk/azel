@@ -103,6 +103,21 @@ final class ComposerLiveTests: XCTestCase {
         XCTAssertEqual(conversation(), shown)
         XCTAssertEqual(store.messages.last?.role, .separator, "The finished turn ends with its duration.")
 
+        if harness == .codex {
+            // Exercise the large-history fallback on a small real conversation without
+            // generating a 64 MiB transcript or starting another model turn.
+            let snapshot = try await peer.readThread(["threadId": session.threadID], pages: true)
+            let history = try await snapshot.history(peer: peer)
+            XCTAssertEqual(history.items.filter { [.user, .assistant].contains($0.role) }.map { "\($0.role): \($0.text)" }, shown)
+            let state = try XCTUnwrap(store.threadStates[session.id])
+            state.usesHistoryPages = true
+            state.apply(history)
+            _ = try await store.prepareThread(session, peer: peer, choices: store.composerChoices, directory: folder.path,
+                                              project: nil, title: session.title)
+            XCTAssertTrue(state.resumed)
+            XCTAssertEqual(state.items, history.items)
+        }
+
         if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": session.threadID])
         print("Live reopen passed \(harness.title), \(model.name): \(shown)")

@@ -57,8 +57,7 @@ extension DesktopStore {
         var params: JSONObject = ["threadId": agent.id, "includeTurns": true]
         if parent.harness == .claude { params["parentThreadId"] = parent.threadID }
         let peer = try await connect(parent.harness)
-        let reply = try await peer.request("thread/read", params)
-        guard let thread = reply["thread"] as? JSONObject else { throw DesktopError("The agent history is unavailable.") }
-        return await ThreadHistory.read(thread).items
+        let snapshot = try await peer.readThread(params)
+        return try await snapshot.history(peer: peer).items
     }
 }

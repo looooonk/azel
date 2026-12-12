@@ -34,3 +34,103 @@ final class LargeHistoryTests: XCTestCase {
         }
     }
 }
+
+extension LargeHistoryTests {
+    private static let fixture = #"""
+    import json, sys
+    mode = sys.argv[1]
+    reads, pages, resumes, releases = 0, 0, 0, 0
+    def turn(index):
+        return {"id":"t"+str(index),"status":"completed","items":[
+            {"id":"r"+str(index),"type":"agentMessage","text":"[Page](file%d.swift)" % index}]}
+    for line in sys.stdin:
+        request = json.loads(line)
+        if "id" not in request:
+            continue
+        method, params = request["method"], request["params"]
+        result = {}
+        if method == "thread/read":
+            reads += 1
+            thread = {"id":"big","cwd":"/tmp/project","model":"test"}
+            if params["includeTurns"]:
+                thread["turns"] = [turn(i) for i in range(30)]
+            result = {"thread":thread}
+        elif method == "thread/turns/list":
+            pages += 1
+            assert params["itemsView"] == "full" and params["sortDirection"] == "asc"
+            if params["limit"] > 16:
+                result = {"data":[turn(i) for i in range(30)]}
+            else:
+                index = int(params.get("cursor", 0))
+                last = 3 if mode == "changed" and resumes else 2
+                cursor = str(index + 1) if index < last else None
+                result = {"data":[turn(index)], "nextCursor":"1" if mode == "loop" else cursor}
+        elif method == "thread/resume":
+            resumes += 1
+            assert params["excludeTurns"] and params["initialTurnsPage"]["limit"] == 1
+            latest = turn(3 if mode == "changed" else 2)
+            if mode == "busy":
+                latest["status"] = "inProgress"
+            result = {"thread":{"id":"big","turns":[]}, "initialTurnsPage":{"data":[latest]}}
+        elif method == "thread/unsubscribe":
+            releases += 1
+        elif method == "counts":
+            result = {"reads":reads,"pages":pages,"resumes":resumes,"releases":releases}
+        print(json.dumps({"id":request["id"],"result":result}),flush=True)
+    """#
+
+    @MainActor private func makePeer(_ mode: String) throws -> RuntimePeer {
+        let peer = RuntimePeer(harness: .codex, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                               arguments: ["-u", "-c", Self.fixture, mode], packetLimit: 1024)
+        try peer.launch()
+        return peer
+    }
+
+    @MainActor func testReadInPagesAndResumeWithOneFreshnessCheck() async throws {
+        for mode in ["unchanged", "changed", "busy"] {
+            let peer = try makePeer(mode)
+            defer { peer.shutdown() }
+            let params: JSONObject = ["threadId": "big"]
+            let snapshot = try await peer.readThread(params)
+            XCTAssertTrue(snapshot.paged)
+            let history = try await snapshot.history(peer: peer)
+            XCTAssertEqual(history.items.map(\.id), ["r0", "t0-separator", "r1", "t1-separator", "r2", "t2-separator"])
+            XCTAssertEqual(history.activity.sources.providers["Cited links"]?.links.count, 3)
+            let state = ThreadViewState()
+            state.usesHistoryPages = true
+            state.apply(history)
+            do {
+                try await peer.resume("big", parameters: params, state: state)
+                XCTAssertNotEqual(mode, "busy")
+            } catch {
+                XCTAssertEqual(mode, "busy")
+                XCTAssertTrue(error.localizedDescription.contains("running turn"))
+            }
+            let counts = try await peer.request("counts")
+            XCTAssertEqual(state.resumed, mode != "busy")
+            XCTAssertEqual(counts["reads"] as? Int, mode == "changed" ? 3 : 2)
+            XCTAssertEqual(counts["pages"] as? Int, mode == "changed" ? 9 : 4)
+            XCTAssertEqual(counts["resumes"] as? Int, mode == "changed" ? 2 : 1)
+            XCTAssertEqual(counts["releases"] as? Int, mode == "unchanged" ? 0 : 1)
+            XCTAssertEqual(state.items.last?.id, mode == "changed" ? "t3-separator" : "t2-separator")
+        }
+    }
+
+    @MainActor func testCancelledAndRepeatingPagesDoNotLoopOrPublishPartialHistory() async throws {
+        let peer = try makePeer("loop")
+        defer { peer.shutdown() }
+        let snapshot = try await peer.readThread(["threadId": "big"], pages: true)
+        do {
+            _ = try await snapshot.history(peer: peer) { false }
+            XCTFail("A stale selection must not continue reading pages")
+        } catch is CancellationError {}
+        do {
+            _ = try await snapshot.history(peer: peer)
+            XCTFail("A repeated cursor must stop pagination")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("repeated"))
+        }
+        let counts = try await peer.request("counts")
+        XCTAssertEqual(counts["pages"] as? Int, 3)
+    }
+}
