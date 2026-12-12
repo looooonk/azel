@@ -9,8 +9,12 @@ struct TranscriptMarkup: MarkupWalker {
     let preserveLineBreaks: Bool
     private(set) var assets: [TranscriptAsset] = []
     private(set) var equations: [String: String] = [:]
+    private var checkEquations = false
     private var edits: [(Range<Int>, String)] = []
     private var starts = [0]
+    private var escapedBreaks: Set<Int> = []
+    private var originalImages: ArraySlice<Markdown.Image>?
+    private var imageIDs = Set<String>()
     private var original: [UInt8] = []
     private(set) var source: String
 
@@ -19,15 +23,70 @@ struct TranscriptMarkup: MarkupWalker {
         self.cwd = cwd
         self.preserveLineBreaks = preserveLineBreaks
         guard Self.needsParsing(source, preserveLineBreaks: preserveLineBreaks) else { return }
+        checkEquations = source.containsBytes("$$") || source.containsBytes("\\[")
         original = Array(source.utf8)
-        for (index, byte) in original.enumerated() where byte == 10 { starts.append(index + 1) }
-        visit(Document(parsing: source))
-        var result = original
-        for (bounds, replacement) in edits.reversed() {
-            result.replaceSubrange(bounds, with: replacement.utf8)
+        for (index, byte) in original.enumerated() {
+            if byte == 10 || (byte == 13 && (index + 1 == original.count || original[index + 1] != 10)) {
+                starts.append(index + 1)
+            }
         }
-        self.source = String(decoding: result, as: UTF8.self)
-        original = []; edits = []; starts = []
+        visit(Document(parsing: sourceForRanges()))
+        if !edits.isEmpty {
+            // A paste can add thousands of hard breaks. Replacing them in
+            // place repeatedly copies the entire suffix after each edit.
+            var result: [UInt8] = []
+            result.reserveCapacity(original.count + 2 * edits.count)
+            var offset = 0
+            for (bounds, replacement) in edits {
+                guard bounds.lowerBound >= offset else { continue }
+                result.append(contentsOf: original[offset..<bounds.lowerBound])
+                result.append(contentsOf: replacement.utf8)
+                offset = bounds.upperBound
+            }
+            result.append(contentsOf: original[offset...])
+            self.source = String(decoding: result, as: UTF8.self)
+        }
+        original = []; edits = []; starts = []; escapedBreaks = []
+        originalImages = nil
+        imageIDs = []
+    }
+
+    /// CommonMark consumes backslash-newline without advancing inline source
+    /// coordinates. Mask the slash only for the range pass. The original hard
+    /// break stays in the Markdown that the reader actually renders.
+    private mutating func sourceForRanges() -> String {
+        guard source.containsBytes("\\\n") || source.containsBytes("\\\r") else { return source }
+        var masked = original
+        for line in starts.indices.dropFirst() {
+            let end = lineEnd(line)
+            var start = end
+            while start > 0 && original[start - 1] == 92 { start -= 1 }
+            if !(end - start).isMultiple(of: 2) {
+                // A blank could turn a literal fence followed by a slash
+                // into a closing fence and expose examples inside it.
+                masked[end - 1] = UInt8(ascii: "x")
+                escapedBreaks.insert(line)
+            }
+        }
+        guard !escapedBreaks.isEmpty else { return source }
+        if source.containsBytes("![") {
+            // Use the original metadata for multiline labels and references.
+            var collector = ImageCollector()
+            collector.visit(Document(parsing: source))
+            originalImages = collector.images[...]
+        }
+        return String(decoding: masked, as: UTF8.self)
+    }
+
+    private struct ImageCollector: MarkupWalker {
+        var images: [Markdown.Image] = []
+        mutating func visitImage(_ image: Markdown.Image) { images.append(image) }
+    }
+
+    private func lineEnd(_ line: Int) -> Int {
+        let end = starts[line] - 1
+        if end > 0 && original[end] == 10 && original[end - 1] == 13 { return end - 1 }
+        return end
     }
 
     private final class Cached {
@@ -69,18 +128,27 @@ struct TranscriptMarkup: MarkupWalker {
     }
 
     static func needsParsing(_ text: String, preserveLineBreaks: Bool = false) -> Bool {
-        text.containsBytes("![") || text.containsBytes("$$") || text.containsBytes("\\[") || (preserveLineBreaks && text.utf8.contains(10))
+        text.containsBytes("![") || text.containsBytes("$$") || text.containsBytes("\\[")
+            || (preserveLineBreaks && (text.containsBytes("\n") || text.containsBytes("\r")))
     }
 
-    mutating func visitSoftBreak(_ softBreak: SoftBreak) {
-        // Only soft breaks inside prose need a Markdown hard break. Fences, tables,
-        // blank lines and existing hard breaks are separate nodes in the syntax tree.
-        guard preserveLineBreaks, softBreak.indexInParent > 0,
-              let previous = softBreak.parent?.child(at: softBreak.indexInParent - 1),
-              let line = previous.range?.upperBound.line, starts.indices.contains(line) else { return }
-        var end = starts[line] - 1
-        if end > 0 && original[end - 1] == 13 { end -= 1 }
-        edits.append((end..<end, "  "))
+    mutating func defaultVisit(_ markup: any Markup) {
+        guard preserveLineBreaks else { descendInto(markup); return }
+        // Keep the preceding sibling as we traverse. Accessing child(at:)
+        // separately for each soft break counts every earlier sibling again.
+        var previous: (any Markup)?
+        for child in markup.children {
+            if child is SoftBreak {
+                if let line = previous?.range?.upperBound.line, line > 0, starts.indices.contains(line),
+                   !escapedBreaks.contains(line) {
+                    let end = lineEnd(line)
+                    edits.append((end..<end, "  "))
+                }
+            } else {
+                visit(child)
+            }
+            previous = child
+        }
     }
 
     private func offsets(_ range: SourceRange) -> Range<Int>? {
@@ -91,24 +159,34 @@ struct TranscriptMarkup: MarkupWalker {
     }
 
     mutating func visitParagraph(_ paragraph: Paragraph) {
-        guard let range = paragraph.range, let bounds = offsets(range) else { descendInto(paragraph); return }
+        guard checkEquations, let range = paragraph.range, let bounds = offsets(range) else { defaultVisit(paragraph); return }
         let raw = String(decoding: original[bounds], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let close = raw.hasPrefix("$$") ? "$$" : raw.hasPrefix("\\[") ? "\\]" : ""
-        guard !close.isEmpty, raw.hasSuffix(close), raw.count > 4 else { descendInto(paragraph); return }
+        guard !close.isEmpty, raw.hasSuffix(close), raw.count > 4 else { defaultVisit(paragraph); return }
         let body = raw.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.contains(close), !body.isEmpty else { descendInto(paragraph); return }
+        guard !body.contains(close), !body.isEmpty else { defaultVisit(paragraph); return }
+        if originalImages != nil, raw.containsBytes("![") {
+            // The metadata walk also saw any image syntax inside this
+            // display equation. Keep the two walks in step.
+            var collector = ImageCollector()
+            collector.visit(paragraph)
+            originalImages = originalImages?.dropFirst(collector.images.count)
+        }
         // A fenced placeholder preserves enclosing Markdown and reference definitions.
         let key = "azel-math-" + UUID().uuidString.lowercased()
         equations[key] = body
         edits.append((bounds, "```" + key + "\n\n```"))
     }
 
-    mutating func visitImage(_ image: Markdown.Image) {
-        guard let address = image.source, let range = image.range, let bounds = offsets(range),
+    mutating func visitImage(_ node: Markdown.Image) {
+        let image = originalImages == nil ? node : originalImages?.popFirst()
+        guard let image, let address = image.source, address == node.source,
+              let range = node.range, let bounds = offsets(range),
+              original[bounds].starts(with: "![".utf8),
               let url = TranscriptAsset(address: address).destination(cwd: cwd) else { return }
         let asset = TranscriptAsset(address: url.absoluteString, title: image.plainText, mime: "image/unknown")
-        if !assets.contains(where: { $0.id == asset.id }) { assets.append(asset) }
-        let alt = image.plainText.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "]", with: "\\]")
+        if imageIDs.insert(asset.id).inserted { assets.append(asset) }
+        let alt = asset.title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "]", with: "\\]")
         edits.append((bounds, "![\(alt)](<\(url.absoluteString)>)"))
     }
 }
