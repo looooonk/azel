@@ -36,6 +36,8 @@ final class RepositoryActionTests: XCTestCase {
         try git(["branch", "preview"])
         try git(["remote", "add", "origin", bare.path])
         try git(["push", "--set-upstream", "origin", "main"])
+        // A tag can make "symbolic-ref --short HEAD" yield "heads/main".
+        try git(["tag", "main", "HEAD"])
         try "after\n".write(to: file, atomically: true, encoding: .utf8)
         let records = await DesktopRepository.discover([repo.path, nested.path, base.path])
         XCTAssertEqual(records.count, 1)

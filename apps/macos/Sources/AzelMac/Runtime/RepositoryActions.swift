@@ -85,8 +85,12 @@ struct DesktopRepository: Identifiable, Equatable {
 
     private func ensureBranch() throws {
         // A terminal or another window can change HEAD while this confirmation is open.
-        let current = (try? Self.git(root, ["symbolic-ref", "--short", "HEAD"])) ?? "Detached HEAD"
-        guard current == branch else { throw DesktopError("The current branch changed. Reopen the repository action and try again.") }
+        let result = try WorkspaceChanges.run(root, ["symbolic-ref", "--quiet", "HEAD"], limit: 16_384)
+        let current = String(decoding: result.data, as: UTF8.self).trimmedGitOutput
+        let unchanged = branch == "Detached HEAD"
+            ? result.status == 1
+            : result.status == 0 && current == "refs/heads/" + branch
+        guard unchanged else { throw DesktopError("The current branch changed. Reopen the repository action and try again.") }
     }
 
     private static func git(_ cwd: String, _ args: [String]) throws -> String {
