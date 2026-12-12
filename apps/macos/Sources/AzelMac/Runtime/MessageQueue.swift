@@ -65,20 +65,24 @@ extension DesktopStore {
         Task {
             defer { submitting = false; updateDisplay() }
             // A new chat has no conversation until its first turn starts.
-            await turnStart?.value
+            let start = turnStart
+            let ready: ComposerInput
+            do { ready = try await input.prepared() }
+            catch { notice = error.localizedDescription; return }
+            await start?.value
             guard let thread = selected, let state = threadStates[thread.id] else { return }
             guard state.turnID != nil else {
                 // The composer is still editable while delivery waits on
                 // turn/start. Only send the input captured by the Queue key.
                 submitting = false
                 clearSent(text, attachments: sentAttachments, mentions: sentMentions, from: state)
-                sendCapturedDraft(input, text: text)
+                sendCapturedDraft(ready, text: text)
                 return
             }
             do {
                 let peer = try await connect(thread.harness)
                 let params: JSONObject = ["threadId": thread.threadID, "clientUserMessageId": UUID().uuidString]
-                let reply = try await peer.request("thread/queue/add", params, input: input)
+                let reply = try await peer.request("thread/queue/add", params, input: ready)
                 if let queued = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init) {
                     state.queueRevision += 1
                     if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }

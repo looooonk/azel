@@ -298,3 +298,35 @@ extension MessageQueueTests {
         XCTAssertEqual(state.queue.map(\.id), ["kept"])
     }
 }
+
+extension MessageQueueTests {
+    func testQueueWhileImageIsLoadingPreservesPayloadAndLaterDraft() async throws {
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", Self.runtime])
+        }
+        defer { store.shutdown() }
+        let session = try XCTUnwrap(DesktopSession(["id": "chat"], harness: .codex))
+        let state = ThreadViewState()
+        state.resumed = true
+        state.turnID = "running"
+        store.threadStates[session.id] = state
+        store.selected = session
+        store.updateDisplay()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setData(try ComposerImageImportTests.tiff(.cyan), forType: .tiff)
+        store.draft = "Inspect this"
+        store.attachments = ComposerAttachment.read(board)
+        store.deliver(.afterTurn)
+        store.draft = "Still editing"
+        try await until(!store.submitting, "queued paste")
+        XCTAssertNil(store.notice)
+        XCTAssertEqual(store.draft, "Still editing")
+        XCTAssertTrue(store.attachments.isEmpty)
+        XCTAssertEqual(store.queue.first?.text, "Inspect this")
+        let url = try XCTUnwrap(store.queue.first?.attachments.first?["url"] as? String)
+        XCTAssertTrue(url.hasPrefix("data:image/png;base64,"))
+    }
+}

@@ -39,10 +39,15 @@ extension DesktopStore {
         let directory = cwd
         let project = currentProject
         let clientID = UUID().uuidString
-        guard let request = input.message(id: clientID) else { completed(false); return }
         var holder = existing.flatMap { threadStates[$0.id] }.flatMap { $0.resumed ? $0 : nil }
-        if let holder { holder.hold(request) }
-        else { outgoing.append((existing?.id, request)) }
+        func stage(_ request: ChatMessage) {
+            if let holder { holder.hold(request) }
+            else { outgoing.append((existing?.id, request)) }
+            sentCount += 1
+        }
+        let immediate = input.message(id: clientID)
+        if let immediate { stage(immediate) }
+        else if !input.needsPreparation { completed(false); return }
         if steering { submitting = true }
         else {
             sending = true
@@ -50,7 +55,6 @@ extension DesktopStore {
             cancelStartingTurn = false
         }
         notice = nil
-        sentCount += 1
         updateDisplay()
         let task = Task {
             var delivered = false
@@ -66,6 +70,17 @@ extension DesktopStore {
                 updateDisplay()
             }
             do {
+                if !steering && cancelStartingTurn { return }
+                let input = try await input.prepared()
+                if !steering && cancelStartingTurn { return }
+                let request: ChatMessage
+                if let immediate { request = immediate }
+                else {
+                    guard let message = input.message(id: clientID) else { throw DesktopError("The message is empty.") }
+                    stage(message)
+                    updateDisplay()
+                    request = message
+                }
                 await priorStart?.value
                 let target = existing ?? (steering ? selected : nil)
                 if steering && target == nil { throw DesktopError("The conversation could not be started.") }

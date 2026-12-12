@@ -144,3 +144,33 @@ final class OutgoingMessageTests: XCTestCase {
         XCTAssertEqual(store.draft, "Hello there")
     }
 }
+
+extension OutgoingMessageTests {
+    func testReturnInTheSameEventAsPasteSendsCapturedImagesInOrder() async throws {
+        let store = store("start")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let items = try [NSColor.red, .blue, .red].map { color in
+            let item = NSPasteboardItem()
+            XCTAssertTrue(item.setData(try ComposerImageImportTests.tiff(color), forType: .tiff))
+            return item
+        }
+        XCTAssertTrue(board.writeObjects(items))
+        let editor = MessageEditor.Editor()
+        editor.pasteAttachments = { store.attachments.append(contentsOf: $0) }
+        XCTAssertTrue(editor.readSelection(from: board))
+        let pasted = store.attachments
+        XCTAssertEqual(pasted.count, 3)
+        store.send()
+        store.draft = "Later"
+        XCTAssertTrue(store.attachments.isEmpty)
+        try await until(store) { !store.sending && !store.busy }
+        XCTAssertNil(store.notice)
+        let echoed = try XCTUnwrap(store.messages.last { $0.role == .user })
+        XCTAssertEqual(echoed.assets.map(\.id), pasted.map { $0.id.uuidString })
+        XCTAssertEqual(echoed.assets.map(\.bytes), pasted.map { $0.imageAsset?.bytes })
+        XCTAssertNotNil(echoed.assets.first?.bytes)
+        XCTAssertEqual(echoed.text, "Hello there")
+        XCTAssertEqual(store.draft, "Later")
+    }
+}

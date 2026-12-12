@@ -14,7 +14,13 @@ struct ComposerImageStrip: View {
                 ForEach(Array(store.attachments.enumerated()), id: \.element.id) { index, attachment in
                     ZStack(alignment: .topTrailing) {
                         Group {
-                            switch attachment.content {
+                            switch attachment.ready?.content ?? attachment.content {
+                            case .preparing(let load):
+                                Image(systemName: load.failed ? "photo.badge.exclamationmark" : "photo")
+                                    .font(.title2).foregroundStyle(.secondary)
+                                    .frame(width: sideLength, height: sideLength)
+                                    .background(PanelColor.raised)
+                                    .accessibilityLabel(load.failed ? "Image unavailable" : "Loading image")
                             case .image(_, _, let thumbnail):
                                 Button {
                                     let assets = store.attachments.compactMap(\.imageAsset)

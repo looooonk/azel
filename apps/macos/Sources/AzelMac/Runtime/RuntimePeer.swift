@@ -125,7 +125,7 @@ final class RuntimePeer {
             // large image must not block the UI or let a later edit overtake it.
             enqueue(request: id) {
                 var fields = params
-                if let input { fields["input"] = input.wireInput }
+                if let input { fields["input"] = try input.wireInput() }
                 return try Self.packet(["id": id, "method": method, "params": fields])
             }
         }

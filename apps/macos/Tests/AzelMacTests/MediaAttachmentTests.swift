@@ -21,7 +21,7 @@ final class MediaAttachmentTests: XCTestCase {
         XCTAssertEqual(store.attachments.map(\.title), [urls[0].lastPathComponent, "recording.wav"])
         XCTAssertEqual(store.draft, urls[1].path)
 
-        let input = DesktopStore.turnInput("Describe both", attachments: store.attachments.map(\.input))
+        let input = DesktopStore.turnInput("Describe both", attachments: try store.attachments.map { try $0.input() })
         let queued = try XCTUnwrap(QueuedMessage(["id": "queued", "input": input]))
         XCTAssertEqual(queued.text, "Describe both")
         XCTAssertEqual(ComposerAttachment.videoURL(queued.attachments[0]), urls[0])
