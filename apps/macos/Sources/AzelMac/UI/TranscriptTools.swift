@@ -161,9 +161,7 @@ private struct CallRun: View {
                 VStack(alignment: .leading, spacing: ToolGroup.callSpacing) {
                     ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    window.record(id, height: height, in: layout)
-                }
+                .recordHeight(of: id, layout: layout, in: window)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

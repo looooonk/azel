@@ -36,9 +36,7 @@ struct MarkdownWindow<Content: View>: View {
                             Color.clear.frame(height: height)
                         } else {
                             VStack(alignment: .leading, spacing: spacing) { rows(range) }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                    window.record(id, height: height, in: layout)
-                                }
+                                .recordHeight(of: id, layout: layout, in: window)
                         }
                     }
                     .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, bounds in

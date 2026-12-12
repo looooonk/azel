@@ -681,3 +681,24 @@ extension FilePreviewTests {
         XCTAssertEqual(moved.count, 298)
     }
 }
+
+extension FilePreviewTests {
+    func testChangingAnOffscreenReplyInvalidatesItsMeasuredHeight() throws {
+        let window = TranscriptWindow()
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        let request = ChatMessage(id: "u", role: .user, text: "Why?", title: "You")
+        let reply = ChatMessage(id: "r", role: .assistant, text: "Initial details", title: "Azel")
+        let turn = try XCTUnwrap(TranscriptTurn.partition([request, reply]).first)
+        window.record(.init(id: turn.id, revision: turn.revision, layout: layout, height: 379))
+        window.move(near: [], newest: turn.id, placed: [turn.id])
+        XCTAssertEqual(window.standIns(for: [turn], in: layout)[turn.id], 379)
+
+        var final = reply
+        final.text = String(repeating: "The completed reply is much longer.\n\n", count: 100)
+        let ending = ChatMessage(id: "s", role: .separator, text: "Took 5s", title: "")
+        let updated = TranscriptTurn.partition([request, final, ending], reusing: [turn])
+        let newHeight = try XCTUnwrap(window.standIns(for: updated, in: layout)[turn.id])
+        XCTAssertGreaterThan(newHeight, 2_000)
+        XCTAssertEqual(newHeight, TranscriptEstimate(layout).height(of: .init(updated[0])))
+    }
+}

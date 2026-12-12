@@ -70,9 +70,7 @@ private struct TurnSlot: View {
                 Color.clear.frame(height: standIn)
             } else {
                 VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd, layout: layout) }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        if let layout { window?.record(turn.id, height: height, in: layout) }
-                    }
+                    .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,9 +102,7 @@ private struct WorkChunk: View {
                 VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) {
                     RowList(messages: messages, cwd: cwd, finalReply: finalReply, layout: layout)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    window.record(id, height: height, in: layout)
-                }
+                .recordHeight(of: id, layout: layout, in: window)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,7 +125,13 @@ extension TranscriptRows {
 /// streamed update SwiftUI and the transcript window compare every turn of the chat, and copying each turn's end
 /// and comparing its messages took over half the update in a long chat.
 struct TranscriptTurn: Identifiable, Equatable {
+    /// Height caches can identify these exact contents without retaining old messages after a refresh.
+    final class Revision: Equatable, Sendable {
+        static func == (lhs: Revision, rhs: Revision) -> Bool { lhs === rhs }
+    }
+
     private final class Content: Sendable {
+        let revision = Revision()
         let id: String
         let messages: [ChatMessage]
         let ending: ChatMessage?
@@ -151,6 +153,7 @@ struct TranscriptTurn: Identifiable, Equatable {
     /// Kept with the content, since SwiftUI reads it for every turn on each update, and reading it from the first
     /// message copied it.
     var id: String { content.id }
+    var revision: Revision { content.revision }
     var messages: [ChatMessage] { content.messages }
     /// The end of the turn, on its last part.
     var ending: ChatMessage? { content.ending }
