@@ -15,7 +15,7 @@ final class WorkspacePerformanceTests: XCTestCase {
 
     /// A fixture with a generated chat of `turns` turns, or `AZEL_PERF_TURNS` of them, eight messages each.
     func fixture(turns: Int = Int(ProcessInfo.processInfo.environment["AZEL_PERF_TURNS"] ?? "") ?? 40,
-                         chats: Int = 150) throws -> Fixture {
+                 chats: Int = 150) throws -> Fixture {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -349,7 +349,7 @@ extension WorkspacePerformanceTests {
         }
     }
 
-    private func transcriptScroll(in fixture: Fixture) throws -> NSScrollView {
+    func transcriptScroll(in fixture: Fixture) throws -> NSScrollView {
         func probes(_ view: NSView) -> [TranscriptScrollPosition.Probe] {
             (view as? TranscriptScrollPosition.Probe).map { [$0] } ?? view.subviews.flatMap(probes)
         }
@@ -626,7 +626,7 @@ extension WorkspacePerformanceTests {
     }
 
     /// Prints the process's physical memory footprint, as Activity Monitor shows it.
-    private func reportFootprint(_ label: String) {
+    func reportFootprint(_ label: String) {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
@@ -653,146 +653,5 @@ extension WorkspacePerformanceTests {
                                 y: host.bounds.minY + (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
             return (result.string, host.convert(point, to: nil))
         }
-    }
-}
-
-extension WorkspacePerformanceTests {
-    /// One render per runtime delta. Keep the main actor for the duration of the synchronous
-    /// loop so the timer cannot change the number of renders between builds.
-    func testRuntimeDeltasInLongChat() async throws {
-        let fixture = try fixture(turns: 600)
-        let store = fixture.store
-        let chat = try XCTUnwrap(store.selected)
-        let state = try XCTUnwrap(store.threadStates[chat.id])
-        state.turnID = "live"
-        state.items.append(ChatMessage(id: "reply", role: .assistant, text: "Here is", title: "Azel"))
-        store.updateDisplay()
-        try await settle(fixture)
-        reportFootprint("before runtime deltas")
-        var model = Frames(), total = Frames()
-        for index in 0..<180 {
-            let fields: JSONObject = ["threadId": chat.threadID, "itemId": "reply", "turnId": "live",
-                                      "delta": index.isMultiple(of: 25) ? "\n\nNext paragraph" : " word\(index)"]
-            total.time {
-                model.time {
-                    store.receive(["method": "item/agentMessage/delta", "params": fields], from: chat.harness)
-                    store.updateDisplay()
-                }
-                flush(fixture)
-            }
-        }
-        XCTAssertEqual(store.messages.last, state.items.last)
-        XCTAssertTrue(store.messages.last?.text.hasSuffix(" word179") == true)
-        model.report("runtime and display model")
-        total.report("runtime through workspace flush")
-        reportFootprint("after runtime deltas")
-    }
-}
-
-extension WorkspacePerformanceTests {
-    func testLargeFilePreview() throws {
-        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
-        let text = String(repeating: "Record 0123456789: a line of output\r\n", count: 100_000)
-        var load = Frames(), search = Frames()
-        reportFootprint("before file preview")
-        var source: PreviewSource!
-        load.time { source = PreviewSource(text, ext: "txt", dark: false) }
-        load.report("100k line preview")
-        reportFootprint("with file preview")
-        for query in ["Record", "missing", "line"] {
-            var count = 0
-            search.time {
-                count = source.matchingLines(query).count
-            }
-            XCTAssertEqual(count, query == "missing" ? 0 : 100_000)
-        }
-        search.report("100k line preview search")
-        reportFootprint("after file search")
-    }
-}
-
-extension WorkspacePerformanceTests {
-    /// Give the main queue a turn between scroll steps so deferred virtualization
-    /// and layout run before timing the next step.
-    func testPacedScrollAndSettledFootprint() async throws {
-        let fixture = try fixture(turns: 600)
-        for _ in 0..<4 { try await settle(fixture) }
-        let scroll = try transcriptScroll(in: fixture)
-        let clip = scroll.contentView
-        let center = NotificationCenter.default
-        reportFootprint("settled")
-        let start = clip.bounds.minY
-        var frames = Frames()
-        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        for _ in 0..<240 {
-            let clock = ContinuousClock.now
-            var target = clip.bounds
-            target.origin.y += clip.isFlipped ? -52 : 52
-            clip.scroll(to: clip.constrainBoundsRect(target).origin)
-            scroll.reflectScrolledClipView(clip)
-            center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
-            flush(fixture)
-            await Task.yield()
-            flush(fixture)
-            let elapsed = ContinuousClock.now - clock
-            frames.times.append(Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
-            try await Task.sleep(until: clock + .milliseconds(8), clock: .continuous)
-        }
-        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        try await settle(fixture)
-        frames.report("paced scroll")
-        XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
-        reportFootprint("after paced scroll")
-    }
-}
-
-extension WorkspacePerformanceTests {
-    func testRuntimeNotificationBurst() async throws {
-        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
-        let script = #"""
-        import json, sys
-        for line in sys.stdin:
-            call = json.loads(line)
-            packet = '{"method":"item/agentMessage/delta","params":{"itemId":"reply","turnId":"active","threadId":"test","delta":"word"}}\n'
-            for i in range(150):
-                sys.stdout.write(packet * 200)
-            print(json.dumps({"id":call["id"],"result":{}}),flush=True)
-        """#
-        let peer = RuntimePeer(harness: .codex, executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-u", "-c", script])
-        let store = DesktopStore()
-        let session = try XCTUnwrap(DesktopSession(["id": "test"], harness: .codex))
-        let state = ThreadViewState()
-        state.turnID = "active"
-        store.threadStates[session.id] = state
-        store.selected = session
-        var count = 0
-        peer.onMessage = { packet, time in
-            store.receive(packet, from: .codex, at: time)
-            count += 1
-        }
-        try peer.launch()
-        defer { peer.shutdown() }
-        reportFootprint("before burst")
-        let start = ContinuousClock.now
-        _ = try await peer.request("burst")
-        print("PERF received \(count) events in \(ContinuousClock.now - start)")
-        XCTAssertEqual(count, 30_000)
-        XCTAssertEqual(state.items.last?.text.utf8.count, 120_000)
-        reportFootprint("after burst")
-    }
-}
-
-extension WorkspacePerformanceTests {
-    func testStreamingLongParagraph() throws {
-        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
-        var text = String(repeating: "A single paragraph with **markup** but no breaks. ", count: 2000)
-        let start = ContinuousClock.now
-        var bytes = 0
-        for _ in 0..<300 {
-            text.append(" next")
-            bytes += TranscriptPresentation.assistantText(text, streaming: true).utf8.count
-        }
-        XCTAssertGreaterThan(bytes, 28_000_000)
-        print("PERF present 300 updates to a long paragraph in \(ContinuousClock.now - start)")
     }
 }
