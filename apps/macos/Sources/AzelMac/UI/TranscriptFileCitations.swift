@@ -6,8 +6,51 @@ enum TranscriptFileCitations {
     private static let directive = #/:{1,2}codex-file-citation\{((?:[^{}"'\r\n]|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')*)\}/#
     private static let attribute = #/^[ \t]*([\w-]+)[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s{}'"]+))/#
 
+    private static let completed: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.totalCostLimit = 1 << 20
+        cache.countLimit = 256
+        return cache
+    }()
+
     static func markdown(_ source: String, cwd: String) -> String {
         guard source.containsBytes(":codex-file-citation{") else { return source }
+        var text = source
+        text.makeContiguousUTF8()
+        let parts = TranscriptSegments.split(text)
+        guard parts.count > 1 else { return replace(in: text, cwd: cwd) }
+
+        // Only reuse complete blocks that parse independently. Keep the
+        // original blank lines, including CRLF, between them. A later
+        // reference definition can invalidate a previous split.
+        var result = ""
+        var start = text.startIndex
+        for part in parts {
+            result += text[start..<part.startIndex]
+            let raw = String(part)
+            if !raw.containsBytes(":codex-file-citation{") {
+                result += raw
+            } else if part.endIndex == text.endIndex {
+                result += replace(in: raw, cwd: cwd)
+            } else {
+                result += completedPart(raw, cwd: cwd)
+            }
+            start = part.endIndex
+        }
+        return result
+    }
+
+    private static func completedPart(_ source: String, cwd: String) -> String {
+        // A path cannot contain a NUL. Identical relative references in
+        // two workspaces must open in the correct one.
+        let key = (cwd + "\0" + source) as NSString
+        if let hit = completed.object(forKey: key) { return hit as String }
+        let output = replace(in: source, cwd: cwd)
+        completed.setObject(output as NSString, forKey: key, cost: key.length * 2 + output.utf8.count)
+        return output
+    }
+
+    static func replace(in source: String, cwd: String) -> String {
         var matches: [(range: Range<String.Index>, token: String, link: String)] = []
         for match in source.matches(of: directive) {
             let prefix = source[..<match.range.lowerBound]

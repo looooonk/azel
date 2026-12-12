@@ -10,6 +10,7 @@ struct TranscriptMarkup: MarkupWalker {
     private(set) var assets: [TranscriptAsset] = []
     private(set) var equations: [String: String] = [:]
     private var checkEquations = false
+    private var equationPrefix = "azel-math-"
     private var edits: [(Range<Int>, String)] = []
     private var starts = [0]
     private var escapedBreaks: Set<Int> = []
@@ -24,6 +25,10 @@ struct TranscriptMarkup: MarkupWalker {
         self.preserveLineBreaks = preserveLineBreaks
         guard Self.needsParsing(source, preserveLineBreaks: preserveLineBreaks) else { return }
         checkEquations = source.containsBytes("$$") || source.containsBytes("\\[")
+        if checkEquations && source.containsBytes("azel-math-") {
+            // A literal code fence must never alias an equation.
+            equationPrefix += UUID().uuidString + "-"
+        }
         original = Array(source.utf8)
         for (index, byte) in original.enumerated() {
             if byte == 10 || (byte == 13 && (index + 1 == original.count || original[index + 1] != 10)) {
@@ -173,7 +178,9 @@ struct TranscriptMarkup: MarkupWalker {
             originalImages = originalImages?.dropFirst(collector.images.count)
         }
         // A fenced placeholder preserves enclosing Markdown and reference definitions.
-        let key = "azel-math-" + UUID().uuidString.lowercased()
+        // Appending to the answer must not invalidate every earlier block.
+        // The renderer reads the equation's current value from the style.
+        let key = equationPrefix + String(bounds.lowerBound)
         equations[key] = body
         edits.append((bounds, "```" + key + "\n\n```"))
     }

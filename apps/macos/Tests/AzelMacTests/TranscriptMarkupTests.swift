@@ -49,6 +49,27 @@ final class TranscriptMarkupTests: XCTestCase {
         XCTAssertEqual(output.equations.values.first, "![inside](cover.png)")
     }
 
+    func testIncrementalCitationsAgreeWithParsingCompleteReplies() {
+        let reference = #":codex-file-citation{path="Docs/one.md" title="notes"}"#
+        for separator in ["\n", "\r\n"] {
+            let blank = separator + separator
+            let prefix = String(repeating: "A long line of **text** with a file " + reference + blank, count: 24)
+            let fence = ["```markdown", "", reference, "", "```"].joined(separator: separator)
+            let text = prefix + fence + blank + prefix + "[" + reference + "][guide]" + blank
+            for cwd in ["/tmp/first", "/tmp/second", "/tmp/first"] {
+                for tail in ["continuing", "continuing" + blank + "[guide]: https://example.com",
+                             "more " + reference, "> quoted " + reference + blank + "End"] {
+                    let raw = text + tail
+                    let complete = TranscriptFileCitations.replace(in: raw, cwd: cwd)
+                    let streamed = TranscriptFileCitations.markdown(raw, cwd: cwd)
+                    XCTAssertEqual(streamed, complete)
+                    XCTAssertTrue(streamed.contains(fence))
+                    XCTAssertTrue(streamed.contains("file://" + cwd + "/Docs/one.md"))
+                }
+            }
+        }
+    }
+
     func testMarkupWithManyBreaks() throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         for count in [500, 1_000, 2_000, 4_000] {
