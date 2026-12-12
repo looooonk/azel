@@ -72,6 +72,28 @@ final class ThreadViewState {
     }
 
     func put(_ incoming: ChatMessage) {
+        let item = resolved(incoming)
+        put(item, at: items.lastIndex { $0.id == item.id })
+    }
+
+    /// A completed turn can replay hundreds of items already on screen.
+    /// Index them just for this merge, retaining the last match for repeated IDs.
+    func putBatch(_ incoming: [ChatMessage]) {
+        guard incoming.count > 16 else {
+            for item in incoming { put(item) }
+            return
+        }
+        var offsets = [String: Int](minimumCapacity: items.count)
+        for index in items.indices { offsets[items[index].id] = index }
+        for message in incoming {
+            let item = resolved(message)
+            let index = offsets[item.id]
+            if index == nil { offsets[item.id] = items.count }
+            put(item, at: index)
+        }
+    }
+
+    private func resolved(_ incoming: ChatMessage) -> ChatMessage {
         var item = incoming
         if let shown = shownIDs[item.id] {
             item.id = shown
@@ -98,7 +120,12 @@ final class ThreadViewState {
             }
             item.agents = namedAgents(item.agents)
         }
-        if let index = items.lastIndex(where: { $0.id == item.id }) {
+        return item
+    }
+
+    private func put(_ incoming: ChatMessage, at index: Int?) {
+        var item = incoming
+        if let index {
             // Completions can omit aggregated output after the runtime has sent deltas.
             if item.text.isEmpty && (item.role == .tool || item.role == .assistant) {
                 item.text = items[index].text

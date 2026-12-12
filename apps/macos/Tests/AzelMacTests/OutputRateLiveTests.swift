@@ -27,7 +27,7 @@ final class OutputRateLiveTests: XCTestCase {
         var sawWait = false
         let receiver = peer.onMessage
         peer.onMessage = { packet, time in
-            receiver?(packet, time)
+            await receiver?(packet, time)
             if let value = store.liveOutputRate { samples.insert(value) }
             if store.activeLabel == "Waiting for tool results" { sawWait = true }
         }

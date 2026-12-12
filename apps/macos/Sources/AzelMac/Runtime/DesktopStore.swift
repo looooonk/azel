@@ -183,7 +183,10 @@ final class DesktopStore {
         if let task = connecting[harness] { return try await task.value }
         let peer = makePeer(harness)
         let task = Task { @MainActor [self, peer] in
-            peer.onMessage = { [weak self] message, time in self?.receive(message, from: harness, at: time) }
+            peer.onMessage = { [weak self, weak peer] message, time in
+                guard let self, let peer else { return }
+                await self.receiveFromRuntime(message, peer: peer, at: time)
+            }
             peer.onExit = { [weak self, weak peer] reason in
                 guard let self, let peer, self.peers[harness] === peer else { return }
                 self.peers[harness] = nil

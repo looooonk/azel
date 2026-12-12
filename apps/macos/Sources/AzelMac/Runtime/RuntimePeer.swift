@@ -20,8 +20,8 @@ final class RuntimePeer {
     }
 
     private var pending: [Int: Pending] = [:]
-    private var closed = false
-    var onMessage: ((JSONObject, TimeInterval) -> Void)?
+    private(set) var closed = false
+    var onMessage: (@MainActor (JSONObject, TimeInterval) async -> Void)?
     var onExit: ((String) -> Void)?
 
     init(harness: Harness, executable: URL, arguments: [String], environment: [String: String]? = nil) {
@@ -73,7 +73,7 @@ final class RuntimePeer {
                 guard let self else { return }
                 for message in batch.messages {
                     guard !self.closed else { return }
-                    if message["method"] != nil { self.onMessage?(message, batch.receivedAt) }
+                    if message["method"] != nil { await self.onMessage?(message, batch.receivedAt) }
                     else { await self.receiveReply(message) }
                 }
             }

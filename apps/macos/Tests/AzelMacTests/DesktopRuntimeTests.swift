@@ -216,3 +216,59 @@ extension DesktopRuntimeTests {
         XCTAssertEqual(fallback.preview, "\n First\rSecond")
     }
 }
+
+extension DesktopRuntimeTests {
+    @MainActor func testParsedItemsAndFollowingDeltasRemainInWireOrder() async throws {
+        let script = #"""
+        import json, sys
+        def notify(method, **values):
+            print(json.dumps({"method":method,"params":{"threadId":"active","turnId":"t",**values}}))
+        for line in sys.stdin:
+            request = json.loads(line)
+            if "id" not in request:
+                continue
+            if request["method"] == "replay":
+                notify("item/started", item={"id":"m", "type":"agentMessage","text":"[File](a.swift)"})
+                notify("item/agentMessage/delta", itemId="m", delta=" tail")
+                notify("item/completed", item={"id":"m","type":"agentMessage","text":""})
+                notify("turn/completed", turn={"id":"t","status":"completed"})
+            print(json.dumps({"id":request["id"],"result":{}}), flush=True)
+        """#
+        let store = DesktopStore { harness in
+            RuntimePeer(harness: harness, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        let session = try XCTUnwrap(DesktopSession(["id": "active", "cwd": "/tmp/project"], harness: .codex))
+        store.selected = session
+        store.sessionIndex[session.id] = session
+        let state = ThreadViewState()
+        state.turnID = "t"
+        store.threadStates[session.id] = state
+        let peer = try await store.connect(.codex)
+        _ = try await peer.request("replay")
+        XCTAssertNil(state.turnID)
+        XCTAssertEqual(store.messages.first?.text, "[File](a.swift) tail")
+        XCTAssertEqual(store.messages.last?.role, .separator)
+        XCTAssertEqual(store.activity.sources.providers["Cited links"]?.links.keys.first?.path, "/tmp/project/a.swift")
+    }
+
+    func testTurnBatchMatchesIndividualEventsWithReplayedAndPendingIDs() {
+        let initial = (0..<100).map { ChatMessage(id: "c\($0)", role: .tool, text: "work", title: "command") }
+        var updates = Array(initial.reversed())
+        updates.append(ChatMessage(id: "new", role: .tool, text: "data", title: "command"))
+        updates.append(ChatMessage(id: "new", role: .tool, text: "", title: "finished"))
+        updates.append(ChatMessage(id: "echo", role: .user, text: "new request", title: "You", clientID: "local"))
+        updates.append(ChatMessage(id: "echo", role: .user, text: "updated request", title: "You"))
+        let serial = ThreadViewState(), batch = ThreadViewState()
+        for state in [serial, batch] {
+            state.items = initial + [initial[0]]
+            state.hold(ChatMessage(id: "local", role: .user, text: "new request", title: "You"))
+        }
+        for update in updates { serial.put(update) }
+        batch.putBatch(updates)
+        XCTAssertEqual(batch.items, serial.items)
+        XCTAssertEqual(batch.items.last?.text, "data")
+        XCTAssertEqual(batch.items.first { $0.id == "local" }?.text, "updated request")
+    }
+}

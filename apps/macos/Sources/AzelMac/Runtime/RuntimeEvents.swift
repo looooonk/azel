@@ -2,7 +2,8 @@ import Foundation
 
 @MainActor
 extension DesktopStore {
-    func receive(_ event: JSONObject, from source: Harness, at receivedAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func receive(_ event: JSONObject, from source: Harness, at receivedAt: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                 prepared: RuntimeItems? = nil) {
         guard let method = event["method"] as? String else { return }
         let params = event["params"] as? JSONObject ?? [:]
         if let id = event["id"] {
@@ -125,11 +126,7 @@ extension DesktopStore {
         case "turn/completed":
             state.lastFinishedTurnID = turn["id"] as? String
             let isCurrent = state.turnID != nil && state.turnID == state.lastFinishedTurnID
-            for raw in turn["items"] as? [JSONObject] ?? [] {
-                receiveQuestions(in: raw, thread: threadID, state: state, harness: source)
-                state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
-                if let item = ChatMessage.fromItem(raw) { state.put(item) }
-            }
+            applyItems(prepared, method: method, params: params, thread: threadID, state: state, source: source)
             let id = turn["id"] as? String
             if isCurrent, let id, let speed = state.outputRate?.summary(at: receivedAt), let status = turn["status"] as? String {
                 let start = state.items.lastIndex { $0.role == .separator }.map { $0 + 1 } ?? 0
@@ -146,11 +143,7 @@ extension DesktopStore {
                 state.liveTurnStarted = nil
             }
         case "item/started", "item/completed":
-            if let raw = params["item"] as? JSONObject {
-                receiveQuestions(in: raw, thread: threadID, state: state, harness: source)
-                state.activity.record(raw, cwd: sessionIndex[key]?.cwd)
-                if let item = ChatMessage.fromItem(raw) { state.put(item) }
-            }
+            applyItems(prepared, method: method, params: params, thread: threadID, state: state, source: source)
         case "item/agentMessage/delta", "item/commandExecution/outputDelta", "item/fileChange/outputDelta",
              "item/plan/delta":
             if let turn = params["turnId"] as? String, let active = state.turnID, turn != active { return }
