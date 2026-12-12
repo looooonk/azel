@@ -9,10 +9,13 @@ extension FilePreviewTests {
         prefs.expandedTools = true
         let store = DesktopStore()
         let output = (1...12).map { "file-\($0)" }.joined(separator: "\n")
-        let call = try XCTUnwrap(ChatMessage.fromItem(["id": "command", "type": "commandExecution", "command": "listing",
+        var call = try XCTUnwrap(ChatMessage.fromItem(["id": "command", "type": "commandExecution", "command": "listing",
                                                        "aggregatedOutput": output, "status": "completed"]))
+        // Keep the disclosure label distinct from the command in its output.
+        call.rawCommand = "ls -1"
         store.messages = [call, ChatMessage(id: "reply", role: .assistant, text: "Marker sentence for alignment", title: "")]
-        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 300))
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 300),
+                            backingScale: 2)
         defer { window.orderOut(nil) }
         try await settle(window, 0.4)
         let scroll = try XCTUnwrap(descendants(of: try XCTUnwrap(window.contentView))

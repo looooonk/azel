@@ -35,7 +35,17 @@ final class QuestionLiveTests: XCTestCase {
         store.chooseModel(model.id)
         store.effort = "medium"
         store.planMode = tool == "request_user_input"
-        store.draft = "Use the \(tool) tool now to ask which ink color I prefer, with Azure and Copper as the two choices. Once I give my answer, repeat the color I chose. Use no other tools."
+        let question = "Ask which ink color I prefer, with Azure and Copper as the two choices. Once I give my answer, repeat the color I chose."
+        if store.planMode {
+            // The blocking question tool can be deferred, so allow discovery.
+            store.draft = """
+            This is a Plan mode test of the blocking message_user.request_user_input tool.
+            Use tool_search to find the exact tool if needed. Call message_user.request_user_input,
+            which waits for an answer. Do not call request_user_input_async. \(question)
+            """
+        } else {
+            store.draft = "Use the \(tool) tool now. \(question) Use no other tools."
+        }
         if afterTurn { store.draft += " Finish this turn with the word Waiting immediately after calling the tool." }
         store.send()
         let deadline = ContinuousClock.now + .seconds(120)
@@ -49,8 +59,10 @@ final class QuestionLiveTests: XCTestCase {
         let form = try XCTUnwrap(prompt.form)
         if tool == "request_user_input_async" {
             guard case .assistant = prompt.source else { return XCTFail("Expected a nonblocking question item") }
-        } else {
-            guard case .server = prompt.source else { return XCTFail("Expected a blocking request") }
+        } else if case .assistant = prompt.source {
+            // Finish answering and archive the temporary chat even if the
+            // model picked the other question tool.
+            XCTFail("Expected a blocking request")
         }
         if afterTurn {
             while store.busy { try await tick() }
