@@ -36,6 +36,7 @@ mod histories;
 mod lifecycle;
 mod sessions;
 mod summary_index;
+mod titles;
 mod turns;
 mod warmup;
 

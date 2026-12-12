@@ -12,7 +12,6 @@ use crate::live::ThreadSettings;
 use crate::live::lock;
 use crate::threads;
 use crate::threads::SessionChoices;
-use azel_claude_code::protocol::ClaudeRequest;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -463,11 +462,8 @@ impl ClaudeHost {
     pub async fn rename(&self, thread_id: &str, title: String) -> Result<(), BridgeError> {
         // Held until the title is set; a chat that was not open closes again.
         let live = self.borrow(thread_id)?;
-        let controller = self.controller(&live).await?;
-        controller
-            .request(ClaudeRequest::RenameSession { title })
-            .await?;
-        Ok(())
+        *live.title.lock().await = crate::live::TitleState::Closed;
+        self.save_title(&live, title).await
     }
 
     /// Archives or restores a session in Azel's own store.

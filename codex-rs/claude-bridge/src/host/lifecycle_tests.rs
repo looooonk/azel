@@ -380,3 +380,66 @@ async fn deleting_a_side_chat_removes_the_folder_claude_code_kept_for_it() {
     claude.host.delete(&id).await.expect("delete");
     assert_eq!((claude.exits(), claude.home_entries()), (1, others));
 }
+
+#[tokio::test]
+async fn title_request_is_ephemeral_runs_once_and_does_not_add_a_chat_turn() {
+    let mut claude = FakeClaude::new();
+    let id = start(&claude).await;
+    send(&claude, &id, "hello").await;
+    claude.events_until("status Idle").await;
+    let task = claude.host.start_automatic_title(&id, "hello").unwrap();
+    assert!(
+        claude
+            .host
+            .start_automatic_title(&id, "duplicate")
+            .is_none()
+    );
+    task.await.unwrap();
+    let events = claude.events_until("ThreadNameUpdated").await;
+    assert_eq!(events.len(), 1);
+    let launches = claude.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(launches[1].contains("--no-session-persistence"));
+    assert!(launches[1].contains("--tools  --strict-mcp-config"));
+    assert_eq!(
+        std::fs::read_to_string(claude.transcript(&id))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    claude.host.shutdown().await;
+}
+
+#[tokio::test]
+async fn automatic_title_is_closed_for_resumes_forks_and_manual_renames() {
+    use crate::live::TitleState;
+    let claude = FakeClaude::new();
+    claude.store_session(STORED);
+    claude
+        .host
+        .resume_thread(STORED, ThreadSettings::default(), claude.cwd())
+        .await
+        .unwrap();
+    let fork = claude
+        .host
+        .fork_thread(STORED, ThreadSettings::default(), claude.cwd())
+        .await
+        .unwrap();
+    let named = start(&claude).await;
+    let pending = claude
+        .host
+        .start_automatic_title(&named, "pending")
+        .unwrap();
+    claude
+        .host
+        .rename(&named, "My title".to_string())
+        .await
+        .unwrap();
+    pending.await.unwrap();
+    for id in [STORED, &fork.thread.id, &named] {
+        assert!(claude.host.start_automatic_title(id, "skip this").is_none());
+        assert!(*claude.host.live(id).unwrap().title.lock().await == TitleState::Closed);
+    }
+    claude.host.shutdown().await;
+}

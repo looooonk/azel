@@ -158,12 +158,21 @@ impl Shared {
     }
 }
 
+/// Serialize the final title write with manual renames, without locking during inference.
+#[derive(PartialEq, Eq)]
+pub(crate) enum TitleState {
+    New,
+    Generating,
+    Closed,
+}
+
 pub(crate) struct LiveSession {
     pub(crate) id: String,
     pub(crate) cwd: AbsolutePathBuf,
     /// Directories besides `cwd` that the session may work in.
     pub(crate) additional_dirs: Vec<AbsolutePathBuf>,
     origin: Origin,
+    pub(crate) title: tokio::sync::Mutex<TitleState>,
     /// Whether Claude Code stores a transcript of the session.
     pub(crate) persisted: bool,
     /// The folder Claude Code keeps for a side chat's subagents, which is
@@ -240,6 +249,11 @@ impl LiveSession {
             id,
             cwd: workspace.cwd().clone(),
             additional_dirs: workspace.additional_dirs().to_vec(),
+            title: tokio::sync::Mutex::new(if origin == Origin::New {
+                TitleState::New
+            } else {
+                TitleState::Closed
+            }),
             origin,
             persisted: true,
             side_chat_folder: None,

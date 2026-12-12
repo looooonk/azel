@@ -241,6 +241,15 @@ pub(crate) async fn request(
                 .await?;
             Ok(serde_json::to_value(TurnStartResponse { turn })?)
         }
+        "thread/title/generate" => {
+            if let Some(task) = host.start_automatic_title(
+                super::string(&params, "threadId")?,
+                super::string(&params, "prompt")?,
+            ) {
+                task.await?;
+            }
+            Ok(json!({}))
+        }
         "thread/release" => {
             let id = super::string(&params, "threadId")?;
             Uuid::parse_str(id).context("invalid session ID")?;
