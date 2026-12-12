@@ -15,9 +15,15 @@ extension EnvironmentValues {
     }
 }
 
+struct PreviewPosition: Equatable {
+    let line: Int?
+    let request: Int
+}
+
 struct FilePreview: View {
     let file: PreviewFile
     let cwd: String
+    var lineRequest = 0
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.colorScheme) private var scheme
     @Environment(\.themeVariant) private var shownVariant
@@ -60,8 +66,21 @@ struct FilePreview: View {
     var body: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 5) { breadcrumb; Spacer(minLength: 0); toolbar }
-                VStack(spacing: 3) { HStack { breadcrumb; Spacer() }; HStack { toolbar; Spacer() } }
+                HStack(spacing: 5) { breadcrumb; Spacer(minLength: 0); reviewControls; fileControls }
+                VStack(alignment: .leading, spacing: 3) {
+                    ViewThatFits(in: .horizontal) {
+                        breadcrumb
+                        ScrollView(.horizontal) { breadcrumb }
+                            .defaultScrollAnchor(.trailing).scrollIndicators(.never).clipShape(Capsule())
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 3) { reviewControls; fileControls }
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 3) { reviewControls }
+                            HStack(spacing: 3) { fileControls }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.font(DesktopFont.font(size: 13)).padding(.horizontal, 7).padding(.vertical, 5)
             Divider()
             if search {
@@ -112,10 +131,10 @@ struct FilePreview: View {
             let rows = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             if !Task.isCancelled { results = (key, rows) }
         }
-        .onChange(of: file.line, initial: true) { _, line in
+        .onChange(of: PreviewPosition(line: file.line, request: lineRequest), initial: true) { _, position in
             // A search hit targets source coordinates, even in a Markdown
             // document or an already-open tab displaying its diff.
-            guard let line, line > 0 else { return }
+            guard let line = position.line, line > 0 else { return }
             raw = markdown
             changes = false
             search = false
@@ -186,9 +205,8 @@ struct FilePreview: View {
                 ScrollView { TranscriptMarkdown(text: source.text, cwd: file.url.deletingLastPathComponent().path)
                     .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
             } else {
-                let target = search ? matches.indices.contains(matchIndex) ? matches[matchIndex] : nil : file.line.flatMap { $0 > 0 ? $0 - 1 : nil }
-                PreviewCode(source: source, diff: diff, split: split, target: target,
-                            hunk: changes && !search ? hunkIndex : nil)
+                PreviewCode(source: source, diff: diff, split: split, target: targetLine,
+                            hunk: changes && !search ? hunkIndex : nil, lineRequest: lineRequest)
                     .id(diff == nil ? "source" : (split ? "split" : "unified"))
             }
         } else if rendersMarkdown {
@@ -199,7 +217,13 @@ struct FilePreview: View {
         }
     }
 
-    @ViewBuilder private var toolbar: some View {
+    private var targetLine: Int? {
+        if search { return matches.indices.contains(matchIndex) ? matches[matchIndex] : nil }
+        guard !changes, let line = file.line, line > 0 else { return nil }
+        return line - 1
+    }
+
+    @ViewBuilder private var reviewControls: some View {
         if isText {
             if changes {
                 ChangeMenuPicker(title: "Diff scope", label: scope.rawValue, choices: PreviewDiffScope.allCases.map(\.rawValue),
@@ -207,17 +231,23 @@ struct FilePreview: View {
                     if let choice = PreviewDiffScope(rawValue: name) { scope = choice }
                 }.fixedSize().background(PanelColor.strip, in: Capsule())
                 SymbolButton(title: "Hide changes", symbol: "xmark", side: 23) { changes = false }
-                if let count = diff?.hunks.count, count > 0 {
+                if !search {
+                    let count = diff?.hunks.count ?? 0
                     HStack(spacing: 1) {
                         SymbolButton(title: "Previous change", symbol: "chevron.up", side: 20) { step($hunkIndex, -1, count: count) }
-                        Text("\(hunkIndex + 1)/\(count)").font(DesktopFont.caption.monospacedDigit())
+                        Text("\(count == 0 ? 0 : hunkIndex + 1)/\(count)").font(DesktopFont.caption.monospacedDigit()).fixedSize()
                         SymbolButton(title: "Next change", symbol: "chevron.down", side: 20) { step($hunkIndex, 1, count: count) }
-                    }
+                    }.disabled(count == 0)
                 }
             } else {
                 Button { changes = true; search = false; query = "" } label: { Label("Show changes", systemImage: "plusminus.rectangle") }
                     .buttonStyle(.borderless).fixedSize()
             }
+        }
+    }
+
+    @ViewBuilder private var fileControls: some View {
+        if isText {
             SymbolButton(title: "Search in files", symbol: "doc.text.magnifyingglass", active: workspaceSearch, side: 23) {
                 workspaceSearch.toggle()
             }.azelPopup(isPresented: $workspaceSearch, trailing: true) {
@@ -252,7 +282,7 @@ struct FilePreview: View {
                         }
                     }
             }
-        }.padding(.horizontal, 7).padding(.vertical, 4).background(PanelColor.strip, in: Capsule())
+        }.fixedSize().padding(.horizontal, 7).padding(.vertical, 4).background(PanelColor.strip, in: Capsule())
     }
 
     private var ancestorsOfFile: [URL] {

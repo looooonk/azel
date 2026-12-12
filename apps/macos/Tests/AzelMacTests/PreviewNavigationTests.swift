@@ -124,3 +124,76 @@ extension FilePreviewTests {
         XCTAssertEqual(samples.compactMap { $0 }, Array(repeating: text, count: 8))
     }
 }
+
+extension FilePreviewTests {
+    func testNarrowDiffNavigationOverridesOriginalLineLink() async throws {
+        let root = try directory()
+        let folder = root.appendingPathComponent("User Interface/Preview/Rendering/Components/Project Details/File Viewer/Fixtures")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("Research summary for the development team.txt")
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q"])
+        var lines = (1...400).map { "Row \($0)" }
+        try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", "."])
+        lines[12] = "First revised paragraph"
+        lines[320] = "Second revised paragraph"
+        try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        struct Tab: View {
+            let navigation: InspectorNavigation
+            let cwd: String
+
+            var body: some View {
+                if case .file(let file) = navigation.pages.selection {
+                    FilePreview(file: file, cwd: cwd, lineRequest: navigation.pages.lineRequest)
+                }
+            }
+        }
+
+        let navigation = InspectorNavigation()
+        let link = InspectorTab.file(PreviewFile(url: file, line: 218))
+        navigation.open(link)
+        let view = Tab(navigation: navigation, cwd: root.path)
+            .popupHost().environment(DesktopPreferences(directory: root)).environment(\.desktopMotion, nil)
+        let window = window(view, size: CGSize(width: 324, height: 516), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        _ = try await renderedCenter("Row 218", in: window)
+        try click(await renderedCenter("Show changes", in: window, snapshot: "narrow-deep-source"), in: window)
+        let host = try XCTUnwrap(window.contentView)
+        func waitForRow(_ text: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                try await settle(window, 0.05)
+                if descendants(of: host).contains(where: {
+                    ($0 as? DocumentTextView)?.string == text && !$0.visibleRect.isEmpty
+                }) { return }
+            } while ContinuousClock.now < deadline
+            XCTFail("Preview did not reveal \(text)", file: file, line: line)
+        }
+
+        try await waitForRow("First revised paragraph")
+        _ = try await renderedCenter("development team.txt", in: window, snapshot: "narrow-deep-diff")
+        _ = try center("1/2", in: window)
+        let scope = try center("Unstaged", in: window)
+        let open = try center("Open", in: window)
+        XCTAssertLessThan(open.x + 66, host.bounds.width)
+        try click(CGPoint(x: scope.x + 133, y: scope.y), in: window)
+        try await waitForRow("Second revised paragraph")
+        try click(CGPoint(x: open.x - 38, y: open.y), in: window)
+        _ = try await renderedCenter("2/2", in: window, snapshot: "narrow-deep-split")
+        try await waitForRow("Second revised paragraph")
+        try click(CGPoint(x: scope.x + 93, y: scope.y), in: window)
+        try await waitForRow("First revised paragraph")
+
+        navigation.open(link)
+        _ = try await renderedCenter("Show changes", in: window)
+        try await waitForRow("Row 218")
+        let row = try XCTUnwrap(descendants(of: host).first { ($0 as? DocumentTextView)?.string == "Row 218" })
+        let scroll = try XCTUnwrap(row.enclosingScrollView)
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await waitForRow("Row 1")
+        navigation.open(link)
+        try await waitForRow("Row 218")
+        XCTAssertEqual(navigation.pages.tabs, [link])
+    }
+}

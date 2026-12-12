@@ -8,9 +8,11 @@ struct PreviewCode: View {
     let split: Bool
     let target: Int?
     let hunk: Int?
+    var lineRequest = 0
 
     var body: some View {
         let rows = diff?.rows(split: split)
+        let destination = rows.map { $0.destination(line: target, hunk: hunk) } ?? target
         GeometryReader { geometry in
             ScrollViewReader { reader in
                 ScrollView(diff != nil && split ? .vertical : [.horizontal, .vertical]) {
@@ -28,18 +30,20 @@ struct PreviewCode: View {
                             ForEach(rows.indices, id: \.self) { index in
                                 let row = rows[index]
                                 if split {
-                                    HStack(spacing: 0) {
+                                    HStack(alignment: .top, spacing: 0) {
                                         cell(row.before, in: diff.before, rows: before, kind: row.kind == .context ? .context : .removed)
                                             .frame(width: max(1, (geometry.size.width - 1) / 2), alignment: .leading)
                                         Divider()
                                         cell(row.after, in: diff.after, rows: after, kind: row.kind == .context ? .context : .added)
                                             .environment(\.documentSelection, trailingSelection)
+                                            .background(target != nil && row.after == target ? Color.yellow.opacity(0.13) : .clear)
                                             .frame(width: max(1, (geometry.size.width - 1) / 2), alignment: .leading)
-                                    }.selectionPart(row.id).id(row.id)
+                                    }.fixedSize(horizontal: false, vertical: true).selectionPart(row.id).id(row.id)
                                 } else {
                                     cell(row.after ?? row.before, in: row.after != nil ? diff.after : diff.before, rows: unified, kind: row.kind)
                                         .selectionPart(row.id)
-                                        .frame(minWidth: geometry.size.width, alignment: .leading).id(row.id)
+                                        .frame(minWidth: geometry.size.width, alignment: .leading)
+                                        .background(target != nil && row.after == target ? Color.yellow.opacity(0.13) : .clear).id(row.id)
                                 }
                             }
                         } else {
@@ -52,9 +56,8 @@ struct PreviewCode: View {
                         }
                     }.padding(.vertical, 7).environment(\.documentSelection, leadingSelection)
                 }
-                .task(id: "\(target ?? -1)|\(hunk ?? -1)|\(split)|\(diff?.hunks.count ?? -1)") {
-                    let row = rows.map { $0.destination(line: target, hunk: hunk) } ?? target
-                    guard let row else { return }
+                .task(id: PreviewPosition(line: destination, request: lineRequest)) {
+                    guard let row = destination else { return }
                     await Task.yield()
                     if !Task.isCancelled { reader.scrollTo(row, anchor: .center) }
                 }
@@ -74,7 +77,7 @@ struct PreviewCode: View {
             Spacer(minLength: 10)
         }
         .font(.system(size: 11, design: .monospaced))
-        .frame(minHeight: 16)
+        .frame(minHeight: 16, maxHeight: diff != nil && split ? .infinity : nil, alignment: .topLeading)
         .background(kind == .added ? Color.green.opacity(0.14) : kind == .removed ? Color.red.opacity(0.15) : .clear)
     }
 }

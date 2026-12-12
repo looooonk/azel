@@ -35,13 +35,15 @@ struct InspectorPages {
     var agentID: String?
     var repository: String?
     var gitRevision = 0
+    private(set) var lineRequest = 0
     var provider: String?
     var sourceAction: SourceAction?
     var visible = false
     var maximized = false
 
     mutating func open(_ tab: InspectorTab) {
-        // Reopening the same file at a different line should navigate the existing tab.
+        // Clicking the same link again must still navigate a tab scrolled elsewhere.
+        if case .file(let file) = tab, file.line != nil { lineRequest += 1 }
         if let index = tabs.firstIndex(where: { $0.id == tab.id }) { tabs[index] = tab }
         else { tabs.append(tab) }
         selection = tab

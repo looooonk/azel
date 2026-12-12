@@ -122,7 +122,8 @@ struct ConversationInspector: View {
                 case .sources: InspectorSources(action: $navigation.pages.sourceAction, sources: store.activity.sources, provider: $navigation.pages.provider)
                 case .file(let file):
                     FilePreview(file: file, cwd: file.workspaceDirectory(in:
-                        [store.cwd] + (store.currentProject?.roots ?? []) + [navigation.pages.repository].compactMap { $0 }))
+                        [store.cwd] + (store.currentProject?.roots ?? []) + [navigation.pages.repository].compactMap { $0 }),
+                        lineRequest: navigation.pages.lineRequest)
                         .id(file.id)
                 case nil: Color.clear
                 }
