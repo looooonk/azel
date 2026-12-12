@@ -11,6 +11,7 @@ struct ProjectSidebar: View {
     @State private var sidebarDate = Date.now
     @State private var projectListVisible = true
     @State private var recentsVisible = true
+    @State private var expandedHarnesses: Set<Harness> = []
     @State private var organize = false
     @State private var organizedSubmenu: String?
     @State private var hoveringHeader = false
@@ -56,7 +57,9 @@ struct ProjectSidebar: View {
 
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
+                    // Keep the top of the document measured during a rubber-band
+                    // scroll. Lazy height corrections here can reset the pull.
+                    VStack(alignment: .leading, spacing: 1) {
                         if prefs.sidebarOptions.priority { priorityList }
                         else {
                             HStack(spacing: 2) {
@@ -87,7 +90,9 @@ struct ProjectSidebar: View {
                             }
                         }
                     }.padding(.horizontal, 7).padding(.bottom, 12)
-                }.scrollIndicators(.hidden)
+                }
+                .scrollBounceBehavior(.always, axes: .vertical)
+                .scrollIndicators(.hidden)
                 .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in sidebarDate = .now }
                 .task(id: navigation.focusedProjectID) {
                     guard let id = navigation.focusedProjectID else { return }
@@ -134,9 +139,11 @@ struct ProjectSidebar: View {
             }
         case .connection:
             ForEach(Harness.allCases.filter { filter == nil || filter == $0 }) { source in
-                DisclosureGroup(source.title) {
-                    chatList(chats.filter { $0.harness == source }, from: source)
-                }.padding(.horizontal, 8)
+                let open = Binding(get: { expandedHarnesses.contains(source) }, set: { expanded in
+                    if expanded { expandedHarnesses.insert(source) } else { expandedHarnesses.remove(source) }
+                })
+                collapseHeader(source.title, open: open).padding(.horizontal, 8)
+                if open.wrappedValue { chatList(chats.filter { $0.harness == source }, from: source) }
             }
         case .list:
             chatList(chats, from: filter)
@@ -164,7 +171,7 @@ struct ProjectSidebar: View {
     @ViewBuilder private func prioritySection(_ title: String, sessions: [DesktopSession]) -> some View {
         if !sessions.isEmpty {
             Text(title).font(DesktopFont.caption).foregroundStyle(.secondary).padding(.leading, 9).padding(.top, 13)
-            ForEach(sessions.prefix(recentLimit)) { session in ChatRow(session: session, preview: true) }
+            chatRows(sessions, preview: true)
         }
     }
 
@@ -174,8 +181,19 @@ struct ProjectSidebar: View {
         if listingChats(from: source) {
             SidebarSkeleton(rows: 8, kind: .chat)
         } else {
-            ForEach(sessions.prefix(recentLimit)) { chat in ChatRow(session: chat) }
+            chatRows(sessions)
             chatListFooter(count: sessions.count, from: source)
+        }
+    }
+
+    @ViewBuilder private func chatRows(_ sessions: [DesktopSession], preview: Bool = false) -> some View {
+        let visible = sessions.prefix(recentLimit)
+        ForEach(visible.prefix(20)) { session in ChatRow(session: session, preview: preview) }
+        if visible.count > 20 {
+            // Keep additional pages lazy even after many “Show more” clicks.
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(visible.dropFirst(20)) { session in ChatRow(session: session, preview: preview) }
+            }
         }
     }
 
