@@ -29,7 +29,7 @@ struct TranscriptSections {
     /// The view for a completed turn leaving the window can display another
     /// completed turn in the same update. Reuse its native text layouts, never
     /// the identity of an active turn or an extra offscreen pool of views.
-    mutating func update(_ turns: [TranscriptTurn], standIns: [CGFloat?], visible: Set<String>) -> [Entry] {
+    mutating func update(_ turns: ArraySlice<TranscriptTurn>, standIns: [CGFloat?], visible: Set<String>) -> [Entry] {
         var spare = keys.compactMap { id, key in visible.contains(id) ? nil : key }
         var current: [String: Int] = [:]
         var entries: [Entry] = []

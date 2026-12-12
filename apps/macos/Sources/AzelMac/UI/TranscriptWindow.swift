@@ -68,22 +68,31 @@ import SwiftUI
     static func reach(_ height: CGFloat) -> CGFloat { max(height, 600) }
 
     func entries(for turns: [TranscriptTurn], in layout: Layout) -> [TranscriptSections.Entry] {
-        // Only reuse a settled window with its newest turn visible. During
-        // opening, scrolling or a history refresh, recompute which turns fit.
-        // A short chat has few spacers to save, so avoid caching it.
-        let live = turns.last.flatMap { turn in
-            turns.count > 32 && !turn.ended && newest == turn.id && near.contains(turn.id) ? turn : nil
+        // A settled window stays put while the newest reply streams, even
+        // if the reader is far above it. Isolate its spacer so changing its
+        // height never copies the slots for the intervening history.
+        guard turns.count > 32, let live = turns.last, !live.ended, newest == live.id else {
+            prefix = nil
+            let heights = standIns(for: turns, in: layout)
+            return sections.update(turns[...], standIns: heights, visible: laidOut)
         }
-        if let live, let prefix, prefix.latestID == live.id, prefix.layout == layout,
+        var entries: [TranscriptSections.Entry]
+        if let prefix, prefix.latestID == live.id, prefix.layout == layout,
            prefix.near == near, prefix.matches(turns) {
-            return prefix.entries + [.turn(.turn(live.id), live)]
+            entries = prefix.entries
+        } else {
+            let heights = standIns(for: turns, in: layout)
+            entries = sections.update(turns.dropLast(), standIns: heights, visible: laidOut)
+            prefix = .init(latestID: live.id, layout: layout, near: near, revisions: turns.dropLast().map(\.revision),
+                           entries: entries)
         }
 
-        let heights = standIns(for: turns, in: layout)
-        let entries = sections.update(turns, standIns: heights, visible: laidOut)
-        prefix = live.map { turn in
-            .init(latestID: turn.id, layout: layout, near: near, revisions: turns.dropLast().map(\.revision),
-                  entries: Array(entries.dropLast()))
+        if near.contains(live.id) {
+            entries.append(.turn(.turn(live.id), live))
+        } else {
+            var spacer = TranscriptSpacer()
+            spacer.append(live.id, height: height(of: live, in: layout), spacing: TranscriptRows.turnSpacing)
+            entries.append(.spacer(spacer))
         }
         return entries
     }
