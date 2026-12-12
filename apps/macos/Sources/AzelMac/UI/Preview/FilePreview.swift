@@ -90,18 +90,24 @@ struct FilePreview: View {
                         .onAppear { findFocused = true }
                         .onSubmit { step($matchIndex, 1, count: matches.count) }
                     Text("\(matches.isEmpty ? 0 : matchIndex + 1)/\(matches.count)").monospacedDigit()
-                    SymbolButton(title: "Previous match", symbol: "chevron.up", side: 21) { step($matchIndex, -1, count: matches.count) }
-                    SymbolButton(title: "Next match", symbol: "chevron.down", side: 21) { step($matchIndex, 1, count: matches.count) }
-                    SymbolButton(title: "Close find", symbol: "xmark", side: 21) { search = false; query = "" }
-                }.padding(6)
+                    Group {
+                        SymbolButton(title: "Previous match", symbol: "chevron.up", side: 21) { step($matchIndex, -1, count: matches.count) }
+                        SymbolButton(title: "Next match", symbol: "chevron.down", side: 21) { step($matchIndex, 1, count: matches.count) }
+                    }.disabled(matches.isEmpty)
+                    SymbolButton(title: "Close find", symbol: "xmark", side: 21, action: closeFind)
+                }.padding(6).workspaceEscape(closeFind)
             }
-            HStack(spacing: 0) {
+            GeometryReader { geometry in
+                // A split diff needs room for both gutters. On narrow tabs
+                // reveal a temporary browser without rewrapping either side.
+                let compact = geometry.size.width < 500
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if files {
-                    Divider()
-                    ScrollView { FileTree(directory: root, current: file.id) { openFile(PreviewFile(url: $0)) }.padding(5) }
-                        .frame(width: 178)
-                }
+                    .padding(.trailing, files && !compact ? 179 : 0)
+                    .overlay(alignment: .trailing) {
+                        if files {
+                            fileBrowser(width: geometry.size.width, compact: compact)
+                        }
+                    }
             }
         }
         .font(DesktopFont.callout)
@@ -137,8 +143,7 @@ struct FilePreview: View {
             guard let line = position.line, line > 0 else { return }
             raw = markdown
             changes = false
-            search = false
-            query = ""
+            closeFind()
         }
         .onChange(of: changes) { hunkIndex = 0 }
         .onChange(of: scope) { hunkIndex = 0 }
@@ -147,6 +152,24 @@ struct FilePreview: View {
                 Button("Find in file") { search = true; findFocused = true }
                     .keyboardShortcut("f", modifiers: .command).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             }
+        }
+    }
+
+    private func fileBrowser(width: CGFloat, compact: Bool) -> some View {
+        ZStack(alignment: .trailing) {
+            if compact {
+                Color.black.opacity(0.25).onTapGesture { files = false }
+                    .workspaceEscape { files = false }
+            }
+            ScrollView {
+                FileTree(directory: root, current: file.id) { url in
+                    if compact { files = false }
+                    openFile(PreviewFile(url: url))
+                }.padding(5)
+            }
+            .frame(width: compact ? min(270, width * 0.8) : 178)
+            .background(PanelColor.canvas)
+            .overlay(alignment: .leading) { Color(nsColor: .separatorColor).frame(width: 1) }
         }
     }
 
@@ -239,7 +262,7 @@ struct FilePreview: View {
                     }.disabled(count == 0)
                 }
             } else {
-                Button { changes = true; search = false; query = "" } label: { Label("Show changes", systemImage: "plusminus.rectangle") }
+                Button { changes = true; closeFind() } label: { Label("Show changes", systemImage: "plusminus.rectangle") }
                     .buttonStyle(.borderless).fixedSize()
             }
         }
@@ -255,7 +278,10 @@ struct FilePreview: View {
             if changes {
                 SymbolButton(title: split ? "Unified diff" : "Side-by-side diff", symbol: "rectangle.split.2x1", active: split, side: 23) { split.toggle() }
             } else if markdown {
-                Button(raw ? "Preview" : "View source") { raw.toggle() }.buttonStyle(.borderless).fixedSize()
+                Button(rendersMarkdown ? "View source" : "Preview") {
+                    raw = rendersMarkdown
+                    closeFind()
+                }.buttonStyle(.borderless).fixedSize()
             }
         }
         PreviewOpenMenu(url: file.url)
@@ -293,6 +319,12 @@ struct FilePreview: View {
             current = current.deletingLastPathComponent()
         }
         return urls
+    }
+
+    private func closeFind() {
+        findFocused = false
+        search = false
+        query = ""
     }
 
     private func step(_ index: Binding<Int>, _ direction: Int, count: Int) {
