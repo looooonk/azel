@@ -11,11 +11,16 @@ struct TranscriptBlocks: View {
 
     @Environment(\.transcriptMessageID) private var messageID
 
+    private func visible<Rows: Sequence>(_ rows: Rows) -> [(offset: Int, element: Rows.Element)] {
+        if prose.collapsedRequest { return Array(rows.prefix(TranscriptProse.previewRows).enumerated()) }
+        return Array(rows.enumerated())
+    }
+
     var body: some View {
         switch node {
         case is Markdown.Document:
             VStack(alignment: .leading, spacing: prose.blockSpacing) {
-                ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
+                ForEach(visible(node.children), id: \.offset) { index, child in
                     block(child).selectionPart(index).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
                         guard node is Markdown.Document, let messageID else { return [:] }
                         return [TranscriptReadingID(message: messageID, segment: segment, block: index): .init(bounds: anchor)]
@@ -24,25 +29,25 @@ struct TranscriptBlocks: View {
             }
         case is ListItem:
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
+                ForEach(visible(node.children), id: \.offset) { index, child in
                     let nested = child is OrderedList || child is UnorderedList
                     block(child).selectionPart(index)
                         .padding(.top, index == 0 ? 0 : (nested ? listGap : prose.blockSpacing))
                 }
             }
-        case let list as UnorderedList: listRows(Array(list.listItems), start: nil)
-        case let list as OrderedList: listRows(Array(list.listItems), start: Int(list.startIndex))
+        case let list as UnorderedList: listRows(visible(list.listItems), start: nil)
+        case let list as OrderedList: listRows(visible(list.listItems), start: Int(list.startIndex))
         case is BlockQuote:
             HStack(spacing: 9) {
                 Rectangle().fill(PanelColor.secondaryInk).frame(width: 2)
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in block(child).selectionPart(index) }
+                    ForEach(visible(node.children), id: \.offset) { index, child in block(child).selectionPart(index) }
                 }
             }
         case let table as Markdown.Table:
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 0) {
                 cells(table.head, table: table).selectionPart(0).fontWeight(.semibold)
-                ForEach(Array(table.body.rows.enumerated()), id: \.offset) { index, row in
+                ForEach(visible(table.body.rows), id: \.offset) { index, row in
                     Rectangle().fill(PanelColor.ink.opacity(index == 0 ? 0.28 : 0.10))
                         .frame(height: 1).gridCellUnsizedAxes(.horizontal)
                     cells(row, table: table).selectionPart(index + 1)
@@ -66,7 +71,7 @@ struct TranscriptBlocks: View {
                                         bold: Bool = false, alignment: NSTextAlignment = .left) -> some View {
         if let parts = TranscriptDisplayMath.parts(of: node, math: result.mathContext) {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                ForEach(visible(parts), id: \.offset) { index, part in
                     Group {
                         switch part {
                         case .prose(let p): inlineBody(p, size: size, bold: bold, alignment: alignment)
@@ -132,9 +137,9 @@ struct TranscriptBlocks: View {
         return 0.4 * max(0, Self.linePitch(font) - font.capHeight)
     }
 
-    private func listRows(_ items: [ListItem], start: Int?) -> some View {
+    private func listRows(_ items: [(offset: Int, element: ListItem)], start: Int?) -> some View {
         VStack(alignment: .leading, spacing: listGap) {
-            ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+            ForEach(items, id: \.offset) { offset, item in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     if let check = item.checkbox {
                         Image(systemName: check == .checked ? "checkmark.circle.fill" : "circle")

@@ -10,6 +10,11 @@ struct TranscriptProse {
     let size: CGFloat
     let math: MarkdownMathContext?
     let blockSpacing: CGFloat
+    var collapsedRequest = false
+
+    // Even at the smallest text size, 32 list markers, table rows or the
+    // gaps between 32 blocks extend past the 220-point collapsed bubble.
+    static let previewRows = 32
     private static let placeholder = #/markdownview-math\(inline:([0-9a-fA-F-]{36})\)/#
 
     struct Span: Equatable {
@@ -66,7 +71,15 @@ struct TranscriptProse {
         case let html as InlineHTML: return [literal(html.rawHTML)]
         default: break
         }
-        var children = node.children.flatMap { spans($0, style: style, size: size) }
+        var children: [Span] = []
+        var breaks = 0
+        for child in node.children {
+            if collapsedRequest, child is LineBreak {
+                breaks += 1
+                if breaks == Self.previewRows { break }
+            }
+            children += spans(child, style: style, size: size)
+        }
         if node is Markdown.Link, style.link?.isFileURL == true {
             var icon = literal(" ")
             icon.fileIcon = true

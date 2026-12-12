@@ -9,15 +9,20 @@ struct TranscriptMarkdown: View {
     let cwd: String
     var preserveLineBreaks = false
     var rendersFileCitations = false
+    var collapsedRequest = false
+    static let requestHeight: CGFloat = 220
 
     var body: some View {
         let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks, rendersFileCitations: rendersFileCitations)
-        let segments = TranscriptSegments.split(markup.source.trimmingCharacters(in: .newlines))
-        // Segments stack with the same spacing as the blocks inside them, so the split never shows.
-        VStack(alignment: .leading, spacing: TranscriptSegment.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)) {
-            ForEach(segments.indices, id: \.self) { index in
-                TranscriptSegment(source: String(segments[index]), index: index, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
-                    .equatable()
+        let source = markup.source.trimmingCharacters(in: .newlines)
+        let segments = TranscriptSegments.split(source)
+        Group {
+            if collapsedRequest && segments.count > 1 {
+                RequestSegments(total: segments.count) { count in
+                    blocks(segments, count: count)
+                }
+            } else {
+                blocks(segments, count: segments.count)
             }
         }
             .markdownBaseURL(URL(fileURLWithPath: cwd, isDirectory: true))
@@ -39,6 +44,36 @@ struct TranscriptMarkdown: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
+
+    private func blocks(_ segments: [Substring], count: Int) -> some View {
+        // Segments stack with the same spacing as the blocks inside them, so the split never shows.
+        VStack(alignment: .leading, spacing: TranscriptSegment.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)) {
+            ForEach(0..<count, id: \.self) { index in
+                TranscriptSegment(source: String(segments[index]), index: index, cwd: cwd,
+                                  preserveLineBreaks: preserveLineBreaks, collapsedRequest: collapsedRequest)
+                    .equatable()
+            }
+        }
+    }
+}
+
+/// A long prompt often fills the bubble with its first Markdown segment.
+/// A segment can also have very little visible text, e.g. a single long
+/// link. In that case include more until the preview is full.
+private struct RequestSegments<Content: View>: View {
+    let total: Int
+    let content: (Int) -> Content
+    @State private var shown = 1
+
+    var body: some View {
+        let count = min(shown, total)
+        content(count)
+            .onGeometryChange(for: Int.self) { proxy in
+                proxy.size.height <= TranscriptMarkdown.requestHeight && count < total ? count + 1 : 0
+            } action: { next in
+                if next > 0 { shown = next }
+            }
+    }
 }
 
 /// One separately parsed run of a message's top-level blocks. Unchanged runs skip both parsing and rendering
@@ -51,20 +86,23 @@ private struct TranscriptSegment: View, Equatable {
     let index: Int
     let cwd: String
     let preserveLineBreaks: Bool
+    let collapsedRequest: Bool
 
     static func blockSpacing(_ textSize: CGFloat, preserveLineBreaks: Bool) -> CGFloat {
         textSize * (preserveLineBreaks ? 0.85 : 0.45)
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.index == rhs.index && lhs.cwd == rhs.cwd && lhs.preserveLineBreaks == rhs.preserveLineBreaks && lhs.source == rhs.source
+        lhs.index == rhs.index && lhs.cwd == rhs.cwd && lhs.preserveLineBreaks == rhs.preserveLineBreaks
+            && lhs.collapsedRequest == rhs.collapsedRequest && lhs.source == rhs.source
     }
 
     var body: some View {
         MarkdownReader(source) { result in
             TranscriptBlocks(result: result, node: result.document,
                              prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
-                                                   blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)),
+                                                   blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks),
+                                                   collapsedRequest: collapsedRequest),
                              segment: index)
                 .font(prefs.conversationTypeface.font(size: prefs.textSize))
                 .environment(\.openURL, OpenURLAction { url in

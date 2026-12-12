@@ -412,7 +412,7 @@ private struct MessageBubble: View {
     @State private var copyMenu = false
     @State private var expanded = false
     @State private var hoveringUser = false
-    @State private var textHeight: CGFloat = 0
+    @State private var overLimit = false
     @Environment(\.desktopMotion) private var motion
     @Environment(\.foldingHold) private var folding
 
@@ -490,13 +490,13 @@ private struct MessageBubble: View {
 
     private var userTextBubble: some View {
         VStack(alignment: .leading, spacing: 5) {
-            let limit: CGFloat = 220
-            TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
-                .frame(maxHeight: !expanded && textHeight > limit ? limit : nil, alignment: .top)
+            let limit = TranscriptMarkdown.requestHeight
+            TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true, collapsedRequest: !expanded)
+                .onGeometryChange(for: Bool.self) { $0.size.height > limit } action: { overLimit = $0 }
+                .frame(maxHeight: !expanded && overLimit ? limit : nil, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
-            if textHeight > limit {
+            if overLimit {
                 Button { folding?.hold(); withAnimation(motion) { expanded.toggle() } } label: {
                     HStack(spacing: 5) {
                         Text(expanded ? "Show less" : "Show more")
