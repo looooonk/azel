@@ -29,6 +29,9 @@ struct ChatSearch: View {
     @State private var category: SearchCategory
     @State private var matches: [DesktopSession] = []
     @State private var archived: [DesktopSession] = []
+    @State private var pages: SessionPages?
+    @State private var more: SearchRequest?
+    @State private var chatLimit = 100
     @State private var files: [WorkspaceSearchHit] = []
     @State private var fileProject: String?
     @State private var searching = false
@@ -65,16 +68,9 @@ struct ChatSearch: View {
         VStack(alignment: .leading, spacing: 0) {
             TextField(placeholder, text: $query).textFieldStyle(.plain).focused($focused)
                 .font(DesktopFont.font(size: 15)).padding(.horizontal, 15).frame(height: 44)
-                .onSubmit {
-                    if (category == .files || category == .text), searching || loaded != request {
-                        submitted = request
-                        return
-                    }
-                    guard current == request else { return }
-                    (rows.first { $0.id == selection } ?? rows.first)?.action()
-                }
-                .onKeyPress(.upArrow) { move(-1, through: rows); return .handled }
-                .onKeyPress(.downArrow) { move(1, through: rows); return .handled }
+                .onSubmit { submit() }
+                .onKeyPress(.upArrow) { move(-1); return .handled }
+                .onKeyPress(.downArrow) { move(1); return .handled }
             Divider()
             ScrollViewReader { scroll in
                 ScrollView {
@@ -132,9 +128,26 @@ struct ChatSearch: View {
         .background(PanelColor.canvas)
         .onAppear { focused = true }
         .task(id: current) { await search(current) }
+        .task(id: more) {
+            guard let more, more == request, let pages else { return }
+            await readChats(more, after: pages)
+            if !Task.isCancelled { self.more = nil }
+        }
     }
 
-    private func move(_ step: Int, through rows: [SearchEntry]) {
+    // A focused AppKit field editor can keep the original submit closure
+    // while results arrive. Read the current state at the time of the key.
+    private func submit() {
+        if (category == .files || category == .text), searching || loaded != request {
+            submitted = request
+            return
+        }
+        let rows = entries
+        (rows.first { $0.id == selection } ?? rows.first)?.action()
+    }
+
+    private func move(_ step: Int) {
+        let rows = entries
         guard !rows.isEmpty else { return }
         let index = rows.firstIndex { $0.id == selection } ?? 0
         selection = rows[min(rows.count - 1, max(0, index + step))].id
@@ -143,6 +156,9 @@ struct ChatSearch: View {
     private func search(_ current: SearchRequest) async {
         guard !Task.isCancelled, current == request else { return }
         if submitted != current { submitted = nil }
+        more = nil
+        pages = nil
+        chatLimit = 100
         matches = []
         files = []
         archived = []
@@ -158,16 +174,7 @@ struct ChatSearch: View {
         }
         switch current.category {
         case .chats, .all, .archive:
-            let isArchive = current.category == .archive
-            await store.searchSessions(current.query, archived: isArchive) { results in
-                guard current == request else { return }
-                if isArchive {
-                    archived += results
-                    archived.sort { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
-                } else {
-                    matches += results
-                }
-            }
+            await readChats(current)
         case .files, .text:
             let found = await WorkspaceFileSearch.find(current.query, roots: current.roots, text: current.category == .text)
             guard !Task.isCancelled, current == request else { return }
@@ -178,6 +185,20 @@ struct ChatSearch: View {
             }
         case .actions, .projects: break
         }
+    }
+
+    private func readChats(_ current: SearchRequest, after previous: SessionPages? = nil) async {
+        let isArchive = current.category == .archive
+        let next = await store.searchSessions(current.query, archived: isArchive, after: previous) { results in
+            guard current == request else { return }
+            if isArchive {
+                archived += results
+                archived.sort { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+            } else {
+                matches += results
+            }
+        }
+        if !Task.isCancelled, current == request { pages = next }
     }
 
     private func open(_ file: WorkspaceSearchHit) {
@@ -228,9 +249,25 @@ struct ChatSearch: View {
             }
         }
         if category == .all || category == .chats {
-            for chat in matchingChats.lazy.filter({ store.archivedAt[$0.id] == nil }).prefix(category == .all ? 5 : 100) {
+            let limit = category == .all ? 5 : chatLimit
+            let chats = matchingChats.lazy.filter { store.archivedAt[$0.id] == nil }.prefix(limit + 1)
+            for chat in chats.prefix(limit) {
                 let detail = store.projects.first { $0.id == chat.projectID }?.name ?? (chat.cwd.isEmpty ? chat.harness.title : URL(fileURLWithPath: chat.cwd, isDirectory: true).lastPathComponent)
                 add("Chats", chat.title, "bubble", detail, id: chat.id, matching: false) { navigation.visit(chat, store: store) }
+            }
+            if category == .chats {
+                let local = chats.count > limit
+                let remote = query.isEmpty ? !store.nextPage.isEmpty : pages?.hasMore == true
+                if local || (remote && !searching && loaded == request) {
+                    add("Chats", "Show more chats", "chevron.down", more == nil ? "" : "Loading…", matching: false) {
+                        guard more == nil else { return }
+                        chatLimit += 100
+                        if !local {
+                            if query.isEmpty { store.loadMore(from: nil) }
+                            else { more = request }
+                        }
+                    }
+                }
             }
         }
         if category == .all || category == .projects {
@@ -266,6 +303,11 @@ struct ChatSearch: View {
                             store.refresh()
                         } catch { store.notice = error.localizedDescription }
                     }
+                }
+            }
+            if pages?.hasMore == true {
+                add("Archived chats", "Show more chats", "chevron.down", more == nil ? "" : "Loading…", matching: false) {
+                    more = request
                 }
             }
         }
