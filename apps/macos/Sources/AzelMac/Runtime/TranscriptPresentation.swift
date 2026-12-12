@@ -36,8 +36,10 @@ enum TranscriptPresentation {
         let prefix = "::browser-complete{"
         // Every streamed update shows every reply again, so most must return before splitting into lines.
         guard text.containsBytes("::browser-complete{") || (streaming && mayEnd(text, inPrefixOf: prefix)) else { return text }
-        let lines = text.components(separatedBy: "\n")
-        var result: [String] = []
+        // Keep the original separators, including CRLF, between visible lines.
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        var result = ""
+        var keptFrom = text.startIndex
         var fence: (Character, Int)?
         for (index, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -47,15 +49,18 @@ enum TranscriptPresentation {
                     if first == current.0 && run >= current.1 && run == trimmed.count { fence = nil }
                 } else if run >= 3 { fence = (first, run) }
             }
-            if fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") {
-                if trimmed.hasPrefix(prefix), trimmed.wholeMatch(of: browserComplete) != nil { continue }
-                if streaming, index == lines.count - 1, !trimmed.isEmpty,
-                   prefix.hasPrefix(trimmed) || (trimmed.hasPrefix(prefix) && !trimmed.contains("}")) { continue }
+            guard fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") else { continue }
+            let complete = trimmed.hasPrefix(prefix) && trimmed.wholeMatch(of: browserComplete) != nil
+            let partial = streaming && index == lines.count - 1 && !trimmed.isEmpty
+                && (prefix.hasPrefix(trimmed) || (trimmed.hasPrefix(prefix) && !trimmed.contains("}")))
+            if complete || partial {
+                result += text[keptFrom..<line.startIndex]
+                keptFrom = line.endIndex == text.endIndex ? text.endIndex : text.index(after: line.endIndex)
             }
-            result.append(line)
         }
-        guard result.count != lines.count else { return text }
-        return result.joined(separator: "\n").trimmingCharacters(in: .newlines)
+        guard keptFrom != text.startIndex else { return text }
+        result += text[keptFrom...]
+        return result.trimmingCharacters(in: .newlines)
     }
 
     private static let bareMarker = #/[ \t]*(?:#{1,6}|[-*+>]|[0-9]{1,9}[.)])[ \t]*/#
@@ -65,7 +70,7 @@ enum TranscriptPresentation {
         // A marker is a few characters long, so only the end of a long reply needs a look.
         let tail = text.utf8.suffix(16)
         let start: String.Index
-        if let newline = tail.lastIndex(of: 0x0A) { start = text.utf8.index(after: newline) }
+        if let newline = tail.lastIndex(where: { $0 == 0x0A || $0 == 0x0D }) { start = text.utf8.index(after: newline) }
         else if tail.startIndex == text.startIndex { start = text.startIndex }
         else { return text }
         guard text[start...].wholeMatch(of: bareMarker) != nil else { return text }
@@ -76,10 +81,28 @@ enum TranscriptPresentation {
 
     /// Whether the last line of `text`, without surrounding spaces, is the start of `directive`.
     private static func mayEnd(_ text: String, inPrefixOf directive: String) -> Bool {
-        // Scalars, as `components(separatedBy:)` splits a CRLF that a `Character` would keep whole.
+        // Work back at most one directive plus surrounding whitespace.
+        // Copying the entire final paragraph on every token was quadratic.
         let scalars = text.unicodeScalars
-        let start = scalars.lastIndex(of: "\n").map(scalars.index(after:)) ?? scalars.startIndex
-        let last = String(scalars[start...]).trimmingCharacters(in: .whitespaces)
-        return !last.isEmpty && directive.hasPrefix(last)
+        var end = scalars.endIndex
+        while end > scalars.startIndex {
+            let previous = scalars.index(before: end)
+            if !CharacterSet.whitespaces.contains(scalars[previous]) { break }
+            end = previous
+        }
+        var start = end
+        for _ in 0..<directive.utf8.count where start > scalars.startIndex {
+            let previous = scalars.index(before: start)
+            let scalar = scalars[previous]
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) { break }
+            start = previous
+        }
+        guard start < end, scalars[start] == ":", directive.hasPrefix(String(scalars[start..<end])) else { return false }
+        while start > scalars.startIndex {
+            start = scalars.index(before: start)
+            if CharacterSet.newlines.contains(scalars[start]) { return true }
+            if !CharacterSet.whitespaces.contains(scalars[start]) { return false }
+        }
+        return true
     }
 }

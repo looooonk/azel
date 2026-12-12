@@ -87,6 +87,24 @@ final class TranscriptPresentationTests: XCTestCase {
         XCTAssertEqual(TranscriptPresentation.assistantText("Checked.\r\n::brow", streaming: false), "Checked.\r\n::brow")
     }
 
+    func testDirectivesPreserveLineEndingsAndIndentedExamples() {
+        let directive = #"::browser-complete{title="Checked file"}"#
+        for newline in ["\n", "\r", "\r\n"] {
+            let text = ["Before", directive, "After", "", "    " + directive, "~~~", directive, "~~~"]
+            let kept = [text[0]] + text.dropFirst(2)
+            for streaming in [true, false] {
+                XCTAssertEqual(TranscriptPresentation.assistantText(text.joined(separator: newline), streaming: streaming),
+                               kept.joined(separator: newline))
+            }
+            let stub = "第一行" + newline + "  ::brow  "
+            XCTAssertEqual(TranscriptPresentation.assistantText(stub, streaming: true), "第一行")
+            XCTAssertEqual(TranscriptPresentation.assistantText(stub, streaming: false), stub)
+        }
+        for literal in ["Note:", "Extra ::bro", "    ::br", "\t::bro", "a long 😁 line ::browser", "::browsers"] {
+            XCTAssertEqual(TranscriptPresentation.assistantText(literal, streaming: true), literal)
+        }
+    }
+
     func testStreamingReplyWaitsForTheFirstWordOfABlockItBegins() {
         for (text, shown) in [("Steps:\n\n1. ", "Steps:"), ("Steps:\r\n  - ", "Steps:"), ("Done.\n\n## ", "Done."), ("> ", ""),
                               ("Steps:\n\n1. Read", "Steps:\n\n1. Read"), ("Version\n2.5", "Version\n2.5"),

@@ -799,3 +799,18 @@ extension WorkspacePerformanceTests {
         }
     }
 }
+
+extension WorkspacePerformanceTests {
+    func testStreamingLongParagraph() throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        var text = String(repeating: "A single paragraph with **markup** but no breaks. ", count: 2000)
+        let start = ContinuousClock.now
+        var bytes = 0
+        for _ in 0..<300 {
+            text.append(" next")
+            bytes += TranscriptPresentation.assistantText(text, streaming: true).utf8.count
+        }
+        XCTAssertGreaterThan(bytes, 28_000_000)
+        print("PERF present 300 updates to a long paragraph in \(ContinuousClock.now - start)")
+    }
+}
