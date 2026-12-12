@@ -94,6 +94,9 @@ extension FilePreviewTests {
         let start = try XCTUnwrap(rows().first { $0.string == "1" })
         let horizontal = try XCTUnwrap(step.enclosingScrollView)
         let vertical = try XCTUnwrap(horizontal.superview?.enclosingScrollView)
+        vertical.scrollerStyle = .legacy
+        horizontal.scrollerStyle = .legacy
+        try await settle(window)
         let leading = start.convert(start.bounds, to: horizontal).maxX
         XCTAssertEqual(step.convert(step.bounds, to: horizontal).maxX, leading, accuracy: 2)
         XCTAssertLessThan(rows().count, 500)
@@ -105,8 +108,13 @@ extension FilePreviewTests {
             let origin = CGPoint(x: 0, y: destination * (clip.documentRect.height - clip.bounds.height))
             clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
             vertical.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: vertical)
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: vertical)
+            let initial = clip.bounds.minY
             try await settle(window, 0.3)
+            let expected = destination * (clip.documentRect.height - clip.bounds.height)
+            XCTAssertEqual(clip.bounds.minY, expected, accuracy: clip.bounds.height / 2,
+                           "Jumped to \(initial) before the table reflowed to \(clip.documentRect)")
         }
         for fraction in [0.35, 0.65, 1] {
             try await jump(fraction)

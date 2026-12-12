@@ -354,6 +354,10 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         }
         @objc private func endScroll() {
             userScrolled()
+            // SwiftUI may still be placing rows from the previous jump.
+            // A pending layout must hold the reader's latest destination.
+            capture()
+            scheduleTurns()
             liveScrolling = false
             // Dragging the scroller can skip over rows SwiftUI has yet to lay out.
             showRowsAfterLayout()

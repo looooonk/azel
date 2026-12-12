@@ -4,6 +4,21 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testReflowWithRowsBelowTheViewportDoesNotJumpToTheEnd() {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let stack = LazyStackProbe(frame: NSRect(x: 0, y: 0, width: 400, height: 3_000))
+        scroll.documentView = stack
+        let clip = scroll.contentView
+        clip.scroll(to: CGPoint(x: 0, y: 1_000))
+        let start = clip.bounds
+        let recovery = LazyStackRecovery()
+        // A scroll towards the top can expose unplaced rows while only
+        // the previous viewport's preferences are available.
+        recovery.record([CGRect(x: 0, y: 1_500, width: 400, height: 300)])
+        XCTAssertFalse(recovery.reveal(from: stack, in: scroll))
+        XCTAssertEqual(clip.bounds, start)
+    }
+
     func testScrollingUpThroughDiffsThatAreStillLoadingKeepsTheReadLinesInPlace() async throws {
         let root = try directory()
         let names = (0..<24).map { String(format: "file%02d.txt", $0) }
@@ -28,10 +43,13 @@ extension FilePreviewTests {
         try await settle(window, 0.5)
         let content = try XCTUnwrap(window.contentView)
         let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSScrollView }.first)
+        scroll.scrollerStyle = .legacy
+        try await settle(window)
         let clip = scroll.contentView
         func scrollTo(_ y: CGFloat) {
             NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-            clip.scroll(to: CGPoint(x: 0, y: y))
+            let target = CGRect(origin: CGPoint(x: 0, y: y), size: clip.bounds.size)
+            clip.scroll(to: clip.constrainBoundsRect(target).origin)
             scroll.reflectScrolledClipView(clip)
             NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
@@ -44,7 +62,7 @@ extension FilePreviewTests {
             let viewport = clip.convert(clip.bounds, to: nil)
             var result: [String: CGFloat] = [:]
             for case let text as DocumentTextView in descendants(of: content) {
-                guard let layout = text.layoutManager, let container = text.textContainer else { continue }
+                guard !text.isHiddenOrHasHiddenAncestor, !text.visibleRect.isEmpty, let layout = text.layoutManager, let container = text.textContainer else { continue }
                 let string = text.string as NSString
                 string.enumerateSubstrings(in: NSRange(location: 0, length: string.length), options: .byLines) { line, range, _, _ in
                     guard let line, line.hasPrefix("changed line") else { return }

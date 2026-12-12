@@ -7,8 +7,8 @@ import SwiftUI
 /// after a tall one leave the document too long. A scroll that lands wholly past the real end, as dragging the
 /// scroller or pressing End can, shows no rows, and SwiftUI then lays out none: the view stays blank until the
 /// reader scrolls back. With the end of the rows it last laid out back in view, SwiftUI lays out the rows after
-/// them, which corrects its estimate. A stack is blank only past its real end, so that end is where the reader
-/// lands.
+/// them, which corrects its estimate. A transient gap above known rows is a different case. Leave it in place
+/// for SwiftUI's pending layout.
 @MainActor
 final class LazyStackRecovery {
     /// The rows SwiftUI lays out now.
@@ -35,6 +35,10 @@ final class LazyStackRecovery {
         let viewport = probe.convert(clip.bounds, from: clip)
         guard !frames.contains(where: { $0.intersects(viewport) }) else { return false }
         scroll.window?.contentView?.layoutSubtreeIfNeeded()
+        // A jump towards earlier rows can arrive before SwiftUI publishes
+        // the new frames. It hasn't overshot the end if rows follow it.
+        let placed = probe.convert(clip.bounds, from: clip)
+        if placed.maxY < probe.bounds.maxY - 1, frames.contains(where: { $0.minY >= placed.maxY }) { return false }
         guard backUp(from: probe, in: scroll) else { return false }
         scrollToEnd(from: probe, in: scroll)
         return true
