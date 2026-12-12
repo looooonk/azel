@@ -3,46 +3,19 @@ import SwiftUI
 
 struct ChatRow: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(DesktopNavigation.self) private var navigation
     @Environment(DesktopPreferences.self) private var prefs
     let session: DesktopSession
     var preview = false
     @State private var actions = false
     @State private var moving = false
-    @State private var hover = false
 
-    private var project: DesktopProject? { store.projects.first { $0.id == session.projectID } }
+    private var project: DesktopProject? {
+        guard let id = session.projectID else { return nil }
+        return store.projects.first { $0.id == id }
+    }
 
     var body: some View {
-        Button { navigation.visit(session, store: store) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(session.title).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if preview, let project {
-                        Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(1.05) }
-                    else if !hover, store.unread.contains(session.id) { UnreadDot() }
-                    else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
-                }
-                if preview, !session.preview.isEmpty {
-                    Text(session.preview).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 9).padding(.trailing, hover ? 48 : 9).frame(minHeight: preview ? 45 : 29)
-        }
-        .buttonStyle(HoverButtonStyle(active: store.selected?.id == session.id))
-        .overlay(alignment: .trailing) {
-            HStack(spacing: 0) {
-                SymbolButton(title: prefs.isPinned(session.id) ? "Unpin chat" : "Pin chat", symbol: "pin", side: 22, glyphVisible: hover) {
-                    prefs.togglePin(session.id)
-                }
-                SymbolButton(title: "Archive chat", symbol: "archivebox", side: 22, glyphVisible: hover) { store.archive([session.id]) }.disabled(session.active || !store.canArchive(session.id))
-            }.allowsHitTesting(hover).accessibilityHidden(!hover)
-        }
-        .disabled(!store.canChangeChat)
-        .onHover { hover = $0 }
+        ChatRowButton(session: session, preview: preview, project: preview ? project : nil)
         .azelHoverPanel(edge: .beside, popup: actions) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
@@ -114,5 +87,53 @@ struct UnreadDot: View {
             // The mini spinner's footprint, so the dot replaces it without moving the row's text.
             .frame(width: 10, height: 10)
             .accessibilityLabel("Unread")
+    }
+}
+
+/// Updating the pointer only changes the button label and its action area.
+/// Leave the drag target, preview and context menu attached to the row.
+private struct ChatRowButton: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(DesktopNavigation.self) private var navigation
+    @Environment(DesktopPreferences.self) private var prefs
+    @State private var hover = false
+    let session: DesktopSession
+    let preview: Bool
+    let project: DesktopProject?
+
+    var body: some View {
+        Button { navigation.visit(session, store: store) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(session.title).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if preview, let project {
+                        Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(1.05) }
+                    else if !hover, store.unread.contains(session.id) { UnreadDot() }
+                    else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
+                }
+                if preview, !session.preview.isEmpty {
+                    Text(session.preview).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 9).padding(.trailing, hover ? 48 : 9).frame(minHeight: preview ? 45 : 29)
+        }
+        .buttonStyle(HoverButtonStyle(active: store.selected?.id == session.id))
+        .overlay(alignment: .trailing) {
+            if hover {
+                HStack(spacing: 0) {
+                    SymbolButton(title: prefs.isPinned(session.id) ? "Unpin chat" : "Pin chat", symbol: "pin", side: 22) {
+                        prefs.togglePin(session.id)
+                    }
+                    SymbolButton(title: "Archive chat", symbol: "archivebox", side: 22) {
+                        store.archive([session.id])
+                    }.disabled(session.active || !store.canArchive(session.id))
+                }.transition(.identity)
+            }
+        }
+        .disabled(!store.canChangeChat)
+        .onHover { hover = $0 }
     }
 }

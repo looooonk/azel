@@ -118,7 +118,7 @@ private struct HintAnchor<Panel: View>: ViewModifier {
             if rules.wantsPanel {
                 do { try await Task.sleep(for: HintTiming.delay(interactive: interactive)) } catch { return }
                 visible = true
-            } else {
+            } else if visible {
                 if interactive && !rules.popupOpen {
                     do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
                 }

@@ -42,14 +42,16 @@ struct ProjectRow: View {
                 }.buttonStyle(.plain).accessibilityLabel("\(project.name), \(project.members.count) chats").accessibilityValue(expanded ? "Expanded" : "Collapsed")
             }
             .overlay(alignment: .trailing) {
-                HStack(spacing: 0) {
-                    SymbolButton(title: "Project actions", symbol: "ellipsis", active: menu, side: 24, glyphVisible: hover || menu) {
-                        panel = .actions; sectionsShown = false; menu = true
-                    }.azelPopup(isPresented: $menu) { actions }
-                    SymbolButton(title: "New chat in \(project.name)", symbol: "square.and.pencil", side: 23, glyphVisible: hover || menu) {
-                        navigation.newChat(project, store: store, prefs: prefs)
-                    }.disabled(!store.canChangeChat)
-                }.allowsHitTesting(hover || menu).accessibilityHidden(!hover && !menu)
+                if hover || menu {
+                    HStack(spacing: 0) {
+                        SymbolButton(title: "Project actions", symbol: "ellipsis", active: menu, side: 24) {
+                            panel = .actions; sectionsShown = false; menu = true
+                        }.azelPopup(isPresented: $menu) { actions }
+                        SymbolButton(title: "New chat in \(project.name)", symbol: "square.and.pencil", side: 23) {
+                            navigation.newChat(project, store: store, prefs: prefs)
+                        }.disabled(!store.canChangeChat)
+                    }.transition(.identity)
+                }
             }
             .background(hover || menu ? PanelColor.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
             .onHover { inside in
