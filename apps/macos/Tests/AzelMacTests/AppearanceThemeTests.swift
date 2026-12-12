@@ -239,6 +239,19 @@ final class AppearanceThemeTests: XCTestCase {
         XCTAssertEqual(target.chromeTheme(.light), .standard(.light), "Failed imports change nothing.")
     }
 
+    func testSavedBundledFontResolvesWithoutOpeningThePicker() throws {
+        let directory = AppearanceTestSupport.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory); AppearanceTestSupport.restoreStandardTheme() }
+        let prefs = DesktopPreferences(directory: directory)
+        for family in ["Open Sans", "Satoshi Variable", "Geist"] {
+            prefs.uiFont = family
+            let restored = DesktopPreferences(directory: directory)
+            XCTAssertEqual(restored.uiFont, family)
+            XCTAssertEqual(DesktopFont.family, family)
+            XCTAssertEqual(DesktopFont.editorFont(size: 14)?.familyName, family)
+        }
+    }
+
     func testGeistShipsWithItsLicense() throws {
         XCTAssertTrue(DesktopFont.installedFamilies().contains("Geist"))
         XCTAssertNotNil(DesktopFont.appKitFont(family: "Geist", size: 13))

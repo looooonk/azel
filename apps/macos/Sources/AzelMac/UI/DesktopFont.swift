@@ -6,8 +6,10 @@ import SwiftUI
 enum DesktopFont {
     /// Geist ships with Azel under the SIL Open Font License.
     static let standardFamily = "Geist"
-    fileprivate static let openSansFamily = register(directory: "OpenSans", family: "Open Sans")
-    fileprivate static let satoshiFamily = register(directory: "Satoshi", family: "Satoshi Variable")
+    private static let openSans = "Open Sans"
+    private static let satoshi = "Satoshi Variable"
+    fileprivate static let openSansFamily = register(directory: "OpenSans", family: openSans)
+    fileprivate static let satoshiFamily = register(directory: "Satoshi", family: satoshi)
     private static let geistFamily = register(directory: "Geist", family: standardFamily)
     private static let bundled = [openSansFamily, satoshiFamily, geistFamily]
 
@@ -22,10 +24,20 @@ enum DesktopFont {
         return family
     }
 
+    /// Loading every variable face blocks the first layout. The family
+    /// picker still registers all three before it enumerates the choices.
+    private static func resolved(_ family: String) -> String {
+        switch family {
+        case standardFamily: geistFamily
+        case openSans: openSansFamily
+        case satoshi: satoshiFamily
+        default: family
+        }
+    }
+
     /// The interface family, or `nil` for the system font.
     static var family: String? {
-        _ = bundled
-        return ThemeRuntime.shared.uiFont
+        ThemeRuntime.shared.uiFont.map(resolved)
     }
 
     static func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
@@ -40,7 +52,7 @@ enum DesktopFont {
     /// The regular face of `family`. `NSFont(name:)` only matches face names, which differ from
     /// the family name for many installed fonts.
     static func appKitFont(family: String, size: CGFloat) -> NSFont? {
-        _ = bundled
+        let family = resolved(family)
         return NSFont(name: family, size: size)
             ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
     }
@@ -55,8 +67,8 @@ enum DesktopFont {
 
     /// Font families the user can choose, including the ones bundled with Azel.
     static func installedFamilies() -> [String] {
-        let system = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
         let registered = bundled.filter { appKitFont(family: $0, size: 12) != nil }
+        let system = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
         return Set(system + registered).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
