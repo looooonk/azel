@@ -9,51 +9,132 @@ struct ToolOutputLines {
     private var widest: CGFloat = 0
     private var x: CGFloat = 0
     private var afterReturn = false
+    private var lineStart = 0
+    private var needsMeasurement = false
+    private var regular: Set<unichar> = []
+    private let font: NSFont
     private(set) var length = 0
     private static let tabStops = NSParagraphStyle.default.tabStops.map(\.location)
+    static let sliceThreshold = 64 * 1024
     private static let stride = 8
     private var starts = [0]
 
-    init(advance: CGFloat, lineHeight: CGFloat) {
+    init(advance: CGFloat, lineHeight: CGFloat, font: NSFont) {
+        self.font = font
         self.advance = advance
         self.lineHeight = lineHeight
     }
 
     var size: CGSize {
-        CGSize(width: ceil(widest) + 1, height: ceil(CGFloat(count) * lineHeight))
+        CGSize(width: ceil(max(widest, x)) + 1, height: ceil(CGFloat(count) * lineHeight))
     }
 
-    /// Returns false when TextKit needs to measure the whole output, e.g.
-    /// for fallback fonts or a tab past the last configured stop.
-    mutating func append(_ value: String) -> Bool {
+    /// Keep the fast count for regular glyphs. Batch unusual lines into a
+    /// small TextKit document so a single emoji doesn't force full layout.
+    mutating func update(from source: NSString) -> Bool {
+        var exceptions: [NSRange] = []
+        // If most of a log needs shaping, or the separate document would
+        // become large itself, leave it to the original text view.
+        var exceptionalLength = 0
+        let budget = min(source.length / 4, 256 * 1024)
         // Bridged JSON strings can be much slower to read a character at a time.
-        let string = value as NSString
-        var buffer = [unichar](repeating: 0, count: min(string.length, 16_384))
-        var location = 0
-        while location < string.length {
-            let amount = min(buffer.count, string.length - location)
-            string.getCharacters(&buffer, range: NSRange(location: location, length: amount))
-            for unit in buffer[..<amount] {
+        let end = source.length
+        guard end >= length else { return false }
+        var buffer = [unichar](repeating: 0, count: min(end - length, 16_384))
+        while length < end {
+            let amount = min(buffer.count, end - length)
+            source.getCharacters(&buffer, range: NSRange(location: length, length: amount))
+            var index = 0
+            while index < amount {
+                let start = index
+                while index < amount, (0x20..<0x7F).contains(buffer[index]) { index += 1 }
+                if index != start {
+                    x += CGFloat(index - start) * advance
+                    length += index - start
+                    afterReturn = false
+                    if index == amount { break }
+                }
+                let unit = buffer[index]
+                index += 1
                 length += 1
                 switch unit {
                 case 0x0A where afterReturn:
                     // The line may have ended at the end of the last packet.
+                    lineStart = length
                     if (count - 1).isMultiple(of: Self.stride) { starts[starts.count - 1] = length }
                 case 0x0A, 0x0D:
+                    if needsMeasurement {
+                        let range = NSRange(location: lineStart, length: length - 1 - lineStart)
+                        exceptionalLength += range.length
+                        guard exceptionalLength <= budget, exceptions.count < 4096 else { return false }
+                        exceptions.append(range)
+                        needsMeasurement = false
+                    } else {
+                        widest = max(widest, x)
+                    }
+                    lineStart = length
                     if count.isMultiple(of: Self.stride) { starts.append(length) }
                     count += 1
                     x = 0
+                case 0x0B, 0x0C, 0x85, 0x2028, 0x2029:
+                    return false
+                case _ where needsMeasurement:
+                    break
                 case 0x09:
                     guard let stop = Self.tabStops.first(where: { $0 > x }) else { return false }
                     x = stop
-                case 0x20..<0x7F: x += advance
-                default: return false
+                default:
+                    if regular.contains(unit) {
+                        x += advance
+                    } else if isMonospaced(unit) {
+                        regular.insert(unit)
+                        x += advance
+                    } else {
+                        guard end >= Self.sliceThreshold else { return false }
+                        needsMeasurement = true
+                    }
                 }
                 afterReturn = unit == 0x0D
-                widest = max(widest, x)
             }
-            location += amount
         }
+        if needsMeasurement {
+            // Re-measure the final line after an append, including any part
+            // of a grapheme cluster received in the previous packet.
+            let range = NSRange(location: lineStart, length: length - lineStart)
+            guard exceptionalLength + range.length <= budget else { return false }
+            exceptions.append(range)
+        }
+        return exceptions.isEmpty || measure(exceptions, in: source)
+    }
+
+    private func isMonospaced(_ unit: unichar) -> Bool {
+        // Restrict counting to independent letters, punctuation, operators
+        // and box drawing characters covered by the original font.
+        switch unit {
+        case 0xA1...0xAC, 0xAE...0x2AF, 0x370...0x481, 0x48A...0x52F, 0x2010...0x2027,
+             0x2030...0x205E, 0x2190...0x22FF, 0x2500...0x25FF, 0x2713:
+            var character = unit
+            var glyph: CGGlyph = 0
+            return CTFontGetGlyphsForCharacters(font, &character, &glyph, 1)
+                && CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, nil, 1) == advance
+        default:
+            return false
+        }
+    }
+
+    private mutating func measure(_ ranges: [NSRange], in source: NSString) -> Bool {
+        let value = ranges.map { source.substring(with: $0) }.joined(separator: "\n")
+        let layout = ToolLogLayout(value, attributes: [.font: font])
+        var widths: [CGFloat] = []
+        let height = lineHeight
+        layout.manager.enumerateLineFragments(forGlyphRange: layout.glyphs) { _, used, _, _, stop in
+            // Different line heights or extra line breaks require native layout.
+            guard used.height == height else { stop.pointee = true; return }
+            widths.append(used.maxX)
+        }
+        guard widths.count == ranges.count else { return false }
+        if needsMeasurement { x = widths.removeLast() }
+        widest = max(widest, widths.max() ?? 0)
         return true
     }
 
@@ -85,7 +166,7 @@ final class ToolLogTextView: NSTextView {
     }
 
     private var drawsSlice: Bool {
-        guard let lines, lines.length >= 64 * 1024, lines.length == textStorage?.length else { return false }
+        guard let lines, lines.length >= ToolOutputLines.sliceThreshold, lines.length == textStorage?.length else { return false }
         return selectedRange().length == 0
     }
 
@@ -101,14 +182,26 @@ final class ToolLogTextView: NSTextView {
             return
         }
         let value = textStorage.mutableString.substring(with: slice.range)
-        let visible = NSTextStorage(string: value, attributes: outputAttributes)
-        let manager = NSLayoutManager()
+        let layout = ToolLogLayout(value, attributes: outputAttributes)
+        layout.manager.drawGlyphs(forGlyphRange: layout.glyphs, at: slice.origin)
+    }
+}
+
+/// The sparse measurements and the visible slice must use the same native
+/// layout settings as the text view that handles selecting and copying.
+private struct ToolLogLayout {
+    let manager = NSLayoutManager()
+    let storage: NSTextStorage
+    let glyphs: NSRange
+
+    init(_ value: String, attributes: [NSAttributedString.Key: Any]) {
+        storage = NSTextStorage(string: value, attributes: attributes)
         manager.backgroundLayoutEnabled = false
         let container = NSTextContainer(containerSize: CGSize(width: CGFloat.greatestFiniteMagnitude,
                                                               height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
-        visible.addLayoutManager(manager)
-        manager.drawGlyphs(forGlyphRange: manager.glyphRange(for: container), at: slice.origin)
+        storage.addLayoutManager(manager)
+        glyphs = manager.glyphRange(for: container)
     }
 }

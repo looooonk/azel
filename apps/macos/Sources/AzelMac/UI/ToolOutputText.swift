@@ -43,27 +43,49 @@ struct ToolOutputText: NSViewRepresentable {
         /// The text the pane shows. Comparing with it skips reading the text view's storage back as a string.
         private var shown: String?
 
+        /// A literal NSString prefix comparison can transcode both entire
+        /// logs on every small update. Compare their original bytes instead.
+        /// A composed character can be rewritten without changing equality.
+        private func suffix(of value: String) -> String? {
+            guard var old = shown, !old.isEmpty else { return nil }
+            var new = value
+            return old.withUTF8 { prefix in
+                new.withUTF8 { bytes in
+                    guard bytes.count >= prefix.count, let a = prefix.baseAddress, let b = bytes.baseAddress,
+                          a == b || memcmp(a, b, prefix.count) == 0 else { return nil }
+                    return String(decoding: bytes.dropFirst(prefix.count), as: UTF8.self)
+                }
+            }
+        }
+
         func updateDocument(_ value: String) {
-            guard value != shown || text.frame.isEmpty else { return }
-            let font = text.outputFont
             guard let manager = text.layoutManager, let container = text.textContainer,
                   let storage = text.textStorage else { return }
-            let whole = value as NSString
-            let previous = NSRange(location: 0, length: storage.length)
-            if let shown, storage.length > 0, whole.length > storage.length,
-               whole.compare(shown, options: .literal, range: previous) == .orderedSame {
+            let threshold = ToolOutputLines.sliceThreshold
+            if let suffix = suffix(of: value) {
+                if suffix.isEmpty { return }
                 // Replacing the entire string lost the reader's selection and
                 // invalidated layout even when only one line had been added.
-                let suffix = whole.substring(from: storage.length)
+                let previous = storage.length
                 storage.append(NSAttributedString(string: suffix, attributes: text.outputAttributes))
-                if text.lines?.append(suffix) != true { text.lines = nil }
+                // An unusual line in a small log can still be cheap to measure
+                // in isolation once enough regular lines have arrived.
+                if text.lines == nil && previous < threshold && storage.length >= threshold {
+                    text.lines = makeIndex(manager)
+                }
             } else {
-                var lines = ToolOutputLines(advance: Self.advance(of: font), lineHeight: manager.defaultLineHeight(for: font))
-                text.lines = !value.isEmpty && lines.append(value) ? lines : nil
+                if value.isEmpty && shown?.isEmpty == true { return }
                 storage.setAttributedString(NSAttributedString(string: value, attributes: text.outputAttributes))
+                text.lines = value.isEmpty ? nil : makeIndex(manager)
             }
+            if text.lines?.update(from: storage.mutableString) == false { text.lines = nil }
             shown = value
             text.setFrameSize(text.lines?.size ?? Self.laidOutSize(manager, container))
+        }
+
+        private func makeIndex(_ manager: NSLayoutManager) -> ToolOutputLines {
+            let font = text.outputFont
+            return ToolOutputLines(advance: Self.advance(of: font), lineHeight: manager.defaultLineHeight(for: font), font: font)
         }
 
         /// The size of the text laid out whole. The empty line after a final line break spans the unbounded
@@ -76,18 +98,6 @@ struct ToolOutputText: NSViewRepresentable {
                 bottom = max(bottom, used.maxY)
             }
             return CGSize(width: ceil(widest) + 1, height: ceil(bottom))
-        }
-
-        /// The size `value` lays out at, counted from its characters, or nil when it holds characters the count
-        /// can't measure: any outside printable ASCII, which may come from another font, besides tabs and line breaks,
-        /// or a tab past the last tab stop, which breaks its line.
-        /// - Parameters:
-        ///   - advance: The width of each character in the pane's monospaced font.
-        ///   - lineHeight: The height of each line.
-        static func size(of value: String, advance: CGFloat, lineHeight: CGFloat) -> CGSize? {
-            guard !value.isEmpty else { return nil }
-            var lines = ToolOutputLines(advance: advance, lineHeight: lineHeight)
-            return lines.append(value) ? lines.size : nil
         }
 
         private static func advance(of font: NSFont) -> CGFloat {

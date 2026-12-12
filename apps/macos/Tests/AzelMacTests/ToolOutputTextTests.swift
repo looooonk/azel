@@ -21,9 +21,9 @@ final class ToolOutputTextTests: XCTestCase {
     /// Text the count can't measure, as from another font or past the last tab stop, lays out to size it.
     func testOutputTheCountCannotMeasureLaysOut() throws {
         for sample in ["名前\nwidth\n", "emoji 🙂 line", "a\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to", "bell\u{7}"] {
-            XCTAssertNil(ToolOutputText.Pane.size(of: sample, advance: 7, lineHeight: 13), sample.debugDescription)
             let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 700, height: 148))
             pane.updateDocument(sample)
+            XCTAssertNil(pane.text.lines, sample.debugDescription)
             XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane), sample.debugDescription)
         }
     }
@@ -66,6 +66,22 @@ final class ToolOutputTextTests: XCTestCase {
 
 extension ToolOutputTextTests {
     func testLargeOutputDrawsTheSameLinesAsNativeLayoutWithoutLayingOutThePrefix() throws {
+        let endings = ["\r\n", "\n", "\r", "\n"]
+        let output = (0..<4_000).map { "step \($0)\tfinished " + String(repeating: ".", count: $0 % 85) + endings[$0 % 4] }.joined()
+        try assertMatchesNative(output)
+    }
+
+    func testLogWithUnicodeMatchesNativeLayoutAcrossVisibleSlices() throws {
+        let regular = (0..<4_000).map { "└─ Step \($0) → ✓ done — café \t ΑΒΓ" }.joined(separator: "\n")
+        try assertMatchesNative(regular)
+        let mixed = (0..<4_000).map {
+            if $0.isMultiple(of: 9) { return "🐱 コンパイル 名前 📊 e\u{301} 👩🏿‍💻 \($0)\r\n" }
+            return "Step \($0) with some more output goes here\n"
+        }.joined()
+        try assertMatchesNative(mixed)
+    }
+
+    private func assertMatchesNative(_ output: String) throws {
         let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 800, height: 400),
                               styleMask: .borderless, backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
@@ -73,8 +89,6 @@ extension ToolOutputTextTests {
         window.orderBack(nil)
         let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 312, height: 148))
         window.contentView?.addSubview(pane)
-        let endings = ["\r\n", "\n", "\r", "\n"]
-        let output = (0..<4_000).map { "step \($0)\tfinished " + String(repeating: ".", count: $0 % 85) + endings[$0 % 4] }.joined()
         pane.updateDocument(output)
         pane.text.textColor = .systemBlue
         let manager = try XCTUnwrap(pane.text.layoutManager)
@@ -88,6 +102,7 @@ extension ToolOutputTextTests {
             pane.text.cacheDisplay(in: rect, to: bitmap)
             return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         }
+        XCTAssertNotNil(pane.text.lines)
         let fast = try positions.map(image)
         XCTAssertLessThan(manager.firstUnlaidCharacterIndex(), 20_000)
         pane.text.lines = nil
@@ -105,7 +120,7 @@ extension ToolOutputTextTests {
         let selection = NSRange(location: 6_240, length: 11)
         pane.text.setSelectedRange(selection)
         let origin = pane.contentView.bounds.origin
-        for suffix in ["\nNext", " line\n", "now 🐱", " and another\n"] {
+        for suffix in ["\nNext", " line\n", "now 🐱", " and another\n", "שלום"] {
             output += suffix
             pane.updateDocument(output)
             XCTAssertEqual(pane.text.string, output)
@@ -134,5 +149,35 @@ extension ToolOutputTextTests {
                 XCTAssertEqual(pane.text.frame.size, actualSize)
             }
         }
+    }
+}
+
+extension ToolOutputTextTests {
+    func testAppendKeepsUnicodeSpellingAndMeasuresTheWholeLastLine() throws {
+        let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 310, height: 148))
+        let prefix = String(repeating: "some output\n", count: 6_007)
+        for last in ["Caf\u{e9}", "Cafe\u{301}", "Cafe\u{301} 🐱", "Cafe\u{301} 🐱\tファイル", "Cafe\u{301} 🐱\tファイル\r\nend"] {
+            let output = prefix + last
+            pane.updateDocument(output)
+            XCTAssertTrue(pane.text.string.utf8.elementsEqual(output.utf8))
+            XCTAssertNotNil(pane.text.lines)
+            XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
+        }
+    }
+}
+
+extension ToolOutputTextTests {
+    func testGrowingPastSliceThresholdRechecksEarlyNonASCIIAndKeepsCRLFAcrossBuffers() throws {
+        let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 310, height: 148))
+        pane.updateDocument("🐱\n")
+        XCTAssertNil(pane.text.lines)
+        let block = "🐱\n" + String(repeating: ".", count: 16_380) + "\r\n"
+        let output = String(repeating: block, count: 5) + String(repeating: "regular output\n", count: 3_000)
+        pane.updateDocument(output)
+        XCTAssertNotNil(pane.text.lines)
+        XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
+        pane.updateDocument(output + "\nemoji 🐱\u{2028}end")
+        XCTAssertNil(pane.text.lines)
+        XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
     }
 }
