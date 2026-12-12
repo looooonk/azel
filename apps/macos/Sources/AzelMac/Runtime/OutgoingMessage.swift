@@ -10,13 +10,17 @@ extension DesktopStore {
     func sendDraft() {
         guard validateMediaAttachments() else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sentAttachments = attachments
-        let sentMentions = mentions
-        guard !text.isEmpty || !sentAttachments.isEmpty else { return }
-        let input = ComposerInput(text: text, attachments: sentAttachments, mentions: sentMentions)
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        let input = ComposerInput(text: text, attachments: attachments, mentions: mentions)
         draft = ""
         attachments = []
         mentions = []
+        sendCapturedDraft(input, text: text)
+    }
+
+    func sendCapturedDraft(_ input: ComposerInput, text: String) {
+        let sentAttachments = input.attachments
+        let sentMentions = input.mentions
         submitInput(input, title: text.isEmpty ? sentAttachments.first?.title ?? "Attachment" : text) { delivered in
             guard !delivered else { return }
             let current = self.draft.trimmingCharacters(in: .whitespacesAndNewlines)

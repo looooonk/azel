@@ -24,7 +24,7 @@ struct ComposerView: View {
         !store.attachments.isEmpty || !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     private var canSend: Bool {
-        !store.loading && !store.sending && !store.busy && !store.model.isEmpty && hasDraft
+        !store.loading && !store.sending && !store.submitting && !store.busy && !store.model.isEmpty && hasDraft
     }
     /// A draft written during a turn goes into it, or waits for it to end with Tab.
     private var canSteer: Bool { store.busy && !store.loading && hasDraft }
@@ -123,7 +123,7 @@ struct ComposerView: View {
                             .frame(width: 28, height: 28)
                             .foregroundStyle(PanelColor.canvas)
                             .background(Color.primary.opacity(canSend || store.busy ? 1 : 0.38), in: Circle())
-                    }.buttonStyle(.plain).disabled(!store.busy && !canSend)
+                    }.buttonStyle(.plain).disabled(store.busy ? canSteer && store.submitting : !canSend)
                         .padding(.leading, 3)
                         .accessibilityLabel(stops ? "Stop response" : canSteer ? "Send now" : "Send message")
                         .azelHelp(stops ? "Stop response" : canSteer ? "Send now (\(prefs.sendKey)) or queue (Tab)" : "Send message (\(prefs.sendKey))")

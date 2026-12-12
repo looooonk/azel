@@ -68,8 +68,11 @@ extension DesktopStore {
             await turnStart?.value
             guard let thread = selected, let state = threadStates[thread.id] else { return }
             guard state.turnID != nil else {
+                // The composer is still editable while delivery waits on
+                // turn/start. Only send the input captured by the Queue key.
                 submitting = false
-                send()
+                clearSent(text, attachments: sentAttachments, mentions: sentMentions, from: state)
+                sendCapturedDraft(input, text: text)
                 return
             }
             do {
@@ -92,14 +95,19 @@ extension DesktopStore {
         let revision = state.queueRevision
         var queue: [QueuedMessage] = []
         var cursor: String?
-        repeat {
+        var requested = Set<String>()
+        while true {
             var params: JSONObject = ["threadId": threadID, "limit": 100]
             if let cursor { params["cursor"] = cursor }
             let reply = try await peer.request("thread/queue/list", params)
+            guard revision == state.queueRevision else { return }
             queue += (reply["data"] as? [JSONObject] ?? []).compactMap(QueuedMessage.init)
-            cursor = reply["nextCursor"] as? String
-        } while cursor != nil
-        guard revision == state.queueRevision else { return }
+            guard let next = reply["nextCursor"] as? String, !next.isEmpty else { break }
+            guard requested.insert(next).inserted else {
+                throw DesktopError("The runtime returned a repeated message queue page.")
+            }
+            cursor = next
+        }
         state.queue = queue
         if selected?.id == key { updateDisplay() }
     }

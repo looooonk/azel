@@ -28,6 +28,9 @@ final class MessageQueueTests: XCTestCase {
             send({'method':'item/started','params':{'threadId':thread,'item':{'id':params['clientUserMessageId'],'type':'userMessage','content':params['input']}}})
             result = {'turnId':params['expectedTurnId']}
         elif method == 'turn/start':
+            if params['input'][0].get('text') == 'fail to start':
+                send({'id':req['id'],'error':{'code':-32000,'message':'Start rejected'}})
+                continue
             send({'method':'turn/started','params':{'threadId':thread,'turn':{'id':'next'}}})
             result = {'turn':{'id':'next'}}
         elif method == 'thread/queue/add':
@@ -222,3 +225,76 @@ final class MessageQueueTests: XCTestCase {
     }
 }
 
+
+extension MessageQueueTests {
+    func testQueueDeliveryThatRacesCompletionSendsOnlyTheSubmittedDraft() async throws {
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", Self.runtime])
+        }
+        defer { store.shutdown() }
+        let session = try XCTUnwrap(DesktopSession(["id": "chat", "cwd": "/tmp"], harness: .codex))
+        let state = ThreadViewState()
+        state.resumed = true
+        state.turnID = "running"
+        store.threadStates[session.id] = state
+        store.sessionIndex[session.id] = session
+        store.selected = session
+        store.model = "example"
+        _ = try await store.connect(.codex)
+        store.updateDisplay()
+
+        store.draft = "queued before completion"
+        store.deliver(.afterTurn)
+        store.receive(["method": "turn/completed", "params": ["threadId": "chat", "turn": ["id": "running"]]],
+                      from: .codex)
+        store.draft = "private work in progress"
+        let added = try XCTUnwrap(ComposerAttachment(url: URL(fileURLWithPath: "/tmp/new.wav")))
+        store.attachments = [added]
+        try await until(!store.submitting && !store.sending, "queue fallback")
+        XCTAssertNil(store.notice)
+        XCTAssertEqual(store.messages.last?.text, "queued before completion")
+        XCTAssertEqual(state.turnID, "next")
+        XCTAssertEqual(store.draft, "private work in progress")
+        XCTAssertEqual(state.draft, store.draft)
+        XCTAssertEqual(store.attachments.map(\.id), [added.id])
+
+        store.attachments = []
+        store.draft = "fail to start"
+        store.deliver(.afterTurn)
+        store.receive(["method": "turn/completed", "params": ["threadId": "chat", "turn": ["id": "next"]]],
+                      from: .codex)
+        store.attachments = [added]
+        store.draft = "another draft"
+        try await until(!store.submitting && !store.sending, "failed queued delivery")
+        XCTAssertEqual(store.draft, "fail to start\n\nanother draft")
+        XCTAssertEqual(store.attachments.map(\.id), [added.id])
+        XCTAssertEqual(store.notice, "Start rejected")
+    }
+
+    func testRepeatedQueueCursorKeepsPreviousQueue() async throws {
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            message = json.loads(line)
+            if "id" in message:
+                print(json.dumps({"id":message["id"], "result":{"data":[], "nextCursor":"repeated"}}))
+        """#
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        let state = ThreadViewState()
+        state.queue = [try XCTUnwrap(QueuedMessage(["id": "kept"]))]
+        store.threadStates["codex/chat"] = state
+        _ = try await store.connect(.codex)
+        do {
+            try await store.refreshQueue("chat", from: .codex)
+            XCTFail("Expected the repeated cursor to stop the read.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("repeated"))
+        }
+        XCTAssertEqual(state.queue.map(\.id), ["kept"])
+    }
+}

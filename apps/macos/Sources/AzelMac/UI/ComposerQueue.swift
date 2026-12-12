@@ -46,7 +46,7 @@ struct ComposerQueue: View {
             Spacer(minLength: 4)
             if !store.busy {
                 SymbolButton(title: "Send queued message", symbol: "arrow.up.circle", side: 22) { store.startQueued(message) }
-                    .imageScale(.small).foregroundStyle(.secondary).disabled(store.loading)
+                    .imageScale(.small).foregroundStyle(.secondary).disabled(store.loading || store.sending || store.submitting)
             }
             SymbolButton(title: "Edit queued message", symbol: "pencil", side: 22) {
                 text = message.text
