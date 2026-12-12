@@ -4,6 +4,7 @@ struct AgentQuestionCard: View {
     @Environment(DesktopStore.self) private var store
     let prompt: ApprovalPrompt
     @Bindable var form: QuestionForm
+    @State private var viewport: CGFloat = 240
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -14,10 +15,18 @@ struct AgentQuestionCard: View {
                     Text("\(form.index + 1) of \(form.questions.count)").font(DesktopFont.caption)
                 }
             }.foregroundStyle(.secondary)
-            ViewThatFits(in: .vertical) {
-                fields.fixedSize(horizontal: false, vertical: true)
-                ScrollView { fields }.id(form.index)
-            }.frame(minHeight: 38, maxHeight: 240, alignment: .topLeading)
+            // Keep one editor alive when wrapping pushes its fields past the viewport.
+            // A ViewThatFits fallback replaces the focused field at that boundary.
+            ScrollViewReader { scroll in
+                ScrollView { fields }
+                    .id(form.index)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+                    .onChange(of: form.note) { _, note in
+                        if !note.isEmpty { scroll.scrollTo(form.current.id, anchor: .bottom) }
+                    }
+            }
+            // Leave room for the field to grow to four lines when space permits.
+            .frame(minHeight: 38, maxHeight: form.current.options.isEmpty ? 120 : 240, alignment: .topLeading)
             HStack(spacing: 6) {
                 Button("Dismiss") { store.answer(prompt.id, choice: "decline") }
                 Spacer()
@@ -31,6 +40,9 @@ struct AgentQuestionCard: View {
             }.buttonStyle(QuestionActionStyle())
         }.disabled(waitingForDelivery)
     }
+
+    // Keep at least one line of the question above the caret in a crowded workspace.
+    private var answerLines: Int { max(1, min(4, Int((viewport - 40) / 17))) }
 
     private var waitingForDelivery: Bool {
         if case .assistant = prompt.source { return store.sending || store.submitting || store.loading }
@@ -61,8 +73,9 @@ struct AgentQuestionCard: View {
             }
             if form.current.allowsText {
                 QuestionAnswerField(placeholder: form.current.options.isEmpty ? "Your answer" : "Write another answer",
-                                    isSecret: form.current.isSecret, text: $form.note)
-                    .padding(.top, 3)
+                                    isSecret: form.current.isSecret, text: $form.note,
+                                    lines: answerLines)
+                    .padding(.top, 3).id(form.current.id)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -72,6 +85,7 @@ private struct QuestionAnswerField: View {
     let placeholder: String
     let isSecret: Bool
     @Binding var text: String
+    let lines: Int
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -79,7 +93,7 @@ private struct QuestionAnswerField: View {
         let prompt = Text(placeholder).foregroundColor(PanelColor.tertiaryInk)
         Group {
             if isSecret { SecureField(placeholder, text: $text, prompt: prompt) }
-            else { TextField(placeholder, text: $text, prompt: prompt, axis: .vertical).lineLimit(1...4) }
+            else { TextField(placeholder, text: $text, prompt: prompt, axis: .vertical).lineLimit(1...lines) }
         }
         .textFieldStyle(.plain).font(DesktopFont.callout)
         .foregroundStyle(PanelColor.ink).tint(PanelColor.accent)

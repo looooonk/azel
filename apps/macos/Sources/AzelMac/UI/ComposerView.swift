@@ -45,24 +45,15 @@ struct ComposerView: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                if !store.attachments.isEmpty { ComposerImageStrip(sideLength: short ? 44 : ComposerImageStrip.side) }
-                if !store.mentions.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            ForEach(store.mentions) { plugin in
-                                Button {
-                                    store.mentions.removeAll { $0.id == plugin.id }
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        ComposerPluginIcon(plugin: plugin)
-                                        Text(plugin.title)
-                                        Image(systemName: "xmark").font(.caption2)
-                                    }.padding(.horizontal, 7).frame(height: 24)
-                                }.buttonStyle(HoverButtonStyle(active: true))
-                                    .accessibilityLabel("Remove \(plugin.title)")
-                            }
-                        }
+                if short && !store.attachments.isEmpty && !store.mentions.isEmpty {
+                    HStack(spacing: 5) {
+                        ComposerImageStrip(sideLength: 44)
+                            .frame(width: min(52 * CGFloat(store.attachments.count), composerWidth / 2))
+                        mentions
                     }
+                } else {
+                    if !store.attachments.isEmpty { ComposerImageStrip(sideLength: short ? 44 : ComposerImageStrip.side) }
+                    if !store.mentions.isEmpty { mentions }
                 }
                 ZStack(alignment: .topLeading) {
                     if store.draft.isEmpty {
@@ -178,6 +169,26 @@ struct ComposerView: View {
             let catalog = await installed
             if !Task.isCancelled { plugins = catalog ?? [] }
         }
+    }
+
+    private var mentions: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(store.mentions) { plugin in
+                    Button {
+                        store.mentions.removeAll { $0.id == plugin.id }
+                    } label: {
+                        HStack(spacing: 4) {
+                            ComposerPluginIcon(plugin: plugin)
+                            Text(plugin.title)
+                            Image(systemName: "xmark").font(.caption2)
+                        }.padding(.horizontal, 7).frame(height: 24)
+                    }.buttonStyle(HoverButtonStyle(active: true))
+                        .accessibilityLabel("Remove \(plugin.title)")
+                }
+            }
+        }
+        .frame(height: 24)
     }
 
     private var projectStrip: some View {

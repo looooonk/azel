@@ -127,3 +127,47 @@ extension FilePreviewTests {
         XCTAssertTrue(try visibleText(in: window, snapshot: "agent-question-masked", matching: "sample").isEmpty)
     }
 }
+
+extension FilePreviewTests {
+    func testCompactQuestionsKeepAnswerAndComposerReachable() async throws {
+        let store = DesktopStore()
+        store.started = true
+        store.catalogFailures = Set(Harness.allCases)
+        store.selected = DesktopSession(["id": "thread", "name": "Plot the results"], harness: .codex)
+        let state = ThreadViewState()
+        state.items = WorkspacePerformanceTests.transcript(turns: 2)
+        state.turnID = "running"
+        store.threadStates["codex/thread"] = state
+        store.receive(["method": "item/completed", "params": ["threadId": "thread", "item": questionItem] as JSONObject], from: .codex)
+        let form = try XCTUnwrap(store.approval?.form)
+        store.notice = String(repeating: "A folder is unavailable. ", count: 10)
+        store.queue = [try XCTUnwrap(QueuedMessage(["id": "later", "input": [["type": "text", "text": "Run more trials"]]]))]
+        store.attachments = [try XCTUnwrap(ComposerAttachment(url: URL(fileURLWithPath: "/tmp/results.mp4")))]
+        store.goal = ComposerGoal(["objective": "Review all plots", "status": "active"])
+        store.mentions = [try XCTUnwrap(ComposerPlugin(["id": "test", "name": "Data", "installed": true, "enabled": true]))]
+        store.draft = String(repeating: "Please check the plot.\n", count: 10)
+        let prefs = DesktopPreferences(directory: try directory())
+        prefs.reduceMotion = true
+        let workspace = WorkspaceView().environment(store).environment(prefs).environment(DesktopNavigation())
+        let window = window(workspace, size: CGSize(width: 720, height: 480), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let next = try await renderedCenter("Next", in: window, snapshot: "compact-question")
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageEditor.Editor }.first)
+        let draft = try XCTUnwrap(editor.enclosingScrollView)
+        XCTAssertGreaterThanOrEqual(draft.convert(draft.bounds, to: nil).minY, 52)
+        try click(next, in: window)
+        XCTAssertEqual(form.index, 1)
+        try click(try await renderedCenter("Your answer", in: window), in: window)
+        let answer = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let text = "First line\nSecond line\nThird line\nFourth line"
+        answer.insertText(text, replacementRange: answer.selectedRange())
+        try await settle(window)
+        XCTAssertTrue(window.firstResponder === answer)
+        answer.insertText(" complete", replacementRange: answer.selectedRange())
+        _ = try await renderedCenter("Send answer", in: window, snapshot: "compact-answer")
+        XCTAssertEqual(form.note, text + " complete")
+        XCTAssertFalse(try visibleText(in: window, matching: "complete").isEmpty)
+        XCTAssertGreaterThanOrEqual(draft.convert(draft.bounds, to: nil).minY, 52)
+    }
+}
