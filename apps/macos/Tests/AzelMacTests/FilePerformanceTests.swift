@@ -19,6 +19,27 @@ final class FilePerformanceTests: XCTestCase {
         }
     }
 
+    func testWorkspaceContentSearch() async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let text = String(repeating: "let value = current.replacingOccurrences(of: word, with: replacement)\r\n",
+                          count: 2_700)
+        for i in 0..<300 {
+            let note = i.isMultiple(of: 3) ? "Found the Target in \(i)" : "Other words"
+            try (text + note).write(to: root.appendingPathComponent("Search-\(i).swift"), atomically: false, encoding: .utf8)
+        }
+        for query in ["missing", "tArGet"] {
+            let start = ContinuousClock.now
+            let hits = await WorkspaceFileSearch.find(query, roots: [root.path], text: true)
+            print("PERF content search 300 files for '\(query)' in \(ContinuousClock.now - start)")
+            XCTAssertEqual(hits.count, query == "missing" ? 0 : 100)
+            XCTAssertTrue(hits.allSatisfy { $0.line == 2_701 && $0.context.hasPrefix("Found the Target") })
+        }
+    }
+
     func testRecentFileSearch() async throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         let manager = FileManager.default

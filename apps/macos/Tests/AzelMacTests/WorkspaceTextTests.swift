@@ -51,3 +51,39 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testFindHandlesRepeatedPrefixesAndLocaleSpecificCaseFolding() {
+        let repeated = String(repeating: "abab", count: 70) + "ac"
+        let lines = ["", repeated, "aBababAC", "I", "i", "Airport", "the airport", "StraSSe", "École", ""]
+        for language in ["en_US", "tr_TR", "az_AZ", "lt_LT"] {
+            let locale = Locale(identifier: language)
+            for rows in [Array(lines.dropLast(2)), lines] {
+                let source = PreviewSource(rows.joined(separator: "\r\n"), ext: "txt", dark: false)
+                for word in ["ababac", "baba", "aaa", repeated, "I", "i", "AIR", "iR", "StrAßE", "É", "\r\n"] {
+                    let contents = rows.joined(separator: "\r\n")
+                    let search = TextQuery(word, locale: locale)
+                    XCTAssertEqual(search.firstRange(in: contents),
+                                   contents.range(of: word, options: .caseInsensitive, locale: locale))
+                    let expected = rows.indices.filter { rows[$0].range(of: word, options: .caseInsensitive, locale: locale) != nil }
+                    XCTAssertEqual(source.matchingLines(word, locale: locale), expected, "\(language) \(word)")
+                }
+            }
+        }
+    }
+
+    func testFileSearchUsesThePreviewLineBoundaries() async throws {
+        let root = try directory()
+        for (index, prefix) in ["", "🍂\u{2028}"].enumerated() {
+            let text = prefix + "A\u{B}B\r\nC\u{C}D\rE\nFind this\u{C}"
+            let source = PreviewSource(text, ext: "txt", dark: false)
+            XCTAssertEqual(source.lines.count, 4 + index)
+            XCTAssertEqual(source.matchingLines("Find"), [3 + index])
+            let url = root.appendingPathComponent("note-\(index).txt")
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            let hits = await WorkspaceFileSearch.find("Find", roots: [root.path], text: true)
+            let hit = try XCTUnwrap(hits.first { $0.url.lastPathComponent == url.lastPathComponent })
+            XCTAssertEqual(hit.line, 4 + index)
+        }
+    }
+}

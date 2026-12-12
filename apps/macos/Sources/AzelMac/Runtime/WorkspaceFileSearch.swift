@@ -32,6 +32,7 @@ enum WorkspaceFileSearch {
     private static func enumerate(_ query: String, roots: [String], text: Bool) -> [WorkspaceSearchHit] {
         var keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
         if text { keys.insert(.fileSizeKey) }
+        let search = text ? TextQuery(query) : nil
         var hits: [WorkspaceSearchHit] = []
         var seen = Set<URL>()
         var oldest: Date?
@@ -60,8 +61,8 @@ enum WorkspaceFileSearch {
                     let relative = url.pathComponents.suffix(files.level).joined(separator: "/")
                     let detail: String
                     var line: Int?
-                    if text {
-                        guard let match = match(in: url, size: resource.fileSize, query: query) else { return }
+                    if let search {
+                        guard let match = match(in: url, size: resource.fileSize, search: search) else { return }
                         detail = match.context
                         line = match.line
                     } else {
@@ -86,13 +87,21 @@ enum WorkspaceFileSearch {
         return Array(hits.sorted { $0.modified > $1.modified }.prefix(100))
     }
 
-    private static func match(in url: URL, size: Int?, query: String) -> (context: String, line: Int)? {
+    private static func match(in url: URL, size: Int?, search: TextQuery) -> (context: String, line: Int)? {
         guard textExtensions.contains(url.pathExtension.lowercased())
             || ["README", "Makefile", "Dockerfile", "justfile"].contains(url.lastPathComponent),
               let size, size < 256_000, let data = try? Data(contentsOf: url),
               let contents = WorkspaceText.decode(data),
-              let match = contents.range(of: query, options: [.caseInsensitive]) else { return nil }
-        let line = contents[..<match.lowerBound].reduce(1) { count, character in character.isNewline ? count + 1 : count }
+              let match = search.firstRange(in: contents) else { return nil }
+        // Match the preview's line boundaries, including CRLF. Counting
+        // graphemes here also counted form feeds and vertical tabs.
+        let source = contents as NSString
+        let start = match.lowerBound.utf16Offset(in: contents)
+        var line = 1, offset = 0
+        while offset < start {
+            source.getLineStart(nil, end: &offset, contentsEnd: nil, for: NSRange(location: offset, length: 0))
+            if offset <= start { line += 1 }
+        }
         let context = String(contents[contents.lineRange(for: match)].prefix(170)).trimmingCharacters(in: .whitespacesAndNewlines)
         return (context, line)
     }

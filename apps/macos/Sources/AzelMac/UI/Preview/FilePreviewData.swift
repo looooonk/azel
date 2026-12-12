@@ -27,30 +27,35 @@ struct PreviewSource {
         self.text = text
         let source = text as NSString
         var ranges: [NSRange] = []
-        var offset = 0
+        var offset = 0, end = 0
         while offset < source.length {
-            var next = 0, end = 0
+            var next = 0
             source.getLineStart(nil, end: &next, contentsEnd: &end, for: NSRange(location: offset, length: 0))
             ranges.append(NSRange(location: offset, length: end - offset))
             offset = next
         }
-        if text.isEmpty || text.last?.isNewline == true { ranges.append(NSRange(location: offset, length: 0)) }
+        lineCount = ranges.count
+        if text.isEmpty || end < offset { ranges.append(NSRange(location: offset, length: 0)) }
         let styled = PreviewHighlighter.shared.highlight(text, ext: ext, dark: dark)
         lines = Lines(source: source, ranges: ranges, styled: styled)
     }
 
     /// The empty editable line after a final newline is not a line in a Git patch.
-    var lineCount: Int { lines.count - (text.isEmpty || text.last?.isNewline == true ? 1 : 0) }
+    let lineCount: Int
 
     func lineText(at index: Int?) -> String? {
         guard let index, lines.indices.contains(index) else { return nil }
         return lines.source.substring(with: lines.ranges[index])
     }
 
-    func matchingLines(_ query: String) -> [Int] {
+    func matchingLines(_ query: String, locale: Locale = .current) -> [Int] {
         guard !query.isEmpty else { return [] }
+        if text.utf8.count == lines.source.length, let ascii = ASCIISearch(query, locale: locale),
+           let matches = text.utf8.withContiguousStorageIfAvailable({ matchingLines(ascii, in: $0) }) {
+            return matches
+        }
+
         var hits: [Int] = []
-        let locale = Locale.current
         var index = 0
         var consecutive = false
         while index < lines.count {
@@ -74,6 +79,15 @@ struct PreviewSource {
             }
             index += 1
             consecutive = true
+        }
+        return hits
+    }
+
+    private func matchingLines(_ search: ASCIISearch, in bytes: UnsafeBufferPointer<UInt8>) -> [Int] {
+        var hits: [Int] = []
+        for (index, line) in lines.ranges.enumerated() {
+            if index.isMultiple(of: 256), Task.isCancelled { return [] }
+            if search.firstMatch(in: bytes, range: line.location..<NSMaxRange(line)) != nil { hits.append(index) }
         }
         return hits
     }

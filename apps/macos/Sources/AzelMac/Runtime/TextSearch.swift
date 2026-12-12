@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 extension String {
     /// Whether the UTF-8 bytes of `pattern` occur in the string.
@@ -9,5 +10,70 @@ extension String {
         utf8.withContiguousStorageIfAvailable { text in
             pattern.withUTF8Buffer { memmem(text.baseAddress, text.count, $0.baseAddress, $0.count) != nil }
         } ?? contains(pattern.description)
+    }
+}
+
+/// Case-insensitive byte search for plain ASCII. Use Foundation whenever
+/// byte and UTF-16 offsets differ, or locale-specific casing can matter.
+struct ASCIISearch {
+    private let word: [UInt8]
+    private let fallback: [Int]
+
+    init?(_ query: String, locale: Locale) {
+        guard !query.isEmpty, query.utf8.count <= 4_096,
+              query.utf8.allSatisfy({ $0 < 128 && $0 != 10 && $0 != 13 }) else { return nil }
+        let word = Array(query.lowercased().utf8)
+        // For example, Turkish pairs uppercase I with dotless ı.
+        if word.contains(UInt8(ascii: "i")),
+           "I".range(of: "i", options: .caseInsensitive, locale: locale) == nil { return nil }
+        self.word = word
+
+        // KMP stores the longest prefix that can still match after a
+        // mismatch. Repeated prefixes cost linear time even on long lines.
+        var lengths = Array(repeating: 0, count: word.count)
+        var matched = 0
+        for index in 1..<word.count {
+            while matched > 0 && word[matched] != word[index] { matched = lengths[matched - 1] }
+            if word[matched] == word[index] { matched += 1 }
+            lengths[index] = matched
+        }
+        fallback = lengths
+    }
+
+    func firstMatch(in bytes: UnsafeBufferPointer<UInt8>, range: Range<Int>) -> Int? {
+        guard range.count >= word.count else { return nil }
+        var matched = 0
+        for index in range {
+            let byte = bytes[index]
+            let upper = (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
+            let lower = upper ? byte + (UInt8(ascii: "a") - UInt8(ascii: "A")) : byte
+            while matched > 0 && word[matched] != lower { matched = fallback[matched - 1] }
+            if word[matched] == lower { matched += 1 }
+            if matched == word.count { return index + 1 - matched }
+        }
+        return nil
+    }
+}
+
+/// Reuse one pattern across all files in a workspace search.
+struct TextQuery {
+    private let word: String
+    private let locale: Locale
+    private let ascii: ASCIISearch?
+
+    init(_ word: String, locale: Locale = .current) {
+        self.word = word
+        self.locale = locale
+        ascii = ASCIISearch(word, locale: locale)
+    }
+
+    func firstRange(in text: String) -> Range<String.Index>? {
+        // An empty match result is different from unavailable storage.
+        if let ascii, text.utf8.count == text.utf16.count,
+           let found = text.utf8.withContiguousStorageIfAvailable({ ascii.firstMatch(in: $0, range: $0.indices) }) {
+            guard let start = found else { return nil }
+            return String.Index(utf16Offset: start, in: text)..<String.Index(utf16Offset: start + word.utf8.count, in: text)
+        }
+        return text.range(of: word, options: .caseInsensitive, locale: locale)
     }
 }
