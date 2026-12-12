@@ -1,7 +1,23 @@
 import Foundation
 
 final class ThreadViewState {
-    var items: [ChatMessage] = []
+    /// Number of raw items through the last separator already displayed. Untracked
+    /// edits (history replacement, withdrawal, agent renames) invalidate the prefix.
+    var displayedThrough = 0
+    var items: [ChatMessage] = [] {
+        didSet { displayedThrough = 0 }
+    }
+
+    private func edit(from index: Int, _ change: (inout [ChatMessage]) -> Void) {
+        let boundary = displayedThrough
+        change(&items)
+        if index >= boundary { displayedThrough = boundary }
+    }
+
+    func appendDelta(_ delta: String, at index: Int) {
+        edit(from: index) { $0[index].text.append(delta) }
+    }
+
     var activity = ConversationActivity()
     var seenQuestions: Set<String> = []
     var turnID: String? {
@@ -34,7 +50,7 @@ final class ThreadViewState {
 
     func hold(_ request: ChatMessage) {
         pendingIDs.append(request.id)
-        items.append(request)
+        edit(from: items.count) { $0.append(request) }
     }
 
     func withdraw(_ id: String) {
@@ -76,10 +92,10 @@ final class ThreadViewState {
                 item.text = items[index].text
             }
             if item.role == .user && item.sentAt == nil { item.sentAt = items[index].sentAt }
-            items[index] = item
+            edit(from: index) { $0[index] = item }
         } else {
             if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }
-            items.append(item)
+            edit(from: items.count) { $0.append(item) }
         }
     }
 
@@ -280,21 +296,14 @@ extension DesktopStore {
 
     func updateDisplay() {
         let state = selected.flatMap { threadStates[$0.id] }
-        let streaming = state?.turnID == nil ? nil : state?.items.last?.id
+        renderTask?.cancel()
+        renderTask = nil
         let openQuestions = Set(approvals.compactMap { prompt -> String? in
             guard case let .assistant(id) = prompt.source, prompt.threadID == selected?.threadID,
                   prompt.harness == selected?.harness else { return nil }
             return id
         })
-        messages = (state?.items.compactMap { item in
-            guard item.role == .assistant else { return item }
-            if openQuestions.contains(item.id) { return nil }
-            let visible = TranscriptPresentation.assistantText(item.text, streaming: item.id == streaming)
-            guard !visible.isEmpty || !item.assets.isEmpty else { return nil }
-            var message = item
-            message.text = visible
-            return message
-        } ?? []) + outgoing.filter { $0.chat == selected?.id }.map(\.message)
+        displayTranscript(state, hiding: openQuestions)
         activity = state?.activity ?? ConversationActivity()
         activeLabel = state?.activeLabel ?? "Working"
         liveOutputRate = state?.outputRate?.live

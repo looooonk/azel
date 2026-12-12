@@ -125,7 +125,7 @@ private struct ConversationContent: View {
     @Environment(\.desktopMotion) private var motion
 
     var body: some View {
-        if store.messages.isEmpty && !store.busy && !store.loading {
+        if store.turns.isEmpty && !store.busy && !store.loading {
             let greeting = VStack(spacing: 18) {
                 OrbitLogo().foregroundStyle(.primary)
                 Text(store.currentProject.map { "What should we build in \($0.name)?" } ?? "What should we build?")
@@ -153,6 +153,6 @@ private struct HistoryLoadingIndicator: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        if store.loading && !store.messages.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
+        if store.loading && !store.turns.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
     }
 }

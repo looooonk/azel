@@ -96,3 +96,67 @@ final class TranscriptPresentationTests: XCTestCase {
         XCTAssertEqual(TranscriptPresentation.assistantText("Steps:\n\n1. ", streaming: false), "Steps:\n\n1. ")
     }
 }
+
+extension TranscriptPresentationTests {
+    @MainActor func testCompletedPrefixTracksLateChangesAndHistoryReplacement() throws {
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "thread"], harness: .codex))
+        let state = ThreadViewState()
+        store.selected = session
+        store.threadStates[session.id] = state
+        state.turnID = "live"
+        state.items = WorkspacePerformanceTests.transcript(turns: 6)
+        state.items.insert(ChatMessage(id: "hidden", role: .assistant, text: #"::browser-complete{title="Done"}"#, title: ""), at: 3)
+        store.updateDisplay()
+        func verify(file: StaticString = #filePath, line: UInt = #line) {
+            store.updateDisplay()
+            let expected = state.items.filter { $0.id != "hidden" }
+            XCTAssertEqual(store.messages, expected, file: file, line: line)
+            XCTAssertEqual(store.turns, TranscriptTurn.partition(expected, splittingAtRequests: true), file: file, line: line)
+        }
+        state.put(ChatMessage(id: "live", role: .assistant, text: "Starting", title: "Azel"))
+        verify()
+        state.appendDelta(" now", at: state.items.count - 1)
+        verify()
+        state.appendDelta(" late output", at: 1)
+        verify()
+        state.put(ChatMessage(id: "a2", role: .assistant, text: "Corrected", title: "Azel"))
+        verify()
+        let held = ChatMessage(id: "steer", role: .user, text: "Wait!", title: "You")
+        state.hold(held)
+        verify()
+        state.withdraw(held.id)
+        verify()
+        state.items = Array(state.items.suffix(4))
+        verify()
+        store.selected = nil
+        store.updateDisplay()
+        XCTAssertTrue(store.turns.isEmpty)
+        store.selected = session
+        verify()
+    }
+
+    @MainActor func testQueuedRenderCannotReplaceFinalPacketOrAnotherChat() async throws {
+        let store = DesktopStore()
+        let chat = try XCTUnwrap(DesktopSession(["id": "thread"], harness: .codex))
+        store.selected = chat
+        store.threadStates[chat.id] = ThreadViewState()
+        func delta() {
+            store.receive(["method": "item/agentMessage/delta",
+                           "params": ["threadId": chat.threadID, "itemId": "a", "delta": "word"]], from: .codex)
+        }
+        delta()
+        await store.renderTask?.value
+        XCTAssertEqual(store.messages.last?.text, "word")
+        delta()
+        let pending = store.renderTask
+        store.receive(["method": "item/completed", "params": ["threadId": chat.threadID,
+                       "item": ["id": "a", "type": "agentMessage", "text": "Final"] as JSONObject] as JSONObject], from: .codex)
+        XCTAssertNil(store.renderTask)
+        XCTAssertEqual(store.messages.last?.text, "Final")
+        store.selected = nil
+        store.updateDisplay()
+        await pending?.value
+        XCTAssertTrue(store.messages.isEmpty)
+    }
+}

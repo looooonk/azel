@@ -8,11 +8,56 @@ final class DesktopStore {
     var sessions: [DesktopSession] = []
     var projects: [DesktopProject] = []
     var selected: DesktopSession?
-    var messages: [ChatMessage] = [] {
-        didSet { turns = TranscriptTurn.partition(messages, splittingAtRequests: true, reusing: turns) }
-    }
-    /// `messages` split into turns for the transcript, and steered turns again at each later request.
+    /// Keep a single presentation copy. Only transcript export needs a flat list.
     private(set) var turns: [TranscriptTurn] = []
+    @ObservationIgnored private weak var displayedState: ThreadViewState?
+    @ObservationIgnored private var displayedQuestions: Set<String> = []
+
+    var messages: [ChatMessage] {
+        get {
+            var result: [ChatMessage] = []
+            for turn in turns {
+                result.append(contentsOf: turn.messages)
+                if let ending = turn.ending { result.append(ending) }
+            }
+            return result
+        }
+        set {
+            displayedState = nil
+            turns = TranscriptTurn.partition(newValue, splittingAtRequests: true, reusing: turns)
+        }
+    }
+
+    /// A separator ends an independent group of rows. Changes after it cannot affect
+    /// how those rows split or which reply signs the turn.
+    func displayTranscript(_ state: ThreadViewState?, hiding questions: Set<String>) {
+        let reuse = displayedState === state && displayedQuestions == questions
+        let start = reuse ? state?.displayedThrough ?? 0 : 0
+        let kept = start == 0 ? 0 : turns.lastIndex(where: \.ended).map { $0 + 1 } ?? 0
+        let items = state?.items ?? []
+        let streaming = state?.turnID == nil ? nil : items.last?.id
+        var visible: [ChatMessage] = []
+        visible.reserveCapacity(items.count - start + outgoing.count)
+        var boundary = start
+        for index in start..<items.count {
+            var item = items[index]
+            if item.role == .separator { boundary = index + 1 }
+            if item.role == .assistant {
+                if questions.contains(item.id) { continue }
+                item.text = TranscriptPresentation.assistantText(item.text, streaming: item.id == streaming)
+                if item.text.isEmpty && item.assets.isEmpty { continue }
+            }
+            visible.append(item)
+        }
+        for request in outgoing where request.chat == selected?.id { visible.append(request.message) }
+        let suffix = TranscriptTurn.partition(visible, splittingAtRequests: true, reusing: Array(turns[kept...]))
+        if kept == 0 { turns = suffix }
+        else { turns.replaceSubrange(kept..., with: suffix) }
+        displayedState = state
+        displayedQuestions = questions
+        state?.displayedThrough = boundary
+    }
+
     var models: [ModelChoice] = []
     var harness: Harness = .codex
     var model = ""
@@ -109,6 +154,7 @@ final class DesktopStore {
     @ObservationIgnored var outgoing: [(chat: String?, message: ChatMessage)] = []
     /// How many requests the composer has sent. The transcript brings each one into view.
     var sentCount = 0
+    @ObservationIgnored var lastStreamRender: ContinuousClock.Instant?
     @ObservationIgnored var renderTask: Task<Void, Never>?
     @ObservationIgnored var paging = false
     @ObservationIgnored var started = false

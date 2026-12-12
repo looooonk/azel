@@ -74,12 +74,12 @@ private struct TranscriptContent: View {
     let layout: TranscriptWindow.Layout
 
     var body: some View {
-        if store.messages.isEmpty && store.loading {
+        if store.turns.isEmpty && store.loading {
             TranscriptPlaceholder()
         } else {
             TranscriptRows(turns: store.turns, cwd: store.cwd, layout: layout)
         }
-        if store.busy && !(store.messages.isEmpty && store.loading) {
+        if store.busy && !(store.turns.isEmpty && store.loading) {
             ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate)
         }
     }

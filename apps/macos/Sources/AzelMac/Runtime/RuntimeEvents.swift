@@ -148,7 +148,7 @@ extension DesktopStore {
              "item/plan/delta":
             guard let id = params["itemId"] as? String, let delta = params["delta"] as? String else { return }
             if let index = state.items.lastIndex(where: { $0.id == id }) {
-                state.items[index].text.append(delta)
+                state.appendDelta(delta, at: index)
             } else {
                 let role: MessageRole = method.contains("outputDelta") ? .tool : .assistant
                 state.put(ChatMessage(id: id, role: role, text: delta, title: role == .assistant ? "Azel" : "Output"))
@@ -168,8 +168,16 @@ extension DesktopStore {
     private func scheduleRender() {
         guard renderTask == nil else { return }
         renderTask = Task {
-            try? await Task.sleep(nanoseconds: 32_000_000)
+            // Show the first packet after a pause immediately, then coalesce bursts.
+            if let lastStreamRender {
+                let due = lastStreamRender + .milliseconds(32)
+                if due > .now {
+                    do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
+                }
+            }
+            guard !Task.isCancelled else { return }
             renderTask = nil
+            lastStreamRender = .now
             updateDisplay()
         }
     }

@@ -654,3 +654,36 @@ extension WorkspacePerformanceTests {
         }
     }
 }
+
+extension WorkspacePerformanceTests {
+    /// One render per runtime delta. Keep the main actor for the duration of the synchronous
+    /// loop so the timer cannot change the number of renders between builds.
+    func testRuntimeDeltasInLongChat() async throws {
+        let fixture = try fixture(turns: 600)
+        let store = fixture.store
+        let chat = try XCTUnwrap(store.selected)
+        let state = try XCTUnwrap(store.threadStates[chat.id])
+        state.turnID = "live"
+        state.items.append(ChatMessage(id: "reply", role: .assistant, text: "Here is", title: "Azel"))
+        store.updateDisplay()
+        try await settle(fixture)
+        reportFootprint("before runtime deltas")
+        var model = Frames(), total = Frames()
+        for index in 0..<180 {
+            let fields: JSONObject = ["threadId": chat.threadID, "itemId": "reply", "turnId": "live",
+                                      "delta": index.isMultiple(of: 25) ? "\n\nNext paragraph" : " word\(index)"]
+            total.time {
+                model.time {
+                    store.receive(["method": "item/agentMessage/delta", "params": fields], from: chat.harness)
+                    store.updateDisplay()
+                }
+                flush(fixture)
+            }
+        }
+        XCTAssertEqual(store.messages.last, state.items.last)
+        XCTAssertTrue(store.messages.last?.text.hasSuffix(" word179") == true)
+        model.report("runtime and display model")
+        total.report("runtime through workspace flush")
+        reportFootprint("after runtime deltas")
+    }
+}
