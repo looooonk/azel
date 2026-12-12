@@ -10,11 +10,18 @@ struct ComposerQueue: View {
     var visibleRows = 4
     private static let rowHeight: CGFloat = 24
 
+    private var listHeight: CGFloat {
+        if visibleRows == 1, editing != nil { return 42 }
+        return CGFloat(visibleRows) * Self.rowHeight
+    }
+
     var body: some View {
         Group {
             if store.queue.count > visibleRows {
-                ScrollView(.vertical) { rows }.frame(height: CGFloat(visibleRows) * Self.rowHeight)
-            } else { rows }
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) { rows(proxy) }.frame(height: listHeight)
+                }
+            } else { rows(nil) }
         }
         .font(DesktopFont.font(size: 12))
         .padding(.horizontal, 7).padding(.top, 4).padding(.bottom, 10)
@@ -26,10 +33,15 @@ struct ComposerQueue: View {
         }
     }
 
-    private var rows: some View {
+    private func rows(_ proxy: ScrollViewProxy?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(store.queue) { message in
-                if editing == message.id { editor(message) } else { row(message) }
+                if editing == message.id {
+                    editor(message)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                            proxy?.scrollTo(message.id)
+                        }
+                } else { row(message) }
             }
         }
     }
@@ -64,7 +76,11 @@ struct ComposerQueue: View {
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Queued message", text: $text, axis: .vertical)
-                .textFieldStyle(.plain).lineLimit(1...6).focused($focused)
+                // If the field grows during a paste, AppKit scrolls the insertion
+                // point into the old bounds and then leaves it out of view.
+                .textFieldStyle(.plain)
+                .lineLimit(visibleRows == 1 ? 2 : 4, reservesSpace: true)
+                .focused($focused)
                 .onSubmit { if !empty { save(message) } }
                 .onExitCommand { editing = nil }
                 .onAppear { focused = true }

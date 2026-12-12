@@ -59,7 +59,7 @@ extension FilePreviewTests {
         let prefs = DesktopPreferences(directory: try directory())
         let nav = DesktopNavigation()
         let view = WorkspaceView().environment(store).environment(prefs).environment(nav)
-        let window = window(view, size: CGSize(width: 720, height: 480))
+        let window = window(view, size: CGSize(width: 720, height: 480), acceptsKeys: true)
         defer { window.orderOut(nil) }
         try await settle(window, 0.5)
         let labels = try visibleText(in: window, snapshot: "compact")
@@ -87,5 +87,62 @@ extension FilePreviewTests {
         let rect = scroll.convert(scroll.bounds, to: nil)
         XCTAssertGreaterThanOrEqual(rect.minY, 52, "The action row must fit beneath the draft")
         XCTAssertGreaterThanOrEqual(rect.height, 37)
+
+        let row = try XCTUnwrap(queue.first { $0.0.contains("Message") }?.1)
+        try clickQueuePencil(beside: row, in: window)
+        try await settle(window)
+        let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertEqual(field.string, "Message 0")
+        field.selectAll(nil)
+        field.insertText(String(repeating: "Queued instructions\n", count: 10) + "Last line",
+                         replacementRange: field.selectedRange())
+        try await settle(window)
+        field.insertText(" complete", replacementRange: field.selectedRange())
+        try await settle(window)
+        let editing = try visibleText(in: window, snapshot: "compact-queue-editing")
+        XCTAssertTrue(editing.contains { $0.0.contains("complete") }, "\(editing)")
+        XCTAssertTrue(editing.contains { $0.0.contains("Allow for session") }, "\(editing)")
+        XCTAssertGreaterThanOrEqual(scroll.convert(scroll.bounds, to: nil).minY, 52)
+        XCTAssertTrue(window.firstResponder === field)
+        let firstLine = try XCTUnwrap(editing.first { $0.0.contains("Queued instructions") })
+        try clickQueuePencil(beside: firstLine.1, in: window)
+        try await settle(window)
+        XCTAssertFalse(window.firstResponder === field)
+        _ = try center("Message", in: window)
+    }
+
+    // Both the pencil and Cancel sit one button in from the visible trailing edge.
+    private func clickQueuePencil(beside point: CGPoint, in window: NSWindow) throws {
+        let content = try XCTUnwrap(window.contentView)
+        let clips = descendants(of: content).compactMap { $0 as? NSClipView }
+        let visible = clips.map { $0.convert($0.bounds, to: nil) }.filter { $0.contains(point) }
+        let right = try XCTUnwrap(visible.max { $0.width < $1.width }?.maxX)
+        try click(CGPoint(x: right - 37, y: point.y), in: window)
+    }
+
+    func testPastingInTheLastVisibleQueueEditorKeepsTheCaretInView() async throws {
+        for count in [5, 4] { try await checkLastEditor(count: count) }
+    }
+
+    private func checkLastEditor(count: Int) async throws {
+        let store = DesktopStore()
+        store.busy = true
+        store.queue = (0..<count).compactMap { QueuedMessage(["id": "q\($0)", "input": [["type": "text", "text": "Message \($0)"]]]) }
+        let prefs = DesktopPreferences(directory: try directory())
+        let view = ComposerQueue().environment(store).environment(prefs)
+        let window = window(view, size: CGSize(width: 400, height: 200), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let last = try await renderedCenter("Message 3", in: window, snapshot: "last-queue")
+        if count > 4 { try clickQueuePencil(beside: last, in: window) }
+        else { try click(CGPoint(x: 343, y: last.y), in: window) }
+        try await settle(window)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "Message 3")
+        editor.selectAll(nil)
+        editor.insertText(String(repeating: "Queued instructions\n", count: 12) + "Last line complete",
+                          replacementRange: editor.selectedRange())
+        try await settle(window)
+        _ = try center("complete", in: window, snapshot: "last-queue-editor-\(count)")
+        XCTAssertTrue(window.firstResponder === editor)
     }
 }

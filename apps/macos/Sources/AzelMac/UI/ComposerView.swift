@@ -38,7 +38,7 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: -8) {
-            if !store.queue.isEmpty { ComposerQueue(visibleRows: short ? 1 : 4) }
+            if !store.queue.isEmpty { ComposerQueue(visibleRows: short ? 1 : 4).id(store.selectionVersion) }
             if store.selected == nil { projectStrip }
             else if let goal = store.goal {
                 ComposerGoalBanner(goal: goal, showDetails: { open = .goal })
