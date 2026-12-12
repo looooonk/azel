@@ -207,6 +207,7 @@ pub(crate) mod test_backend;
 pub(crate) mod test_support;
 
 pub use cli::Cli;
+pub use cli::InitialApprovalPreset;
 use codex_arg0::Arg0DispatchPaths;
 pub use markdown_render::render_markdown_text;
 pub use public_widgets::composer_input::ComposerAction;

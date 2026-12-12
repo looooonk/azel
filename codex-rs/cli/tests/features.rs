@@ -169,16 +169,14 @@ url = "ws://127.0.0.1:4512"
 }
 
 #[test]
-fn strict_config_is_not_supported_for_cloud_command() -> Result<()> {
+fn retired_cloud_command_is_rejected_with_strict_config() -> Result<()> {
     let codex_home = TempDir::new()?;
 
     let mut cmd = codex_command(codex_home.path())?;
     cmd.args(["--strict-config", "-c", "foo=bar", "cloud", "list"])
         .assert()
         .failure()
-        .stderr(contains(
-            "`--strict-config` is not supported for `azel cloud`",
-        ));
+        .stderr(contains("unrecognized subcommand 'cloud'"));
 
     Ok(())
 }

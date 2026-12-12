@@ -69,13 +69,14 @@ pub(super) async fn start_embedded_app_server(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AppServerTarget {
     Embedded,
+    Cloud,
     LocalDaemon { endpoint: RemoteAppServerEndpoint },
     Remote { endpoint: RemoteAppServerEndpoint },
 }
 
 impl AppServerTarget {
     pub(crate) fn uses_remote_workspace(&self) -> bool {
-        matches!(self, Self::Remote { .. })
+        matches!(self, Self::Remote { .. } | Self::Cloud)
     }
 
     pub(super) async fn cloud_config_bundle_loader(
@@ -94,7 +95,9 @@ impl AppServerTarget {
     }
 
     pub(super) fn thread_params_mode(&self) -> ThreadParamsMode {
-        if self.uses_remote_workspace() {
+        if matches!(self, Self::Cloud) {
+            ThreadParamsMode::Cloud
+        } else if self.uses_remote_workspace() {
             ThreadParamsMode::Remote
         } else {
             ThreadParamsMode::Embedded
@@ -112,9 +115,9 @@ pub(super) async fn init_state_db_for_app_server_target(
                 .unwrap_or_else(|| config.sqlite_config().state_db_path());
             std::io::Error::other(LocalStateDbStartupError::new(database_path, err))
         }),
-        AppServerTarget::LocalDaemon { .. } | AppServerTarget::Remote { .. } => {
-            Ok(state_db::get_state_db(config).await)
-        }
+        AppServerTarget::LocalDaemon { .. }
+        | AppServerTarget::Remote { .. }
+        | AppServerTarget::Cloud => Ok(state_db::get_state_db(config).await),
     }
 }
 
@@ -279,6 +282,15 @@ pub(super) async fn start_app_server(
     embedded_network_policy: codex_app_server_client::EmbeddedNetworkPolicy,
 ) -> color_eyre::Result<AppServerClient> {
     match target {
+        AppServerTarget::Cloud => {
+            codex_app_server_client::cloud_backend::connect_cli(
+                &config,
+                loader_overrides,
+                strict_config,
+                codex_cloud_config::managed_config_bundle_loader_for_auth,
+            )
+            .await
+        }
         AppServerTarget::Embedded => start_embedded_app_server(
             client_name,
             arg0_paths,

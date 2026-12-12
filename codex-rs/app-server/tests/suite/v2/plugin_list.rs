@@ -5276,26 +5276,6 @@ fn write_curated_marketplace(
     Ok(())
 }
 
-fn write_plugin_share_local_path_mapping(
-    codex_home: &std::path::Path,
-    remote_plugin_id: &str,
-    plugin_path: &AbsolutePathBuf,
-) -> std::io::Result<()> {
-    let mut local_plugin_paths_by_remote_plugin_id = serde_json::Map::new();
-    local_plugin_paths_by_remote_plugin_id.insert(
-        remote_plugin_id.to_string(),
-        serde_json::to_value(plugin_path).map_err(std::io::Error::other)?,
-    );
-    let contents = serde_json::to_string_pretty(&serde_json::json!({
-        "localPluginPathsByRemotePluginId": local_plugin_paths_by_remote_plugin_id,
-    }))
-    .map_err(std::io::Error::other)?;
-    std::fs::create_dir_all(codex_home.join(".tmp"))?;
-    std::fs::write(
-        codex_home.join(".tmp/plugin-share-local-paths-v1.json"),
-        format!("{contents}\n"),
-    )
-}
 #[cfg(unix)]
 struct RestorePermissions(std::path::PathBuf, std::fs::Permissions);
 

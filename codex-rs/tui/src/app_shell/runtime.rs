@@ -51,6 +51,7 @@ pub(crate) async fn run(
     resume_cwd_runtime: ResumeCwdRuntime,
     initial_prompt: Option<String>,
     initial_images: Vec<std::path::PathBuf>,
+    initial_permissions: Option<Box<Config>>,
     session_selection: SessionSelection,
     startup_harness: Harness,
     startup_bootstrap: Option<crate::app_server_session::AppServerBootstrap>,
@@ -120,8 +121,18 @@ pub(crate) async fn run(
     }
     let mut tui_events = tui.event_stream();
     let start_result = {
-        let start =
-            start_selected_session(&mut app_server, &config, session_selection, startup_harness);
+        let mut launch_config = config.clone();
+        if let Some(scoped) = initial_permissions {
+            launch_config.permissions = scoped.permissions;
+            launch_config.approvals_reviewer = scoped.approvals_reviewer;
+            launch_config.workspace_roots = scoped.workspace_roots;
+        }
+        let start = start_selected_session(
+            &mut app_server,
+            &launch_config,
+            session_selection,
+            startup_harness,
+        );
         tokio::pin!(start);
         let mut tick = tokio::time::interval(STATUS_SPINNER_FRAME_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

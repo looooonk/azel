@@ -54,6 +54,32 @@ pub async fn run_main(
     loader_overrides: LoaderOverrides,
     explicit_remote_endpoint: Option<RemoteAppServerEndpoint>,
 ) -> std::io::Result<AppExitInfo> {
+    cli.cloud
+        .validate(
+            &cli.shared,
+            &cli.config_overrides,
+            cli.resume_picker || cli.resume_last || cli.resume_session_id.is_some(),
+        )
+        .map_err(std::io::Error::other)?;
+    if cli.cloud.enabled
+        && (cli.approval_policy.is_some()
+            || cli.initial_approval_preset.is_some()
+            || cli.web_search)
+    {
+        return Err(std::io::Error::other(
+            "--cloud uses server-managed permissions and web search",
+        ));
+    }
+    if cli.cloud.enabled && cli.resume_include_non_interactive {
+        return Err(std::io::Error::other(
+            "--include-non-interactive is not supported with --cloud",
+        ));
+    }
+    if cli.cloud.enabled && explicit_remote_endpoint.is_some() {
+        return Err(std::io::Error::other(
+            "--cloud and --remote select different servers",
+        ));
+    }
     if cli.worktree && explicit_remote_endpoint.is_some() {
         return Err(std::io::Error::other(
             "`--worktree` is only supported for local sessions",
@@ -76,6 +102,19 @@ pub async fn run_main(
             cli.approval_policy.map(Into::into),
         )
     };
+
+    if cli.auto_review {
+        let mut config = cli.config_overrides.clone();
+        cli.shared.take_auto_review_config_overrides(&mut config);
+        if cli.agents_overview {
+            cli.config_overrides = config;
+        } else {
+            cli.initial_approval_preset = Some(crate::InitialApprovalPreset {
+                config,
+                overrides_root_permissions: false,
+            });
+        }
+    }
 
     // Map the legacy --search flag to the canonical web_search mode.
     if cli.web_search {
@@ -140,17 +179,24 @@ pub async fn run_main(
             strict_config,
             cli.bypass_hook_trust,
         );
-    let default_daemon =
-        if !cli.no_daemon && explicit_remote_endpoint.is_none() && reuse_implicit_local_daemon {
-            maybe_probe_default_daemon_socket(&codex_home).await
-        } else {
-            None
-        };
-    let mut app_server_target = app_server_target_for_launch(
-        explicit_remote_endpoint,
-        default_daemon,
-        reuse_implicit_local_daemon,
-    );
+    let default_daemon = if !cli.cloud.enabled
+        && !cli.no_daemon
+        && explicit_remote_endpoint.is_none()
+        && reuse_implicit_local_daemon
+    {
+        maybe_probe_default_daemon_socket(&codex_home).await
+    } else {
+        None
+    };
+    let mut app_server_target = if cli.cloud.enabled {
+        AppServerTarget::Cloud
+    } else {
+        app_server_target_for_launch(
+            explicit_remote_endpoint,
+            default_daemon,
+            reuse_implicit_local_daemon,
+        )
+    };
     let remote_cwd_override = cli
         .cwd
         .clone()

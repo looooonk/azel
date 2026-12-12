@@ -232,6 +232,8 @@ chatgpt_base_url = "{}/source/backend-api"
 analytics.enabled = false
 check_for_update_on_startup = false
 features.daemon_auto_start = {}
+features.worktrees = true
+suppress_unstable_features_warning = true
 features.mcp_oauth_refresh_coordination = true
 model_provider = "local"
 model = "test-model"
@@ -342,7 +344,6 @@ trust_level = "trusted"
     } else {
         None
     };
-    // Every launch, including rejection cases, exercises the same CLI feature opt-in.
     let worktree_args: Vec<String> = vec![
         "--worktree".into(),
         "--enable".into(),
@@ -438,13 +439,16 @@ trust_level = "trusted"
             })
             .mount(&server)
             .await;
-        let mut args = worktree_args.clone();
-        let live_search = previous.is_empty() || explicit_cd;
+        // Azel uses an independent server for explicit configuration overrides.
+        // Exercise managed worktrees against the actual daemon using settings from disk.
+        let mut args = if backend == "daemon" {
+            vec!["--worktree".into(), "--no-alt-screen".into()]
+        } else {
+            worktree_args.clone()
+        };
+        let live_search = backend != "daemon" && (previous.is_empty() || explicit_cd);
         if live_search {
             args.push("--search".into());
-        }
-        if backend == "daemon" && previous.is_empty() {
-            args.extend(["-c".into(), "features.auth_elicitation=true".into()]);
         }
         if fork {
             args.extend([

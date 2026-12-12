@@ -154,6 +154,7 @@ async fn timeline_pages_mix_items_and_resolve_the_opening_realtime_session() -> 
                     },
                 }),
                 RolloutItem::TokenUsageRecord(TokenUsageRecord {
+                    model: None,
                     thread_id,
                     session_id: thread_id.into(),
                     turn_id: "turn-1".to_string(),

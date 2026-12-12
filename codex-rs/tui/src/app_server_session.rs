@@ -145,6 +145,7 @@ pub(crate) struct AppServerSession {
     client: AppServerClient,
     next_request_id: i64,
     remote_cwd_override: Option<PathBuf>,
+    cloud_environment: Option<String>,
     thread_params_mode: ThreadParamsMode,
     thread_settings_update_supported: Arc<AtomicBool>,
     available_models: std::sync::RwLock<Vec<ModelPreset>>,
@@ -215,6 +216,7 @@ impl AppServerSession {
             deferred_events: Default::default(),
             next_request_id: 1,
             remote_cwd_override: None,
+            cloud_environment: None,
             thread_params_mode,
             thread_settings_update_supported: Arc::new(AtomicBool::new(true)),
             available_models: std::sync::RwLock::default(),
@@ -222,6 +224,11 @@ impl AppServerSession {
             launch_overrides: ConfigOverrides::default(),
             external_agent_config_import_completion_pending: AtomicBool::new(false),
         }
+    }
+
+    pub(crate) fn with_cloud_environment(mut self, environment: Option<String>) -> Self {
+        self.cloud_environment = environment;
+        self
     }
 
     pub(crate) fn with_remote_cwd_override(mut self, remote_cwd_override: Option<PathBuf>) -> Self {
@@ -397,11 +404,25 @@ impl AppServerSession {
         let handle = self.request_handle();
         let mode = self.thread_params_mode();
         let config = config.clone();
+        let environment = self.cloud_environment.clone();
         async move {
-            let response: ThreadStartResponse = handle
-                .request_typed(ClientRequest::ThreadStart { request_id, params })
-                .await
-                .map_err(|err| bootstrap_request_error("thread/start failed in TUI", err))?;
+            let response: ThreadStartResponse = match environment {
+                Some(id) if mode == ThreadParamsMode::Cloud => {
+                    handle
+                        .start_cloud_thread_with_environment(
+                            request_id,
+                            params,
+                            codex_app_server_client::EnvironmentSelection::Saved(id),
+                        )
+                        .await
+                }
+                _ => {
+                    handle
+                        .request_typed(ClientRequest::ThreadStart { request_id, params })
+                        .await
+                }
+            }
+            .map_err(|err| bootstrap_request_error("thread/start failed in TUI", err))?;
             started_thread_from_start_response(response, &config, mode).await
         }
     }

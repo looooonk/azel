@@ -144,6 +144,7 @@ pub(super) async fn run_ratatui_app(
             return Err(err);
         }
     }
+    .with_cloud_environment(cli.cloud.environment.clone())
     .with_remote_cwd_override(remote_cwd_override.clone())
     .with_launch_overrides(&overrides);
     if let Some(provider) = manually_selected_oss_provider.as_deref()
@@ -552,6 +553,40 @@ pub(super) async fn run_ratatui_app(
     }
 
     set_default_client_residency_requirement(config.enforce_residency.value());
+    // Resolve the explicit approval preset under the selected workspace's constraints.
+    // Later sessions keep the root invocation's permissions.
+    let initial_permissions = if let Some(preset) = &cli.initial_approval_preset {
+        if uses_remote_workspace
+            && matches!(
+                session_selection,
+                resume_picker::SessionSelection::Resume(_)
+            )
+        {
+            color_eyre::eyre::bail!(
+                "Permission overrides are not supported when resuming a remote task."
+            );
+        }
+        let mut scoped = overrides.clone();
+        if preset.overrides_root_permissions {
+            scoped.sandbox_mode = None;
+            scoped.approval_policy = None;
+        }
+        let scoped_config = load_config_or_exit_with_fallback_cwd(
+            preset
+                .config
+                .parse_overrides()
+                .map_err(color_eyre::eyre::Report::msg)?,
+            scoped,
+            loader_overrides.clone(),
+            cloud_config_bundle.clone(),
+            strict_config,
+            Some(config.cwd.to_path_buf()),
+        )
+        .await;
+        Some(Box::new(scoped_config))
+    } else {
+        None
+    };
     let explicit_cwd = cli.cwd.clone();
     let initial_images = cli.images.clone();
     let Cli {
@@ -591,6 +626,7 @@ pub(super) async fn run_ratatui_app(
         {
             Ok(app_server) => {
                 AppServerSession::new(app_server, app_server_target.thread_params_mode())
+                    .with_cloud_environment(cli.cloud.environment.clone())
                     .with_remote_cwd_override(remote_cwd_override.clone())
                     .with_launch_overrides(&overrides)
             }
@@ -706,6 +742,7 @@ pub(super) async fn run_ratatui_app(
         },
         prompt,
         initial_images,
+        initial_permissions,
         session_selection,
         startup_harness,
         startup_bootstrap,

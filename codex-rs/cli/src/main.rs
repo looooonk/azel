@@ -334,6 +334,9 @@ struct DebugTraceReduceCommand {
 
 #[derive(Debug, Parser)]
 struct AgentsCommand {
+    #[clap(flatten)]
+    cloud: codex_utils_cli::CloudOptions,
+
     /// Run the agents overview with an embedded app server.
     #[arg(long)]
     no_daemon: bool,
@@ -1086,6 +1089,20 @@ async fn dispatch_cli(
 ) -> anyhow::Result<Option<impl Future<Output = anyhow::Result<()>>>> {
     let mut cli = config_override_args::try_parse_from(std::env::args_os())
         .unwrap_or_else(|error| error.exit());
+    if (cli.interactive.cloud.enabled || cli.interactive.cloud.environment.is_some())
+        && !matches!(
+            cli.subcommand,
+            None | Some(Subcommand::Agents(_) | Subcommand::Resume(_) | Subcommand::Exec(_))
+        )
+    {
+        anyhow::bail!("--cloud supports interactive sessions, agents, resume, and exec");
+    }
+    if let Some(Subcommand::Fork(command)) = &cli.subcommand
+        && (command.config_overrides.0.cloud.enabled
+            || command.config_overrides.0.cloud.environment.is_some())
+    {
+        anyhow::bail!("Cloud does not support fork");
+    }
     reject_unsupported_worktree_for_subcommand(cli.interactive.shared.worktree, &cli.subcommand)?;
     if !matches!(&cli.subcommand, Some(Subcommand::AppServer(_))) {
         cli.interactive.shared.override_usage =
@@ -1132,6 +1149,9 @@ async fn dispatch_cli(
         .and_then(|options| options.remote.remote_auth_token_env.clone())
         .or(remote.remote_auth_token_env);
     if let Some(options) = agents_options {
+        let mut cloud = options.cloud.clone();
+        cloud.inherit(interactive.cloud);
+        interactive.cloud = cloud;
         interactive.cwd = options.cwd.clone().or(interactive.cwd.take());
         interactive.no_alt_screen |= options.no_alt_screen;
         interactive.no_daemon |= options.no_daemon;
@@ -1231,6 +1251,7 @@ async fn dispatch_cli(
                 .await??;
         }
         Some(Subcommand::Exec(mut exec_cli)) => {
+            exec_cli.cloud.inherit(interactive.cloud);
             if exec_cli.cloud.enabled
                 && (interactive.approval_policy.is_some() || interactive.web_search)
             {
@@ -2751,8 +2772,33 @@ fn finalize_session_archive_interactive(
 /// Merge flags provided to runtime wrapper commands so they take precedence over any root-level
 /// flags. Only overrides fields explicitly set on the subcommand-scoped CLI. Also appends
 /// `-c key=value` overrides with highest precedence.
-fn merge_interactive_cli_flags(interactive: &mut TuiCli, subcommand_cli: TuiCli) {
+fn merge_interactive_cli_flags(interactive: &mut TuiCli, mut subcommand_cli: TuiCli) {
+    // Extract the preset before merging launch flags so it cannot erase root permissions
+    // or force an embedded server. Keep its position relative to explicit -c overrides.
+    if interactive.auto_review || subcommand_cli.auto_review {
+        let overrides_root_permissions = subcommand_cli.auto_review;
+        let mut config = interactive.config_overrides.clone();
+        interactive
+            .shared
+            .take_auto_review_config_overrides(&mut config);
+        config.raw_overrides.extend(
+            subcommand_cli
+                .config_overrides
+                .raw_overrides
+                .iter()
+                .cloned(),
+        );
+        subcommand_cli
+            .shared
+            .take_auto_review_config_overrides(&mut config);
+        interactive.initial_approval_preset = Some(codex_tui::InitialApprovalPreset {
+            config,
+            overrides_root_permissions,
+        });
+    }
+
     let TuiCli {
+        mut cloud,
         shared,
         strict_config,
         approval_policy,
@@ -2760,19 +2806,15 @@ fn merge_interactive_cli_flags(interactive: &mut TuiCli, subcommand_cli: TuiCli)
         no_alt_screen,
         no_daemon,
         prompt,
-        mut config_overrides,
+        config_overrides,
         ..
     } = subcommand_cli;
-    let subcommand_auto_review = shared.auto_review;
+    cloud.inherit(std::mem::take(&mut interactive.cloud));
+    interactive.cloud = cloud;
     interactive
         .shared
         .apply_subcommand_overrides(shared.into_inner());
-    interactive
-        .shared
-        .take_auto_review_config_overrides(&mut config_overrides);
-    if subcommand_auto_review {
-        interactive.approval_policy = None;
-    } else if let Some(approval) = approval_policy {
+    if let Some(approval) = approval_policy {
         interactive.approval_policy = Some(approval);
     }
     if web_search {
@@ -3850,7 +3892,7 @@ enabled = true
             resume_hint: None,
             update_action: None,
             exit_reason: ExitReason::Fatal("boom".to_string()),
-            ..Default::default()
+            token_usage: TokenUsage::default(),
         };
         let lines = format_exit_messages(exit_info, /*color_enabled*/ false);
         assert_eq!(
