@@ -590,7 +590,7 @@ final class SidebarTests: XCTestCase {
     }
 
     private func click(_ point: CGPoint, in window: NSWindow) throws {
-        try clickTestWindow(window, at: point, dispatch: NSApp.sendEvent)
+        try clickTestWindow(window, at: point)
     }
 }
 

@@ -155,7 +155,7 @@ extension FilePreviewTests {
         try sendKey(124, "\u{f703}", to: window)
         _ = try await renderedCenter(title, in: window)
 
-        let narrow = self.window(view, size: CGSize(width: 400, height: 740), acceptsKeys: true)
+        let narrow = self.window(view, size: CGSize(width: 400, height: 740), acceptsKeys: true, backingScale: 2)
         defer { narrow.orderOut(nil) }
         try click(try await renderedCenter("Month", in: narrow), in: narrow)
         let narrowTitle = try await renderedCenter(title, in: narrow, snapshot: "statistics-month-narrow")

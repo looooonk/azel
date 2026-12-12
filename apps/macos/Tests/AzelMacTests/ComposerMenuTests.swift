@@ -43,15 +43,13 @@ extension FilePreviewTests {
         store.cwd = folder.path
         let root = VStack { Spacer(); ComposerView().padding(16) }.frame(width: 720, height: 480)
             .popupHost().environment(store).environment(DesktopPreferences(directory: folder)).environment(DesktopNavigation())
-        let window = window(root, size: CGSize(width: 720, height: 480), acceptsKeys: true)
+        let window = window(root, size: CGSize(width: 720, height: 480), acceptsKeys: true, backingScale: 2)
         defer { window.orderOut(nil) }
         try await settle(window)
         let peer = try await store.connect(.codex)
         try await settle(window)
         try click(CGPoint(x: 37, y: 37), in: window)
-        try await settle(window)
-        let labels = try visibleText(in: window, snapshot: "plugins-pending").map(\.0)
-        XCTAssertTrue(labels.contains { $0.contains("Sample plugin") }, "\(labels)")
+        _ = try await renderedCenter("Sample plugin", in: window, snapshot: "plugins-pending")
         let first = try await peer.request("finish", [:])
         XCTAssertEqual(first["installed"] as? Int, 1)
         XCTAssertEqual(first["goals"] as? Int, 1)
