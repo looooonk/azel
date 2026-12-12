@@ -80,8 +80,17 @@ private struct TranscriptContent: View {
             TranscriptRows(turns: store.turns, cwd: store.cwd, layout: layout)
         }
         if store.busy && !(store.turns.isEmpty && store.loading) {
-            ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate)
+            LiveTranscriptActivity()
         }
+    }
+}
+
+/// Rate samples and tool activity change independently of conversation text.
+private struct LiveTranscriptActivity: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate)
     }
 }
 

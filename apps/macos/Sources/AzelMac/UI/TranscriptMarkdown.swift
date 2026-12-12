@@ -160,7 +160,7 @@ private struct TranscriptLink: MarkdownLinkRenderer {
 extension View {
     func transcriptLinkHint(_ url: URL) -> some View {
         let text = url.isFileURL ? url.path : url.absoluteString
-        return accessibilityHint(text).azelHoverPanel(edge: .above, centered: true) {
+        return accessibilityHint(text).azelTooltip(edge: .above) {
             Text(verbatim: text).font(.system(size: 13, design: .monospaced))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 7)

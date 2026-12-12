@@ -46,6 +46,44 @@ struct HoverPanelRules {
     }
 }
 
+/// A plain tooltip needs a timer and an anchor only while the pointer is
+/// inside its control. Most buttons in a long conversation never receive it.
+private struct TooltipAnchor<Panel: View>: ViewModifier {
+    let edge: PopupEdge
+    @ViewBuilder let panel: () -> Panel
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content.onHover { hovering = $0 }
+            .overlay {
+                if hovering && enabled {
+                    DelayedTooltip(edge: edge, panel: panel)
+                }
+            }
+    }
+}
+
+private struct DelayedTooltip<Panel: View>: View {
+    let edge: PopupEdge
+    @ViewBuilder let panel: () -> Panel
+    @State private var visible: UUID?
+
+    var body: some View {
+        Color.clear.allowsHitTesting(false)
+            .anchorPreference(key: HintKey.self, value: .bounds) { anchor in
+                visible.map {
+                    Hint(id: $0, interactive: false, centered: true, panel: AnyView(panel()), edge: edge, anchor: anchor)
+                }
+            }
+            .task {
+                do { try await Task.sleep(for: HintTiming.delay(interactive: false)) } catch { return }
+                visible = UUID()
+            }
+            .onDisappear { if visible != nil { HintTiming.lastHidden = Date() } }
+    }
+}
+
 private struct HintAnchor<Panel: View>: ViewModifier {
     let edge: PopupEdge
     let interactive: Bool
@@ -121,7 +159,11 @@ extension View {
     /// A delayed tooltip centered below the view, or above it near the bottom of the window.
     /// A trailing shortcut, as in "Dictate ⇧⌘D", renders as a key chip.
     func azelHelp(_ text: String) -> some View {
-        accessibilityHint(text).modifier(HintAnchor(edge: .below, interactive: false, centered: true) { HelpTooltip(text: text) })
+        accessibilityHint(text).azelTooltip(edge: .below) { HelpTooltip(text: text) }
+    }
+
+    func azelTooltip<Panel: View>(edge: PopupEdge, @ViewBuilder panel: @escaping () -> Panel) -> some View {
+        modifier(TooltipAnchor(edge: edge, panel: panel))
     }
 
     func hintHost() -> some View {

@@ -34,7 +34,7 @@ struct TranscriptReadingAnchors: PreferenceKey {
 
     static func frames(_ anchors: Value, in geometry: GeometryProxy) -> [TranscriptReadingID: CGRect] {
         var result: [TranscriptReadingID: CGRect] = [:]
-        result.reserveCapacity(anchors.count)
+        result.reserveCapacity(anchors.values.reduce(0) { $0 + max(1, $1.slots.count) })
         for (id, anchor) in anchors {
             var frame = geometry[anchor.bounds]
             if anchor.slots.isEmpty { result[id] = frame }
@@ -68,7 +68,7 @@ struct TranscriptReadingPosition {
 
     init?(frames: [TranscriptReadingID: CGRect], viewport: CGRect) {
         guard viewport.height > 0,
-              let nearest = Self.nearest(in: frames.filter { $0.value.intersects(viewport) }, to: viewport) else { return nil }
+              let nearest = Self.nearest(in: frames, to: viewport, including: { _, frame in frame.intersects(viewport) }) else { return nil }
         let rect = nearest.frame
         let point = min(rect.maxY, max(rect.minY, viewport.midY))
         id = nearest.id
@@ -77,12 +77,19 @@ struct TranscriptReadingPosition {
     }
 
     /// The block in `frames` nearest the middle of `viewport`, and the shorter of two equally near.
-    static func nearest(in frames: [TranscriptReadingID: CGRect], to viewport: CGRect) -> (id: TranscriptReadingID, frame: CGRect)? {
+    static func nearest(in frames: [TranscriptReadingID: CGRect], to viewport: CGRect,
+                        including: (TranscriptReadingID, CGRect) -> Bool = { _, _ in true })
+        -> (id: TranscriptReadingID, frame: CGRect)? {
         let center = viewport.midY
-        func distance(_ rect: CGRect) -> CGFloat { max(rect.minY - center, center - rect.maxY, 0) }
-        return frames.lazy.filter { $0.value.height > 0 }
-            .min { (distance($0.value), $0.value.height) < (distance($1.value), $1.value.height) }
-            .map { ($0.key, $0.value) }
+        var best: (id: TranscriptReadingID, frame: CGRect)?
+        var score = (CGFloat.infinity, CGFloat.infinity)
+        for (id, frame) in frames where frame.height > 0 {
+            let candidate = (max(frame.minY - center, center - frame.maxY, 0), frame.height)
+            guard candidate < score, including(id, frame) else { continue }
+            best = (id, frame)
+            score = candidate
+        }
+        return best
     }
 
     func delta(frames: [TranscriptReadingID: CGRect], viewport: CGRect) -> CGFloat? {
