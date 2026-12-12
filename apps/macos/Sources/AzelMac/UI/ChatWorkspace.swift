@@ -20,7 +20,7 @@ struct ChatWorkspace: View {
             ZStack(alignment: .trailing) {
                 // Keep the same transcript and editor alive behind a full-width inspector.
                 // Resolve the new text width once, outside the panel's transition.
-                conversation(width: chatWidth)
+                conversation(width: chatWidth, height: bounds.size.height)
                     .frame(width: chatWidth)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(focused ? 0 : 1)
@@ -60,7 +60,7 @@ struct ChatWorkspace: View {
         }.zIndex(1)
     }
 
-    private func conversation(width: CGFloat) -> some View {
+    private func conversation(width: CGFloat, height: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if let selected = store.selected {
@@ -87,8 +87,13 @@ struct ChatWorkspace: View {
                 if let notice = store.notice {
                     HStack {
                         Image(systemName: "exclamationmark.circle")
-                        Text(notice).font(DesktopFont.callout).textSelection(.enabled)
-                        Spacer()
+                        let message = Text(notice).font(DesktopFont.callout).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ViewThatFits(in: .vertical) {
+                            message
+                            ScrollView { message }
+                        }.frame(maxHeight: height < 600 && store.approval != nil ? 32 : 48, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
                         SymbolButton(title: "Dismiss message", symbol: "xmark", side: 24) { store.notice = nil }
                     }
                     .padding(8).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 10))
@@ -98,8 +103,9 @@ struct ChatWorkspace: View {
                 ConversationContent()
                 if let prompt = store.approval {
                     ApprovalCard(prompt: prompt).id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
+                        .layoutPriority(1)
                 }
-                ComposerView()
+                ComposerView(windowHeight: height)
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
                     .frame(maxWidth: 776)
             }

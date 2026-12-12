@@ -224,7 +224,7 @@ struct ApprovalCard: View {
                         ViewThatFits(in: .vertical) {
                             detail.fixedSize(horizontal: false, vertical: true)
                             ScrollView { detail }
-                        }.frame(maxHeight: 190, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+                        }.frame(minHeight: 18, maxHeight: 190, alignment: .topLeading)
                     }
                     HStack {
                         Spacer()

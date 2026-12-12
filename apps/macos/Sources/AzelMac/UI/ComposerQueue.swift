@@ -7,13 +7,13 @@ struct ComposerQueue: View {
     @State private var editing: String?
     @State private var text = ""
     @FocusState private var focused: Bool
-    private static let visibleRows = 4
+    var visibleRows = 4
     private static let rowHeight: CGFloat = 24
 
     var body: some View {
         Group {
-            if store.queue.count > Self.visibleRows {
-                ScrollView(.vertical) { rows }.frame(height: CGFloat(Self.visibleRows) * Self.rowHeight)
+            if store.queue.count > visibleRows {
+                ScrollView(.vertical) { rows }.frame(height: CGFloat(visibleRows) * Self.rowHeight)
             } else { rows }
         }
         .font(DesktopFont.font(size: 12))

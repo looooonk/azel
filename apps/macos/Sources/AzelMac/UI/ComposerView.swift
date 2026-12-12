@@ -9,7 +9,8 @@ struct ComposerView: View {
     @State private var open: Popover?
     @State private var editorHeight: CGFloat = 38
     @State private var dictationRequest = 0
-    @State private var composerWidth: CGFloat = 300
+    var windowHeight: CGFloat = .infinity
+    @State private var composerWidth: CGFloat = 736
     @State private var plugins: [ComposerPlugin] = []
     @State private var goalsEnabled = false
 
@@ -27,18 +28,24 @@ struct ComposerView: View {
     }
     /// A draft written during a turn goes into it, or waits for it to end with Tab.
     private var canSteer: Bool { store.busy && !store.loading && hasDraft }
+    // Reserve space for the running turn's actions even when a queue and
+    // attachments are both visible above a multiline draft.
+    private var short: Bool {
+        windowHeight < 640 && (store.approval != nil || (!store.queue.isEmpty && !store.attachments.isEmpty))
+    }
+    private var compact: Bool { composerWidth < (store.planMode ? 490 : 414) }
     private var stops: Bool { store.busy && !canSteer }
 
     var body: some View {
         VStack(spacing: -8) {
-            if !store.queue.isEmpty { ComposerQueue() }
+            if !store.queue.isEmpty { ComposerQueue(visibleRows: short ? 1 : 4) }
             if store.selected == nil { projectStrip }
             else if let goal = store.goal {
                 ComposerGoalBanner(goal: goal, showDetails: { open = .goal })
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                if !store.attachments.isEmpty { ComposerImageStrip() }
+                if !store.attachments.isEmpty { ComposerImageStrip(sideLength: short ? 44 : ComposerImageStrip.side) }
                 if !store.mentions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
@@ -73,7 +80,7 @@ struct ComposerView: View {
                                   onQueue: store.busy ? { store.deliver(.afterTurn) } : nil) {
                         if canSend { store.send() } else if canSteer { store.deliver(.now) }
                     }
-                        .frame(height: editorHeight)
+                        .frame(minHeight: 38, idealHeight: editorHeight, maxHeight: editorHeight)
                         .id(store.selectionVersion)
                 }.padding(.horizontal, 5).padding(.top, 4)
                 HStack(spacing: 2) {
@@ -81,11 +88,13 @@ struct ComposerView: View {
 
                     if store.planMode {
                         Button { store.planMode = false } label: {
-                            Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5)
+                            if compact { Image(systemName: "checklist").frame(width: 26, height: 25) }
+                            else { Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5) }
                         }.buttonStyle(HoverButtonStyle(active: true)).disabled(store.loading)
-                        .accessibilityLabel("Turn off Plan mode")
+                        .accessibilityLabel("Turn off Plan mode").azelHelp("Turn off Plan mode")
                     }
-                    PermissionPicker(edge: .above)
+                    PermissionPicker(edge: .above, compact: compact)
+                        .azelHelp(store.permission)
                     Spacer(minLength: 2)
                     Button { open = .model } label: {
                         HStack(spacing: 3) {
@@ -93,8 +102,13 @@ struct ComposerView: View {
                                 Skeleton { SkeletonBar(width: 104, height: 8) }
                             } else {
                                 if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12).offset(y: 1) }
-                                Text(model?.name ?? "Model").lineLimit(1)
-                                if !store.effort.isEmpty { Text(effortName(store.effort)).lineLimit(1).foregroundStyle(.secondary) }
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 3) {
+                                        Text(model?.name ?? "Model")
+                                        if !store.effort.isEmpty { Text(effortName(store.effort)).foregroundStyle(.secondary) }
+                                    }.fixedSize()
+                                    Text(model?.name ?? "Model").lineLimit(1)
+                                }
                             }
                         }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
                     }.buttonStyle(HoverButtonStyle()).focusEffectDisabled()

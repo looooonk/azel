@@ -40,3 +40,50 @@ private struct GrowingEditor: View {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testCompactBusyWorkspace() async throws {
+        let store = DesktopStore()
+        store.started = true
+        store.catalogFailures = Set(Harness.allCases)
+        store.selected = DesktopSession(["id": "sample", "name": "Investigate the Markdown preview when resized"], harness: .codex)
+        store.messages = WorkspacePerformanceTests.transcript(turns: 2)
+        store.busy = true
+        store.models = [try XCTUnwrap(ModelChoice(["model": "gpt-6.3-astra", "displayName": "GPT-6.3 Astra"]))]
+        store.model = "gpt-6.3-astra"
+        store.effort = "persistent"
+        store.permission = "Ask for approval"
+        store.planMode = true
+        store.fastMode = true
+        store.draft = "Check the next two changes as well."
+        let prefs = DesktopPreferences(directory: try directory())
+        let nav = DesktopNavigation()
+        let view = WorkspaceView().environment(store).environment(prefs).environment(nav)
+        let window = window(view, size: CGSize(width: 720, height: 480))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let labels = try visibleText(in: window, snapshot: "compact")
+        XCTAssertTrue(labels.contains { $0.0.contains("Astra") }, "\(labels)")
+        store.notice = String(repeating: "The preview failed to open in this directory. ", count: 40)
+        try await settle(window, 0.3)
+        _ = try visibleText(in: window, snapshot: "compact-notice")
+        store.draft = String(repeating: "More text to add.\n", count: 22)
+        store.approval = ApprovalPrompt(id: "wait", source: .server(id: 1, method: "request"), harness: .codex,
+                                        threadID: "sample", title: "Allow this command?",
+                                        detail: String(repeating: "echo 'building'\n", count: 40),
+                                        choices: ["accept", "decline", "cancel"], form: nil, requestedPermissions: [:])
+        try await settle(window, 0.5)
+        _ = try visibleText(in: window, snapshot: "compact-approval")
+        store.queue = (0..<5).compactMap { QueuedMessage(["id": "q\($0)", "input": [["type": "text", "text": "Message \($0)"]]]) }
+        store.attachments = [try XCTUnwrap(ComposerAttachment(url: URL(fileURLWithPath: "/tmp/tutorial.mp4")))]
+        try await settle(window, 0.5)
+        let queue = try visibleText(in: window, snapshot: "compact-queue")
+        XCTAssertTrue(queue.contains { $0.0.contains("Allow once") })
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageEditor.Editor }.first)
+        let scroll = try XCTUnwrap(editor.enclosingScrollView)
+        let rect = scroll.convert(scroll.bounds, to: nil)
+        XCTAssertGreaterThanOrEqual(rect.minY, 52, "The action row must fit beneath the draft")
+        XCTAssertGreaterThanOrEqual(rect.height, 37)
+    }
+}

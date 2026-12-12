@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ComposerImageStrip: View {
     static let side: CGFloat = 122
+    var sideLength: CGFloat = Self.side
     @Environment(DesktopStore.self) private var store
     @Environment(\.openTranscriptImages) private var open
     @Environment(\.desktopMotion) private var motion
@@ -22,14 +23,14 @@ struct ComposerImageStrip: View {
                                     }
                                 } label: {
                                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
-                                        .frame(width: Self.side, height: Self.side)
+                                        .frame(width: sideLength, height: sideLength)
                                 }.buttonStyle(.plain).accessibilityLabel("Open image \(index + 1)")
                             case .file(_, let kind):
                                 VStack(spacing: 8) {
                                     Image(systemName: kind.symbol).font(.title2)
-                                    Text(attachment.title).font(DesktopFont.caption).lineLimit(2).truncationMode(.middle)
-                                }.padding(6).frame(width: Self.side, height: Self.side)
-                                    .background(PanelColor.raised)
+                                    if sideLength >= 80 { Text(attachment.title).font(DesktopFont.caption).lineLimit(2).truncationMode(.middle) }
+                                }.padding(6).frame(width: sideLength, height: sideLength)
+                                    .background(PanelColor.raised).azelHelp(attachment.title)
                             }
                         }.clipShape(RoundedRectangle(cornerRadius: 9))
                             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(PanelColor.line) }
@@ -52,6 +53,6 @@ struct ComposerImageStrip: View {
             }.padding(.horizontal, 4)
         }
         .scrollIndicators(.hidden)
-        .frame(height: Self.side)
+        .frame(height: sideLength)
     }
 }

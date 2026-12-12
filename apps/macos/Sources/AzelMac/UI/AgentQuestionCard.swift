@@ -17,7 +17,7 @@ struct AgentQuestionCard: View {
             ViewThatFits(in: .vertical) {
                 fields.fixedSize(horizontal: false, vertical: true)
                 ScrollView { fields }.id(form.index)
-            }.frame(maxHeight: 240, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+            }.frame(minHeight: 38, maxHeight: 240, alignment: .topLeading)
             HStack(spacing: 6) {
                 Button("Dismiss") { store.answer(prompt.id, choice: "decline") }
                 Spacer()
