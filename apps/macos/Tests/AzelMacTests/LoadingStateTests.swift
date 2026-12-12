@@ -352,3 +352,45 @@ extension LoadingStateTests {
         XCTAssertTrue(store.sessionReads.isEmpty)
     }
 }
+
+extension LoadingStateTests {
+    func testRepeatedUsageRequestsShareAReadAndLateRepliesCannotRestoreDisconnectedUsage() async throws {
+        let runtime = #"""
+        import json, sys, time
+        count = 0
+        for line in sys.stdin:
+            message = json.loads(line)
+            if "id" not in message:
+                continue
+            if message["method"] == "account/rateLimits/read":
+                count += 1
+                time.sleep(0.03)
+            result = {"count": count, "rateLimits": {"primary": {"usedPercent": count}}}
+            print(json.dumps({"id": message["id"], "result": result}), flush=True)
+        """#
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", runtime])
+        }
+        defer { store.shutdown() }
+        let first = try await store.connect(.codex)
+        defer { first.shutdown() }
+        for _ in 0..<10 { store.refreshUsageIfNeeded(.codex) }
+        try await waitUntil { store.usage[.codex] != nil }
+        let statistics = try await first.request("count")
+        XCTAssertEqual(statistics["count"] as? Int, 1)
+
+        store.usageReadAt[.codex] = nil
+        let pending = Task { await store.fetchUsage(first, version: store.refreshVersion) }
+        try await waitUntil { store.usageReadAt[.codex] != nil }
+        first.onExit?("Lost connection")
+        await pending.value
+        XCTAssertNil(store.usage[.codex])
+        XCTAssertNil(store.usageReadAt[.codex])
+
+        _ = try await store.connect(.codex)
+        store.refreshUsageIfNeeded(.codex)
+        try await waitUntil { store.usage[.codex] != nil }
+        XCTAssertEqual(store.usage[.codex]?.remaining, 99)
+    }
+}

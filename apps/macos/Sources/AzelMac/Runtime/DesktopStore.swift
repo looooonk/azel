@@ -164,6 +164,7 @@ final class DesktopStore {
     @ObservationIgnored var refreshVersion = 0
     @ObservationIgnored var projectListVersion = 0
     @ObservationIgnored var catalogLoads: [Harness: Int] = [:]
+    @ObservationIgnored var usageLoads: [Harness: Int] = [:]
     @ObservationIgnored var usageReadAt: [Harness: Date] = [:]
     var sending = false
     /// A draft is on its way into the running turn or the queue.
@@ -215,6 +216,8 @@ final class DesktopStore {
                 guard let self, let peer, self.peers[harness] === peer else { return }
                 self.peers[harness] = nil
                 self.usage[harness] = nil
+                self.usageLoads[harness] = nil
+                self.usageReadAt[harness] = nil
                 if harness == .codex { self.loginID = nil }
                 self.runtimeDisconnected(harness)
                 self.notice = "\(harness.title): \(reason)"

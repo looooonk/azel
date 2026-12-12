@@ -104,25 +104,32 @@ struct AccountUsage: Equatable {
 extension DesktopStore {
     func refreshUsageIfNeeded(_ harness: Harness) {
         guard let peer = peers[harness], Date().timeIntervalSince(usageReadAt[harness] ?? .distantPast) >= 60 else { return }
-        Task { await fetchUsage(peer, version: refreshVersion) }
+        // The hover meter and Usage settings can request a refresh in the same run loop.
+        usageReadAt[harness] = .now
+        let version = refreshVersion
+        Task { await fetchUsage(peer, version: version) }
     }
 
     func fetchUsage(_ peer: RuntimePeer, version: Int) async {
-        guard version == refreshVersion else { return }
+        let harness = peer.harness
+        func current() -> Bool { version == refreshVersion && peers[harness] === peer }
+        guard current(), usageLoads[harness] != version else { return }
+        usageLoads[harness] = version
+        defer { if current() { usageLoads[harness] = nil } }
         // A first Claude read can return null while its ephemeral CLI usage probe runs.
         // If an event wins that race, retain it.
-        usageReadAt[peer.harness] = Date()
-        let before = usage[peer.harness]
+        usageReadAt[harness] = Date()
+        let before = usage[harness]
         do {
             let result = try await peer.request("account/rateLimits/read", ["excludeResetCreditDetails": true])
-            guard version == refreshVersion else { return }
+            guard current() else { return }
             let buckets = result["rateLimitsByLimitId"] as? [String: JSONObject]
-            let details = buckets?[peer.harness.limitID] ?? result["rateLimits"] as? JSONObject
+            let details = buckets?[harness.limitID] ?? result["rateLimits"] as? JSONObject
             // Only Claude Code's model limits are shown; Codex's model-specific quotas are left out.
-            let models = peer.harness == .claude ? AccountUsage.models(in: buckets, besides: peer.harness.limitID) : []
-            usage[peer.harness] = AccountUsage.snapshot(details, models: models, before: before, current: usage[peer.harness])
+            let models = harness == .claude ? AccountUsage.models(in: buckets, besides: harness.limitID) : []
+            usage[harness] = AccountUsage.snapshot(details, models: models, before: before, current: usage[harness])
         } catch {
-            if version == refreshVersion, usage[peer.harness] == before { usage[peer.harness] = nil }
+            if current(), usage[harness] == before { usage[harness] = nil }
         }
     }
 
