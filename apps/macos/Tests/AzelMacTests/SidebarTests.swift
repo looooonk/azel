@@ -642,3 +642,29 @@ extension FilePreviewTests {
         XCTAssertTrue(try visibleText(in: window, matching: "Show more").isEmpty)
     }
 }
+
+extension SidebarTests {
+    func testIndividualSidebarUpdatesMatchFullResortAndKeepTheSelectedProject() throws {
+        let store = DesktopStore()
+        let project = try XCTUnwrap(DesktopProject(["id": "lab", "name": "Lab",
+                                                    "members": [["harness": "codex", "threadId": "0"]]]))
+        store.projects = [project]
+        for index in 0..<80 {
+            let chat = try XCTUnwrap(DesktopSession(["id": "\(index)", "updatedAt": index % 8], harness: .codex))
+            store.sessionIndex[chat.id] = chat
+        }
+        store.selected = store.sessionIndex["codex/0"]
+        store.rebuildSessions()
+        for index in 0..<180 {
+            let id = "codex/\(index * 23 % 80)"
+            store.sessionIndex[id]?.title = "Updated \(index)"
+            store.sessionIndex[id]?.active.toggle()
+            store.sessionIndex[id]?.updatedAt = Date(timeIntervalSince1970: TimeInterval(index % 13))
+            store.updateListedSession(id)
+            let expected = store.sessionIndex.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+            XCTAssertEqual(store.sessions, expected)
+            XCTAssertEqual(store.selected, store.sessionIndex["codex/0"])
+            XCTAssertEqual(store.selected?.projectID, project.id)
+        }
+    }
+}

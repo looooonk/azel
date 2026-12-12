@@ -167,9 +167,33 @@ extension DesktopStore {
         for project in projects {
             for member in project.members { memberships[member] = project.id }
         }
-        for id in sessionIndex.keys { sessionIndex[id]?.projectID = pendingProjects[id] ?? memberships[id] }
+        for id in sessionIndex.keys {
+            let project = pendingProjects[id] ?? memberships[id]
+            if sessionIndex[id]?.projectID != project { sessionIndex[id]?.projectID = project }
+        }
         sessions = sessionIndex.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
         if let id = selected?.id, let current = sessionIndex[id] { selected = current }
+    }
+
+    /// A title or turn event affects just one already listed chat. Most are
+    /// status changes at the top of the list and need no move at all.
+    func updateListedSession(_ id: String) {
+        guard let updated = sessionIndex[id] else { return }
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else {
+            rebuildSessions()
+            return
+        }
+        if selected?.id == id { selected = updated }
+        guard sessions[index] != updated else { return }
+        if sessions[index].updatedAt == updated.updatedAt {
+            sessions[index] = updated
+            return
+        }
+        sessions.remove(at: index)
+        let destination = sessions.firstIndex {
+            ($0.updatedAt, $0.id) < (updated.updatedAt, updated.id)
+        } ?? sessions.count
+        sessions.insert(updated, at: destination)
     }
 
     func hasMore(from filter: Harness?) -> Bool {

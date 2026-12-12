@@ -68,3 +68,30 @@ final class StartupPerformanceTests: XCTestCase {
         XCTAssertEqual(store.sessions.count, 150)
     }
 }
+
+extension StartupPerformanceTests {
+    func testBackgroundSidebarActivity() throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        for count in [150, 4_000] {
+            let store = DesktopStore()
+            for index in 0..<count {
+                let session = try XCTUnwrap(DesktopSession(["id": "chat-\(index)", "updatedAt": index / 3],
+                                                         harness: .codex))
+                store.sessionIndex[session.id] = session
+            }
+            store.rebuildSessions()
+            let start = ContinuousClock.now
+            for index in 0..<50 {
+                let id = "chat-\(index * 997 % count)"
+                let params: JSONObject = ["threadId": id, "turn": ["id": "turn-\(index)"]]
+                store.receive(["method": "turn/started", "params": params], from: .codex)
+                store.receive(["method": "turn/completed", "params": params], from: .codex)
+            }
+            let elapsed = (ContinuousClock.now - start).components
+            let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+            print(String(format: "PERF %d sidebar entries %.3f ms per event", count, ms / 100))
+            XCTAssertEqual(store.sessions.count, count)
+            XCTAssertFalse(store.sessions.contains { $0.active })
+        }
+    }
+}

@@ -38,7 +38,7 @@ struct DesktopError: LocalizedError {
 }
 
 struct DesktopSession: Identifiable, Equatable {
-    var id: String { "\(harness.rawValue)/\(threadID)" }
+    let id: String
     let threadID: String
     var title: String
     let preview: String
@@ -50,6 +50,7 @@ struct DesktopSession: Identifiable, Equatable {
 
     init?(_ data: JSONObject, harness: Harness) {
         guard let threadID = data["id"] as? String, !threadID.isEmpty else { return nil }
+        id = "\(harness.rawValue)/\(threadID)"
         self.threadID = threadID
         self.harness = harness
         cwd = data["cwd"] as? String ?? ""

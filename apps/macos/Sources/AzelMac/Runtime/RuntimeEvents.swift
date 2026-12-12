@@ -74,7 +74,7 @@ extension DesktopStore {
             let title = DesktopSession.firstLine(name) ?? "New chat"
             sessionReads[source]?.changes[key, default: .init()].title = title
             sessionIndex[key]?.title = title
-            rebuildSessions()
+            updateListedSession(key)
             return
         }
         let turn = params["turn"] as? JSONObject ?? [:]
@@ -83,7 +83,7 @@ extension DesktopStore {
             sessionReads[source]?.changes[key, default: .init()].active = false
             if sessionIndex[key]?.active == true {
                 sessionIndex[key]?.active = false
-                rebuildSessions()
+                updateListedSession(key)
             }
             state?.disconnect()
             if key != selected?.id { state?.unloadHistory() }
@@ -117,7 +117,7 @@ extension DesktopStore {
                 sessionIndex[key]?.active = starting
                 if starting { sessionIndex[key]?.updatedAt = now }
                 else if key != selected?.id { unread.insert(key) }
-                rebuildSessions()
+                updateListedSession(key)
             }
         }
         guard let state else { return }
