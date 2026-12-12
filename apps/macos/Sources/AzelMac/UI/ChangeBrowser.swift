@@ -49,7 +49,6 @@ private struct ChangePane: View {
     private struct DiffRequest: Equatable {
         let list: Int
         let path: String
-        let present: Bool
     }
 
     // MARK: Toolbar
@@ -190,7 +189,9 @@ private struct ChangePane: View {
                               loadContext: { try await changes.contextLines(for: file) })
             .padding(.bottom, 14)
             .anchorPreference(key: ChangeRowAnchors.self, value: .bounds) { [ChangeRow(path: file.path, isHeader: false): $0] }
-            .task(id: DiffRequest(list: model.listID, path: file.path, present: diff != nil)) {
+            .onAppear { model.beginViewing(file.path) }
+            .onDisappear { model.endViewing(file.path) }
+            .task(id: DiffRequest(list: model.listID, path: file.path)) {
                 await model.loadDiff(file)
             }
     }

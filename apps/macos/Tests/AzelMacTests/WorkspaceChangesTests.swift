@@ -49,6 +49,17 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(FileDiff(patch: minified), .patch("@@ -1 +1 @@\n+" + String(repeating: "a", count: 3_999) + " …"))
     }
 
+    func testLongWindowsPatchLimitsEachLineIndependently() throws {
+        let rows = (0..<500).map { "+line \($0) remains visible" }
+        let patch = "@@ -0,0 +1,500 @@\n" + rows.joined(separator: "\r\n") + "\r\n"
+        guard case .patch(let shown) = FileDiff(patch: patch) else { return XCTFail("Missing hunks") }
+        let parsed = PatchLines(shown, split: true)
+        XCTAssertEqual(parsed.rows.count, rows.count)
+        XCTAssertEqual(parsed.rows.last, .lines(old: nil, new: .init(number: 500, text: "line 499 remains visible"), changed: true))
+        let multibyte = "@@ -1 +1 @@\n+" + String(repeating: "字", count: 1_500)
+        XCTAssertEqual(FileDiff(patch: multibyte), .patch(multibyte))
+    }
+
     func testCombinedListingSeparatesRawRecordsFromCounts() {
         let one = String(repeating: "1", count: 40), zero = String(repeating: "0", count: 40)
         // A raw path with tabs must not read as a count record.
@@ -211,6 +222,39 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(unstagedSides, .pdf(before: staged, after: current))
         XCTAssertEqual(stagedSides, .pdf(before: old, after: staged))
         XCTAssertEqual(addedSides, .pdf(before: nil, after: Data("%PDF-1.4\nnew\n%%EOF".utf8)))
+    }
+
+    @MainActor
+    func testOffscreenPDFComparisonsStayWithinTheCacheBudget() async throws {
+        try initRepository()
+        for index in 0..<5 {
+            let url = repo.appendingPathComponent("change-\(index).pdf")
+            try Data("%PDF-1.4\n".utf8).write(to: url)
+            let file = try FileHandle(forWritingTo: url)
+            try file.truncate(atOffset: 20 << 20)
+            try file.close()
+        }
+        let model = ChangeBrowserModel(cwd: repo.path)
+        model.reload()
+        try await waitUntil { model.changes != nil }
+        let files = try XCTUnwrap(model.changes?.files)
+        XCTAssertEqual(files.count, 5)
+        for file in files { await model.loadDiff(file) }
+        let bytes = model.diffs.values.reduce(0) { $0 + $1.size }
+        print("PERF retained PDF bytes \(bytes)")
+        XCTAssertLessThanOrEqual(bytes, ChangeBrowserModel.diffBudget)
+        XCTAssertNil(model.diffs[files[0].path])
+        XCTAssertEqual(model.diffs[files[4].path]?.size, 20 << 20)
+
+        for file in files { model.beginViewing(file.path) }
+        model.beginViewing(files[1].path)
+        await model.loadDiff(files[0])
+        XCTAssertEqual(model.diffs.count, files.count)
+        model.endViewing(files[1].path)
+        XCTAssertNotNil(model.diffs[files[1].path], "Another window is still showing the diff")
+        model.endViewing(files[1].path)
+        XCTAssertNil(model.diffs[files[1].path])
+        XCTAssertNotNil(model.diffs[files[0].path])
     }
 
     func testRepositoryWithoutCommitsAndFolderWithoutRepository() async throws {

@@ -11,8 +11,6 @@ final class ChangeBrowserModel {
     /// Loaded diffs beyond this many bytes, across every remembered repository, are dropped: those of
     /// repositories not on screen first, then the least recently loaded.
     static let diffBudget = 96 << 20
-    /// The most recently loaded diffs are likely on screen, so the budget never drops them.
-    private static let keptDiffs = 8
 
     static func shared(for cwd: String) -> ChangeBrowserModel {
         if let current = recentModels.last, current.cwd == cwd { return current }
@@ -58,6 +56,9 @@ final class ChangeBrowserModel {
     private var revisions: [String: Int] = [:]
     @ObservationIgnored private var recency: [String] = []
     @ObservationIgnored private var bytes = 0
+    /// A model can be shared by more than one window. Protect only the
+    /// diffs still in use, even when one large PDF fills half the budget.
+    @ObservationIgnored private var viewers: [String: Int] = [:]
     @ObservationIgnored private var task: Task<Void, Never>?
 
     init(cwd: String) { self.cwd = cwd }
@@ -128,6 +129,7 @@ final class ChangeBrowserModel {
                 guard !Task.isCancelled else { return }
                 if !refsLoaded { refs = nil }
                 changes = nil
+                listID += 1
                 self.error = error.localizedDescription
                 clearDiffs()
             }
@@ -180,6 +182,19 @@ final class ChangeBrowserModel {
         }
     }
 
+    func beginViewing(_ path: String) {
+        viewers[path, default: 0] += 1
+    }
+
+    func endViewing(_ path: String) {
+        guard let count = viewers[path] else { return }
+        if count > 1 { viewers[path] = count - 1 }
+        else {
+            viewers[path] = nil
+            trimCache()
+        }
+    }
+
     /// Loads the diff of a visible file unless it is current for this list.
     func loadDiff(_ file: WorkspaceFile) async {
         guard let changes, loadedIn[file.path] != listID else { return }
@@ -192,9 +207,10 @@ final class ChangeBrowserModel {
         } catch {
             result = .note(error.localizedDescription)
         }
-        guard list == listID else { return }
+        guard !Task.isCancelled, list == listID else { return }
         store(result, for: file.path)
         loadedIn[file.path] = list
+        trimCache()
     }
 
     private func accept(_ next: WorkspaceChanges) {
@@ -220,12 +236,19 @@ final class ChangeBrowserModel {
         diffs[path] = diff
         revisions[path, default: 0] += 1
         bytes += diff.size
+    }
+
+    private func trimCache() {
         let others = Self.recentModels.filter { $0 !== self }
-        func total() -> Int { others.reduce(bytes) { $0 + $1.bytes } }
-        for model in others {
-            while total() > Self.diffBudget, let oldest = model.recency.first { model.evict(oldest) }
+        var total = others.reduce(bytes) { $0 + $1.bytes }
+        guard total > Self.diffBudget else { return }
+        for model in others + [self] {
+            for path in model.recency where model.viewers[path] == nil {
+                total -= model.diffs[path]?.size ?? 0
+                model.evict(path)
+                if total <= Self.diffBudget { return }
+            }
         }
-        while total() > Self.diffBudget, recency.count > Self.keptDiffs { evict(recency[0]) }
     }
 
     private func evict(_ path: String) {

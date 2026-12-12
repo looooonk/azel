@@ -14,14 +14,17 @@ enum FileDiff: Equatable {
 
     /// Keeps only the hunks of a single-file `git diff`, or describes a header-only patch.
     init(patch: String) {
-        var lines = patch.split(separator: "\n", omittingEmptySubsequences: false)
+        var lines = patch.gitLines
         if lines.last?.isEmpty == true { lines.removeLast() }
         if let start = lines.firstIndex(where: { $0.hasPrefix("@@") }) {
             // Minified files can put the whole patch on one line, which would stall text layout.
             let limit = Self.lineLimit
-            self = .patch(lines[start...].lazy
-                .map { $0.utf8.count > limit ? $0.prefix(limit) + " …" : $0 }
-                .joined(separator: "\n"))
+            let hunks = lines[start...].lazy.map { line in
+                guard line.utf8.count > limit else { return line }
+                let shown = line.prefix(limit)
+                return shown.endIndex == line.endIndex ? line : shown + " …"
+            }
+            self = .patch(hunks.joined(separator: "\n"))
             return
         }
         func value(_ prefix: String) -> Substring? {
