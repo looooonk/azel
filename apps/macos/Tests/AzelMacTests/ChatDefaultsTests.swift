@@ -20,6 +20,7 @@ final class ChatDefaultsTests: XCTestCase {
         let prefs = preferences()
         XCTAssertEqual(prefs.chatDefaults, ChatDefaults())
         var defaults = ChatDefaults()
+        defaults.automaticTitles = false
         defaults.harness = .claude
         defaults[.claude] = HarnessDefaults(model: "sonnet", effort: "high", fastMode: true, permission: "Accept edits")
         defaults[.codex].permission = "Read only"

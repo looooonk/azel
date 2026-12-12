@@ -136,6 +136,13 @@ extension DesktopStore {
                 params.merge(fields) { _, value in value }
                 let reply = try await peer.request("turn/start", params, input: input)
                 delivered = true
+                if let pending = state.pendingTitle {
+                    state.pendingTitle = nil
+                    if chatDefaults.automaticTitles, !cancelStartingTurn,
+                       let prompt = input.blocks.first?["text"] as? String, !prompt.isEmpty {
+                        startTitle(pending, thread: thread, peer: peer, prompt: prompt)
+                    }
+                }
                 let current = state.acknowledgeStart(reply)
                 if current && !steering && cancelStartingTurn { stop() }
                 savePendingProject(thread)

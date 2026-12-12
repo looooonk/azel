@@ -147,6 +147,7 @@ final class DesktopStore {
     var catalog: [Harness: [ModelChoice]] = [:]
     /// The harness and settings a new chat starts with, from the desktop preferences.
     var chatDefaults = ChatDefaults()
+    @ObservationIgnored var titleRequests: [String: CodexTitleRequest] = [:]
     @ObservationIgnored var sessionIndex: [String: DesktopSession] = [:]
     @ObservationIgnored var sessionReads: [Harness: SessionListRead] = [:]
     @ObservationIgnored var loadedCursors: [Harness: Set<String>] = [:]
@@ -345,6 +346,7 @@ final class DesktopStore {
         // A peer waiting for initialize has a live pipe but isn't in peers
         // yet. Close it now, and prevent deferred refreshes from reopening it.
         shuttingDown = true
+        for request in titleRequests.values { request.cancel() }
         for connection in connecting.values { connection.peer.shutdown() }
         connecting.removeAll()
         for peer in peers.values { peer.shutdown() }

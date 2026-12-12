@@ -162,6 +162,7 @@ final class DesktopPreferences {
     var chatDefaults: ChatDefaults {
         get {
             var defaults = ChatDefaults()
+            defaults.automaticTitles = values["newChat.automaticTitles"] != "off"
             defaults.harness = values["newChat.harness"].flatMap(Harness.init(rawValue:)) ?? defaults.harness
             for harness in Harness.allCases {
                 let key = "newChat.\(harness.rawValue)."
@@ -177,6 +178,7 @@ final class DesktopPreferences {
         set {
             // Unchanged defaults are stored as absent so later releases can refine them.
             let standard = ChatDefaults()
+            values["newChat.automaticTitles"] = newValue.automaticTitles ? nil : "off"
             values["newChat.harness"] = newValue.harness == standard.harness ? nil : newValue.harness.rawValue
             for harness in Harness.allCases {
                 let key = "newChat.\(harness.rawValue).", settings = newValue[harness], initial = standard[harness]

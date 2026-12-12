@@ -1,6 +1,9 @@
 import Foundation
 
 final class ThreadViewState {
+    // Only set by thread/start. Loading a transcript never arms title generation.
+    var pendingTitle: NewChatTitle?
+    var generatingTitle = false
     /// Number of raw items through the last separator already displayed. Untracked
     /// edits (history replacement, withdrawal, agent renames) invalidate the prefix.
     var displayedThrough = 0
@@ -364,7 +367,7 @@ extension DesktopStore {
     }
 
     func releaseIfIdle(_ thread: DesktopSession) {
-        guard let state = threadStates[thread.id], state.resumed, state.turnID == nil, state.goal?.status != "active",
+        guard let state = threadStates[thread.id], state.resumed, !state.generatingTitle, state.turnID == nil, state.goal?.status != "active",
               state.release == nil, let peer = peers[thread.harness] else { return }
         state.resumed = false
         state.release = Task {

@@ -88,7 +88,7 @@ final class RuntimePeer {
     /// notification on this pipe. Its callback may parse off the main actor
     /// but must not wait for another request on the same connection.
     func request(_ method: String, _ params: JSONObject = [:], input: ComposerInput? = nil,
-                 applySnapshot: ApplySnapshot? = nil) async throws -> JSONObject {
+                 backgroundTimeout: UInt64? = nil, applySnapshot: ApplySnapshot? = nil) async throws -> JSONObject {
         guard !closed else { throw DesktopError("The runtime is offline.") }
         nextID += 1
         let id = nextID
@@ -104,19 +104,19 @@ final class RuntimePeer {
                 }
             }
         }
-        return try await sendRequest(id: id, method: method, params: params, input: input, applySnapshot: applySnapshot)
+        return try await sendRequest(id: id, method: method, params: params, input: input, timeout: backgroundTimeout, applySnapshot: applySnapshot)
     }
 
     private func sendRequest(id: Int, method: String, params: JSONObject, input: ComposerInput?,
-                             applySnapshot: ApplySnapshot?) async throws -> JSONObject {
+                             timeout: UInt64? = nil, applySnapshot: ApplySnapshot?) async throws -> JSONObject {
         try await withCheckedThrowingContinuation { continuation in
             var request = Pending(continuation: continuation, applySnapshot: applySnapshot)
             // A turn can be accepted while its acknowledgment is delayed.
             // Keep ownership-changing requests pending until the reply or disconnect.
             // The first Statistics read indexes local history of unbounded size.
-            if !["thread/start", "thread/resume", "turn/start", "statistics/read"].contains(method) {
+            if timeout != nil || !["thread/start", "thread/resume", "turn/start", "statistics/read"].contains(method) {
                 request.timeout = Task { [weak self] in
-                    do { try await Task.sleep(nanoseconds: 90_000_000_000) } catch { return }
+                    do { try await Task.sleep(nanoseconds: (timeout ?? 90) * 1_000_000_000) } catch { return }
                     self?.fail(id, with: DesktopError("\(method) timed out."))
                 }
             }

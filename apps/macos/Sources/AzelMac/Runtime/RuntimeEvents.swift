@@ -6,6 +6,14 @@ extension DesktopStore {
                  prepared: RuntimeItems? = nil) {
         guard let method = event["method"] as? String else { return }
         let params = event["params"] as? JSONObject ?? [:]
+        if source == .codex, let thread = params["threadId"] as? String, let request = titleRequests[thread] {
+            if let id = event["id"] {
+                try? peers[source]?.write(["id": id, "error": ["code": -32603, "message": "Title requests cannot use tools."] as JSONObject])
+            } else {
+                request.receive(method, params)
+            }
+            return
+        }
         if method == RuntimePacketLimit.notification {
             let explanation = RuntimePacketLimit.explanation
             if let id = event["id"] {
@@ -71,6 +79,8 @@ extension DesktopStore {
             return
         }
         if method == "thread/name/updated", let name = params["threadName"] as? String {
+            threadStates[key]?.pendingTitle = nil
+            for request in titleRequests.values where request.target == key { request.cancel() }
             let title = DesktopSession.firstLine(name) ?? "New chat"
             sessionReads[source]?.changes[key, default: .init()].title = title
             sessionIndex[key]?.title = title

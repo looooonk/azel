@@ -13,6 +13,10 @@ struct ChatDefaultsSettings: View {
                                           set: { if let harness = Harness(rawValue: $0) { prefs.chatDefaults.harness = harness } }),
                            choices: Harness.allCases.map(\.rawValue), title: { Harness(rawValue: $0)?.title ?? $0 }, harness: Harness.init(rawValue:))
             }
+            SettingsRow("Automatic chat titles", "Use a short background model request to name new Codex and Claude Code chats.") {
+                Toggle("Automatic chat titles", isOn: Binding(get: { prefs.chatDefaults.automaticTitles },
+                    set: { prefs.chatDefaults.automaticTitles = $0 })).labelsHidden()
+            }
             ForEach(Harness.allCases) { harness in HarnessDefaultsSection(harness: harness) }
         }
         .task { for harness in Harness.allCases { store.loadCatalogIfNeeded(harness) } }

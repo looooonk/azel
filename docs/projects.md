@@ -15,6 +15,19 @@ own transcript, permissions, and session history. Archiving a Codex chat also
 archives it in Codex Desktop. Claude Code archive status is local to Azel.
 Restoring a chat brings it back into its project.
 
+## Automatic chat titles
+
+For a new Codex or Claude Code chat, Azel shows the opening message while
+the same harness generates a short title in the background. This uses one
+extra model request with up to 960 characters of the opening text. The title
+is saved with the chat. If generation fails, the message preview stays in place.
+
+Azel skips existing chats, forks, temporary chats, and chats you name yourself.
+Antigravity supplies its own titles. To turn off generation for new Codex and
+Claude Code chats, disable **Automatic chat titles** in **Settings → Configuration**
+on macOS or **Settings → Appearance** in the terminal. Each app remembers its
+own preference.
+
 ## Working directories
 
 A project can be a collection with no directories. To set launch defaults,

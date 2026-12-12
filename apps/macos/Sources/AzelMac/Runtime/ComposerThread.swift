@@ -41,6 +41,7 @@ extension DesktopStore {
             newSession.projectID = project?.id
             thread = newSession
             state = threadStates[thread.id] ?? ThreadViewState()
+            state.pendingTitle = NewChatTitle(start: reply, harness: peer.harness)
             state.resumed = true
             threadStates[thread.id] = state
             if let project { pendingProjects[thread.id] = project.id }

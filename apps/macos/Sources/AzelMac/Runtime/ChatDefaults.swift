@@ -13,6 +13,7 @@ struct HarnessDefaults: Equatable {
 /// The harness a new chat starts with, and the settings each harness starts with.
 struct ChatDefaults: Equatable {
     var harness: Harness = .codex
+    var automaticTitles = true
     private var settings: [Harness: HarnessDefaults] = [:]
 
     subscript(harness: Harness) -> HarnessDefaults {
