@@ -187,6 +187,7 @@ final class ThreadViewState {
     /// the draft, queue and settings even when unsubscribe failed.
     func unloadHistory() {
         items = []
+        speeds = [:]
         activity = ConversationActivity()
         pendingIDs = []
         shownIDs = [:]

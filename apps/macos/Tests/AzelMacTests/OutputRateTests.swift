@@ -118,3 +118,38 @@ final class OutputRateTests: XCTestCase {
         }
     }
 }
+
+extension OutputRateTests {
+    @MainActor func testReusedPositionOnlyShowsSpeedForTheMatchingReply() throws {
+        let session = try XCTUnwrap(DesktopSession(["id": "chat"], harness: .antigravity))
+        let reply = ChatMessage(id: "r", role: .assistant, text: "First answer", title: "Azel")
+        let record = TurnSpeedRecord(id: "t", speed: OutputSpeed(value: 50, estimated: false), durationMs: 12_000,
+                                     status: "completed", fingerprint: TurnSpeedRecord.fingerprint([reply][...]))
+        for text in [reply.text, "Rewritten answer"] {
+            let store = DesktopStore()
+            let state = ThreadViewState()
+            state.speeds[record.id] = record
+            state.turnID = record.id
+            state.items = [ChatMessage(id: "r", role: .assistant, text: text, title: "Azel")]
+            store.threadStates[session.id] = state
+            store.selected = session
+            let params: JSONObject = ["threadId": session.threadID, "turn": ["id": record.id, "status": "completed"]]
+            store.receive(["method": "turn/completed", "params": params], from: .antigravity)
+            XCTAssertEqual(store.messages.last?.text, text == reply.text ? "Took 12s · 50.0 tok/s" : "")
+            store.newChat()
+            XCTAssertTrue(state.speeds.isEmpty)
+        }
+    }
+
+    func testTurnSpeedWritesStayOrderedForAnImmediateReopen() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = TurnSpeedHistory(directory: folder)
+        for number in 1...25 {
+            let speed = OutputSpeed(value: Double(number), estimated: false)
+            let record = TurnSpeedRecord(id: "t", speed: speed, durationMs: nil, status: "completed", fingerprint: Data())
+            cache.save(record, for: "thread")
+        }
+        XCTAssertEqual(cache.records(for: "thread")["t"]?.speed.value, 25)
+    }
+}

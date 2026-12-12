@@ -165,14 +165,8 @@ extension DesktopStore {
             state.recordFinish(id)
             let isCurrent = state.turnID == id
             applyItems(prepared, method: method, params: params, thread: threadID, state: state, source: source)
-            if isCurrent, let speed = state.outputRate?.summary(at: receivedAt), let status = turn["status"] as? String {
-                let start = state.items.lastIndex { $0.role == .separator }.map { $0 + 1 } ?? 0
-                let record = TurnSpeedRecord(id: id, speed: speed, durationMs: turn["durationMs"] as? Int, status: status,
-                                             fingerprint: TurnSpeedRecord.fingerprint(state.items[start...]))
-                state.speeds[id] = record
-                turnSpeedHistory.save(record, for: key)
-            }
-            let record = state.speeds[id]
+            let speed = isCurrent ? state.outputRate?.summary(at: receivedAt) : nil
+            let record = turnSpeedHistory.finish(turn, id: id, speed: speed, state: state, chat: key)
             for message in ChatMessage.turnEnding(turn, observedStart: isCurrent ? state.liveTurnStarted : nil,
                                                   speed: record?.speed, savedDuration: record?.durationMs) { state.put(message) }
             if isCurrent {

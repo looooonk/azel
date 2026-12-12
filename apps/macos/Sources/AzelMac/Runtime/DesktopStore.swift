@@ -338,5 +338,6 @@ final class DesktopStore {
     func shutdown() {
         for peer in peers.values { peer.shutdown() }
         peers.removeAll()
+        turnSpeedHistory.finishSaves()
     }
 }

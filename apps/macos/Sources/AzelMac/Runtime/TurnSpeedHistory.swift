@@ -27,9 +27,11 @@ struct TurnSpeedRecord: Codable {
 
 /// One atomic record per measured turn. Independent windows can save different turns concurrently.
 struct TurnSpeedHistory {
+    private static let writer = DispatchQueue(label: "Azel.turn-speeds", qos: .utility)
     var directory: URL?
 
     func records(for chat: String) -> [String: TurnSpeedRecord] {
+        finishSaves()
         guard let folder = folder(for: chat),
               let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [:] }
         var records: [String: TurnSpeedRecord] = [:]
@@ -42,7 +44,37 @@ struct TurnSpeedHistory {
         return records
     }
 
+    /// A positional ID can be reused after a history rewrite. Apply the same
+    /// check as a history read when no new timing was available.
+    func finish(_ turn: JSONObject, id: String, speed: OutputSpeed?, state: ThreadViewState, chat: String) -> TurnSpeedRecord? {
+        guard speed != nil || state.speeds[id] != nil else { return nil }
+        let end = state.items.last?.id == "\(id)-separator" ? state.items.count - 1 : state.items.count
+        let items = state.items[..<end]
+        let start = items.lastIndex { $0.role == .separator }.map { $0 + 1 } ?? 0
+        let messages = items[start...]
+        guard let speed, let status = turn["status"] as? String else {
+            guard let saved = state.speeds[id], saved.matches(turn, messages: messages) else { return nil }
+            return saved
+        }
+        let record = TurnSpeedRecord(id: id, speed: speed, durationMs: turn["durationMs"] as? Int, status: status,
+                                     fingerprint: TurnSpeedRecord.fingerprint(messages))
+        state.speeds[id] = record
+        save(record, for: chat)
+        return record
+    }
+
     func save(_ record: TurnSpeedRecord, for chat: String) {
+        guard directory != nil else { return }
+        Self.writer.async { write(record, for: chat) }
+    }
+
+    /// Reads run off the main thread. An immediate reopen or app exit must see
+    /// the final write, even when the runtime reused a positional turn ID.
+    func finishSaves() {
+        if directory != nil { Self.writer.sync {} }
+    }
+
+    private func write(_ record: TurnSpeedRecord, for chat: String) {
         guard let folder = folder(for: chat) else { return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
