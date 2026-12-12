@@ -363,7 +363,7 @@ struct ThemeImportButton: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Import \(variant.rawValue) theme").fontWeight(.medium)
                 TextField("Paste a theme copied from Azel", text: $text, axis: .vertical)
-                    .textFieldStyle(.roundedBorder).lineLimit(3...5)
+                    .lineLimit(3...5).azelInput()
                 if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
                 HStack {
                     Spacer()

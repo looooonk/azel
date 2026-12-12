@@ -258,7 +258,7 @@ struct FilePreview: View {
                 }
             } else {
                 Button { changes = true; closeFind() } label: { Label("Show changes", systemImage: "plusminus.rectangle") }
-                    .buttonStyle(.borderless).fixedSize()
+                    .buttonStyle(HoverButtonStyle()).fixedSize()
             }
         }
     }
@@ -276,7 +276,7 @@ struct FilePreview: View {
                 Button(rendersMarkdown ? "View source" : "Preview") {
                     raw = rendersMarkdown
                     closeFind()
-                }.buttonStyle(.borderless).fixedSize()
+                }.buttonStyle(HoverButtonStyle()).fixedSize()
             }
         }
         PreviewOpenMenu(url: file.url)

@@ -33,7 +33,7 @@ struct ProjectRow: View {
                         Text(project.name).lineLimit(1)
                         Spacer(minLength: 0)
                         if !hover && !menu {
-                            if sessions.contains(where: \.active) { ProgressView().controlSize(.mini).scaleEffect(1.08) }
+                            if sessions.contains(where: \.active) { LoadingOrbit(compact: true) }
                             else if sessions.contains(where: { store.unread.contains($0.id) }) { UnreadDot() }
                             else if prefs.isPinned(project.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                         }
@@ -133,7 +133,7 @@ struct ProjectRow: View {
                 Divider()
                 SelectRow(title: "Remove local project", symbol: "xmark") { panel = .remove }
             case .createSection:
-                TextField("Section name", text: $sectionName).onSubmit { createSection() }.padding(5)
+                TextField("Section name", text: $sectionName).azelInput().onSubmit { createSection() }.padding(5)
                 SelectRow(title: "Create section", symbol: "plus", action: createSection)
                     .disabled(sectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             case .archive, .remove:

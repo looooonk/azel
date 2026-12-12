@@ -47,7 +47,7 @@ struct PDFPreview: View {
             } else if failed {
                 Text("This PDF could not be read.").foregroundStyle(.secondary)
             } else {
-                ProgressView().controlSize(.small)
+                LoadingOrbit()
             }
         }
         .task(id: source) {

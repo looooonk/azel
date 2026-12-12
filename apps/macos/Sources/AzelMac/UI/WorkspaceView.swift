@@ -27,8 +27,10 @@ struct WorkspaceView: View {
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button("Back", systemImage: "chevron.left") { navigation.navigateHistory(-1, store: store) }
+                    .buttonStyle(HoverButtonStyle())
                     .disabled(navigation.historyDestination(-1, store: store) == nil)
                 Button("Forward", systemImage: "chevron.right") { navigation.navigateHistory(1, store: store) }
+                    .buttonStyle(HoverButtonStyle())
                     .disabled(navigation.historyDestination(1, store: store) == nil)
             }
         }
@@ -40,6 +42,7 @@ struct WorkspaceView: View {
         .textEditingMenus()
         .hintHost()
         .transcriptImageLightbox()
+        .buttonStyle(ActionButtonStyle())
         .environment(\.desktopMotion, animate)
         .font(DesktopFont.font(size: 13))
         .onChange(of: inspectorWorkspace, initial: true) { _, workspace in

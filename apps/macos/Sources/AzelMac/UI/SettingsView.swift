@@ -101,6 +101,7 @@ struct SettingsDetail: View {
                 }.foregroundStyle(.secondary).padding(.top, 16)
             }
         }
+        .buttonStyle(ActionButtonStyle())
         .padding(.top, 56).padding(.bottom, 40)
     }
 
@@ -200,7 +201,7 @@ struct SettingsRow<Control: View>: View {
                 control()
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.switch).controlSize(.small)
+        .toggleStyle(AzelSwitchStyle()).controlSize(.small)
         .padding(.vertical, 12)
         Divider().opacity(0.55)
     }

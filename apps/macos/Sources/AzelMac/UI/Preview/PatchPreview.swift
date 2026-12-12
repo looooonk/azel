@@ -69,9 +69,7 @@ struct PatchPreview: View {
             }.value
             if !Task.isCancelled { highlighting = result }
         }
-        .alert("Could not load unchanged lines", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK") { error = nil }
-        } message: { Text(error ?? "") }
+        .azelError("Could not load unchanged lines", message: $error)
     }
 
     private struct LayoutKey: Equatable { let patch: String; let split: Bool }

@@ -31,7 +31,7 @@ struct PreviewSearch: View {
                     if searching {
                         // Results from the previous query stay visible while it is refined.
                         if results.isEmpty { SearchSkeleton(rows: 4, context: true) }
-                        else { ProgressView().controlSize(.small).padding(8) }
+                        else { LoadingOrbit().padding(8) }
                     }
                     if !query.isEmpty && !searching && results.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(8) }
                     ForEach(results) { hit in

@@ -27,7 +27,7 @@ struct PermissionPicker: View {
                 case .antigravity: nil
                 }
                 if let address, let url = URL(string: address) {
-                    Link(destination: url) { Text("Learn more").underline() }
+                    Link(destination: url) { Text("Learn more").underline() }.buttonStyle(.plain)
                 }
             }
             .font(DesktopFont.caption).foregroundStyle(.secondary).padding(8)

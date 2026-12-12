@@ -167,6 +167,6 @@ private struct HistoryLoadingIndicator: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        if store.loading && !store.turns.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("Loading chats") }
+        if store.loading && !store.turns.isEmpty { LoadingOrbit().accessibilityLabel("Loading chats") }
     }
 }

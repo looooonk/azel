@@ -86,10 +86,10 @@ struct AppearanceSettings: View {
                title: { ConversationTypeface(rawValue: $0)?.title ?? $0 })
         }
         AppearanceRow("Text size", "Set the size of chat messages") {
-            Stepper("\(Int(prefs.textSize)) pt", value: Bindable(prefs).textSize, in: 12...20, step: 1).fixedSize()
+            TextSizeControl(size: Bindable(prefs).textSize)
         }
         AppearanceRow("Reduce motion", "Minimize desktop transitions") {
-            Toggle("Reduce motion", isOn: Bindable(prefs).reduceMotion).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Toggle("Reduce motion", isOn: Bindable(prefs).reduceMotion).labelsHidden().toggleStyle(AzelSwitchStyle()).controlSize(.small)
         }
     }
 
@@ -157,27 +157,6 @@ private struct ColorModePicker: View {
                     .accessibilityLabel("\(mode) color mode")
                     .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }
-    }
-}
-
-private struct ContrastSlider: View {
-    let value: Int
-    let commit: (Int) -> Void
-    @State private var draft: Double?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            // Commit on release: each theme change redraws the whole window.
-            Slider(value: Binding(get: { draft ?? Double(value) }, set: { draft = $0.rounded() }),
-                   in: Double(ChromeTheme.contrastRange.lowerBound)...Double(ChromeTheme.contrastRange.upperBound)) { editing in
-                guard !editing, let draft else { return }
-                self.draft = nil
-                commit(Int(draft))
-            }
-            .controlSize(.small).frame(width: 150)
-            .accessibilityLabel("Contrast")
-            Text("\(Int(draft ?? Double(value)))").monospacedDigit().frame(width: 28, alignment: .trailing)
         }
     }
 }

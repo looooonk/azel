@@ -30,7 +30,7 @@ struct StatisticsReport: View {
         let initialLoad = history.loading && !history.hasLoaded
         VStack(alignment: .leading, spacing: 0) {
             if initialLoad {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(loadingTitle) }
+                HStack(spacing: 8) { LoadingOrbit(); Text(loadingTitle) }
                     .foregroundStyle(.secondary).padding(.vertical, 20)
             } else {
                 HStack(spacing: 40) {

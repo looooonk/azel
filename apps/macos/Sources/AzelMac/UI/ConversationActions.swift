@@ -5,6 +5,7 @@ struct ConversationActions: View {
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopPreferences.self) private var prefs
     @State private var showing = false
+    @State private var sharing = false
 
     var body: some View {
         if let chat = store.selected {
@@ -26,9 +27,9 @@ struct ConversationActions: View {
                         }.disabled(!store.canArchive(chat.id))
                     }.padding(5).frame(width: 185)
                 }
-            ShareConversation { transcript }
-                .frame(width: 26, height: 26)
-                .azelHelp("Share conversation")
+            SymbolButton(title: "Share conversation", symbol: "square.and.arrow.up", side: 26) {
+                sharing = true
+            }.background { ShareConversation(showing: $sharing) { transcript } }
 
         }
     }
@@ -44,28 +45,23 @@ struct ConversationActions: View {
 
 /// Resolve the transcript only when the user opens the sharing picker, including during streaming.
 private struct ShareConversation: NSViewRepresentable {
+    @Binding var showing: Bool
     let text: () -> String
 
-    final class Button: NSButton {
-        var text: (() -> String)?
-        private var picker: NSSharingServicePicker?
-        @objc func share() {
-            guard let text = text?() else { return }
-            picker = NSSharingServicePicker(items: [text])
-            picker?.show(relativeTo: bounds, of: self, preferredEdge: .minY)
+    final class Anchor: NSView {
+        var picker: NSSharingServicePicker?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+
+    func updateNSView(_ anchor: Anchor, context: Context) {
+        guard showing else { return }
+        DispatchQueue.main.async {
+            guard showing, anchor.window != nil else { return }
+            showing = false
+            anchor.picker = NSSharingServicePicker(items: [text()])
+            anchor.picker?.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
         }
     }
-
-    func makeNSView(context: Context) -> Button {
-        let button = Button()
-        button.isBordered = false
-        button.bezelStyle = .toolbar
-        button.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: "Share conversation")
-        button.setAccessibilityLabel("Share conversation")
-        button.target = button
-        button.action = #selector(Button.share)
-        return button
-    }
-
-    func updateNSView(_ button: Button, context: Context) { button.text = text }
 }

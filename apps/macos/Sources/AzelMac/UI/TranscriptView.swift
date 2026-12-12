@@ -252,11 +252,15 @@ struct ApprovalCard: View {
             }
         }.padding(12).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 13))
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(PanelColor.line) }
-            .confirmationDialog("Allow future requests?", isPresented: $confirmingRule, titleVisibility: .visible) {
-                Button("Allow and apply") { store.answer(prompt.id, choice: "acceptForSession") }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This applies the permission rules suggested by \(prompt.harness.title). They may allow future actions without asking. Choose Allow once to approve only this request.")
+            .sheet(isPresented: $confirmingRule) {
+                let message = "This applies the permission rules suggested by \(prompt.harness.title). They may allow future actions without asking. Choose Allow once to approve only this request."
+                ActionDialog(title: "Allow future requests?", message: message) {
+                    Button("Cancel") { confirmingRule = false }.keyboardShortcut(.cancelAction)
+                    Button("Allow and apply") {
+                        confirmingRule = false
+                        store.answer(prompt.id, choice: "acceptForSession")
+                    }
+                }
             }
     }
 

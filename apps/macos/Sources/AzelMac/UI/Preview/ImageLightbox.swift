@@ -120,9 +120,7 @@ private struct ImageLightbox: View {
             .onKeyPress(.rightArrow) { page(1); return .handled }
             .onKeyPress("+") { adjust(1); return .handled }
             .onKeyPress("-") { adjust(-1); return .handled }
-            .alert("Could not save image", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK") { error = nil }
-            } message: { Text(error ?? "") }
+            .azelError("Could not save image", message: $error)
         }
         .ignoresSafeArea()
     }

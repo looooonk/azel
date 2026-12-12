@@ -130,8 +130,9 @@ private struct RepositoryActionDialog: View {
             Text(repo.name + " · " + repo.branch).foregroundStyle(.secondary)
             switch operation.action {
             case .commit:
-                TextField("Commit message", text: $message, axis: .vertical).lineLimit(2...5)
+                TextField("Commit message", text: $message, axis: .vertical).lineLimit(2...5).azelInput()
                 Toggle("Include unstaged and untracked changes", isOn: $includeAll)
+                    .toggleStyle(AzelSwitchStyle(showsLabel: true))
                 if !repo.hasStaged && !includeAll { Text("No changes staged.").foregroundStyle(.secondary) }
             case .push:
                 Text("Push \(repo.ahead) \(repo.ahead == 1 ? "commit" : "commits") to \(repo.remote ?? "")/\(repo.remoteBranch?.dropFirst("refs/heads/".count) ?? "")?")
@@ -140,13 +141,14 @@ private struct RepositoryActionDialog: View {
             }
             if let error { ScrollView { Text(error).textSelection(.enabled) }.frame(maxHeight: 80) }
             HStack {
-                if running { ProgressView().controlSize(.small) }
+                if running { LoadingOrbit() }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(operation.action.rawValue) { perform() }.keyboardShortcut(.defaultAction).disabled(!enabled)
             }
         }.font(DesktopFont.callout).padding(20).frame(width: 380)
             .background(PanelColor.panel)
+            .buttonStyle(ActionButtonStyle())
             .disabled(running).interactiveDismissDisabled(running)
             .onAppear { branch = repo.branch }
     }

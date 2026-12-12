@@ -110,7 +110,7 @@ private struct ChangePane: View {
             }
             SymbolButton(title: "Refresh changes", symbol: "arrow.clockwise", side: 24,
                          glyphVisible: !model.loading) { model.reload() }
-                .overlay { if model.loading { ProgressView().controlSize(.mini).allowsHitTesting(false) } }
+                .overlay { if model.loading { LoadingOrbit(compact: true).allowsHitTesting(false) } }
             SymbolButton(title: model.split ? "Show unified diff" : "Show side-by-side diff", symbol: "rectangle.split.2x1",
                          active: model.split, side: 24) { model.split.toggle() }
         }

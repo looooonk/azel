@@ -110,7 +110,7 @@ private struct ChatRowButton: View {
                     if preview, let project {
                         Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if !hover, session.active { ProgressView().controlSize(.mini).scaleEffect(1.05) }
+                    if !hover, session.active { LoadingOrbit(compact: true) }
                     else if !hover, store.unread.contains(session.id) { UnreadDot() }
                     else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                 }
