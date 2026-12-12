@@ -79,9 +79,14 @@ extension DesktopStore {
         if method == "turn/started" || method == "turn/completed" {
             guard let id = turn["id"] as? String else { return }
             let starting = method == "turn/started"
-            // A delayed completion cannot end a newer turn or insert a
-            // separator in the middle of its response.
-            if !starting, let current = state?.turnID, current != id { return }
+            if let state {
+                if starting {
+                    // A bridged provider can reuse positional IDs on a new
+                    // subscription. Codex turn IDs identify a single turn.
+                    if source == .codex, state.hasFinished(id) { return }
+                    if state.turnID == id, state.outputRate?.witnessedStart == true { return }
+                } else if !state.acceptsEvent(for: id) { return }
+            }
             if sessionIndex[key] != nil {
                 sessionIndex[key]?.active = starting
                 if starting { sessionIndex[key]?.updatedAt = Date() }
@@ -90,6 +95,8 @@ extension DesktopStore {
             }
         }
         guard let state else { return }
+        if method.hasPrefix("item/") || method == "thread/tokenUsage/updated" || method == "error",
+           !state.acceptsEvent(for: params["turnId"] as? String) { return }
         if let id = params["turnId"] as? String, id == state.turnID {
             if state.outputRate == nil {
                 state.outputRate = TurnOutputRate(id: id, harness: source, witnessedStart: false)
@@ -132,18 +139,18 @@ extension DesktopStore {
             if key == selected?.id { activeLabel = state.activeLabel }
             return
         case "turn/completed":
-            state.lastFinishedTurnID = turn["id"] as? String
-            let isCurrent = state.turnID != nil && state.turnID == state.lastFinishedTurnID
+            guard let id = turn["id"] as? String else { return }
+            state.recordFinish(id)
+            let isCurrent = state.turnID == id
             applyItems(prepared, method: method, params: params, thread: threadID, state: state, source: source)
-            let id = turn["id"] as? String
-            if isCurrent, let id, let speed = state.outputRate?.summary(at: receivedAt), let status = turn["status"] as? String {
+            if isCurrent, let speed = state.outputRate?.summary(at: receivedAt), let status = turn["status"] as? String {
                 let start = state.items.lastIndex { $0.role == .separator }.map { $0 + 1 } ?? 0
                 let record = TurnSpeedRecord(id: id, speed: speed, durationMs: turn["durationMs"] as? Int, status: status,
                                              fingerprint: TurnSpeedRecord.fingerprint(state.items[start...]))
                 state.speeds[id] = record
                 turnSpeedHistory.save(record, for: key)
             }
-            let record = id.flatMap { state.speeds[$0] }
+            let record = state.speeds[id]
             for message in ChatMessage.turnEnding(turn, observedStart: isCurrent ? state.liveTurnStarted : nil,
                                                   speed: record?.speed, savedDuration: record?.durationMs) { state.put(message) }
             if isCurrent {
@@ -154,7 +161,6 @@ extension DesktopStore {
             applyItems(prepared, method: method, params: params, thread: threadID, state: state, source: source)
         case "item/agentMessage/delta", "item/commandExecution/outputDelta", "item/fileChange/outputDelta",
              "item/plan/delta":
-            if let turn = params["turnId"] as? String, let active = state.turnID, turn != active { return }
             guard let id = params["itemId"] as? String, let delta = params["delta"] as? String else { return }
             if let index = state.items.lastIndex(where: { $0.id == id }) {
                 state.appendDelta(delta, at: index)
@@ -192,6 +198,13 @@ extension DesktopStore {
     }
 
     func handleRequest(id: Any, method: String, params: JSONObject, from source: Harness) {
+        if let thread = params["threadId"] as? String,
+           let state = threadStates["\(source.rawValue)/\(thread)"],
+           !state.acceptsEvent(for: params["turnId"] as? String) {
+            let error: JSONObject = ["code": -32602, "message": "The request belongs to a turn that is no longer active."]
+            try? peers[source]?.write(["id": id, "error": error])
+            return
+        }
         let choices: [String]
         let title: String
         var detail = [params["command"], params["reason"], params["cwd"]].compactMap { $0 as? String }.joined(separator: "\n\n")

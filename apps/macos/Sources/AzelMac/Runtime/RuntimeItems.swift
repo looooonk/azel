@@ -42,6 +42,8 @@ extension DesktopStore {
             receive(event, from: source, at: time)
             return
         }
+        let turn = method == "turn/completed" ? (params["turn"] as? JSONObject)?["id"] : params["turnId"]
+        guard state.acceptsEvent(for: turn as? String) else { return }
         let previous = state.activity
         let cwd = sessionIndex[key]?.cwd
         let items = await Task.detached(priority: .userInitiated) {

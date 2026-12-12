@@ -26,7 +26,7 @@ final class ThreadViewState {
     var outputRate: TurnOutputRate?
     var speeds: [String: TurnSpeedRecord] = [:]
     var lastTotalOutput: Int?
-    var lastFinishedTurnID: String?
+    private var finishedTurns: [String] = []
     var liveTurnStarted: Date?
     var activeLabel = "Working"
     var resumed = false
@@ -49,6 +49,23 @@ final class ThreadViewState {
     private var pendingIDs: [String] = []
     private var shownIDs: [String: String] = [:]
 
+    /// Some providers omit turn IDs. When there is one, don't let a late
+    /// notification change a newer turn or append past its own separator.
+    func acceptsEvent(for id: String?) -> Bool {
+        guard let id, !id.isEmpty else { return true }
+        if let turnID { return turnID == id }
+        return !finishedTurns.contains(id)
+    }
+
+    func hasFinished(_ id: String) -> Bool { finishedTurns.contains(id) }
+
+    func recordFinish(_ id: String) {
+        // Only recent IDs can have events still in flight. Avoid retaining
+        // every turn for every closed chat for the life of the app.
+        if finishedTurns.count == 8 { finishedTurns.removeFirst() }
+        finishedTurns.append(id)
+    }
+
     /// A turn may already have completed, or the next one started, before
     /// the response to turn/start reaches its caller.
     /// Returns whether the acknowledged turn is still the one a pending stop should interrupt.
@@ -56,7 +73,7 @@ final class ThreadViewState {
     func acknowledgeStart(_ reply: JSONObject) -> Bool {
         guard let id = (reply["turn"] as? JSONObject)?["id"] as? String else { return false }
         if let turnID { return turnID == id }
-        guard id != lastFinishedTurnID else { return false }
+        guard acceptsEvent(for: id) else { return false }
         turnID = id
         return true
     }

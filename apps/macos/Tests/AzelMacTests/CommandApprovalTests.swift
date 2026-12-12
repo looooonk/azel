@@ -41,8 +41,15 @@ final class CommandApprovalTests: XCTestCase {
         request("offered", ["acceptForSession", "acceptForSession", "decline", "cancel"])
         XCTAssertEqual(store.approval?.choices, ["decline", "acceptForSession", "cancel"])
         store.answer("codex:offered", choice: "acceptForSession")
+        let state = ThreadViewState()
+        state.turnID = "current"
+        store.threadStates["codex/t"] = state
+        store.handleRequest(id: "late", method: "item/commandExecution/requestApproval",
+                            params: ["threadId": "t", "turnId": "previous"], from: .codex)
+        XCTAssertNil(store.approval)
         let replies = try await peer.request("inspect")
-        XCTAssertEqual(replies as? [String: String], ["old": "decline", "empty": "error", "unknown": "error", "offered": "acceptForSession"])
+        XCTAssertEqual(replies as? [String: String], ["old": "decline", "empty": "error", "unknown": "error",
+                                                      "offered": "acceptForSession", "late": "error"])
     }
 
     func testNetworkAndToolApprovalsShowDestinationAndScope() {
