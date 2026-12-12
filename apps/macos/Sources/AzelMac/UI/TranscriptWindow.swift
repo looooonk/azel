@@ -45,6 +45,9 @@ import SwiftUI
     @ObservationIgnored private var estimator: TranscriptEstimate?
     @ObservationIgnored var disclosures: [TranscriptDisclosure.Key: Bool] = [:]
 
+    @ObservationIgnored private(set) var sections = TranscriptSections()
+    @ObservationIgnored private var prefix: TranscriptSections.Prefix?
+
     /// The height of the viewport the transcript shows in, or zero until it is known.
     @ObservationIgnored var viewportHeight: CGFloat = 0
     let opensAtTop: Bool
@@ -63,6 +66,27 @@ import SwiftUI
 
     /// How far beyond a viewport of `height` the turns near it lie, so they lay out before they scroll into view.
     static func reach(_ height: CGFloat) -> CGFloat { max(height, 600) }
+
+    func entries(for turns: [TranscriptTurn], in layout: Layout) -> [TranscriptSections.Entry] {
+        // Only reuse a settled window with its newest turn visible. During
+        // opening, scrolling or a history refresh, recompute which turns fit.
+        // A short chat has few spacers to save, so avoid caching it.
+        let live = turns.last.flatMap { turn in
+            turns.count > 32 && !turn.ended && newest == turn.id && near.contains(turn.id) ? turn : nil
+        }
+        if let live, let prefix, prefix.latestID == live.id, prefix.layout == layout,
+           prefix.near == near, prefix.matches(turns) {
+            return prefix.entries + [.turn(.turn(live.id), live)]
+        }
+
+        let heights = standIns(for: turns, in: layout)
+        let entries = sections.update(turns, standIns: heights)
+        prefix = live.map { turn in
+            .init(latestID: turn.id, layout: layout, near: near, revisions: turns.dropLast().map(\.revision),
+                  entries: Array(entries.dropLast()))
+        }
+        return entries
+    }
 
     /// The height each turn not to lay out holds in its place.
     /// - Parameters:
@@ -104,6 +128,7 @@ import SwiftUI
     /// Records the height a turn or run of rows has laid out at, to hold in its place once it no longer lays out.
     func record(_ measurement: Measurement) {
         let id = measurement.id
+        if measurement.revision != nil, !laidOut.contains(id) { prefix = nil }
         measured[id] = measurement
         // The shape can be rebuilt if the width changes. Its input may still
         // hold a large tool result or the previous version of a streamed reply.
@@ -172,7 +197,7 @@ import SwiftUI
     /// - Parameters:
     ///   - near: The turns and runs of rows near the viewport.
     ///   - newest: The newest turn.
-    ///   - placed: Every turn and run of rows the transcript places now, near or not.
+    ///   - placed: Individual slots in the layout, including nested runs of work.
     func move(near: Set<String>, newest: String?, placed: Set<String>) {
         self.placed = placed
         if near != self.near { self.near = near }

@@ -85,15 +85,7 @@ extension FilePreviewTests {
         let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
         let row = try await renderedCenter("selector-work", in: window)
-        for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: row, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: type == .rightMouseDown ? 1 : 0))
-            NSApp.postEvent(event, atStart: true)
-            let queued = try XCTUnwrap(NSApp.nextEvent(matching: NSEvent.EventTypeMask(rawValue: 1 << type.rawValue),
-                until: .distantPast, inMode: .default, dequeue: true))
-            NSApp.sendEvent(queued)
-        }
+        try rightClickTestWindow(window, at: row)
         try click(await renderedCenter("Switch branch", in: window, snapshot: "repository-actions"), in: window)
         try await settle(window)
         let sheet = try XCTUnwrap(window.attachedSheet)

@@ -7,9 +7,14 @@ struct TranscriptResponse: View {
     let cwd: String
     let lastReply: Bool
     var turnAssets: [TranscriptAsset] = []
-    @State private var linkedAssets: [TranscriptAsset] = []
+    @State private var linked: (id: String, assets: [TranscriptAsset])?
+    private struct Lookup: Equatable {
+        let id: String
+        let links: OutputLinks
+    }
 
     private var allOutputs: [TranscriptAsset] {
+        let linkedAssets = linked?.id == message.id ? linked?.assets ?? [] : []
         if turnAssets.isEmpty { return linkedAssets }
         var seen = Set<String>()
         return (linkedAssets + turnAssets).filter { asset in
@@ -23,21 +28,26 @@ struct TranscriptResponse: View {
         VStack(alignment: .leading, spacing: 8) {
             TranscriptMarkdown(text: message.text, cwd: cwd, rendersFileCitations: true)
             let assets = allOutputs
-            if !assets.isEmpty { AssetCards(assets: assets, cwd: cwd) }
+            if !assets.isEmpty { AssetCards(assets: assets, cwd: cwd).id(message.id) }
             if lastReply && !message.text.isEmpty {
                 MessageActions(message: message)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: search) {
+        .task(id: Lookup(id: message.id, links: search)) {
             guard !Task.isCancelled else { return }
             guard search.mayHaveLinks else {
-                if !linkedAssets.isEmpty { linkedAssets = [] }
+                if linked != nil { linked = nil }
                 return
             }
             let job = Task.detached(priority: .utility) { search.collect() }
             let assets = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
-            if !Task.isCancelled, linkedAssets != assets { linkedAssets = assets }
+            guard !Task.isCancelled else { return }
+            if assets.isEmpty {
+                if linked != nil { linked = nil }
+            } else if linked?.assets != assets || linked?.id != message.id {
+                linked = (message.id, assets)
+            }
         }
     }
 }
@@ -45,12 +55,14 @@ struct TranscriptResponse: View {
 struct CopyMessageButton: View {
     let text: String
     @State private var copied = false
+    @Environment(\.transcriptMessageID) private var messageID
 
     var body: some View {
         SymbolButton(title: "Copy message", symbol: copied ? "checkmark" : "square.on.square", side: 23) {
             copyMessageText(text)
             copied = true
         }
+        .onChange(of: messageID) { copied = false }
         .task(id: copied) {
             guard copied else { return }
             do { try await Task.sleep(for: .seconds(1.2)); copied = false } catch {}
@@ -80,9 +92,10 @@ private struct MessageActions: View {
                 SelectRow(title: "Copy plain text", symbol: "text.alignleft") {
                     copyMessageText(plainText); dismiss()
                 }
-            }
+            }.id(message.id)
         }
         .foregroundStyle(.secondary)
+        .onChange(of: message.id) { speech.stop() }
         .onDisappear { speech.stop() }
     }
 

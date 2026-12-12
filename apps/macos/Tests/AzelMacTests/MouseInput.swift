@@ -30,3 +30,16 @@ func clickTestWindow(_ window: NSWindow, at point: CGPoint, dispatch: ((NSEvent)
         send(up)
     }
 }
+
+@MainActor
+func rightClickTestWindow(_ window: NSWindow, at point: CGPoint) throws {
+    for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: type == .rightMouseDown ? 1 : 0))
+        NSApp.postEvent(event, atStart: true)
+        let queued = try XCTUnwrap(NSApp.nextEvent(matching: NSEvent.EventTypeMask(rawValue: 1 << type.rawValue),
+            until: .distantPast, inMode: .default, dequeue: true))
+        NSApp.sendEvent(queued)
+    }
+}

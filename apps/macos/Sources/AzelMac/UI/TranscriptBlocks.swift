@@ -55,7 +55,7 @@ struct TranscriptBlocks: View, Equatable {
                 }
             }
         case let table as Markdown.Table:
-            tableView(table)
+            tableView(table).id(messageID)
         case let p as Paragraph:
             formatted(p)
         case let h as Heading:
@@ -116,7 +116,7 @@ struct TranscriptBlocks: View, Equatable {
     private func standardBlock(_ child: any BlockMarkup) -> some View {
         var parsed = result
         parsed.document = Markdown.Document([child])
-        return MarkdownView(parsed)
+        return MarkdownView(parsed).id(messageID)
             .environment(\.openURL, OpenURLAction { url in
                 if url.isFileURL { openFile(PreviewFile(url: url)) }
                 else { openURL(url) }

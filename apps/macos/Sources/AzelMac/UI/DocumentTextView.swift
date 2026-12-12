@@ -18,6 +18,7 @@ final class DocumentTextView: NSTextView, NSTextStorageDelegate {
 
     func bind(_ group: DocumentSelection?, path: IndexPath) {
         guard group !== selection || path != self.path else { return }
+        if group !== selection && trackingSelection { endTracking() }
         selection = group
         self.path = path
         group?.register(self)

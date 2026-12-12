@@ -18,10 +18,9 @@ struct TranscriptReadingID: Hashable {
 }
 
 /// A whole group of distant turns shares a single spacer and geometry lookup.
-/// Expand its offsets back into individual slots so jumps can land inside it.
 struct TranscriptReadingAnchor {
     let bounds: Anchor<CGRect>
-    var slots: [(id: String, height: CGFloat)] = []
+    var spacer: TranscriptSpacer?
 }
 
 struct TranscriptReadingAnchors: PreferenceKey {
@@ -32,17 +31,14 @@ struct TranscriptReadingAnchors: PreferenceKey {
         value.merge(nextValue()) { _, next in next }
     }
 
-    static func frames(_ anchors: Value, in geometry: GeometryProxy) -> [TranscriptReadingID: CGRect] {
-        var result: [TranscriptReadingID: CGRect] = [:]
-        result.reserveCapacity(anchors.values.reduce(0) { $0 + max(1, $1.slots.count) })
+    static func frames(_ anchors: Value, in geometry: GeometryProxy) -> TranscriptFrames {
+        var result = TranscriptFrames()
+        result.rows.reserveCapacity(anchors.count)
         for (id, anchor) in anchors {
-            var frame = geometry[anchor.bounds]
-            if anchor.slots.isEmpty { result[id] = frame }
-            for slot in anchor.slots {
-                frame.size.height = slot.height
-                result[.slot(slot.id)] = frame
-                frame.origin.y += slot.height + TranscriptRows.turnSpacing
-            }
+            let frame = geometry[anchor.bounds]
+            if let spacer = anchor.spacer {
+                result.spaces[id] = .init(frame: frame, spacer: spacer)
+            } else { result.rows[id] = frame }
         }
         return result
     }
@@ -66,9 +62,9 @@ struct TranscriptReadingPosition {
     var blockFraction: CGFloat
     var viewportFraction: CGFloat
 
-    init?(frames: [TranscriptReadingID: CGRect], viewport: CGRect) {
+    init?(frames: TranscriptFrames, viewport: CGRect) {
         guard viewport.height > 0,
-              let nearest = Self.nearest(in: frames, to: viewport, including: { _, frame in frame.intersects(viewport) }) else { return nil }
+              let nearest = Self.nearest(in: frames.around(viewport), to: viewport, including: { _, frame in frame.intersects(viewport) }) else { return nil }
         let rect = nearest.frame
         let point = min(rect.maxY, max(rect.minY, viewport.midY))
         id = nearest.id
@@ -92,7 +88,7 @@ struct TranscriptReadingPosition {
         return best
     }
 
-    func delta(frames: [TranscriptReadingID: CGRect], viewport: CGRect) -> CGFloat? {
+    func delta(frames: TranscriptFrames, viewport: CGRect) -> CGFloat? {
         guard let rect = frames[id] else { return nil }
         return rect.minY + blockFraction * rect.height - (viewport.minY + viewportFraction * viewport.height)
     }

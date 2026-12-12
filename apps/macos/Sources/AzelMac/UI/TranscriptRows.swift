@@ -10,73 +10,39 @@ struct TranscriptRows: View {
 
     /// The space between turns, which the stack the rows sit in also leaves.
     static let turnSpacing: CGFloat = 18
-    /// How many turns of a windowed transcript SwiftUI compares as one group.
-    private static let groupSize = 16
 
     var body: some View {
         if let layout, let window {
-            let standIns = window.standIns(for: turns, in: layout)
-            // A streamed update changes only the last turns. Grouped, SwiftUI finds each earlier group unchanged
-            // and skips its turns, where comparing every turn took 40% of each update in a long chat.
-            ForEach(Array(stride(from: 0, to: turns.count, by: Self.groupSize)), id: \.self) { start in
-                let group = Array(turns[start..<min(start + Self.groupSize, turns.count)])
-                TurnGroup(turns: group, standIns: group.map { standIns[$0.id] }, cwd: cwd, layout: layout).equatable()
+            ForEach(window.entries(for: turns, in: layout)) { entry in
+                switch entry {
+                case .turn(_, let turn):
+                    TurnSlot(turn: turn, cwd: cwd, layout: layout)
+                case .spacer(let spacer):
+                    Color.clear.frame(height: spacer.height)
+                        .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
+                            [.slot(spacer.slots[0].id): .init(bounds: $0, spacer: spacer)]
+                        }
+                }
             }
         } else {
-            ForEach(turns) { turn in TurnSlot(turn: turn, cwd: cwd, layout: nil, standIn: nil) }
+            ForEach(turns) { turn in TurnSlot(turn: turn, cwd: cwd, layout: nil) }
         }
     }
 }
 
-/// Consecutive turns of a windowed transcript, each laid out or held by its stand-in's height.
-private struct TurnGroup: View, Equatable {
-    let turns: [TranscriptTurn]
-    /// The height each turn holds while it does not lay out, or nil for one that does.
-    let standIns: [CGFloat?]
-    let cwd: String
-    let layout: TranscriptWindow.Layout
-
-    var body: some View {
-        if standIns.allSatisfy({ $0 != nil }) {
-            let slots = zip(turns, standIns).compactMap { turn, height in
-                height.map { (id: turn.id, height: $0) }
-            }
-            let spacing = TranscriptRows.turnSpacing * CGFloat(slots.count - 1)
-            Color.clear.frame(height: slots.reduce(spacing) { $0 + $1.height })
-                .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
-                    [.slot(turns[0].id): .init(bounds: $0, slots: slots)]
-                }
-        } else {
-            VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
-                ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                    TurnSlot(turn: turn, cwd: cwd, layout: layout, standIn: standIns[index])
-                }
-            }
-        }
-    }
-}
-
-/// A turn's rows, or the room they take while they do not lay out.
 private struct TurnSlot: View {
     let turn: TranscriptTurn
     let cwd: String
     let layout: TranscriptWindow.Layout?
-    let standIn: CGFloat?
     @Environment(\.transcriptWindow) private var window
 
     var body: some View {
-        Group {
-            if let standIn {
-                Color.clear.frame(height: standIn)
-            } else {
-                VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd, layout: layout) }
-                    .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
+        VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd, layout: layout) }
+            .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+                anchors[.slot(turn.id)] = .init(bounds: anchor)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-            anchors[.slot(turn.id)] = .init(bounds: anchor)
-        }
     }
 }
 
@@ -269,7 +235,11 @@ private struct TurnRows: View {
         if let end = turn.ending, let (workStart, lastReply) = turn.fold {
             let showWork = disclosure.isOpen(.work(turn.id))
             let duration = end.text.dropFirst(5).prefix { $0 != "·" }.trimmingCharacters(in: .whitespaces)
-            rows(Array(messages.prefix(workStart)))
+            // Give the ordinary request and separator stable positions.
+            // Lists with other rows still reconcile by message ID.
+            if workStart == 1 && messages[0].role == .user {
+                MessageBubble(message: messages[0], cwd: cwd, lastReply: false)
+            } else { rows(Array(messages.prefix(workStart))) }
             let earlier = Array(messages[workStart..<lastReply])
             VStack(alignment: .leading, spacing: 0) {
                 if earlier.isEmpty {
@@ -288,7 +258,8 @@ private struct TurnRows: View {
                 }
                 DisclosureSlot {
                     if showWork {
-                        VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) { work(earlier) }.padding(.top, 8)
+                        VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) { work(earlier) }
+                            .id(turn.id).padding(.top, 8)
                     }
                 }
                 let outputs = earlier.flatMap { call in
@@ -297,7 +268,7 @@ private struct TurnRows: View {
                 MessageBubble(message: messages[lastReply], cwd: cwd, lastReply: true, turnAssets: outputs).padding(.top, 8)
             }
             rows(Array(messages.dropFirst(lastReply + 1)))
-            rows([end])
+            MessageBubble(message: end, cwd: cwd, lastReply: false)
         } else {
             rows(messages)
             if let end = turn.ending { rows([end]) }
@@ -413,10 +384,10 @@ private struct MessageBubble: View {
     let cwd: String
     let lastReply: Bool
     var turnAssets: [TranscriptAsset] = []
-    @State private var copyMenu = false
+    @State private var copyMenu: String?
     private var disclosure = TranscriptDisclosure()
     @State private var hoveringUser = false
-    @State private var overLimit = false
+    @State private var tall: String?
     @Environment(\.desktopMotion) private var motion
     @Environment(\.foldingHold) private var folding
 
@@ -442,9 +413,9 @@ private struct MessageBubble: View {
                     VStack(alignment: .trailing, spacing: 0) {
                         VStack(alignment: .trailing, spacing: 8) {
                             let images = message.assets.filter { $0.isImage(cwd: cwd) }
-                            if !images.isEmpty { UserImageAttachments(images: images, cwd: cwd) }
+                            if !images.isEmpty { UserImageAttachments(images: images, cwd: cwd).id(message.id) }
                             let files = message.assets.filter { !$0.isImage(cwd: cwd) }
-                            if !files.isEmpty { AssetCards(assets: files, cwd: cwd) }
+                            if !files.isEmpty { AssetCards(assets: files, cwd: cwd).id(message.id) }
                             if !message.text.isEmpty { userTextBubble }
                         }
                         if message.sentAt != nil || !message.text.isEmpty {
@@ -462,6 +433,7 @@ private struct MessageBubble: View {
                     }
                     .contentShape(Rectangle())
                     .background { MessageHoverRegion(hovering: $hoveringUser) }
+                    .onChange(of: message.id) { hoveringUser = false }
                     // The turn already leaves space before the following row.
                     .padding(.bottom, message.text.isEmpty && message.sentAt == nil ? 0 : -10)
                     .frame(maxWidth: 520, alignment: .trailing)
@@ -483,11 +455,12 @@ private struct MessageBubble: View {
             }
         }
         .environment(\.transcriptMessageID, message.id)
-        .onSecondaryClick { copyMenu = true }
-        .azelPopup(isPresented: $copyMenu) {
+        .onChange(of: message.id) { copyMenu = nil }
+        .onSecondaryClick { copyMenu = message.id }
+        .azelPopup(isPresented: Binding(get: { copyMenu == message.id }, set: { copyMenu = $0 ? message.id : nil })) {
             SelectRow(title: "Copy message", symbol: "doc.on.doc") {
                 copyMessageText(message.text)
-                copyMenu = false
+                copyMenu = nil
             }.padding(5).frame(width: 160)
         }
     }
@@ -497,11 +470,13 @@ private struct MessageBubble: View {
             let limit = TranscriptMarkdown.requestHeight
             let expanded = disclosure.isOpen(.request(message.id))
             TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true, collapsedRequest: !expanded)
-                .onGeometryChange(for: Bool.self) { $0.size.height > limit } action: { overLimit = $0 }
-                .frame(maxHeight: !expanded && overLimit ? limit : nil, alignment: .top)
+                .onGeometryChange(for: String?.self) { [id = message.id] in
+                    $0.size.height > limit ? id : nil
+                } action: { tall = $0 }
+                .frame(maxHeight: !expanded && tall == message.id ? limit : nil, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
-            if overLimit {
+            if tall == message.id {
                 Button {
                     folding?.hold()
                     withAnimation(motion) { disclosure.set(.request(message.id), open: !expanded) }

@@ -1,0 +1,137 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AzelMac
+
+extension FilePreviewTests {
+    func testReusingACompletedTurnKeepsSelectionAndActionsWithTheirOwnMessage() async throws {
+        let root = try directory()
+        let region = TranscriptWindow()
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        let turns = TranscriptTurn.partition([
+            ChatMessage(id: "u0", role: .user, text: "First request\n" + String(repeating: "details\n", count: 20), title: ""),
+            ChatMessage(id: "a0", role: .assistant, text: "First [guide](Report.pdf).\n\nShared line", title: ""),
+            ChatMessage(id: "e0", role: .separator, text: "Took 3s", title: ""),
+            ChatMessage(id: "u1", role: .user, text: "Second request", title: ""),
+            ChatMessage(id: "a1", role: .assistant, text: "Second [guide](Changed.swift#L5).\n\nShared line", title: ""),
+            ChatMessage(id: "e1", role: .separator, text: "Took 8s", title: "")
+        ])
+        var opened: [PreviewFile] = []
+        func show(_ id: String) {
+            region.move(near: [id], newest: "u1", placed: ["u0", "u1"])
+        }
+        show("u0")
+        let view = VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
+            TranscriptRows(turns: turns, cwd: root.path, layout: layout)
+        }
+        .environment(\.transcriptWindow, region)
+        .environment(\.openTranscriptFile, { opened.append($0) })
+        .environment(DesktopPreferences(directory: root))
+        .environment(\.desktopMotion, nil)
+        .popupHost()
+        let window = window(view, size: CGSize(width: 640, height: 1120), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        func sharedLine() throws -> DocumentTextView {
+            try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }.first { $0.string == "Shared line" })
+        }
+
+        try click(await renderedCenter("Show more", in: window), in: window)
+        _ = try await renderedCenter("Report.pdf", in: window)
+        let original = try sharedLine()
+        let selection = try XCTUnwrap(original.selection)
+        window.makeFirstResponder(original)
+        original.selectAll(nil)
+        XCTAssertGreaterThan(original.selectedRange().length, 0)
+
+        try rightClickTestWindow(window, at: try await renderedCenter("Shared line", in: window))
+        _ = try await renderedCenter("Copy message", in: window)
+        show("u1")
+        try await settle(window)
+        let replacement = try sharedLine()
+        XCTAssertTrue(original === replacement, "Exercise the reused native text view")
+        XCTAssertFalse(replacement.selection === selection)
+        XCTAssertEqual(replacement.selectedRange().length, 0)
+        let labels = try visibleText(in: window, snapshot: "reuse-second").map(\.0).joined(separator: " ")
+        XCTAssertTrue(labels.contains("Second request"), labels)
+        for hidden in ["First", "Report.pdf", "Show more", "Show less", "Copy message"] {
+            XCTAssertFalse(labels.contains(hidden), labels)
+        }
+        try click(await renderedCenter("guide", in: window), in: window)
+        try await settle(window)
+        XCTAssertEqual(opened, [PreviewFile(url: root.appendingPathComponent("Changed.swift"), line: 5)])
+
+        show("u0")
+        _ = try await renderedCenter("Show less", in: window)
+        _ = try await renderedCenter("Report.pdf", in: window)
+        XCTAssertEqual(try sharedLine().selectedRange().length, 0)
+    }
+}
+
+extension FilePreviewTests {
+    func testJumpIntoTheMiddleOfASpacerFindsOverlappingTurnsAndHoldsTheReader() throws {
+        let spacing = TranscriptRows.turnSpacing
+        var spacer = TranscriptSpacer()
+        for index in 0..<6_000 {
+            spacer.append("u\(index)", height: 100 - spacing, spacing: spacing)
+        }
+        let box = CGRect(x: 40, y: 100, width: 600, height: spacer.height)
+        let frames = TranscriptFrames(spaces: [.slot("u0"): .init(frame: box, spacer: spacer)])
+        let viewport = CGRect(x: 12, y: 400_150, width: 680, height: 102)
+        let expected = CGRect(x: 40, y: 400_200, width: 600, height: 100 - spacing)
+        XCTAssertEqual(frames.around(viewport), [
+            .slot("u4000"): expected.offsetBy(dx: 0, dy: -100),
+            .slot("u4001"): expected
+        ])
+        let reading = try XCTUnwrap(TranscriptReadingPosition(frames: frames, viewport: viewport))
+        XCTAssertEqual(reading.id, .slot("u4001"))
+        XCTAssertEqual(reading.delta(frames: frames, viewport: viewport), 0)
+        let measured = TranscriptFrames(rows: [.slot("u4001"): expected.offsetBy(dx: 0, dy: -44)])
+        XCTAssertEqual(reading.delta(frames: measured, viewport: viewport), -44)
+        XCTAssertTrue(spacer.overlapping(90...95).isEmpty)
+        XCTAssertEqual(spacer.overlapping(599_999...601_000).count, 0)
+    }
+
+    func testStreamingWindowRechecksOlderEditsNewMeasurementsAndMoves() throws {
+        let region = TranscriptWindow()
+        var layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        var items = WorkspacePerformanceTests.transcript(turns: 60)
+        items.append(ChatMessage(id: "live", role: .assistant, text: "A", title: ""))
+        var turns = TranscriptTurn.partition(items)
+        let ids = Set(turns.map(\.id))
+        region.move(near: ["u59", "live"], newest: "live", placed: ids)
+        func compare(file: StaticString = #filePath, line: UInt = #line) {
+            let entries = region.entries(for: turns, in: layout)
+            let expected = region.standIns(for: turns, in: layout)
+            var hidden: [String: CGFloat] = [:]
+            var visible: [TranscriptTurn] = []
+            for entry in entries {
+                switch entry {
+                case .spacer(let space):
+                    for slot in space.slots { hidden[slot.id] = slot.height }
+                case .turn(_, let turn): visible.append(turn)
+                }
+            }
+            XCTAssertEqual(hidden, expected, file: file, line: line)
+            XCTAssertEqual(visible, turns.filter { expected[$0.id] == nil }, file: file, line: line)
+        }
+        compare()
+        items[items.count - 1].text += " long response"
+        turns = TranscriptTurn.partition(items, reusing: turns)
+        compare()
+        items[7].text += String(repeating: "\n\nAnother paragraph", count: 50)
+        turns = TranscriptTurn.partition(items, reusing: turns)
+        compare()
+        region.record(.init(id: "u2", revision: turns[2].revision, layout: layout, height: 1728))
+        compare()
+        layout.width = 310
+        compare()
+        region.move(near: ["u20", "u21", "live"], newest: "live", placed: ids)
+        compare()
+        region.move(near: ["u20"], newest: "live", placed: ids)
+        compare()
+        items.append(ChatMessage(id: "end", role: .separator, text: "Took 9s", title: ""))
+        turns = TranscriptTurn.partition(items, reusing: turns)
+        compare()
+    }
+}

@@ -5,7 +5,24 @@ import SwiftUI
 
 struct TranscriptMarkdown: View {
     @Environment(DesktopPreferences.self) private var prefs
-    @StateObject private var selection = DocumentSelection()
+    @Environment(\.transcriptMessageID) private var messageID
+    @StateObject private var selections = Selection()
+
+    /// The same view can host a different message after scrolling. Keep
+    /// selection while the text streams, then start with a clean group.
+    @MainActor private final class Selection: ObservableObject {
+        private var message: String?
+        private var current: DocumentSelection?
+
+        func group(for id: String?) -> DocumentSelection {
+            if message == id, let current { return current }
+            message = id
+            let selection = DocumentSelection()
+            current = selection
+            return selection
+        }
+    }
+
     let text: String
     let cwd: String
     var preserveLineBreaks = false
@@ -21,7 +38,7 @@ struct TranscriptMarkdown: View {
             if collapsedRequest && segments.count > 1 {
                 RequestSegments(total: segments.count) { count in
                     blocks(segments, count: count)
-                }
+                }.id(messageID)
             } else {
                 blocks(segments, count: segments.count)
             }
@@ -41,7 +58,7 @@ struct TranscriptMarkdown: View {
             .markdownElementRenderer(.link(TranscriptLink(), urlScheme: "mailto"))
             .tint(PanelColor.ink, for: .inlineCodeBlock)
             .foregroundStyle(PanelColor.ink)
-            .environment(\.documentSelection, selection)
+            .environment(\.documentSelection, selections.group(for: messageID))
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }

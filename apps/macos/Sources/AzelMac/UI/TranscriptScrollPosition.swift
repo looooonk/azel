@@ -50,7 +50,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     let folding: FoldingHold
     let turnWindow: TranscriptWindow
     let width: CGFloat
-    let frames: [TranscriptReadingID: CGRect]
+    let frames: TranscriptFrames
 
     func makeNSView(context: Context) -> Probe {
         let probe = Probe()
@@ -94,22 +94,22 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var choosingTurns = false
         private var liveScrolling = false
         private var layoutWidth: CGFloat?
-        private var frames: [TranscriptReadingID: CGRect] = [:]
+        private var frames = TranscriptFrames()
         // Many wheel events share one layout. Reuse its slot IDs instead of
         // hashing every turn and looking up its visibility on each event.
-        private var slots: [(id: String, frame: CGRect)] = []
+        private var slots: [(id: String, frame: CGRect, isTurn: Bool)] = []
         private var placed: Set<String> = []
         private var newest: String?
         private var reading: TranscriptReadingPosition?
         private var restoring = false
         /// The blocks the reader last saw placed, and the viewport they saw them in.
-        private var onScreen: (frames: [TranscriptReadingID: CGRect], viewport: CGRect)?
+        private var onScreen: (frames: TranscriptFrames, viewport: CGRect)?
         /// Set while a new layout's frames wait for SwiftUI to place it. Scrolling until then is the layout's.
         private var placing = false
         private let rows = LazyStackRecovery()
         override var isFlipped: Bool { true }
 
-        fileprivate func updateLayout(width: CGFloat, frames: [TranscriptReadingID: CGRect], turnEnded: Bool) {
+        fileprivate func updateLayout(width: CGFloat, frames: TranscriptFrames, turnEnded: Bool) {
             let before = self.frames
             if let previous = layoutWidth, abs(previous - width) > 0.5 {
                 restoring = !pinned && reading != nil
@@ -118,7 +118,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             let changed = frames != before
             if changed {
                 self.frames = frames
-                rows.record(frames.values)
+                rows.record(Array(frames.rows.values) + frames.spaces.values.map(\.frame))
                 recordSlots()
             }
             // The finished turn's tools and progress notes fold above its reply. Hold the text the reader
@@ -164,7 +164,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             // Following the end, jumping to it, and folds the reader asked for place the view themselves.
             guard !explicitJump, !(follows && pinned), folding?.active != true, let seen = onScreen else { return }
             // A layout can drop the rows the reader saw along with the shift, so hold the nearest one it still places.
-            guard let held = TranscriptReadingPosition.nearest(in: seen.frames, to: seen.viewport,
+            guard let held = TranscriptReadingPosition.nearest(in: seen.frames.around(seen.viewport), to: seen.viewport,
                                                                 including: { id, _ in frames[id] != nil }),
                   let frame = frames[held.id] else { return }
             let viewport = convert(clip.bounds, from: clip)
@@ -179,17 +179,21 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func recordSlots() {
             slots.removeAll(keepingCapacity: true)
             placed = []
-            placed.reserveCapacity(frames.count)
+            placed.reserveCapacity(frames.rows.count)
             var top = -CGFloat.infinity
             newest = nil
-            for (id, frame) in frames where id.isSlot {
-                slots.append((id.message, frame))
+            for (id, frame) in frames.rows where id.isSlot {
+                slots.append((id.message, frame, id.segment == 0))
                 placed.insert(id.message)
                 // Ignore runs nested inside a turn when finding the last turn.
                 if id == .slot(id.message), frame.minY > top {
                     newest = id.message
                     top = frame.minY
                 }
+            }
+            for space in frames.spaces.values where space.frame.minY > top {
+                newest = space.spacer.slots.last?.id
+                top = space.frame.minY
             }
         }
 
@@ -201,7 +205,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         }
 
         /// Lays out the turns within a viewport of the reader's, and keeps those already laid out until they
-        /// are three away, so scrolling back and forth over a boundary leaves the turns in place.
+        /// are three away or a newly arriving turn can reuse a distant row.
         private func chooseTurns() {
             choosingTurns = false
             guard let turnWindow, let clip = scroll?.contentView else { return }
@@ -213,8 +217,30 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 frame.maxY >= viewport.minY - distance && frame.minY <= viewport.maxY + distance
             }
             var near = Set<String>()
-            for (id, frame) in slots where within(3 * reach, frame) {
-                if within(reach, frame) || turnWindow.isLaidOut(id) { near.insert(id) }
+            var arrivals = 0
+            var spares: [(id: String, distance: CGFloat)] = []
+            for (id, frame, isTurn) in slots where within(3 * reach, frame) {
+                if within(reach, frame) {
+                    near.insert(id)
+                    if isTurn && !turnWindow.isLaidOut(id) { arrivals += 1 }
+                } else if turnWindow.isLaidOut(id) {
+                    if isTurn && turnWindow.sections.canReuse(id) && !within(1.25 * reach, frame) {
+                        spares.append((id, abs(viewport.midY - frame.midY)))
+                    } else { near.insert(id) }
+                }
+            }
+            for space in frames.spaces.values where within(reach, space.frame) {
+                let lower = viewport.minY - reach - space.frame.minY
+                let upper = viewport.maxY + reach - space.frame.minY
+                for slot in space.spacer.overlapping(lower...upper) {
+                    near.insert(slot.id)
+                    arrivals += 1
+                }
+            }
+            // When a new turn arrives, retire the furthest eligible row
+            // early. Keep an extra quarter viewport to absorb reversals.
+            for spare in spares.sorted(by: { $0.distance > $1.distance }).dropFirst(arrivals) {
+                near.insert(spare.id)
             }
             turnWindow.move(near: near, newest: newest, placed: placed)
         }
@@ -415,7 +441,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 struct TopReadingPosition: NSViewRepresentable {
     let window: TranscriptWindow
     let width: CGFloat
-    let frames: [TranscriptReadingID: CGRect]
+    let frames: TranscriptFrames
 
     func makeNSView(context: Context) -> TranscriptScrollPosition.Probe {
         TranscriptScrollPosition.Probe()
