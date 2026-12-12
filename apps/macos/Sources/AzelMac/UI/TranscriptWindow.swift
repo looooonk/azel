@@ -39,6 +39,9 @@ import SwiftUI
 
     /// The height of the viewport the transcript shows in, or zero until it is known.
     @ObservationIgnored var viewportHeight: CGFloat = 0
+    let opensAtTop: Bool
+
+    init(opensAtTop: Bool = false) { self.opensAtTop = opensAtTop }
     /// The laid-out height that the newest turns fill before the viewport has been placed: the viewport and the
     /// reach above it, which the window keeps laid out at the end. Filling a fixed 3000 points laid out rows no
     /// reader saw, and took a third of the time to open a long chat in a small window.
@@ -120,6 +123,20 @@ import SwiftUI
         }
         laidOutRuns.remove(id)
         return height()
+    }
+
+    /// Keep one viewport at either edge ready for Home and End. Fill the
+    /// opening edge's overscan until the first scroll position is known.
+    func standIn(forMarkdown id: String, offset: CGFloat, opposite: CGFloat, estimated: CGFloat, selected: Bool,
+                 in layout: Layout) -> CGFloat? {
+        if near.contains(id) || selected || min(offset, opposite) < viewportHeight
+            || (!placed.contains(id) && offset < openingHeight) {
+            laidOutRuns.insert(id)
+            return nil
+        }
+        laidOutRuns.remove(id)
+        if let known = measured[id], known.layout == layout { return known.height }
+        return estimated
     }
 
     /// The height of a run of a turn's unfolded work, as last laid out or else estimated.

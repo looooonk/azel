@@ -19,12 +19,15 @@ struct TranscriptBlocks: View {
     var body: some View {
         switch node {
         case is Markdown.Document:
-            VStack(alignment: .leading, spacing: prose.blockSpacing) {
-                ForEach(visible(node.children), id: \.offset) { index, child in
-                    block(child).selectionPart(index).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
-                        guard node is Markdown.Document, let messageID else { return [:] }
-                        return [TranscriptReadingID(message: messageID, segment: segment, block: index): .init(bounds: anchor)]
-                    }
+            let children = visible(node.children)
+            blockStack(count: children.count, spacing: prose.blockSpacing) { range in
+                ForEach(children[range], id: \.offset) { index, child in
+                    block(child).selectionPart(index)
+                        .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+                            guard let messageID else { return }
+                            let id = TranscriptReadingID(message: messageID, segment: segment, block: index)
+                            anchors[id] = .init(bounds: anchor)
+                        }
                 }
             }
         case is ListItem:
@@ -140,9 +143,19 @@ struct TranscriptBlocks: View {
         return 0.4 * max(0, Self.linePitch(font) - font.capHeight)
     }
 
+    @ViewBuilder private func blockStack<Content: View>(count: Int, spacing: CGFloat,
+                                                        @ViewBuilder rows: @escaping (Range<Int>) -> Content) -> some View {
+        if count >= 100 {
+            MarkdownWindow(count: count, groupSize: 12, spacing: spacing,
+                           estimatedRowHeight: prose.size * 23 / 15, fromStart: prose.fromStart, rows: rows)
+        } else {
+            VStack(alignment: .leading, spacing: spacing) { rows(0..<count) }
+        }
+    }
+
     private func listRows(_ items: [(offset: Int, element: ListItem)], start: Int?) -> some View {
-        VStack(alignment: .leading, spacing: listGap) {
-            ForEach(items, id: \.offset) { offset, item in
+        blockStack(count: items.count, spacing: listGap) { range in
+            ForEach(items[range], id: \.offset) { offset, item in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     if let check = item.checkbox {
                         Image(systemName: check == .checked ? "checkmark.circle.fill" : "circle")

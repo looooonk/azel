@@ -407,3 +407,21 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         deinit { NotificationCenter.default.removeObserver(self) }
     }
 }
+
+/// File previews share the transcript's reading anchors and row measurement,
+/// but open at the top and never follow newly appended content.
+struct MarkdownPreviewPosition: NSViewRepresentable {
+    let window: TranscriptWindow
+    let width: CGFloat
+    let frames: [TranscriptReadingID: CGRect]
+
+    func makeNSView(context: Context) -> TranscriptScrollPosition.Probe {
+        TranscriptScrollPosition.Probe()
+    }
+
+    func updateNSView(_ view: TranscriptScrollPosition.Probe, context: Context) {
+        view.turnWindow = window
+        view.follows = false
+        view.updateLayout(width: width, frames: frames, turnEnded: false)
+    }
+}

@@ -26,6 +26,7 @@ struct TranscriptView: View {
             VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) { TranscriptContent(layout: layout) }
             .environment(\.foldingHold, folding)
             .environment(\.transcriptWindow, turnWindow)
+            .environment(\.markdownLayout, layout)
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 35)
             .frame(width: column.width)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in

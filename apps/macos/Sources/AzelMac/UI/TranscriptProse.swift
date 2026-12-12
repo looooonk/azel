@@ -11,6 +11,7 @@ struct TranscriptProse {
     let math: MarkdownMathContext?
     let blockSpacing: CGFloat
     var collapsedRequest = false
+    var fromStart = false
 
     // Even at the smallest text size, 32 list markers, table rows or the
     // gaps between 32 blocks extend past the 220-point collapsed bubble.

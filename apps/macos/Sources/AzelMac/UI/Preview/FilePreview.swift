@@ -202,8 +202,7 @@ struct FilePreview: View {
             SystemFilePreview(url: file.url).id(revision)
         } else if let source {
             if rendersMarkdown {
-                ScrollView { TranscriptMarkdown(text: source.text, cwd: file.url.deletingLastPathComponent().path)
-                    .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+                MarkdownPreview(text: source.text, cwd: file.url.deletingLastPathComponent().path)
             } else {
                 PreviewCode(source: source, diff: diff, split: split, target: targetLine,
                             hunk: changes && !search ? hunkIndex : nil, lineRequest: lineRequest)

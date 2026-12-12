@@ -1,4 +1,5 @@
 import AppKit
+import Markdown
 import MarkdownView
 import SwiftUI
 
@@ -45,14 +46,24 @@ struct TranscriptMarkdown: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func blocks(_ segments: [Substring], count: Int) -> some View {
+    @ViewBuilder private func blocks(_ segments: [Substring], count: Int) -> some View {
         // Segments stack with the same spacing as the blocks inside them, so the split never shows.
-        VStack(alignment: .leading, spacing: TranscriptSegment.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)) {
-            ForEach(0..<count, id: \.self) { index in
-                TranscriptSegment(source: String(segments[index]), index: index, cwd: cwd,
-                                  preserveLineBreaks: preserveLineBreaks, collapsedRequest: collapsedRequest)
-                    .equatable()
+        let spacing = TranscriptSegment.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)
+        if count >= 8 && !collapsedRequest {
+            MarkdownWindow(count: count, groupSize: 1, spacing: spacing,
+                           estimatedRowHeight: prefs.textSize * 40, fromStart: preserveLineBreaks) { range in
+                segmentRows(segments, range: range)
             }
+        } else {
+            VStack(alignment: .leading, spacing: spacing) { segmentRows(segments, range: 0..<count) }
+        }
+    }
+
+    private func segmentRows(_ segments: [Substring], range: Range<Int>) -> some View {
+        ForEach(range, id: \.self) { index in
+            TranscriptSegment(source: String(segments[index]), index: index, cwd: cwd,
+                              preserveLineBreaks: preserveLineBreaks, collapsedRequest: collapsedRequest)
+                .equatable()
         }
     }
 }
@@ -87,6 +98,7 @@ private struct TranscriptSegment: View, Equatable {
     let cwd: String
     let preserveLineBreaks: Bool
     let collapsedRequest: Bool
+    @State private var parser = SegmentParser()
 
     static func blockSpacing(_ textSize: CGFloat, preserveLineBreaks: Bool) -> CGFloat {
         textSize * (preserveLineBreaks ? 0.85 : 0.45)
@@ -98,11 +110,13 @@ private struct TranscriptSegment: View, Equatable {
     }
 
     var body: some View {
-        MarkdownReader(source) { result in
-            TranscriptBlocks(result: result, node: result.document,
+        let preprocess = SegmentParser.needsMath(source)
+        MarkdownReader(preprocess ? source : "") { result in
+            let document = parser.document(source, preprocessed: preprocess ? result.document : nil)
+            TranscriptBlocks(result: result, node: document,
                              prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
                                                    blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks),
-                                                   collapsedRequest: collapsedRequest),
+                                                   collapsedRequest: collapsedRequest, fromStart: preserveLineBreaks),
                              segment: index)
                 .font(prefs.conversationTypeface.font(size: prefs.textSize))
                 .environment(\.openURL, OpenURLAction { url in
@@ -112,6 +126,30 @@ private struct TranscriptSegment: View, Equatable {
                 })
         }
         .selectionPart(index)
+    }
+}
+
+/// The reader builds source ranges for incremental parsing by counting
+/// from line 1 for each block. We only use its rendering environment and
+/// math preprocessor. Without math, parse the same CommonMark tree once
+/// and give the renderer each block directly, as in standardBlock.
+private final class SegmentParser {
+    private var cached: (source: String, document: Markdown.Document)?
+
+    static func needsMath(_ text: String) -> Bool {
+        text.containsBytes("$") || text.containsBytes("\\(") ||
+            text.containsBytes("\\[") || text.containsBytes("\\begin{")
+    }
+
+    func document(_ source: String, preprocessed: Markdown.Document?) -> Markdown.Document {
+        if let preprocessed {
+            cached = nil
+            return preprocessed
+        }
+        if let cached, cached.source == source { return cached.document }
+        let document = Markdown.Document(parsing: source)
+        cached = (source, document)
+        return document
     }
 }
 

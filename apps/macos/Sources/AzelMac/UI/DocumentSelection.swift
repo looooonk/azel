@@ -19,6 +19,19 @@ final class DocumentSelection: ObservableObject {
     private var anchor: Position?
     private var extent: Position?
 
+    // Only windowed Markdown groups observe selection coverage. Moving
+    // within a line does not require changing which views stay laid out.
+    @Observable fileprivate final class Coverage {
+        var paths: ClosedRange<IndexPath>?
+    }
+    private let coverage = Coverage()
+
+    func intersects(path: IndexPath, rows: Range<Int>) -> Bool {
+        guard let selected = coverage.paths else { return false }
+        return selected.upperBound >= path.appending(rows.lowerBound) &&
+               selected.lowerBound < path.appending(rows.upperBound)
+    }
+
     struct Position: Comparable {
         let path: IndexPath
         let offset: Int
@@ -36,6 +49,7 @@ final class DocumentSelection: ObservableObject {
     func begin(at position: Position) {
         clear()
         anchor = position
+        coverage.paths = position.path...position.path
     }
 
     func extend(to point: NSPoint, in window: NSWindow) {
@@ -49,6 +63,9 @@ final class DocumentSelection: ObservableObject {
         guard let target = candidates.min(by: { distance($0) < distance($1) }) else { return }
         let position = target.position(at: point)
         guard position != extent else { return }
+        if let anchor, position.path != extent?.path {
+            coverage.paths = min(anchor.path, position.path)...max(anchor.path, position.path)
+        }
         extent = position
         for view in views.allObjects where view.selection === self { highlight(view) }
     }
@@ -113,6 +130,7 @@ final class DocumentSelection: ObservableObject {
         guard anchor != nil else { return }
         anchor = nil
         extent = nil
+        coverage.paths = nil
         for view in views.allObjects where view.selection === self && view !== retained { highlight(view) }
     }
 }
