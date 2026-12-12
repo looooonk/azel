@@ -166,7 +166,7 @@ private struct CallRun: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-            anchors[.calls(id)] = anchor
+            anchors[.calls(id)] = .init(bounds: anchor)
         }
     }
 }

@@ -17,10 +17,34 @@ struct TranscriptReadingID: Hashable {
     var isSlot: Bool { block == -1 }
 }
 
+/// A whole group of distant turns shares a single spacer and geometry lookup.
+/// Expand its offsets back into individual slots so jumps can land inside it.
+struct TranscriptReadingAnchor {
+    let bounds: Anchor<CGRect>
+    var slots: [(id: String, height: CGFloat)] = []
+}
+
 struct TranscriptReadingAnchors: PreferenceKey {
-    static let defaultValue: [TranscriptReadingID: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [TranscriptReadingID: Anchor<CGRect>], nextValue: () -> [TranscriptReadingID: Anchor<CGRect>]) {
+    typealias Value = [TranscriptReadingID: TranscriptReadingAnchor]
+    static let defaultValue: Value = [:]
+
+    static func reduce(value: inout Value, nextValue: () -> Value) {
         value.merge(nextValue()) { _, next in next }
+    }
+
+    static func frames(_ anchors: Value, in geometry: GeometryProxy) -> [TranscriptReadingID: CGRect] {
+        var result: [TranscriptReadingID: CGRect] = [:]
+        result.reserveCapacity(anchors.count)
+        for (id, anchor) in anchors {
+            var frame = geometry[anchor.bounds]
+            if anchor.slots.isEmpty { result[id] = frame }
+            for slot in anchor.slots {
+                frame.size.height = slot.height
+                result[.slot(slot.id)] = frame
+                frame.origin.y += slot.height + TranscriptRows.turnSpacing
+            }
+        }
+        return result
     }
 }
 

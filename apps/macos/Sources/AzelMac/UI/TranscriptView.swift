@@ -33,7 +33,7 @@ struct TranscriptView: View {
                     TranscriptScrollPosition(indicatorReady: $indicatorReady, gutter: $gutter, loading: store.loading, end: end,
                                              follows: prefs.followReplies, working: store.busy, folding: folding,
                                              turnWindow: turnWindow,
-                                             width: geometry.size.width, frames: anchors.mapValues { geometry[$0] })
+                                             width: geometry.size.width, frames: TranscriptReadingAnchors.frames(anchors, in: geometry))
                 }
             }
             .padding(.leading, column.leading)

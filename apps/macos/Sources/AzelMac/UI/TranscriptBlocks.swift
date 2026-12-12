@@ -18,7 +18,7 @@ struct TranscriptBlocks: View {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { index, child in
                     block(child).selectionPart(index).anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchor in
                         guard node is Markdown.Document, let messageID else { return [:] }
-                        return [TranscriptReadingID(message: messageID, segment: segment, block: index): anchor]
+                        return [TranscriptReadingID(message: messageID, segment: segment, block: index): .init(bounds: anchor)]
                     }
                 }
             }

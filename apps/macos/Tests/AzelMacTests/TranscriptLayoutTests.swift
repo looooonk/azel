@@ -660,3 +660,22 @@ private struct ComposerStandIn: View {
     let height = Height()
     var body: some View { Color.gray.frame(height: height.value) }
 }
+
+extension FilePreviewTests {
+    func testHistoryRefreshKeepsReaderAndLimitsNewRows() {
+        let window = TranscriptWindow()
+        window.viewportHeight = 600
+        let layout = TranscriptWindow.Layout(width: 700, textSize: 15, typeface: .system, expandedTools: false)
+        let turns = TranscriptTurn.partition(WorkspacePerformanceTests.transcript(turns: 300), splittingAtRequests: true)
+        window.move(near: ["u0"], newest: "u0", placed: ["u0"])
+        let spacers = window.standIns(for: turns, in: layout)
+        XCTAssertNil(spacers["u0"])
+        XCTAssertNil(spacers["u299"])
+        XCTAssertGreaterThan(spacers.count, 280)
+        window.move(near: ["u140", "u141"], newest: "u299", placed: Set(turns.map(\.id)))
+        let moved = window.standIns(for: turns, in: layout)
+        XCTAssertNil(moved["u140"])
+        XCTAssertNil(moved["u141"])
+        XCTAssertEqual(moved.count, 298)
+    }
+}

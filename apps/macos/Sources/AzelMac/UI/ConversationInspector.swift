@@ -229,7 +229,7 @@ struct SubagentTranscript: View {
                         // A row the recovery sees, so a viewport within a long task is never taken for a blank one.
                         Text(agent.summary).foregroundStyle(.secondary)
                             .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
-                                [.slot(agent.id): $0]
+                                [.slot(agent.id): .init(bounds: $0)]
                             }
                     }
                     TranscriptRows(messages: messages, cwd: cwd)
@@ -240,7 +240,7 @@ struct SubagentTranscript: View {
                 }
             }
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
-                GeometryReader { geometry in LazyStackRows(frames: anchors.values.map { geometry[$0] }) }
+                GeometryReader { geometry in LazyStackRows(frames: anchors.values.map { geometry[$0.bounds] }) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }

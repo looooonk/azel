@@ -63,9 +63,19 @@ import SwiftUI
         var laidOut = Set<String>()
         if let newest, let index = turns.lastIndex(where: { $0.id == newest }) {
             opening = false
-            for (offset, turn) in turns.enumerated() {
-                if offset > index || near.contains(turn.id) { laidOut.insert(turn.id) }
-                else { standIns[turn.id] = height(of: turn, in: layout) }
+            // A refresh may append hundreds of turns at once. Keep the reader's
+            // current rows and fill just the opening window at the new end.
+            var filled: CGFloat = 0
+            for offset in turns.indices.reversed() {
+                let turn = turns[offset]
+                if near.contains(turn.id) {
+                    laidOut.insert(turn.id)
+                } else if offset > index && filled < openingHeight {
+                    laidOut.insert(turn.id)
+                    filled += height(of: turn, in: layout)
+                } else {
+                    standIns[turn.id] = height(of: turn, in: layout)
+                }
             }
         } else {
             // A chat opens at its end.
@@ -83,6 +93,10 @@ import SwiftUI
     /// Records the height a turn or run of rows has laid out at, to hold in its place once it no longer lays out.
     func record(_ id: String, height: CGFloat, in layout: Layout) {
         measured[id] = (layout, height)
+        // The shape can be rebuilt if the width changes. Its input may still
+        // hold a large tool result or the previous version of a streamed reply.
+        estimated.removeValue(forKey: id)
+        estimatedWork.removeValue(forKey: id)
     }
 
     /// The height a run of rows inside a turn holds in its place, or nil if it lays out.

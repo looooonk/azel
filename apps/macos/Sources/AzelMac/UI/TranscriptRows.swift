@@ -37,9 +37,20 @@ private struct TurnGroup: View, Equatable {
     let layout: TranscriptWindow.Layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
-            ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
-                TurnSlot(turn: turn, cwd: cwd, layout: layout, standIn: standIns[index])
+        if standIns.allSatisfy({ $0 != nil }) {
+            let slots = zip(turns, standIns).compactMap { turn, height in
+                height.map { (id: turn.id, height: $0) }
+            }
+            let spacing = TranscriptRows.turnSpacing * CGFloat(slots.count - 1)
+            Color.clear.frame(height: slots.reduce(spacing) { $0 + $1.height })
+                .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
+                    [.slot(turns[0].id): .init(bounds: $0, slots: slots)]
+                }
+        } else {
+            VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
+                ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
+                    TurnSlot(turn: turn, cwd: cwd, layout: layout, standIn: standIns[index])
+                }
             }
         }
     }
@@ -66,7 +77,7 @@ private struct TurnSlot: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-            anchors[.slot(turn.id)] = anchor
+            anchors[.slot(turn.id)] = .init(bounds: anchor)
         }
     }
 }
@@ -100,7 +111,7 @@ private struct WorkChunk: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-            anchors[.work(id)] = anchor
+            anchors[.work(id)] = .init(bounds: anchor)
         }
     }
 }
