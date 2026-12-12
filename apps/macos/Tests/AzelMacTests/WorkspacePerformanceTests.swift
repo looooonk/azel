@@ -744,3 +744,57 @@ extension WorkspacePerformanceTests {
         reportFootprint("after paced scroll")
     }
 }
+
+extension WorkspacePerformanceTests {
+    func testRuntimeNotificationBurst() async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            call = json.loads(line)
+            packet = '{"method":"item/agentMessage/delta","params":{"itemId":"reply","turnId":"active","threadId":"test","delta":"word"}}\n'
+            for i in range(150):
+                sys.stdout.write(packet * 200)
+            print(json.dumps({"id":call["id"],"result":{}}),flush=True)
+        """#
+        let peer = RuntimePeer(harness: .codex, executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-u", "-c", script])
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "test"], harness: .codex))
+        let state = ThreadViewState()
+        state.turnID = "active"
+        store.threadStates[session.id] = state
+        store.selected = session
+        var count = 0
+        peer.onMessage = { packet, time in
+            store.receive(packet, from: .codex, at: time)
+            count += 1
+        }
+        try peer.launch()
+        defer { peer.shutdown() }
+        reportFootprint("before burst")
+        let start = ContinuousClock.now
+        _ = try await peer.request("burst")
+        print("PERF received \(count) events in \(ContinuousClock.now - start)")
+        XCTAssertEqual(count, 30_000)
+        XCTAssertEqual(state.items.last?.text.utf8.count, 120_000)
+        reportFootprint("after burst")
+    }
+
+    func testStylingLargeDraft() throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let storage = NSTextStorage()
+        let font = NSFont.systemFont(ofSize: 14)
+        for chunk in ["A paragraph for the next review with some words in it. ", "A **strong** request with `code` and café.\n\n"] {
+            storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: String(repeating: chunk, count: 500))
+            var style = Frames()
+            for _ in 0..<40 {
+                storage.replaceCharacters(in: NSRange(location: storage.length, length: 0), with: "a")
+                style.time {
+                    var markup = ComposerMarkdown(storage: storage, font: font, ink: .labelColor)
+                    markup.apply()
+                }
+            }
+            style.report("style draft of \(storage.length) units")
+        }
+    }
+}

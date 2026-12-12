@@ -28,6 +28,30 @@ final class ComposerInteractionTests: XCTestCase {
         XCTAssertEqual(storage.string, source)
     }
 
+    func testDraftRangesFollowMixedLineEndingsAndClearWhenMarkersAreRemoved() throws {
+        let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
+        let storage = NSTextStorage()
+        for newline in ["\r\n", "\r", "\n"] {
+            let source = ["Déjà 🦊", "a **bold** word", "```", "line 1", "line 2", ""].joined(separator: newline)
+            storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: source)
+            var style = ComposerMarkdown(storage: storage, font: font, ink: .labelColor)
+            style.apply()
+            let index = (source as NSString).range(of: "bold").location
+            let bold = try XCTUnwrap(storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+            XCTAssertTrue(NSFontManager.shared.traits(of: bold).contains(.boldFontMask))
+            let next = try XCTUnwrap(style.typingAttributes(at: storage.length)[.font] as? NSFont)
+            XCTAssertTrue(next.isFixedPitch, newline.debugDescription)
+            XCTAssertEqual(storage.string, source)
+        }
+
+        storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: "A simple response")
+        storage.addAttribute(.backgroundColor, value: NSColor.red, range: NSRange(location: 0, length: storage.length))
+        var plain = ComposerMarkdown(storage: storage, font: font, ink: .labelColor)
+        plain.apply()
+        XCTAssertNil(storage.attribute(.backgroundColor, at: 2, effectiveRange: nil))
+        XCTAssertEqual(storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont, font)
+    }
+
     func testListItemsStartTheirTextPastTheWidestMarker() throws {
         let editor = MessageEditor.Editor(frame: CGRect(x: 0, y: 0, width: 260, height: 400))
         editor.isRichText = false
