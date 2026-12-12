@@ -54,19 +54,33 @@ struct PreviewFile: Identifiable, Hashable {
     static func isImage(_ url: URL) -> Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true }
 
     init(url: URL, line: Int? = nil) {
-        // Both path:line and GitHub-style #Lline links occur in restored transcripts.
-        let fragment = url.fragment?.drop(while: { $0 == "L" }).prefix(while: \.isNumber)
-        let suffixLine = fragment.flatMap { Int($0) }
+        let fragment = url.fragment ?? ""
+        let digits = fragment.dropFirst(fragment.first == "l" || fragment.first == "L" ? 1 : 0).prefix(while: \.isNumber)
+        let fragmentLine = Int(digits).flatMap { $0 > 0 ? $0 : nil }
         var path = url.path
         var colonLine: Int?
-        if url.isFileURL, let colon = path.lastIndex(of: ":"), let number = Int(path[path.index(after: colon)...]),
-           !FileManager.default.fileExists(atPath: path) {
-            path = String(path[..<colon])
-            colonLine = number
+        if url.isFileURL, let last = Self.coordinate(path), !FileManager.default.fileExists(atPath: path) {
+            // Preserve a literal numbered filename if it exists. Otherwise
+            // the second coordinate is a column, not the destination line.
+            if let first = Self.coordinate(last.path), first.number > 0,
+               !FileManager.default.fileExists(atPath: last.path) {
+                path = first.path
+                colonLine = first.number
+            } else if last.number > 0 {
+                path = last.path
+                colonLine = last.number
+            }
         }
         self.url = url.isFileURL ? URL(fileURLWithPath: path).standardizedFileURL : url
         self.id = self.url.isFileURL ? self.url.resolvingSymlinksInPath() : self.url
-        self.line = line ?? suffixLine ?? colonLine
+        self.line = line ?? fragmentLine ?? colonLine
+    }
+
+    private static func coordinate(_ path: String) -> (path: String, number: Int)? {
+        guard let colon = path.lastIndex(of: ":") else { return nil }
+        let suffix = path[path.index(after: colon)...]
+        guard let number = Int(suffix), suffix.first?.isNumber == true else { return nil }
+        return (String(path[..<colon]), number)
     }
 
     /// Anchor breadcrumbs, file search, and the file tree to the closest containing project root.
@@ -94,16 +108,30 @@ struct TranscriptAsset: Identifiable, Equatable {
         if raw.hasPrefix("~/") {
             return Self(address: URL(fileURLWithPath: (raw as NSString).expandingTildeInPath).absoluteString, mime: mime)
         }
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%"))
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%:"))
         return Self(address: raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? raw, mime: mime)
     }
 
-    func destination(cwd: String) -> URL? {
-        if bytes != nil { return nil }
+    /// A bare filename followed by a line number can be a valid URL scheme.
+    /// Only disambiguate filename-like schemes with numeric coordinates so
+    /// links such as tel:, mailto: and custom app URLs keep their meaning.
+    static func linkURL(_ address: String, cwd: String) -> URL? {
         if address.hasPrefix("~/") {
-            return URL(fileURLWithPath: (address as NSString).expandingTildeInPath)
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            return URL(string: "./" + address.dropFirst(2), relativeTo: home)?.absoluteURL
         }
-        guard let url = URL(string: address, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true))?.absoluteURL,
+        let base = URL(fileURLWithPath: cwd, isDirectory: true)
+        guard let url = URL(string: address, relativeTo: base)?.absoluteURL else { return nil }
+        if let scheme = url.scheme, !url.isFileURL,
+           scheme.contains(".") || ["readme", "makefile", "dockerfile", "justfile"].contains(scheme.lowercased()),
+           url.host == nil, url.path.wholeMatch(of: #/[0-9]+(?::[0-9]+)?/#) != nil {
+            return URL(string: "./" + address, relativeTo: base)?.absoluteURL
+        }
+        return url
+    }
+
+    func destination(cwd: String) -> URL? {
+        guard bytes == nil, let url = Self.linkURL(address, cwd: cwd),
               url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
         return url
     }

@@ -1,0 +1,58 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AzelMac
+
+extension FilePreviewTests {
+    func testLineLinksKeepColumnsOutOfPathsAndLeaveOtherSchemesAlone() throws {
+        let root = try directory()
+        let source = root.appendingPathComponent("Reader.swift")
+        try "let a = 1".write(to: source, atomically: true, encoding: .utf8)
+        let linked = PreviewFile(url: source, line: 37)
+        for address in [
+            "Reader.swift:37", "Reader.swift:37:9", "./Reader.swift:37:9",
+            source.path + ":37:9", source.absoluteString + ":37:9",
+            "Reader.swift#L37-L51", "Reader.swift#l37c4", "Reader.swift:1:2#L37"
+        ] {
+            let url = try XCTUnwrap(TranscriptAsset(address: address).destination(cwd: root.path), address)
+            XCTAssertEqual(PreviewFile(url: url), linked, address)
+        }
+
+        let numbered = root.appendingPathComponent("Reader.swift:37")
+        try "literal".write(to: numbered, atomically: true, encoding: .utf8)
+        let literal = try XCTUnwrap(TranscriptAsset.path(numbered.lastPathComponent).destination(cwd: root.path))
+        XCTAssertEqual(PreviewFile(url: literal).url, numbered)
+        XCTAssertNil(PreviewFile(url: literal).line)
+        let lineInNumbered = PreviewFile(url: URL(fileURLWithPath: numbered.path + ":4"))
+        XCTAssertEqual(lineInNumbered, PreviewFile(url: numbered, line: 4))
+        let web = "https://example.com:8080/path:5#L10"
+        XCTAssertEqual(TranscriptAsset(address: web).destination(cwd: root.path)?.absoluteString, web)
+        for address in ["tel:5551234", "data:123", "mailto:report@example.com", "plugin://thing"] {
+            XCTAssertNil(TranscriptAsset(address: address).destination(cwd: root.path))
+        }
+    }
+
+    func testClickingRelativeSourcePositionFromProseAndCitation() async throws {
+        let folder = try directory()
+        let text = """
+        Check [the parser](Parse.swift:61:7) for details.
+
+        :codex-file-citation{path="Main.swift:32:8" title="Main file"}
+        """
+        var opened: [PreviewFile] = []
+        var external: [URL] = []
+        let view = TranscriptMarkdown(text: text, cwd: folder.path, rendersFileCitations: true)
+            .environment(DesktopPreferences(directory: folder))
+            .environment(\.openTranscriptFile, { opened.append($0) })
+            .environment(\.openURL, OpenURLAction { url in external.append(url); return .handled })
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        for label in ["the parser", "Main file"] {
+            try click(await renderedCenter(label, in: window), in: window)
+            try await settle(window)
+        }
+        XCTAssertTrue(external.isEmpty)
+        XCTAssertEqual(opened, [PreviewFile(url: folder.appendingPathComponent("Parse.swift"), line: 61),
+                                PreviewFile(url: folder.appendingPathComponent("Main.swift"), line: 32)])
+    }
+}

@@ -54,7 +54,8 @@ enum TranscriptFileCitations {
         }
         guard remaining.allSatisfy(\.isWhitespace), let path = values["path"], !path.isEmpty else { return nil }
         let url: URL
-        if let address = URL(string: path), let scheme = address.scheme?.lowercased() {
+        if URL(string: path)?.scheme != nil {
+            guard let address = TranscriptAsset.linkURL(path, cwd: cwd), let scheme = address.scheme?.lowercased() else { return nil }
             guard address.isFileURL || (["http", "https"].contains(scheme) && address.host != nil) else { return nil }
             url = address
         } else {

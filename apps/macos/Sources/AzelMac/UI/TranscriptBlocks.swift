@@ -89,8 +89,8 @@ struct TranscriptBlocks: View {
             if canUseText(node) {
                 let text = prose.text(node, size: size, bold: bold, alignment: alignment, leading: leading, ascent: font.ascender)
                 if node.childCount == 1, let link = node.child(at: 0) as? Markdown.Link,
-                   let raw = link.destination, let url = URL(string: raw, relativeTo: URL(fileURLWithPath: prose.cwd, isDirectory: true)) {
-                    text.transcriptLinkHint(url.absoluteURL)
+                   let raw = link.destination, let url = TranscriptAsset.linkURL(raw, cwd: prose.cwd) {
+                    text.transcriptLinkHint(url)
                 } else { text }
             } else if let block = node as? any BlockMarkup { standardBlock(block) }
             else { standardBlock(Paragraph(node.inlineChildren)) }

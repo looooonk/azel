@@ -58,7 +58,7 @@ struct TranscriptProse {
             return [literal(code.code)]
         case let link as Markdown.Link:
             if let raw = link.destination {
-                style.link = URL(string: raw, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true))?.absoluteURL
+                style.link = TranscriptAsset.linkURL(raw, cwd: cwd)
             }
         case is Strong: style.traits.insert(.boldFontMask)
         case is Emphasis: style.traits.insert(.italicFontMask)
