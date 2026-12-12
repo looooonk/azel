@@ -19,7 +19,8 @@ struct SidebarOptions: Codable, Equatable {
 
     func ordered(_ chats: [DesktopSession]) -> [DesktopSession] {
         guard sort == .manual else { return chats }
-        let positions = Dictionary(uniqueKeysWithValues: manualOrder.enumerated().map { ($0.element, $0.offset) })
+        let positions = Dictionary(manualOrder.enumerated().map { ($0.element, $0.offset) },
+                                   uniquingKeysWith: min)
         return chats.sorted { (positions[$0.id] ?? .max) < (positions[$1.id] ?? .max) }
     }
 
@@ -33,6 +34,33 @@ struct SidebarOptions: Codable, Equatable {
         if let index = result.firstIndex(of: target) { result.insert(chat, at: placement == .before ? index : index + 1) }
         manualOrder = result + manualOrder.filter { !visibleIDs.contains($0) }
         sort = .manual
+    }
+}
+
+/// Split the sorted list once, using local midnights even on 23- or 25-hour days.
+struct PriorityChats {
+    private(set) var priority: [DesktopSession] = []
+    private(set) var today: [DesktopSession] = []
+    private(set) var yesterday: [DesktopSession] = []
+    private(set) var earlier: [DesktopSession] = []
+
+    var largestSection: Int { max(priority.count, today.count, yesterday.count, earlier.count) }
+
+    init(_ chats: [DesktopSession], now: Date, calendar: Calendar = .current, pinned: (String) -> Bool) {
+        let start = calendar.startOfDay(for: now)
+        let previous = calendar.date(byAdding: .day, value: -1, to: start) ?? start
+        let next = calendar.date(byAdding: .day, value: 1, to: start) ?? .distantFuture
+        for chat in chats {
+            if chat.active || pinned(chat.id) {
+                priority.append(chat)
+            } else if start <= chat.updatedAt && chat.updatedAt < next {
+                today.append(chat)
+            } else if previous <= chat.updatedAt && chat.updatedAt < start {
+                yesterday.append(chat)
+            } else {
+                earlier.append(chat)
+            }
+        }
     }
 }
 

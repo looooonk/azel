@@ -593,3 +593,52 @@ final class SidebarTests: XCTestCase {
         try clickTestWindow(window, at: point, dispatch: NSApp.sendEvent)
     }
 }
+
+extension SidebarTests {
+    func testPriorityGroupsUseLocalDatesAndKeepManualOrder() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 8)))
+        let start = calendar.startOfDay(for: now)
+        func chat(_ id: String, hoursAgo: Int) throws -> DesktopSession {
+            let time = start.addingTimeInterval(TimeInterval(-3600 * hoursAgo))
+            return try XCTUnwrap(DesktopSession(["id": id, "updatedAt": time.timeIntervalSince1970], harness: .codex))
+        }
+        var active = try chat("active", hoursAgo: 50)
+        active.active = true
+        let pinned = try chat("pinned", hoursAgo: 1)
+        let midnight = try chat("midnight", hoursAgo: 0)
+        let yesterday = try chat("yesterday", hoursAgo: 23)
+        let earlier = try chat("earlier", hoursAgo: 24)
+        var options = SidebarOptions()
+        options.sort = .manual
+        options.manualOrder = [active.id, active.id, pinned.id]
+        let list = options.ordered([pinned, midnight, earlier, active, yesterday])
+        let groups = PriorityChats(list, now: now, calendar: calendar, pinned: { $0 == pinned.id })
+        XCTAssertEqual(groups.priority, [active, pinned])
+        XCTAssertEqual(groups.today, [midnight])
+        XCTAssertEqual(groups.yesterday, [yesterday])
+        XCTAssertEqual(groups.earlier, [earlier])
+        XCTAssertEqual(groups.largestSection, 2)
+    }
+}
+
+extension FilePreviewTests {
+    func testPrioritySidebarRevealsOlderChats() async throws {
+        let store = DesktopStore()
+        let prefs = DesktopPreferences(directory: try directory())
+        prefs.sidebarOptions.priority = true
+        store.sessions = try (1...21).map { index in
+            let title = index == 21 ? "Winter planning" : "Research notes \(index)"
+            return try XCTUnwrap(DesktopSession(["id": "\(index)", "name": title], harness: .codex))
+        }
+        let sidebar = ProjectSidebar().environment(store).environment(prefs).environment(DesktopNavigation())
+        let window = window(sidebar, size: CGSize(width: 270, height: 1_160))
+        defer { window.orderOut(nil) }
+        let button = try await renderedCenter("Show more", in: window)
+        XCTAssertTrue(try visibleText(in: window, matching: "Winter planning").isEmpty)
+        try click(button, in: window)
+        _ = try await renderedCenter("Winter planning", in: window, snapshot: "priority-sidebar")
+        XCTAssertTrue(try visibleText(in: window, matching: "Show more").isEmpty)
+    }
+}

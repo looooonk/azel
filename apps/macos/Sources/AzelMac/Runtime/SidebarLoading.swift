@@ -121,7 +121,9 @@ extension DesktopStore {
                 session.harness != peer.harness || selected?.id == id || threadStates[id]?.turnID != nil
             }
         }
-        nextPage[peer.harness] = reply["nextCursor"] as? String
+        let next = reply["nextCursor"] as? String
+        // A server returning the same cursor cannot advance this page.
+        nextPage[peer.harness] = next == cursor || next?.isEmpty == true ? nil : next
         let listed = (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: peer.harness) }
         mergeListedSessions(listed, requestedAt: atStart)
         rebuildSessions()
@@ -145,12 +147,16 @@ extension DesktopStore {
         for id in sessionIndex.keys { sessionIndex[id]?.projectID = pendingProjects[id] ?? memberships[id] }
         sessions = sessionIndex.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
         if let id = selected?.id, let current = sessionIndex[id] { selected = current }
-        hasMore = !nextPage.isEmpty
     }
 
-    func loadMore() {
+    func hasMore(from filter: Harness?) -> Bool {
+        guard let filter else { return !nextPage.isEmpty }
+        return nextPage[filter] != nil
+    }
+
+    func loadMore(from filter: Harness?) {
         let version = refreshVersion
-        for (source, cursor) in nextPage where paging[source] != version {
+        for (source, cursor) in nextPage where paging[source] != version && (filter == nil || filter == source) {
             paging[source] = version
             Task {
                 defer { if paging[source] == version { paging[source] = nil } }

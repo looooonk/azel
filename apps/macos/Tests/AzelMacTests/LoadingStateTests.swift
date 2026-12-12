@@ -207,3 +207,32 @@ extension LoadingStateTests {
         XCTAssertEqual(store.selected?.threadID, "chat-9")
     }
 }
+
+extension LoadingStateTests {
+    func testLoadMoreOnlyRequestsTheFilteredHarnessAndDropsRepeatedCursor() async throws {
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            message = json.loads(line)
+            if "id" not in message:
+                continue
+            result = {}
+            if message["method"] == "thread/list":
+                result = {"data": [{"id": "older"}], "nextCursor": message["params"]["cursor"]}
+            print(json.dumps({"id":message["id"], "result":result}), flush=True)
+        """#
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        store.nextPage = [.codex: "page2", .claude: "claude2"]
+        store.loadMore(from: .codex)
+        try await waitUntil { store.paging.isEmpty }
+        XCTAssertEqual(store.sessions.map(\.id), ["codex/older"])
+        XCTAssertNil(store.peers[.claude])
+        XCTAssertFalse(store.hasMore(from: .codex))
+        XCTAssertTrue(store.hasMore(from: .claude))
+        XCTAssertTrue(store.hasMore(from: nil))
+    }
+}

@@ -8,6 +8,7 @@ struct ProjectSidebar: View {
     @Environment(\.desktopMotion) private var motion
     @State private var filter: Harness?
     @State private var recentLimit = 20
+    @State private var sidebarDate = Date.now
     @State private var projectListVisible = true
     @State private var recentsVisible = true
     @State private var organize = false
@@ -16,8 +17,15 @@ struct ProjectSidebar: View {
     @State private var hoveredProject: String?
 
     private var chats: [DesktopSession] {
-        let list = prefs.sidebarOptions.ordered(store.sessions.filter { filter == nil || $0.harness == filter })
-        return list.filter { prefs.isPinned($0.id) } + list.filter { !prefs.isPinned($0.id) }
+        let list = filter.map { source in store.sessions.filter { $0.harness == source } } ?? store.sessions
+        let ordered = prefs.sidebarOptions.ordered(list)
+        var pinned: [DesktopSession] = []
+        var rest: [DesktopSession] = []
+        for chat in ordered {
+            if prefs.isPinned(chat.id) { pinned.append(chat) }
+            else { rest.append(chat) }
+        }
+        return pinned + rest
     }
 
     var body: some View {
@@ -71,11 +79,12 @@ struct ProjectSidebar: View {
                                         Image(systemName: "arrow.clockwise").font(.system(size: 10.5)).frame(width: 22, height: 22)
                                     }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Refresh chats").azelHelp("Refresh chats \(prefs.shortcut(.refresh).label)")
                                 }.padding(.leading, 9).padding(.trailing, 4).padding(.top, 17)
-                                if recentsVisible { chatList(chats, listing: listingChats(from: filter)) }
+                                if recentsVisible { chatList(chats, from: filter) }
                             }
                         }
                     }.padding(.horizontal, 7).padding(.bottom, 12)
                 }.scrollIndicators(.hidden)
+                .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in sidebarDate = .now }
                 .task(id: navigation.focusedProjectID) {
                     guard let id = navigation.focusedProjectID else { return }
                     projectListVisible = true
@@ -118,11 +127,11 @@ struct ProjectSidebar: View {
         case .connection:
             ForEach(Harness.allCases.filter { filter == nil || filter == $0 }) { source in
                 DisclosureGroup(source.title) {
-                    chatList(chats.filter { $0.harness == source }, listing: listingChats(from: source))
+                    chatList(chats.filter { $0.harness == source }, from: source)
                 }.padding(.horizontal, 8)
             }
         case .list:
-            chatList(chats, listing: listingChats(from: filter))
+            chatList(chats, from: filter)
         }
     }
 
@@ -132,17 +141,15 @@ struct ProjectSidebar: View {
     }
 
     @ViewBuilder private var priorityList: some View {
-        let active = chats.filter { $0.active || prefs.isPinned($0.id) }
-        let rest = chats.filter { !$0.active && !prefs.isPinned($0.id) }
         if listingChats(from: filter) {
             SidebarSkeleton(rows: 6, kind: .preview).padding(.top, 13)
         } else {
-            VStack(alignment: .leading, spacing: 1) {
-                prioritySection("Priority", sessions: active)
-                prioritySection("Today", sessions: rest.filter { Calendar.current.isDateInToday($0.updatedAt) })
-                prioritySection("Yesterday", sessions: rest.filter { Calendar.current.isDateInYesterday($0.updatedAt) })
-                prioritySection("Earlier", sessions: rest.filter { !Calendar.current.isDateInToday($0.updatedAt) && !Calendar.current.isDateInYesterday($0.updatedAt) })
-            }
+            let groups = PriorityChats(chats, now: sidebarDate, pinned: prefs.isPinned)
+            prioritySection("Priority", sessions: groups.priority)
+            prioritySection("Today", sessions: groups.today)
+            prioritySection("Yesterday", sessions: groups.yesterday)
+            prioritySection("Earlier", sessions: groups.earlier)
+            chatListFooter(count: groups.largestSection, from: filter)
         }
     }
 
@@ -155,23 +162,23 @@ struct ProjectSidebar: View {
 
     /// Chat rows, or skeleton rows while `listing`. Waiting for every harness in view keeps a
     /// faster harness's chats from appearing first and then being reordered.
-    @ViewBuilder private func chatList(_ sessions: [DesktopSession], listing: Bool) -> some View {
-        if listing {
+    @ViewBuilder private func chatList(_ sessions: [DesktopSession], from source: Harness?) -> some View {
+        if listingChats(from: source) {
             SidebarSkeleton(rows: 8, kind: .chat)
         } else {
-            loadedChatList(sessions)
+            ForEach(sessions.prefix(recentLimit)) { chat in ChatRow(session: chat) }
+            chatListFooter(count: sessions.count, from: source)
         }
     }
 
-    @ViewBuilder private func loadedChatList(_ sessions: [DesktopSession]) -> some View {
-        ForEach(sessions.prefix(recentLimit)) { chat in ChatRow(session: chat) }
-        if sessions.count > recentLimit || store.hasMore {
+    @ViewBuilder private func chatListFooter(count: Int, from source: Harness?) -> some View {
+        if count > recentLimit || store.hasMore(from: source) {
             Button("Show more") {
-                if recentLimit >= sessions.count { store.loadMore() }
+                if recentLimit >= count { store.loadMore(from: source) }
                 recentLimit += 30
             }.buttonStyle(HoverButtonStyle()).foregroundStyle(.secondary).padding(8)
         }
-        if sessions.isEmpty && !store.loading { Text("No recent chats").foregroundStyle(.tertiary).padding(8) }
+        if count == 0 && !store.loading { Text("No recent chats").foregroundStyle(.tertiary).padding(8) }
     }
 
     private var organizationMenu: some View {

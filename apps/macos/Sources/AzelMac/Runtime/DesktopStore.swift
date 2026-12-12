@@ -82,7 +82,6 @@ final class DesktopStore {
     var permission = "Ask for approval"
     var busy = false
     var loading = false
-    var hasMore = false
     var notice: String?
     var approval: ApprovalPrompt?
     var draftProjectID: String?
@@ -130,7 +129,7 @@ final class DesktopStore {
     @ObservationIgnored var sessionIndex: [String: DesktopSession] = [:]
     @ObservationIgnored var archiveRevision = 0
     var archivedAt: [String: Int] = [:]
-    @ObservationIgnored var nextPage: [Harness: String] = [:]
+    var nextPage: [Harness: String] = [:]
     var threadStates: [String: ThreadViewState] = [:]
     /// Chats whose turn finished while another chat was open. The sidebar marks them until they are opened.
     var unread: Set<String> = []
