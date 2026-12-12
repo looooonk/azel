@@ -99,3 +99,34 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testLongArticleKeepsWorkingFormulasAndReferencesAtBothEnds() async throws {
+        let root = try directory()
+        let prefs = DesktopPreferences(directory: root)
+        let source = Self.markdownRows(count: 361, format: "formulas")
+        let document = MarkdownPreview(text: source, cwd: root.path).environment(prefs)
+        let window = window(document, size: CGSize(width: 660, height: 510))
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        try await settle(window, 0.4)
+
+        for index in [1, 361] {
+            let views = descendants(of: host).compactMap { $0 as? DocumentTextView }
+            let row = try XCTUnwrap(views.first { $0.string.hasPrefix("Requirement \(index).") })
+            let text = try XCTUnwrap(row.textStorage)
+            let all = NSRange(location: 0, length: text.length)
+            var links: [URL] = []
+            var equations: [String] = []
+            text.enumerateAttribute(.link, in: all) { value, _, _ in
+                if let url = value as? URL { links.append(url) }
+            }
+            text.enumerateAttribute(.selectionReplacement, in: all) { value, _, _ in
+                if let formula = value as? String, !formula.isEmpty { equations.append(formula) }
+            }
+            XCTAssertEqual(links, [root.appendingPathComponent("Guide.md")])
+            XCTAssertEqual(equations, ["x^2"])
+        }
+        _ = try visibleText(in: window, snapshot: "math-references")
+    }
+}

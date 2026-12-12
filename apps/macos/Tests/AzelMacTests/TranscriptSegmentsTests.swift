@@ -295,3 +295,29 @@ extension TranscriptSegmentsTests {
         }
     }
 }
+
+extension TranscriptSegmentsTests {
+    func testLongMathWithReferenceFooterResolvesLinksOnBothSidesOfEverySplit() {
+        for ending in ["\n", "\r\n"] {
+            let blank = ending + ending
+            let lines = (0..<170).map { index in
+                paragraph(index) + " Prove $x^2$ in [the manual][guide] and [notes]."
+            }
+            let references = "[guide]: ./Guide.md#L22" + ending + "[notes]: https://example.org/notes"
+            let source = lines.joined(separator: blank) + blank + references
+            let segments = SegmentParser.segments(source)
+            XCTAssertGreaterThan(segments.count, 8)
+            XCTAssertEqual(segments.flatMap(blocks), blocks(source))
+            XCTAssertTrue(segments.allSatisfy { blocks($0).allSatisfy { $0.contains("Guide.md#L22") } })
+        }
+    }
+
+    func testMultilineMathUnclosedFencesAndHTMLKeepTheirReferenceScope() {
+        let body = String(repeating: "Use [notes] and $x$ in this proof.\n\n", count: 500)
+        for delimiter in ["~~~swift\n", "<pre>\n", "$$\nx\n", "\\(\ny\n"] {
+            let source = body + delimiter + "\n[notes]: ./Guide.md"
+            let parts = SegmentParser.segments(source)
+            XCTAssertEqual(parts.flatMap(blocks), blocks(source))
+        }
+    }
+}

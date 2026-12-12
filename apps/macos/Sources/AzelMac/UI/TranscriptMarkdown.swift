@@ -33,7 +33,7 @@ struct TranscriptMarkdown: View {
     var body: some View {
         let markup = TranscriptMarkup.cached(text, cwd: cwd, preserveLineBreaks: preserveLineBreaks, rendersFileCitations: rendersFileCitations)
         let source = markup.source.trimmingCharacters(in: .newlines)
-        let segments = TranscriptSegments.split(source)
+        let segments = SegmentParser.segments(source)
         Group {
             if collapsedRequest && segments.count > 1 {
                 RequestSegments(total: segments.count) { count in

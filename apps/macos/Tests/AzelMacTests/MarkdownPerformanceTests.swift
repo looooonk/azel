@@ -66,6 +66,11 @@ extension FilePreviewTests {
         let lines = (1...count).map { "Requirement \($0). Check **all** results in `Store.swift`." }
         switch format {
         case "paragraphs": return lines.joined(separator: "\n\n")
+        case "formulas":
+            let body = lines.enumerated().map { index, line in
+                line + (index.isMultiple(of: 90) ? " Compare $x^2$ in the [guide][docs]." : "")
+            }
+            return body.joined(separator: "\n\n") + "\n\n[docs]: ./Guide.md"
         case "prices":
             return lines.map { $0 + " Price $25." }.joined(separator: "\n\n") + "\n\n[docs]: ./Guide.md"
         case "commands":
