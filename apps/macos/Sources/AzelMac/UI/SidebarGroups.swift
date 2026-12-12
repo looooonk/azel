@@ -49,7 +49,7 @@ struct ProjectSidebar: View {
                 SymbolButton(title: "Search chats \(prefs.shortcut(.search).label)", symbol: "magnifyingglass", side: 25) { navigation.sheet = .search }
                     .foregroundStyle(.secondary)
             }.padding(.horizontal, 10).frame(height: 35)
-            Button { navigation.newChat(nil, store: store, prefs: prefs) } label: {
+            Button(action: newChat) {
                 Label("New chat", systemImage: "square.and.pencil")
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 9).frame(height: 30)
             }.buttonStyle(HoverButtonStyle()).padding(.horizontal, 7).disabled(!store.canChangeChat)
@@ -72,12 +72,16 @@ struct ProjectSidebar: View {
                             }.padding(.leading, 9).padding(.trailing, 4).padding(.top, 14).onHover { hoveringHeader = $0 }
                             if projectListVisible { groupedProjects }
                             if prefs.sidebarOptions.grouping == .project {
-                                HStack {
+                                HStack(spacing: 2) {
                                     collapseHeader(filter.map { "Recents · \($0.title)" } ?? "Recents", open: $recentsVisible)
                                     Spacer()
                                     Button { store.refresh() } label: {
                                         Image(systemName: "arrow.clockwise").font(.system(size: 10.5)).frame(width: 22, height: 22)
                                     }.buttonStyle(HoverButtonStyle()).accessibilityLabel("Refresh chats").azelHelp("Refresh chats \(prefs.shortcut(.refresh).label)")
+                                    SymbolButton(title: "New chat \(prefs.shortcut(.newChat).label)", symbol: "square.and.pencil",
+                                                 side: 22, action: newChat)
+                                        .imageScale(.small)
+                                        .disabled(!store.canChangeChat)
                                 }.padding(.leading, 9).padding(.trailing, 4).padding(.top, 17)
                                 if recentsVisible { chatList(chats, from: filter) }
                             }
@@ -95,6 +99,10 @@ struct ProjectSidebar: View {
                 }
             }
         }
+    }
+
+    private func newChat() {
+        navigation.newChat(nil, store: store, prefs: prefs)
     }
 
     private func collapseHeader(_ title: String, open: Binding<Bool>) -> some View {

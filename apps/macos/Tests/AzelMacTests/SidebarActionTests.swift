@@ -4,6 +4,31 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testBothSidebarNewChatButtonsStartOutsideTheCurrentProject() async throws {
+        let store = DesktopStore()
+        let navigation = DesktopNavigation()
+        let prefs = DesktopPreferences(directory: try directory())
+        let size = CGSize(width: 188, height: 320)
+        let project = try XCTUnwrap(DesktopProject(["id": "lab", "name": "Research"]))
+        let view = ProjectSidebar().environment(store).environment(prefs).environment(navigation)
+        let window = window(view, size: size)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+
+        let recents = try center("Recents", in: window, snapshot: "sidebar-recents-actions")
+        let compose = CGPoint(x: size.width - 22, y: recents.y)
+        let top = try center("New chat", in: window)
+        for point in [compose, top] {
+            store.newChat(in: project)
+            let focus = navigation.composerFocus
+            try click(point, in: window)
+            try await settle(window)
+            XCTAssertNil(store.draftProjectID)
+            XCTAssertEqual(store.cwd, prefs.defaultDirectory)
+            XCTAssertEqual(navigation.composerFocus, focus + 1)
+        }
+    }
+
     func testPinFromContextMenuWithHiddenRowActions() async throws {
         let store = DesktopStore()
         let project = try XCTUnwrap(DesktopProject(["id": "lab", "name": "Research"]))
