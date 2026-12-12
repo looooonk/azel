@@ -86,11 +86,29 @@ extension DesktopStore {
     }
 
     func fetchModels(_ peer: RuntimePeer, version: Int) async throws {
-        let result = try await peer.request("model/list", ["limit": 100])
+        var models: [JSONObject] = []
+        var cursors: Set<String> = []
+        var params: JSONObject = ["limit": 100]
+        while version == refreshVersion {
+            let page = try await peer.request("model/list", params)
+            models += page["data"] as? [JSONObject] ?? []
+            guard let next = page["nextCursor"] as? String, !next.isEmpty, cursors.insert(next).inserted else { break }
+            params["cursor"] = next
+        }
         guard version == refreshVersion else { return }
+        let choices = await Task.detached(priority: .userInitiated) { [models, source = peer.harness] in
+            var seen = Set<String>()
+            return models.compactMap { data -> ModelChoice? in
+                guard let item = ModelChoice(data), source != .claude || item.id != "default",
+                      seen.insert(item.id).inserted else { return nil }
+                return item
+            }.sorted(by: ModelChoice.pickerOrder)
+        }.value
+        // The saved model may be on the last page. Applying any earlier
+        // page on its own would replace that choice with a default.
+        guard version == refreshVersion, !peer.closed else { return }
         catalogFailures.remove(peer.harness)
-        let choices = (result["data"] as? [JSONObject] ?? []).compactMap(ModelChoice.init)
-        catalog[peer.harness] = choices.filter { peer.harness != .claude || $0.id != "default" }.sorted(by: ModelChoice.pickerOrder)
+        catalog[peer.harness] = choices
         if harness == peer.harness { applyCatalog() }
     }
 

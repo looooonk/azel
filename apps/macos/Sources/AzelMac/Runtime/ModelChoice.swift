@@ -8,6 +8,8 @@ struct ModelChoice: Identifiable, Equatable {
     let fastTier: String?
     let inputModalities: Set<String>
     let isDefault: Bool
+    private let version: [Int]
+    private let familyRank: Int
 
     init?(_ data: JSONObject) {
         guard let id = (data["model"] as? String) ?? (data["id"] as? String),
@@ -15,6 +17,16 @@ struct ModelChoice: Identifiable, Equatable {
         inputModalities = Set(data["inputModalities"] as? [String] ?? ["text", "image"])
         self.id = id
         name = Self.displayName(data["displayName"] as? String ?? id)
+        // Compute the sort keys once. Repeating the regular expression
+        // and case folding at every comparison stalls large catalogs.
+        if let range = name.range(of: #"[0-9]+(?:\.[0-9]+)*"#, options: .regularExpression) {
+            version = name[range].split(separator: ".").compactMap { Int($0) }
+        } else {
+            version = []
+        }
+        let families = ["mythos", "fable", "opus", "sonnet", "haiku", "astra", "sol", "terra", "luna"]
+        familyRank = families.firstIndex(where: name.lowercased().contains) ?? families.count
+
         let tiers = (data["serviceTiers"] as? [JSONObject] ?? []).compactMap { $0["id"] as? String }
         fastTier = ["priority", "fast"].first(where: tiers.contains)
         efforts = (data["supportedReasoningEfforts"] as? [JSONObject] ?? []).compactMap { $0["reasoningEffort"] as? String }
@@ -51,16 +63,6 @@ struct ModelChoice: Identifiable, Equatable {
             return ([title] + words.dropFirst(2).map { $0.capitalized }).joined(separator: " ")
         }
         return words.map { $0.capitalized }.joined(separator: " ")
-    }
-
-    private var version: [Int] {
-        guard let range = name.range(of: #"[0-9]+(?:\.[0-9]+)*"#, options: .regularExpression) else { return [] }
-        return name[range].split(separator: ".").compactMap { Int($0) }
-    }
-
-    private var familyRank: Int {
-        let families = ["mythos", "fable", "opus", "sonnet", "haiku", "astra", "sol", "terra", "luna"]
-        return families.firstIndex(where: name.lowercased().contains) ?? families.count
     }
 
     static func pickerOrder(_ lhs: Self, _ rhs: Self) -> Bool {
