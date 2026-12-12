@@ -131,6 +131,15 @@ final class InspectorNavigationTests: XCTestCase {
         XCTAssertEqual(action?.detail, "text: Completed the check.")
     }
 
+    func testSourceLinksRespectExplicitSchemesAndDefaultToHTTPS() {
+        var provider = SourceProvider(name: "Docs")
+        provider.scanText("www.example.org/docs")
+        provider.scanText("See http://example.org/docs and https://example.org/read")
+        XCTAssertEqual(Set(provider.links.keys.map(\.absoluteString)), [
+            "https://www.example.org/docs", "http://example.org/docs", "https://example.org/read"
+        ])
+    }
+
     func testLongToolResultsKeepEveryLinkAroundBinaryData() {
         let image = String(repeating: "/9j/4AAQSkZJRgABAQ", count: 4_000)
         let prose = (0..<400).map { "Line \($0) of the página reads normally." }.joined(separator: "\n")

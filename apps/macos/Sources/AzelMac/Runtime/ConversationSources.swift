@@ -56,8 +56,19 @@ struct SourceProvider: Identifiable, Equatable {
     private static let scanPiece = 8_192
 
     mutating func scanText(_ text: String, title: String = "") {
-        guard text.localizedCaseInsensitiveContains("http") else { return }
+        guard text.localizedCaseInsensitiveContains("http") || text.contains("www.") else { return }
         for url in Self.links(in: text) where !url.isFileURL { add(url, title: title) }
+    }
+
+    // NSDataDetector supplies http for bare domains on macOS 15 and https on
+    // newer systems. Preserve explicit schemes on every version.
+    private static func detectedURL(_ match: NSTextCheckingResult, in text: String) -> URL? {
+        guard let url = match.url, url.scheme == "http", match.range.length >= 5 else { return match.url }
+        let prefix = NSRange(location: match.range.location, length: 5)
+        guard (text as NSString).compare("http:", options: .caseInsensitive, range: prefix) != .orderedSame,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.scheme = "https"
+        return components.url ?? url
     }
 
     /// The links the data detector finds in `text`.
@@ -68,7 +79,8 @@ struct SourceProvider: Identifiable, Equatable {
         guard let detector else { return [] }
         let units = Array(text.utf16)
         guard units.count > scanPiece else {
-            return detector.matches(in: text, range: NSRange(location: 0, length: units.count)).compactMap(\.url)
+            return detector.matches(in: text, range: NSRange(location: 0, length: units.count))
+                .compactMap { detectedURL($0, in: text) }
         }
         let ranges = units.withUnsafeBufferPointer(pieces)
         // One UTF-16 copy that every piece shares, so no piece converts string indices.
@@ -76,7 +88,8 @@ struct SourceProvider: Identifiable, Equatable {
         var links = [[URL]](repeating: [], count: ranges.count)
         links.withUnsafeMutableBufferPointer { links in
             DispatchQueue.concurrentPerform(iterations: ranges.count) { index in
-                links[index] = detector.matches(in: string, range: NSRange(ranges[index])).compactMap(\.url)
+                links[index] = detector.matches(in: string, range: NSRange(ranges[index]))
+                    .compactMap { detectedURL($0, in: string) }
             }
         }
         return links.flatMap { $0 }
