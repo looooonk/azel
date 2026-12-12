@@ -174,7 +174,7 @@ private struct CallRun: View {
                 VStack(alignment: .leading, spacing: ToolGroup.callSpacing) {
                     ForEach(calls) { call in ToolDetailRow(call: call, cwd: cwd) }
                 }
-                .recordHeight(of: id, layout: layout, in: window)
+                .recordHeight(of: id, rowCount: calls.count, layout: layout, in: window)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

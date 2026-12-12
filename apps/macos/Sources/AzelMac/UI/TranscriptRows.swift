@@ -57,18 +57,21 @@ private struct WorkChunk: View {
     let offset: CGFloat
     let layout: TranscriptWindow.Layout
     let window: TranscriptWindow
+    let revision: TranscriptTurn.Revision
 
-    private var id: String { messages[0].id }
+    private var id: String { TranscriptWindow.workID(messages[0].id) }
 
     var body: some View {
         Group {
-            if let standIn = window.standIn(forRun: id, startingAt: offset, height: { window.height(ofWork: messages, in: layout) }) {
+            if let standIn = window.standIn(forRun: id, startingAt: offset, height: {
+                window.height(ofWork: messages, revision: revision, in: layout)
+            }) {
                 Color.clear.frame(height: standIn)
             } else {
                 VStack(alignment: .leading, spacing: TranscriptWindow.workSpacing) {
                     RowList(messages: messages, cwd: cwd, finalReply: finalReply, layout: layout)
                 }
-                .recordHeight(of: id, layout: layout, in: window)
+                .recordHeight(of: id, revision: revision, layout: layout, in: window)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -286,12 +289,15 @@ private struct TurnRows: View {
             var offset: CGFloat = 0
             let chunks = runs.map { run in
                 let messages = Array(items[run])
-                defer { offset += window.height(ofWork: messages, in: layout) + TranscriptWindow.workSpacing }
+                defer {
+                    let height = window.height(ofWork: messages, revision: turn.revision, in: layout)
+                    offset += height + TranscriptWindow.workSpacing
+                }
                 return (id: messages[0].id, messages: messages, offset: offset)
             }
             ForEach(chunks, id: \.id) { chunk in
                 WorkChunk(messages: chunk.messages, cwd: cwd, finalReply: turn.finalReply,
-                          offset: chunk.offset, layout: layout, window: window)
+                          offset: chunk.offset, layout: layout, window: window, revision: turn.revision)
             }
         } else {
             rows(items)

@@ -32,11 +32,11 @@ struct MarkdownWindow<Content: View>: View {
                     Group {
                         if let height = window.standIn(forMarkdown: id, offset: leading ? before : after,
                                                        opposite: leading ? after : before, estimated: estimated,
-                                                       selected: selected, in: layout) {
+                                                       count: range.count, selected: selected, in: layout) {
                             Color.clear.frame(height: height)
                         } else {
                             VStack(alignment: .leading, spacing: spacing) { rows(range) }
-                                .recordHeight(of: id, layout: layout, in: window)
+                                .recordHeight(of: id, rowCount: range.count, layout: layout, in: window)
                         }
                     }
                     .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, bounds in

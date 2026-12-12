@@ -714,3 +714,23 @@ extension FilePreviewTests {
         XCTAssertEqual(newHeight, TranscriptEstimate(layout).height(of: .init(updated[0])))
     }
 }
+
+extension FilePreviewTests {
+    func testGrowingOffscreenCallsAndUnfoldedWorkDiscardStaleMeasurements() {
+        let window = TranscriptWindow()
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        window.record(.init(id: "t0 calls", revision: nil, layout: layout, height: 72, rowCount: 2))
+        XCTAssertEqual(window.height(ofCalls: "t0 calls", count: 2, in: layout), 72)
+        XCTAssertEqual(window.height(ofCalls: "t0 calls", count: 10, in: layout), TranscriptEstimate.height(ofCalls: 10))
+
+        var message = ChatMessage(id: "first", role: .assistant, text: "A short note.", title: "Azel")
+        let revision = TranscriptTurn.Revision()
+        window.record(.init(id: TranscriptWindow.workID("first"), revision: revision, layout: layout, height: 40))
+        window.record(.init(id: "first", revision: revision, layout: layout, height: 360))
+        XCTAssertEqual(window.height(ofWork: [message], revision: revision, in: layout), 40)
+        message.text = String(repeating: "The completed note is longer.\n\n", count: 100)
+        let expected = TranscriptEstimate(layout).height(of: .init(work: [message]))
+        XCTAssertGreaterThan(expected, 2_000)
+        XCTAssertEqual(window.height(ofWork: [message], revision: TranscriptTurn.Revision(), in: layout), expected)
+    }
+}

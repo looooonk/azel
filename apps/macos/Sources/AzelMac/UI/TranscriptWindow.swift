@@ -24,6 +24,7 @@ import SwiftUI
         let revision: TranscriptTurn.Revision?
         let layout: Layout
         let height: CGFloat
+        var rowCount: Int?
     }
 
     /// The turns, and runs of rows inside them, near the viewport when it last moved.
@@ -40,8 +41,7 @@ import SwiftUI
     @ObservationIgnored private var opening = true
     @ObservationIgnored private var measured: [String: Measurement] = [:]
     /// The turns and runs of work estimated so far, by identifier, with their shapes and latest estimates.
-    @ObservationIgnored private var estimated: [String: Estimate<TranscriptTurn.Revision>] = [:]
-    @ObservationIgnored private var estimatedWork: [String: Estimate<[ChatMessage]>] = [:]
+    @ObservationIgnored private var estimated: [String: Estimate] = [:]
     @ObservationIgnored private var estimator: TranscriptEstimate?
     @ObservationIgnored var disclosures: [TranscriptDisclosure.Key: Bool] = [:]
 
@@ -130,12 +130,11 @@ import SwiftUI
     /// Records the height a turn or run of rows has laid out at, to hold in its place once it no longer lays out.
     func record(_ measurement: Measurement) {
         let id = measurement.id
-        if measurement.revision != nil, !laidOut.contains(id) { prefix = nil }
+        if measurement.revision != nil, !isLaidOut(id) { prefix = nil }
         measured[id] = measurement
         // The shape can be rebuilt if the width changes. Its input may still
         // hold a large tool result or the previous version of a streamed reply.
         estimated.removeValue(forKey: id)
-        estimatedWork.removeValue(forKey: id)
     }
 
     /// The height a run of rows inside a turn holds in its place, or nil if it lays out.
@@ -163,7 +162,7 @@ import SwiftUI
 
     /// Keep one viewport at either edge ready for Home and End. Fill the
     /// opening edge's overscan until the first scroll position is known.
-    func standIn(forMarkdown id: String, offset: CGFloat, opposite: CGFloat, estimated: CGFloat, selected: Bool,
+    func standIn(forMarkdown id: String, offset: CGFloat, opposite: CGFloat, estimated: CGFloat, count: Int, selected: Bool,
                  in layout: Layout) -> CGFloat? {
         if near.contains(id) || selected || min(offset, opposite) < viewportHeight
             || (!placed.contains(id) && offset < openingHeight) {
@@ -171,15 +170,16 @@ import SwiftUI
             return nil
         }
         laidOutRuns.remove(id)
-        if let known = measured[id], known.revision == nil, known.layout == layout { return known.height }
+        if let known = measured[id], known.rowCount == count, known.layout == layout { return known.height }
         return estimated
     }
 
-    /// The height of a run of a turn's unfolded work, as last laid out or else estimated.
-    func height(ofWork messages: [ChatMessage], in layout: Layout) -> CGFloat {
-        let id = messages[0].id
-        if let known = measured[id], known.revision == nil, known.layout == layout { return known.height }
-        return height(of: messages, in: layout, cache: &estimatedWork[id]) { .init(work: messages) }
+    // When a history starts with a tool or assistant, the first work row and
+    // its parent turn share a message ID. They still have different heights.
+    static func workID(_ firstMessage: String) -> String { "\u{0}work:" + firstMessage }
+
+    func height(ofWork messages: [ChatMessage], revision: TranscriptTurn.Revision, in layout: Layout) -> CGFloat {
+        height(id: Self.workID(messages[0].id), revision: revision, in: layout) { .init(work: messages) }
     }
 
     /// The height of a run of a tool group's call rows, as last laid out or else estimated.
@@ -188,7 +188,7 @@ import SwiftUI
     ///   - count: The number of calls in the run.
     ///   - layout: The layout the turns are in now.
     func height(ofCalls id: String, count: Int, in layout: Layout) -> CGFloat {
-        if let known = measured[id], known.revision == nil, known.layout == layout { return known.height }
+        if let known = measured[id], known.rowCount == count, known.layout == layout { return known.height }
         return TranscriptEstimate.height(ofCalls: count)
     }
 
@@ -207,25 +207,31 @@ import SwiftUI
     }
 
     private func height(of turn: TranscriptTurn, in layout: Layout) -> CGFloat {
-        if let known = measured[turn.id], known.revision === turn.revision, known.layout == layout { return known.height }
-        return height(of: turn.revision, in: layout, cache: &estimated[turn.id]) { .init(turn) }
+        height(id: turn.id, revision: turn.revision, in: layout) { .init(turn) }
     }
 
-    /// The estimated height of `content` in `layout`, from the shape `cache` holds for it unless it has changed since.
-    private func height<Content: Equatable>(of content: Content, in layout: Layout, cache: inout Estimate<Content>?,
-                                           shape: () -> TranscriptEstimate.Shape) -> CGFloat {
-        if let cache, cache.content == content, cache.layout == layout { return cache.height }
-        let known = cache.flatMap { $0.content == content ? $0.shape : nil } ?? shape()
+    /// Work only unfolds for finished turns. Key both measurements and estimates
+    /// by that revision so a refresh cannot reuse stale heights or retain old tools.
+    private func height(id: String, revision: TranscriptTurn.Revision, in layout: Layout,
+                        shape: () -> TranscriptEstimate.Shape) -> CGFloat {
+        if let known = measured[id], known.revision === revision, known.layout == layout { return known.height }
+        return estimate(revision, in: layout, cache: &estimated[id], shape: shape)
+    }
+
+    // Get the storage once. On resize, every cached row needs both a read and a write.
+    private func estimate(_ revision: TranscriptTurn.Revision, in layout: Layout, cache: inout Estimate?,
+                          shape: () -> TranscriptEstimate.Shape) -> CGFloat {
+        if let cache, cache.revision === revision, cache.layout == layout { return cache.height }
+        let known = cache.flatMap { $0.revision === revision ? $0.shape : nil } ?? shape()
         let estimator = estimator.flatMap { $0.layout == layout ? $0 : nil } ?? TranscriptEstimate(layout)
         self.estimator = estimator
         let height = estimator.height(of: known)
-        cache = Estimate(content: content, shape: known, layout: layout, height: height)
+        cache = Estimate(revision: revision, shape: known, layout: layout, height: height)
         return height
     }
 
-    /// The shape of a turn or run of work, and its estimated height in the layout it was last estimated in.
-    private struct Estimate<Content> {
-        let content: Content
+    private struct Estimate {
+        let revision: TranscriptTurn.Revision
         let shape: TranscriptEstimate.Shape
         let layout: Layout
         let height: CGFloat
@@ -235,10 +241,10 @@ import SwiftUI
 extension View {
     /// A different turn or a resized column can have the very same height.
     /// Include both inputs so it still gets a measurement of its own.
-    func recordHeight(of id: String, revision: TranscriptTurn.Revision? = nil, layout: TranscriptWindow.Layout?,
-                      in window: TranscriptWindow?) -> some View {
+    func recordHeight(of id: String, revision: TranscriptTurn.Revision? = nil, rowCount: Int? = nil,
+                      layout: TranscriptWindow.Layout?, in window: TranscriptWindow?) -> some View {
         onGeometryChange(for: TranscriptWindow.Measurement?.self) { geometry in
-            layout.map { .init(id: id, revision: revision, layout: $0, height: geometry.size.height) }
+            layout.map { .init(id: id, revision: revision, layout: $0, height: geometry.size.height, rowCount: rowCount) }
         } action: { measurement in
             if let measurement { window?.record(measurement) }
         }
