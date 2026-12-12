@@ -37,7 +37,7 @@ pub(super) fn input_too_large_message(actual_bytes: usize) -> String {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ComposerDraft {
     input: EditableText,
-    images: Vec<super::attachments::ImageAttachment>,
+    attachments: Vec<super::media_attachment::DraftAttachment>,
     history_index: Option<usize>,
     draft_before_history: String,
 }
@@ -48,7 +48,7 @@ struct QueuedMessage {
     client_user_message_id: String,
     text: String,
     editable: bool,
-    images: Vec<super::attachments::ImageAttachment>,
+    attachments: Vec<super::media_attachment::DraftAttachment>,
     prompt: String,
 }
 
@@ -77,7 +77,7 @@ pub(super) enum QueueEdit {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct ComposerState {
     input: EditableText,
-    images: Vec<super::attachments::ImageAttachment>,
+    attachments: Vec<super::media_attachment::DraftAttachment>,
     history: VecDeque<String>,
     history_index: Option<usize>,
     draft_before_history: String,
@@ -93,7 +93,7 @@ impl ComposerState {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.input.is_empty() && self.images.is_empty()
+        self.input.is_empty() && self.attachments.is_empty()
     }
 
     pub(super) fn cursor(&self) -> usize {
@@ -170,7 +170,7 @@ impl ComposerState {
     }
 
     pub(super) fn clear(&mut self) {
-        self.images.clear();
+        self.attachments.clear();
         self.clear_text();
     }
 

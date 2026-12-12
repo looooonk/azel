@@ -33,7 +33,7 @@ impl ComposerState {
             return self.finish_queued_message_edit();
         }
         let message = self.submission_text();
-        if message.trim().is_empty() && self.images.is_empty() {
+        if message.trim().is_empty() && self.attachments.is_empty() {
             return false;
         }
 
@@ -42,8 +42,8 @@ impl ComposerState {
             client_user_message_id,
             text: super::super::format_user_inputs(&self.submission_items(&message)),
             prompt: message,
-            editable: self.images.is_empty(),
-            images: self.images.clone(),
+            editable: self.attachments.is_empty(),
+            attachments: self.attachments.clone(),
         });
         self.clear();
         true
@@ -84,7 +84,7 @@ impl ComposerState {
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
-                images: Vec::new(),
+                attachments: Vec::new(),
                 editable: matches!(
                     submission.input.as_slice(),
                     [UserInput::Text { text_elements, .. }] if text_elements.is_empty()
@@ -111,7 +111,7 @@ impl ComposerState {
     ) -> Option<(
         String,
         bool,
-        Vec<super::super::attachments::ImageAttachment>,
+        Vec<super::super::media_attachment::DraftAttachment>,
     )> {
         if let Some(index) = self
             .queued
@@ -124,12 +124,12 @@ impl ComposerState {
             } else {
                 self.queued[index].prompt.clone()
             };
-            let images = self.queued[index].images.clone();
+            let attachments = self.queued[index].attachments.clone();
             self.remove_queued_submission_at(index);
-            return (!text.trim().is_empty() || !images.is_empty()).then_some((
+            return (!text.trim().is_empty() || !attachments.is_empty()).then_some((
                 text,
                 was_selected,
-                images,
+                attachments,
             ));
         }
         None
@@ -181,7 +181,7 @@ impl ComposerState {
             None => {
                 self.draft_before_queue = Some(ComposerDraft {
                     input: self.input.clone(),
-                    images: self.images.clone(),
+                    attachments: self.attachments.clone(),
                     history_index: self.history_index,
                     draft_before_history: self.draft_before_history.clone(),
                 });
@@ -219,7 +219,7 @@ impl ComposerState {
             };
             self.draft_before_queue = Some(ComposerDraft {
                 input: self.input.clone(),
-                images: self.images.clone(),
+                attachments: self.attachments.clone(),
                 history_index: self.history_index,
                 draft_before_history: self.draft_before_history.clone(),
             });
@@ -305,14 +305,14 @@ impl ComposerState {
         self.queued_index = None;
         let draft = self.draft_before_queue.take().unwrap_or_default();
         self.input = draft.input;
-        self.images = draft.images;
+        self.attachments = draft.attachments;
         self.history_index = draft.history_index;
         self.draft_before_history = draft.draft_before_history;
     }
 
     fn select_queued_message(&mut self, index: usize) {
         self.queued_index = Some(index);
-        self.images.clear();
+        self.attachments.clear();
         if let Some(message) = self.queued.get(index) {
             self.set_text(message.text.clone());
         }

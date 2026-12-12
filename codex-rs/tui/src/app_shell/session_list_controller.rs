@@ -528,7 +528,7 @@ impl ShellState {
         self.plan_steps.clear();
         self.record_active_goal(None);
         let draft = self.composer.clone_without_queue();
-        let image_draft = draft.has_images().then_some(draft);
+        let image_draft = draft.has_attachments().then_some(draft);
         self.composer.reset_for_session();
         if let Some(draft) = image_draft {
             self.composer = draft;

@@ -62,9 +62,11 @@ async fn switching_live_sessions_preserves_frames_and_routes_background_work() {
     shell.composer.set_cursor(3);
     shell
         .composer
-        .attach_images(vec![super::super::attachments::ImageAttachment {
+        .attach_media(vec![super::super::media_attachment::DraftAttachment {
             label: "draft.png".into(),
-            url: "data:image/png;base64,cGl4ZWxz".into(),
+            content: crate::app_shell::media_attachment::AttachmentContent::Image(
+                "data:image/png;base64,cGl4ZWxz".into(),
+            ),
         }]);
     let draft_items = shell.composer.submission_items(shell.composer.text());
     let first = shell.thread_id;

@@ -480,7 +480,15 @@ impl ShellState {
                     return Ok(false);
                 }
                 let prompt = self.composer.submission_text();
-                let prompt_is_empty = prompt.trim().is_empty() && !self.composer.has_images();
+                // Some terminals deliver file drops as ordinary keystrokes.
+                if let Some(paths) = super::media_attachment::dropped_paths(&prompt) {
+                    match self.attach_media_paths(paths).await {
+                        Ok(()) => self.composer.clear_text(),
+                        Err(error) => self.command_feedback("Attachment failed", error.to_string()),
+                    }
+                    return Ok(false);
+                }
+                let prompt_is_empty = prompt.trim().is_empty() && !self.composer.has_attachments();
                 if prompt_is_empty
                     && self.active_turn_id.is_none()
                     && self.composer.has_queued_messages()

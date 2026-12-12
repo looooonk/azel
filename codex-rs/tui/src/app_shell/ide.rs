@@ -243,7 +243,7 @@ impl ShellState {
         }
         if self.active_turn_id.as_deref() != Some(params.turn_id.as_str()) {
             self.composer.restore_failed_submission(&prompt);
-            self.composer.restore_input_images(&params.items);
+            self.composer.restore_input_attachments(&params.items);
             self.show_hint("the active turn changed; your message was restored");
             return;
         }
@@ -283,7 +283,7 @@ impl ShellState {
             }
             Err(error) => {
                 self.composer.restore_failed_submission(&prompt);
-                self.composer.restore_input_images(&params.items);
+                self.composer.restore_input_attachments(&params.items);
                 self.report_action_error("failed to steer active turn", error);
             }
         }

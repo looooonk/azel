@@ -486,8 +486,17 @@ pub(super) fn format_user_inputs(content: &[UserInput]) -> String {
     content
         .iter()
         .map(|input| match input {
-            UserInput::Text { text, .. } => question_input::visible_answer(text)
-                .unwrap_or_else(|| crate::ide_context::visible_request(text).to_string()),
+            UserInput::Text {
+                text,
+                text_elements,
+            } => {
+                if let Some(path) = super::media_attachment::video_path(text, text_elements) {
+                    format!("[Video: {}]", super::media_attachment::file_label(&path))
+                } else {
+                    question_input::visible_answer(text)
+                        .unwrap_or_else(|| crate::ide_context::visible_request(text).to_string())
+                }
+            }
             UserInput::Image { .. } => "[image]".to_string(),
             UserInput::LocalImage { path, .. } => format!("[image {}]", path.display()),
             UserInput::Audio { .. } => "[audio]".to_string(),

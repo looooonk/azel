@@ -15,20 +15,20 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 30))"
                                                   │
    The new shell owns the fullscreen surface.     │
                                                   │
-                                                  │
-              ╭────────────────────────╮          │
-              │ Select model           │          │
-              │ GPT-6.2 Sol            │          │
-              │ GPT-6.2 Astra        ✓ │          │
-              │ GPT-6.1 Sol            │          │
-              │ GPT-6.1 Terra          │          │
-              │ GPT-6 Astra            │          │
-              │ GPT-6 Sol              │          │
-              │ GPT-6 Luna             │          │
-              │ GPT-5.6 Sol            │          │
-╭─────────────│ GPT-5.6 Terra          │─────────╮│
-│> Summarize t│ GPT-5.6 Luna           │         ││
-│             │ GPT-5.5                │         ││
-│             ╰────────────────────────╯         ││
-│ⓘ Ask for approval▾  ◆ GPT-6…▾ Ultra▾ ◷ Default▾││
+            ╭────────────────────────╮            │
+            │ Select model           │            │
+            │ GPT-6.3 Astra        ✓ │            │
+            │ GPT-6.2 Sol            │            │
+            │ GPT-6.2 Astra          │            │
+            │ GPT-6.1 Sol            │            │
+            │ GPT-6.1 Terra          │            │
+            │ GPT-6 Astra            │            │
+            │ GPT-6 Sol              │            │
+            │ GPT-6 Luna             │            │
+            │ GPT-5.6 Sol            │            │
+╭───────────│ GPT-5.6 Terra          │───────────╮│
+│> Summarize│ GPT-5.6 Luna           │e          ││
+│           │ GPT-5.5                │           ││
+│           ╰────────────────────────╯           ││
+│ⓘ Ask for approval▾  ◆ …▾ Persistent▾ ◷ Default▾││
 ╰────────────────────────────────────────────────╯│

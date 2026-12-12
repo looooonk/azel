@@ -4,10 +4,12 @@ use codex_app_server_protocol::ImageReference;
 use codex_app_server_protocol::UserInput;
 use pretty_assertions::assert_eq;
 
-fn attachment(label: &str) -> ImageAttachment {
-    ImageAttachment {
+fn attachment(label: &str) -> DraftAttachment {
+    DraftAttachment {
         label: label.to_string(),
-        url: format!("data:image/png;base64,{label}").into(),
+        content: crate::app_shell::media_attachment::AttachmentContent::Image(
+            format!("data:image/png;base64,{label}").into(),
+        ),
     }
 }
 
@@ -17,7 +19,7 @@ fn structured_images_survive_failed_submissions_and_queue_draft_navigation() {
     composer.set_text("queued text");
     assert!(composer.queue_current_message());
     composer.set_text("describe this");
-    composer.attach_images(vec![attachment("first")]);
+    composer.attach_media(vec![attachment("first")]);
     let inputs = composer.submission_items(composer.text());
     assert_eq!(
         inputs,
@@ -35,14 +37,14 @@ fn structured_images_survive_failed_submissions_and_queue_draft_navigation() {
         ]
     );
     assert!(composer.edit_previous_queued_message());
-    assert!(!composer.has_images());
+    assert!(!composer.has_attachments());
     composer.finish_queued_message_edit();
     assert_eq!(composer.submission_items(composer.text()), inputs);
     composer.clear();
     composer.set_text("new draft");
-    composer.attach_images(vec![attachment("second")]);
+    composer.attach_media(vec![attachment("second")]);
     composer.restore_failed_submission("describe this");
-    composer.restore_input_images(&inputs);
+    composer.restore_input_attachments(&inputs);
     assert_eq!(
         composer.submission_items(composer.text()),
         vec![
@@ -64,7 +66,7 @@ fn structured_images_survive_failed_submissions_and_queue_draft_navigation() {
 #[test]
 fn failed_image_only_queue_restores_the_original_input() {
     let mut composer = ComposerState::default();
-    composer.attach_images(vec![attachment("first")]);
+    composer.attach_media(vec![attachment("first")]);
     let expected = composer.submission_items("");
     assert!(composer.queue_current_message_with_client_id("image-only".to_string()));
     assert!(!composer.edit_previous_queued_message());
@@ -73,7 +75,7 @@ fn failed_image_only_queue_restores_the_original_input() {
         .unwrap();
     assert!(!selected);
     composer.restore_failed_queued_submission(&text);
-    composer.restore_queued_images(images);
+    composer.restore_queued_attachments(images);
     assert_eq!(composer.submission_items(composer.text()), expected);
 }
 
@@ -86,12 +88,12 @@ async fn image_loading_is_atomic_and_does_not_depend_on_server_files() {
     shell.composer.clear();
     assert!(
         shell
-            .attach_image_paths(vec![path.clone(), dir.path().join("missing.png")])
+            .attach_media_paths(vec![path.clone(), dir.path().join("missing.png")])
             .await
             .is_err()
     );
-    assert!(!shell.composer.has_images());
-    shell.attach_image_paths(vec![path.clone()]).await.unwrap();
+    assert!(!shell.composer.has_attachments());
+    shell.attach_media_paths(vec![path.clone()]).await.unwrap();
     std::fs::remove_file(path).unwrap();
     let items = shell.composer.submission_items("");
     let [
@@ -128,7 +130,7 @@ async fn relative_attachments_use_the_local_session_or_remote_client_directory()
             .run_attach_command(&format!("'{name}'"))
             .await
             .unwrap();
-        assert_eq!(shell.composer.image_count(), 1);
+        assert_eq!(shell.composer.attachment_count(), 1);
     }
 }
 
@@ -137,14 +139,14 @@ fn a_failed_turn_recovers_into_the_saved_draft_during_a_queue_edit() {
     let mut composer = ComposerState::default();
     composer.set_text("queued message");
     assert!(composer.queue_current_message());
-    composer.attach_images(vec![attachment("failed")]);
+    composer.attach_media(vec![attachment("failed")]);
     let failed = composer.submission_items("failed turn");
     composer.clear();
     composer.set_text("new draft");
-    composer.attach_images(vec![attachment("draft")]);
+    composer.attach_media(vec![attachment("draft")]);
     assert!(composer.edit_previous_queued_message());
     composer.restore_failed_submission("failed turn");
-    composer.restore_input_images(&failed);
+    composer.restore_input_attachments(&failed);
     assert_eq!(
         composer.submission_items(composer.text()),
         vec![UserInput::Text {
@@ -168,5 +170,37 @@ fn a_failed_turn_recovers_into_the_saved_draft_during_a_queue_edit() {
                 detail: None
             },
         ]
+    );
+}
+
+#[tokio::test]
+async fn dropped_recordings_keep_their_order_and_survive_a_failed_send() {
+    let temp = tempfile::tempdir().unwrap();
+    let clip = temp.path().join("a movie.mp4");
+    let audio = temp.path().join("tone.ogg");
+    std::fs::write(&clip, b"fixture").unwrap();
+    std::fs::write(&audio, b"OggS").unwrap();
+    let mut shell = ShellState::snapshot_fixture();
+    let pasted = shlex::try_join([clip.to_str().unwrap(), audio.to_str().unwrap()]).unwrap();
+    let paths = shell.insert_pasted_text(&pasted).unwrap();
+    shell.attach_media_paths(paths).await.unwrap();
+    let input = shell.composer.submission_items("Describe the recording");
+    assert!(
+        matches!(&input[1], UserInput::Text { text, .. } if text.contains("app://connector_openai_video_tool"))
+    );
+    assert!(matches!(&input[2], UserInput::Audio { .. }));
+    shell.composer.clear();
+    shell.composer.restore_input_attachments(&input);
+    assert_eq!(
+        shell.composer.submission_items("Describe the recording"),
+        input
+    );
+    assert_eq!(
+        shell.composer.attachment_summary(),
+        "[1: a movie.mp4] [2: restored audio]"
+    );
+    insta::assert_snapshot!(
+        "mixed_media_draft",
+        super::super::tests::render_shell(&shell, ratatui::layout::Rect::new(0, 0, 110, 24))
     );
 }

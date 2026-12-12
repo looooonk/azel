@@ -247,10 +247,10 @@ pub(crate) async fn run(
     // Paint the restored conversation and start accepting input before secondary dashboard data
     // completes. These lookups can cross a remote app-server boundary, so their results are
     // revision-guarded and applied from the event loop as they become available.
-    shell.attach_image_paths(initial_images).await?;
+    shell.attach_media_paths(initial_images).await?;
     let mut pending_initial_prompt = initial_prompt
         .filter(|prompt| !prompt.trim().is_empty())
-        .or_else(|| shell.composer.has_images().then(String::new));
+        .or_else(|| shell.composer.has_attachments().then(String::new));
     let has_initial_prompt = pending_initial_prompt.is_some();
     let terminal_size_tags = if crate::terminal_size_telemetry::enabled(&config) {
         vec![(
@@ -549,8 +549,10 @@ pub(crate) async fn run(
                             }
                             if shell.projects.settings.as_ref().is_some_and(|s| s.editor().is_some()) {
                                 shell.paste_directory(&text, &app_server).await;
-                            } else {
-                                shell.insert_pasted_text(&text);
+                            } else if let Some(paths) = shell.insert_pasted_text(&text) {
+                                if let Err(err) = shell.attach_media_paths(paths).await {
+                                    shell.command_feedback("Attachment failed", err.to_string());
+                                }
                             }
                             tui.frame_requester().schedule_frame();
                         }

@@ -11,8 +11,8 @@ expression: "lines.join(\"\\n\")"
 
                  ╭ Voice settings ──────────────────────────────────────────────────────────╮
                  │                                                                          │
-                 │ Voices: juniper, sol                                                     │
-                 │ Default voice: juniper                                                   │
+                 │ Voices: Juniper, Sol                                                     │
+                 │ Selected voice: Juniper                                                  │
                  │ Microphone: Desk microphone                                              │
                  │ Speaker: Headphones                                                      │
                  │ Microphone channels: 2                                                   │

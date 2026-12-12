@@ -15,9 +15,9 @@ expression: "render_shell(&shell, Rect::new(0, 0, 100, 30))"
                                                   │
    The new shell owns the fullscreen surface.     │
                                                   │
-                                                  │
               ╭────────────────────────╮          │
               │ Select model           │          │
+              │ GPT-6.3 Astra          │          │
               │ GPT-6.2 Sol          ✓ │          │
               │ GPT-6.2 Astra          │          │
               │ GPT-6.1 Sol            │          │

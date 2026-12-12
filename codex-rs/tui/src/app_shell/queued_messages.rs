@@ -140,13 +140,13 @@ impl ShellState {
         }
 
         let prompt = self.composer.submission_text();
-        if (prompt.trim().is_empty() && !self.composer.has_images())
+        if (prompt.trim().is_empty() && !self.composer.has_attachments())
             || self.reject_oversized_input(prompt.len())
             || self.reject_unavailable_session_action()
         {
             return;
         }
-        if self.reject_unsupported_images() {
+        if self.reject_unsupported_attachments() {
             return;
         }
         let input = self.composer.submission_items(&prompt);
@@ -320,12 +320,12 @@ impl ShellState {
                         self.status = "message queued".to_string();
                     } else {
                         self.cancel_pending_queue_mutations();
-                        if let Some((submission, _, images)) = self
+                        if let Some((submission, _, attachments)) = self
                             .composer
                             .remove_queued_submission_for_client(&recovery.client_user_message_id)
                         {
                             self.composer.restore_failed_queued_submission(&submission);
-                            self.composer.restore_queued_images(images);
+                            self.composer.restore_queued_attachments(attachments);
                         }
                         self.status = "action failed".to_string();
                         self.push_error(format!(
@@ -541,12 +541,12 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for client_user_message_id in failed_adds.into_iter().rev() {
-            if let Some((submission, was_selected, images)) = self
+            if let Some((submission, was_selected, attachments)) = self
                 .composer
                 .remove_queued_submission_for_client(&client_user_message_id)
             {
                 self.composer.restore_failed_queued_submission(&submission);
-                self.composer.restore_queued_images(images);
+                self.composer.restore_queued_attachments(attachments);
                 if was_selected {
                     self.composer.finish_queued_message_edit();
                 }

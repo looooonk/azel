@@ -1,11 +1,13 @@
 use super::*;
-use crate::app_shell::attachments::ImageAttachment;
+use crate::app_shell::media_attachment::DraftAttachment;
 use pretty_assertions::assert_eq;
 
 fn attach(shell: &mut ShellState) {
-    shell.composer.attach_images(vec![ImageAttachment {
+    shell.composer.attach_media(vec![DraftAttachment {
         label: "screenshot.png".to_string(),
-        url: "data:image/png;base64,cGl4ZWxz".into(),
+        content: crate::app_shell::media_attachment::AttachmentContent::Image(
+            "data:image/png;base64,cGl4ZWxz".into(),
+        ),
     }]);
 }
 
@@ -46,7 +48,7 @@ async fn image_only_submission_reaches_the_backend_and_retry_keeps_images() {
         .await
         .unwrap();
     complete_backend_actions(&mut shell, &backend).await;
-    assert!(!shell.composer.has_images());
+    assert!(!shell.composer.has_attachments());
     assert!(backend.calls().iter().any(
         |call| matches!(call, RecordedBackendCall::TurnStart { prompt, .. } if prompt == "[image]")
     ));
@@ -135,7 +137,7 @@ async fn local_slash_commands_keep_attached_images_until_explicit_detach() {
         )
         .await
         .unwrap();
-    assert!(!shell.composer.has_images());
+    assert!(!shell.composer.has_attachments());
 }
 
 #[tokio::test]
@@ -163,7 +165,7 @@ async fn returning_from_side_keeps_both_parent_and_child_image_drafts() {
         (
             shell.thread_id,
             shell.composer.text(),
-            shell.composer.image_count()
+            shell.composer.attachment_count()
         ),
         (parent_id, "side draft\n\nparent draft", 2)
     );
@@ -187,4 +189,29 @@ fn session_switch_keeps_an_image_draft_hidden_by_a_queued_message_edit() {
         shell.composer.submission_items(shell.composer.text()),
         expected
     );
+}
+
+#[tokio::test]
+async fn entering_a_terminal_file_url_stages_audio_before_the_next_prompt() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("voice memo.wav");
+    std::fs::write(&path, b"audio fixture").unwrap();
+    let mut shell = ShellState::snapshot_fixture();
+    shell.dashboard_visible = false;
+    shell
+        .composer
+        .set_text(url::Url::from_file_path(path).unwrap().as_str());
+    let config = test_config().await;
+    let mut backend = RecordingBackend::default();
+    shell
+        .handle_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            &config,
+            &mut backend,
+        )
+        .await
+        .unwrap();
+    assert!(shell.composer.text().is_empty());
+    assert_eq!(shell.composer.attachment_summary(), "[1: voice memo.wav]");
+    assert!(backend.calls().is_empty());
 }

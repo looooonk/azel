@@ -147,7 +147,7 @@ impl ShellState {
             return;
         }
 
-        if self.reject_unsupported_images() {
+        if self.reject_unsupported_attachments() {
             return;
         }
         let params = match self.turn_start_params(self.composer.submission_items(&prompt)) {
@@ -205,7 +205,7 @@ impl ShellState {
             Ok(response) => response,
             Err(err) => {
                 self.composer.restore_failed_submission(&prompt);
-                self.composer.restore_input_images(&params.items);
+                self.composer.restore_input_attachments(&params.items);
                 self.report_action_error("failed to submit turn", err);
                 return;
             }
@@ -267,7 +267,7 @@ impl ShellState {
             self.submit_prompt(app_server, prompt);
             return Ok(());
         };
-        if self.reject_unsupported_images() {
+        if self.reject_unsupported_attachments() {
             return Ok(());
         }
         let items = self.composer.submission_items(&prompt);

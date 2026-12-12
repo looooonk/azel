@@ -497,8 +497,8 @@ impl ShellView<'_> {
         if let Some((index, count)) = self.shell.composer.queued_edit_position() {
             hints.push(format!("EDIT {index}/{count}"));
         }
-        if self.shell.composer.has_images() {
-            hints.push(self.shell.composer.image_summary());
+        if self.shell.composer.has_attachments() {
+            hints.push(self.shell.composer.attachment_summary());
         }
         if let Some(hint) = self.shell.background_task_hint() {
             hints.push(hint);

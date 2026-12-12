@@ -142,7 +142,7 @@ impl ShellState {
         let thread_id = self.thread_id;
         let draft = self.composer.clone_without_queue();
         let image_draft = draft
-            .has_images()
+            .has_attachments()
             .then(|| (draft.submission_text(), draft.submission_items("")));
         let status_surfaces = self.status_surfaces.clone();
         #[expect(
@@ -161,7 +161,7 @@ impl ShellState {
         self.status_surfaces = status_surfaces;
         if let Some((prompt, images)) = image_draft {
             self.composer.restore_failed_submission(&prompt);
-            self.composer.restore_input_images(&images);
+            self.composer.restore_input_attachments(&images);
         }
         self.terminal_clear_requested.set(true);
         if let Some(error) = interrupt_error {

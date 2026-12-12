@@ -1,23 +1,29 @@
-use super::super::attachments::ImageAttachment;
+use super::super::media_attachment::DraftAttachment;
 use super::ComposerState;
-use codex_app_server_protocol::ImageReference;
 use codex_app_server_protocol::UserInput;
 
 impl ComposerState {
-    pub(in crate::app_shell) fn has_images(&self) -> bool {
-        !self.images.is_empty()
+    pub(in crate::app_shell) fn attachments(&self) -> &[DraftAttachment] {
+        &self.attachments
     }
 
-    pub(in crate::app_shell) fn image_count(&self) -> usize {
-        self.images.len()
+    pub(in crate::app_shell) fn has_attachments(&self) -> bool {
+        !self.attachments.is_empty()
     }
 
-    pub(in crate::app_shell) fn image_bytes(&self) -> usize {
-        self.images.iter().map(|image| image.url.len()).sum()
+    pub(in crate::app_shell) fn attachment_count(&self) -> usize {
+        self.attachments.len()
     }
 
-    pub(in crate::app_shell) fn image_summary(&self) -> String {
-        self.images
+    pub(in crate::app_shell) fn attachment_bytes(&self) -> usize {
+        self.attachments
+            .iter()
+            .map(|image| image.encoded_bytes())
+            .sum()
+    }
+
+    pub(in crate::app_shell) fn attachment_summary(&self) -> String {
+        self.attachments
             .iter()
             .enumerate()
             .map(|(index, image)| format!("[{}: {}]", index + 1, image.label))
@@ -25,19 +31,19 @@ impl ComposerState {
             .join(" ")
     }
 
-    pub(in crate::app_shell) fn attach_images(&mut self, images: Vec<ImageAttachment>) {
-        self.images.extend(images);
+    pub(in crate::app_shell) fn attach_media(&mut self, attachments: Vec<DraftAttachment>) {
+        self.attachments.extend(attachments);
     }
 
-    pub(in crate::app_shell) fn clear_images(&mut self) {
-        self.images.clear();
+    pub(in crate::app_shell) fn clear_attachments(&mut self) {
+        self.attachments.clear();
     }
 
-    pub(in crate::app_shell) fn remove_image(&mut self, index: usize) -> bool {
-        if index >= self.images.len() {
+    pub(in crate::app_shell) fn remove_attachment(&mut self, index: usize) -> bool {
+        if index >= self.attachments.len() {
             return false;
         }
-        self.images.remove(index);
+        self.attachments.remove(index);
         true
     }
 
@@ -49,37 +55,26 @@ impl ComposerState {
                 text_elements: Vec::new(),
             });
         }
-        items.extend(self.images.iter().map(|image| UserInput::Image {
-            image: ImageReference::Inline {
-                url: image.url.to_string(),
-            },
-            detail: None,
-        }));
+        items.extend(self.attachments.iter().map(DraftAttachment::input));
         items
     }
 
-    pub(in crate::app_shell) fn restore_input_images(&mut self, items: &[UserInput]) {
-        let images = items
+    pub(in crate::app_shell) fn restore_input_attachments(&mut self, items: &[UserInput]) {
+        let attachments = items
             .iter()
-            .filter_map(|item| match item {
-                UserInput::Image {
-                    image: ImageReference::Inline { url },
-                    ..
-                } => Some(ImageAttachment {
-                    label: "restored image".to_string(),
-                    url: url.clone().into(),
-                }),
-                _ => None,
-            })
+            .filter_map(DraftAttachment::from_input)
             .collect::<Vec<_>>();
-        self.restore_queued_images(images);
+        self.restore_queued_attachments(attachments);
     }
 
-    pub(in crate::app_shell) fn restore_queued_images(&mut self, images: Vec<ImageAttachment>) {
+    pub(in crate::app_shell) fn restore_queued_attachments(
+        &mut self,
+        attachments: Vec<DraftAttachment>,
+    ) {
         let destination = self
             .queued_index
             .and(self.draft_before_queue.as_mut())
-            .map_or(&mut self.images, |draft| &mut draft.images);
-        destination.splice(..0, images);
+            .map_or(&mut self.attachments, |draft| &mut draft.attachments);
+        destination.splice(..0, attachments);
     }
 }

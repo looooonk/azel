@@ -594,9 +594,11 @@ async fn pending_session_transitions_preserve_new_text_and_image_submissions() {
         shell.composer.set_text("Keep this draft");
         shell
             .composer
-            .attach_images(vec![crate::app_shell::attachments::ImageAttachment {
+            .attach_media(vec![crate::app_shell::media_attachment::DraftAttachment {
                 label: "draft.png".to_string(),
-                url: "data:image/png;base64,draft".into(),
+                content: crate::app_shell::media_attachment::AttachmentContent::Image(
+                    "data:image/png;base64,draft".into(),
+                ),
             }]);
         let expected = shell.composer.submission_items(shell.composer.text());
         shell.start_backend_action(

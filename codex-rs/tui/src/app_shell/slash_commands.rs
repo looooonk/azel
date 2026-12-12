@@ -126,13 +126,13 @@ pub(super) const SLASH_COMMANDS: &[SlashCommandDefinition] = &[
     SlashCommandDefinition {
         id: SlashCommandId::Workspace(WorkspaceCommand::Attach),
         names: &["/attach"],
-        description: "Attach images to your next message",
+        description: "Attach images, audio or video",
         accepts_arguments: true,
     },
     SlashCommandDefinition {
         id: SlashCommandId::Workspace(WorkspaceCommand::Detach),
         names: &["/detach"],
-        description: "Remove attached images",
+        description: "Remove attachments",
         accepts_arguments: true,
     },
     SlashCommandDefinition {

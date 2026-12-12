@@ -123,6 +123,7 @@ mod local_app_theme;
 mod login_method_availability;
 mod managed_worktree;
 mod mcp_management;
+mod media_attachment;
 mod modal_view;
 mod navigation;
 mod open_sessions;

@@ -1,0 +1,28 @@
+---
+source: tui/src/app_shell/attachments_tests.rs
+expression: "super::super::tests::render_shell(&shell,\nratatui::layout::Rect::new(0, 0, 110, 24))"
+---
+                                                            │
+                                                            │  Sessions   │  Status  │  Agents  │  Settings
+                                                            │━━━━━━━━━━━━━───────────────────────────────────
+     Create a divergent standalone TUI.                     │
+                                                            │ Projects
+                                                            │ No projects
+   Started a fullscreen app shell backed by app-server      │
+   turns.                                                   │ Recents
+                                                            │ + New session  Ctrl+N
+      ▸ Edited files                                        │ loading sessions
+                                                            │
+   The new shell owns the fullscreen surface.               │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+╭ [1: a movie.mp4] [2: restored audio] ────────────────────╮│
+│>                                                         ││
+│                                                          ││
+│                                                          ││
+│ ⓘ Ask for ap… ▾   ◆   gpt-5… ▾   Default ▾   ◷ Default ▾ ││
+╰──────────────────────────────────────────────────────────╯│

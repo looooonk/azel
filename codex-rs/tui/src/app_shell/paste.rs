@@ -3,9 +3,9 @@ use super::ShellState;
 use super::composer::ComposerInsertResult;
 
 impl ShellState {
-    pub(super) fn insert_pasted_text(&mut self, text: &str) {
+    pub(super) fn insert_pasted_text(&mut self, text: &str) -> Option<Vec<std::path::PathBuf>> {
         if self.preview.is_some() {
-            return;
+            return None;
         }
         if self.dashboard_visible
             && self.session_list.focused
@@ -15,10 +15,10 @@ impl ShellState {
             editor
                 .text
                 .push_str(&text.replace("\r\n", "\n").replace('\r', "\n"));
-            return;
+            return None;
         }
         if self.projects.settings.is_some() || self.paste_transcript_find(text) {
-            return;
+            return None;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         if text.is_empty()
@@ -33,29 +33,29 @@ impl ShellState {
             || self.pending_approval.is_some()
             || self.rewind.is_forking()
         {
-            return;
+            return None;
         }
         if let Some(state) = &mut self.pending_account_auth {
             state.insert_paste(&text);
-            return;
+            return None;
         }
         if let Some(pending) = &self.pending_elicitation {
             if pending.editing() {
                 self.insert_pasted_composer_text(&text);
             }
-            return;
+            return None;
         }
         if self.pending_external_agent_import.is_some() {
-            return;
+            return None;
         }
         if let Some(pending) = &mut self.pending_mcp_management {
             if pending.editing() {
                 pending.push_draft(&text);
             }
-            return;
+            return None;
         }
         if self.pending_plugin_management.is_some() {
-            return;
+            return None;
         }
         if let Some(pending) = &mut self.pending_user_input {
             if pending.allows_text() {
@@ -63,7 +63,7 @@ impl ShellState {
                 let result = pending.draft_mut().editor.insert_str(&text);
                 self.report_composer_insert(result);
             }
-            return;
+            return None;
         }
         if self.dashboard_visible
             && self.dashboard_route == DashboardRoute::Sessions
@@ -74,7 +74,7 @@ impl ShellState {
             } else if self.session_list.search_active() {
                 self.session_list.insert_search_text(&text);
             }
-            return;
+            return None;
         }
         if self.dashboard_visible
             && self.dashboard_route == DashboardRoute::Settings
@@ -83,12 +83,18 @@ impl ShellState {
             if self.settings.editing() {
                 self.settings.insert_edit_text(&text);
             }
-            return;
+            return None;
         }
         if self.dashboard_focused() {
-            return;
+            return None;
+        }
+        if self.composer.queued_edit_position().is_none()
+            && let Some(paths) = super::media_attachment::dropped_paths(&text)
+        {
+            return Some(paths);
         }
         self.insert_pasted_composer_text(&text);
+        None
     }
 
     fn insert_pasted_composer_text(&mut self, text: &str) {
