@@ -130,21 +130,25 @@ final class PopupKeyboardTests: XCTestCase {
     }
 
     func testArrowNavigationReachesOffscreenLazyRowsAndSkipsDisabledChoices() async throws {
-        try await navigateLazyRows(keyInterval: .milliseconds(40))
+        try await navigateLazyRows(count: 60, down: 32, interval: .milliseconds(40), expected: 33)
     }
 
     func testArrowBurstAndImmediateReturnConfirmTheFinalEnabledRow() async throws {
-        try await navigateLazyRows(keyInterval: .zero)
+        try await navigateLazyRows(count: 60, down: 32, interval: .zero, expected: 33)
     }
 
-    private func navigateLazyRows(keyInterval: Duration) async throws {
+    func testArrowOnOnlyChoiceDoesNotSwallowReturn() async throws {
+        try await navigateLazyRows(count: 1, down: 1, interval: .zero, expected: 0)
+    }
+
+    private func navigateLazyRows(count: Int, down: Int, interval: Duration, expected: Int) async throws {
         _ = NSApplication.shared
         let size = CGSize(width: 900, height: 620)
         var chosen: Int?
         let root = PopupButton(title: "Choose entry") { Text("Choose entry").padding(8) } rows: { dismiss in
             ScrollView {
                 LazyVStack(spacing: 1) {
-                    ForEach(0..<60, id: \.self) { index in
+                    ForEach(0..<count, id: \.self) { index in
                         SelectRow(title: "Entry \(index)") { chosen = index; dismiss() }.disabled(index == 8)
                     }
                 }
@@ -155,11 +159,11 @@ final class PopupKeyboardTests: XCTestCase {
         defer { driver.window.orderOut(nil) }
         try await driver.settle()
         try await driver.click(size.width / 2, size.height / 2)
-        for _ in 0..<32 { try await driver.key(125, "\u{f701}", delay: keyInterval) }
+        for _ in 0..<down { try await driver.key(125, "\u{f701}", delay: interval) }
         try await driver.key(36, "\r")
         let deadline = ContinuousClock.now + .seconds(2)
         while chosen == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(chosen, 33)
+        XCTAssertEqual(chosen, expected)
     }
 }
 

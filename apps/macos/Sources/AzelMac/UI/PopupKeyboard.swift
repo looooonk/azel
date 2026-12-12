@@ -152,6 +152,9 @@ struct PopupKeyboardNavigation: ViewModifier {
 
     private func move(_ step: Int, scroll: ScrollViewProxy) -> KeyPress.Result {
         guard let current = focus, rows.contains(where: { $0.id == current }) else { return .ignored }
+        // With only one choice there is no focus change to wait for.
+        // Let an immediate Return activate the current button as usual.
+        guard rows.count > 1 else { return .handled }
         if !movement.confirm { movement.steps += step }
         if movement.destination == nil {
             // Drain keys received in the same AppKit dispatch before
