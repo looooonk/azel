@@ -8,45 +8,75 @@ struct AssetImage: View {
     let cwd: String
     let pixels: Int
     var contentMode: ContentMode = .fit
-    @State private var bitmap: CGImage?
-    @State private var failed = false
+    @State private var loaded: Thumbnail?
+
+    private struct Request: Equatable {
+        let bytes: Data?
+        let url: URL?
+        let pixels: Int
+        let fill: Bool
+
+        func decode() -> CGImage? {
+            guard !Task.isCancelled else { return nil }
+            let source: CGImageSource?
+            if let bytes { source = CGImageSourceCreateWithData(bytes as CFData, nil) }
+            else if let url, url.isFileURL { source = CGImageSourceCreateWithURL(url as CFURL, nil) }
+            else { return nil }
+            guard let source else { return nil }
+            var maxDimension = CGFloat(pixels)
+            if fill, let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+               let width = metadata[kCGImagePropertyPixelWidth] as? CGFloat,
+               let height = metadata[kCGImagePropertyPixelHeight] as? CGFloat, min(width, height) > 0 {
+                // A square crop of a wide screenshot needs enough pixels on its short side.
+                maxDimension = min(4096, maxDimension * max(width, height) / min(width, height))
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: Int(ceil(maxDimension)),
+                kCGImageSourceCreateThumbnailWithTransform: true,
+            ]
+            guard !Task.isCancelled else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }
+
+        func sameSource(as other: Request?) -> Bool {
+            guard let other else { return false }
+            return url == other.url && bytes == other.bytes
+        }
+    }
+
+    private struct Thumbnail {
+        let request: Request
+        let bitmap: CGImage?
+    }
 
     var body: some View {
-        Group {
-            if let url = asset.destination(cwd: cwd), !url.isFileURL {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().aspectRatio(contentMode: contentMode) }
-                    else { placeholder(unavailable: phase.error != nil) }
+        let url = asset.destination(cwd: cwd)
+        if let url, !url.isFileURL {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image { image.resizable().aspectRatio(contentMode: contentMode) }
+                else { placeholder(unavailable: phase.error != nil) }
+            }.id(url).onAppear { loaded = nil }
+        } else {
+            let request = Request(bytes: asset.bytes, url: url, pixels: min(4096, max(120, pixels)), fill: contentMode == .fill)
+            let sameSource = request.sameSource(as: loaded?.request)
+            // Give the first decode a stable identity during live resize.
+            let key = sameSource ? request : Request(bytes: asset.bytes, url: url, pixels: 0, fill: request.fill)
+            Group {
+                if sameSource, let bitmap = loaded?.bitmap {
+                    Image(decorative: bitmap, scale: 1).resizable().aspectRatio(contentMode: contentMode)
+                } else { placeholder(unavailable: sameSource) }
+            }.task(id: key) {
+                guard request != loaded?.request else { return }
+                // Keep the existing image sharp enough to resize with the
+                // window. Decode its final dimensions once the drag pauses.
+                if sameSource, loaded?.bitmap != nil {
+                    do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
                 }
-            } else if let bitmap {
-                Image(decorative: bitmap, scale: 1).resizable().aspectRatio(contentMode: contentMode)
-            } else { placeholder(unavailable: failed) }
-        }.task(id: "\(asset.id)|\(cwd)|\(pixels)") {
-            let thumbnail = await Task.detached(priority: .utility) { () -> CGImage? in
-                let source: CGImageSource?
-                if let bytes = asset.bytes {
-                    source = CGImageSourceCreateWithData(bytes as CFData, nil)
-                } else if let url = asset.destination(cwd: cwd), url.isFileURL {
-                    source = CGImageSourceCreateWithURL(url as CFURL, nil)
-                } else { return nil }
-                guard let source else { return nil }
-                var maxDimension = CGFloat(min(4096, max(120, pixels)))
-                if contentMode == .fill,
-                   let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                   let width = metadata[kCGImagePropertyPixelWidth] as? CGFloat,
-                   let height = metadata[kCGImagePropertyPixelHeight] as? CGFloat, min(width, height) > 0 {
-                    // A square crop of a wide screenshot needs enough pixels on its short side.
-                    maxDimension = min(4096, maxDimension * max(width, height) / min(width, height))
-                }
-                let options: [CFString: Any] = [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceThumbnailMaxPixelSize: Int(ceil(maxDimension)),
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                ]
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-            }.value
-            guard !Task.isCancelled else { return }
-            bitmap = thumbnail; failed = thumbnail == nil
+                let worker = Task.detached(priority: .utility) { request.decode() }
+                let bitmap = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+                if !Task.isCancelled { loaded = Thumbnail(request: request, bitmap: bitmap) }
+            }
         }
     }
 
