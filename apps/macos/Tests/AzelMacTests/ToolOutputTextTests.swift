@@ -63,3 +63,59 @@ final class ToolOutputTextTests: XCTestCase {
         ToolOutputText.Pane.laidOutSize(try XCTUnwrap(pane.text.layoutManager), try XCTUnwrap(pane.text.textContainer))
     }
 }
+
+extension ToolOutputTextTests {
+    func testLargeOutputDrawsTheSameLinesAsNativeLayoutWithoutLayingOutThePrefix() throws {
+        let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 800, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.alphaValue = 0
+        window.orderBack(nil)
+        let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 312, height: 148))
+        window.contentView?.addSubview(pane)
+        let endings = ["\r\n", "\n", "\r", "\n"]
+        let output = (0..<4_000).map { "step \($0)\tfinished " + String(repeating: ".", count: $0 % 85) + endings[$0 % 4] }.joined()
+        pane.updateDocument(output)
+        pane.text.textColor = .systemBlue
+        let manager = try XCTUnwrap(pane.text.layoutManager)
+        let positions = [CGPoint(x: 0, y: pane.text.frame.height - pane.contentSize.height),
+                         CGPoint(x: 9, y: 14_196.5), CGPoint(x: 22, y: 19.5), .zero]
+        func image(at position: CGPoint) throws -> Data {
+            pane.contentView.scroll(to: position)
+            pane.reflectScrolledClipView(pane.contentView)
+            let rect = pane.text.visibleRect
+            let bitmap = try XCTUnwrap(pane.text.bitmapImageRepForCachingDisplay(in: rect))
+            pane.text.cacheDisplay(in: rect, to: bitmap)
+            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        }
+        let fast = try positions.map(image)
+        XCTAssertLessThan(manager.firstUnlaidCharacterIndex(), 20_000)
+        pane.text.lines = nil
+        XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
+        for (position, expected) in zip(positions, fast) {
+            XCTAssertEqual(try image(at: position), expected, "Scrolled to \(position)")
+        }
+    }
+
+    func testAppendingPreservesSelectionAndPositionAcrossCRLFAndUnicodeFallback() throws {
+        let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 310, height: 148))
+        var output = String(repeating: "some output\n", count: 6_007) + "seven\r"
+        pane.updateDocument(output)
+        pane.contentView.scroll(to: CGPoint(x: 0, y: 6720))
+        let selection = NSRange(location: 6_240, length: 11)
+        pane.text.setSelectedRange(selection)
+        let origin = pane.contentView.bounds.origin
+        for suffix in ["\nNext", " line\n", "now 🐱", " and another\n"] {
+            output += suffix
+            pane.updateDocument(output)
+            XCTAssertEqual(pane.text.string, output)
+            XCTAssertEqual(pane.text.selectedRange(), selection)
+            XCTAssertEqual(pane.contentView.bounds.origin, origin)
+            XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
+        }
+        XCTAssertNil(pane.text.lines)
+        pane.updateDocument("complete replacement")
+        XCTAssertEqual(pane.text.string, "complete replacement")
+        XCTAssertEqual(pane.text.frame.size, try laidOutSize(in: pane))
+    }
+}

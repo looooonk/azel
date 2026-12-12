@@ -147,7 +147,8 @@ final class WorkspacePerformanceTests: XCTestCase {
             window.contentView?.addSubview(pane)
             opening.time { pane.updateDocument(output) }
             drawing.time { pane.display() }
-            if ProcessInfo.processInfo.environment["AZEL_PERF_IDLE"] == "1", let manager = pane.text.layoutManager {
+            if ProcessInfo.processInfo.environment["AZEL_PERF_IDLE"] == "1",
+               let manager = pane.text.layoutManager, manager.backgroundLayoutEnabled {
                 var idle = Frames()
                 let start = ContinuousClock.now
                 while manager.firstUnlaidCharacterIndex() < (output as NSString).length && ContinuousClock.now - start < .seconds(10) {
@@ -156,8 +157,8 @@ final class WorkspacePerformanceTests: XCTestCase {
                 print("PERF idle layout of \(output.utf8.count / 1000) KB: laid out \(manager.firstUnlaidCharacterIndex()) of \((output as NSString).length) in \(ContinuousClock.now - start)")
                 idle.report("tool output \(output.utf8.count / 1000) KB: idle run loop slices")
             }
-            // Dragging the scroller to the end lays out the lines up to it, which opening defers. Asking for the
-            // lines in view lays them out as drawing them does.
+            // Native selection can request the entire glyph range up to the end.
+            // ToolOutputPerformanceTests separately times painting the viewport.
             ending.time {
                 pane.contentView.scroll(to: CGPoint(x: 0, y: pane.text.frame.height - pane.contentSize.height))
                 pane.reflectScrolledClipView(pane.contentView)
@@ -167,7 +168,7 @@ final class WorkspacePerformanceTests: XCTestCase {
             }
             opening.report("tool output \(output.utf8.count / 1000) KB: open")
             drawing.report("tool output \(output.utf8.count / 1000) KB: draw")
-            ending.report("tool output \(output.utf8.count / 1000) KB: draw its end")
+            ending.report("tool output \(output.utf8.count / 1000) KB: force full native layout")
         }
     }
 

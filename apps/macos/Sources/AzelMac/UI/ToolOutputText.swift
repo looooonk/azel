@@ -9,7 +9,7 @@ struct ToolOutputText: NSViewRepresentable {
     let maxHeight: CGFloat
 
     final class Pane: NSScrollView {
-        let text = NSTextView(usingTextLayoutManager: false)
+        let text = ToolLogTextView(usingTextLayoutManager: false)
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -31,8 +31,8 @@ struct ToolOutputText: NSViewRepresentable {
             text.textContainer?.widthTracksTextView = false
             text.textContainer?.containerSize = CGSize(width: CGFloat.greatestFiniteMagnitude,
                                                        height: CGFloat.greatestFiniteMagnitude)
-            // The pane sizes the text itself. The layout manager lays out the lines up to those it draws, and the rest
-            // while the app is idle, which would otherwise shrink the text to the lines laid out so far.
+            // The pane sizes the text independently of how far TextKit has drawn.
+            text.layoutManager?.backgroundLayoutEnabled = false
             text.isVerticallyResizable = false
             text.isHorizontallyResizable = false
             documentView = text
@@ -45,15 +45,25 @@ struct ToolOutputText: NSViewRepresentable {
 
         func updateDocument(_ value: String) {
             guard value != shown || text.frame.isEmpty else { return }
-            shown = value
-            text.string = value
-            guard let font = text.font, let manager = text.layoutManager, let container = text.textContainer else { return }
-            // Laying out all of a 4 MB output to size it took 440 ms.
-            if let size = Self.size(of: value, advance: Self.advance(of: font), lineHeight: manager.defaultLineHeight(for: font)) {
-                text.setFrameSize(size)
-                return
+            guard let font = text.font, let manager = text.layoutManager, let container = text.textContainer,
+                  let storage = text.textStorage else { return }
+            let whole = value as NSString
+            let previous = NSRange(location: 0, length: storage.length)
+            if let shown, storage.length > 0, whole.length > storage.length,
+               whole.compare(shown, options: .literal, range: previous) == .orderedSame {
+                // Replacing the entire string lost the reader's selection and
+                // invalidated layout even when only one line had been added.
+                let suffix = whole.substring(from: storage.length)
+                let attributes = storage.attributes(at: 0, effectiveRange: nil)
+                storage.append(NSAttributedString(string: suffix, attributes: attributes))
+                if text.lines?.append(suffix) != true { text.lines = nil }
+            } else {
+                var lines = ToolOutputLines(advance: Self.advance(of: font), lineHeight: manager.defaultLineHeight(for: font))
+                text.lines = !value.isEmpty && lines.append(value) ? lines : nil
+                text.string = value
             }
-            text.setFrameSize(Self.laidOutSize(manager, container))
+            shown = value
+            text.setFrameSize(text.lines?.size ?? Self.laidOutSize(manager, container))
         }
 
         /// The size of the text laid out whole. The empty line after a final line break spans the unbounded
@@ -76,56 +86,9 @@ struct ToolOutputText: NSViewRepresentable {
         ///   - lineHeight: The height of each line.
         static func size(of value: String, advance: CGFloat, lineHeight: CGFloat) -> CGSize? {
             guard !value.isEmpty else { return nil }
-            // Output bridged from JSON reads a character at a time through Core Foundation, ten times slower than
-            // copying runs of it out.
-            let string = value as NSString
-            var lines = Lines(advance: advance)
-            var buffer = [unichar](repeating: 0, count: min(string.length, 16_384))
-            var location = 0
-            while location < string.length {
-                let count = min(buffer.count, string.length - location)
-                string.getCharacters(&buffer, range: NSRange(location: location, length: count))
-                for unit in buffer[..<count] where !lines.add(unit) { return nil }
-                location += count
-            }
-            return CGSize(width: ceil(lines.widest) + 1, height: ceil(CGFloat(lines.count) * lineHeight))
+            var lines = ToolOutputLines(advance: advance, lineHeight: lineHeight)
+            return lines.append(value) ? lines.size : nil
         }
-
-        /// Text measured a character at a time, as the pane lays it out: in unwrapped lines of monospaced characters.
-        private struct Lines {
-            let advance: CGFloat
-            private(set) var count = 1
-            private(set) var widest: CGFloat = 0
-            private var x: CGFloat = 0
-            private var afterReturn = false
-
-            init(advance: CGFloat) { self.advance = advance }
-
-            /// Adds `unit` to the text, or returns false for a character whose width the count can't tell.
-            mutating func add(_ unit: unichar) -> Bool {
-                defer { afterReturn = unit == 0x0D }
-                switch unit {
-                case 0x0A:
-                    // A carriage return and the line feed after it end one line.
-                    if !afterReturn { count += 1 }
-                    widest = max(widest, x); x = 0
-                case 0x0D:
-                    count += 1
-                    widest = max(widest, x); x = 0
-                case 0x09:
-                    guard let stop = tabStops.first(where: { $0 > x }) else { return false }
-                    x = stop
-                case 0x20..<0x7F:
-                    x += advance
-                default:
-                    return false
-                }
-                widest = max(widest, x)
-                return true
-            }
-        }
-
-        private static let tabStops = NSParagraphStyle.default.tabStops.map(\.location)
 
         private static func advance(of font: NSFont) -> CGFloat {
             ("0" as NSString).size(withAttributes: [.font: font]).width
