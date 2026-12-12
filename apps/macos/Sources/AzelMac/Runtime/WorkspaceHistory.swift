@@ -8,6 +8,7 @@ enum WorkspaceLocation {
 
     struct Draft {
         let text: String
+        let attachments: [ComposerAttachment]
         let directory: String
         let projectID: String?
         let choices: ComposerChoices
@@ -20,7 +21,8 @@ enum WorkspaceLocation {
         if let chat = store.selected {
             self = .chat(chat)
         } else {
-            self = .draft(Draft(text: store.draft, directory: store.cwd, projectID: store.draftProjectID,
+            self = .draft(Draft(text: store.draft, attachments: store.attachments,
+                                directory: store.cwd, projectID: store.draftProjectID,
                                 choices: store.composerChoices, fastMode: store.fastMode,
                                 mentions: store.mentions, goal: store.goal))
         }
@@ -35,6 +37,7 @@ enum WorkspaceLocation {
             store.setHarness(draft.choices.harness)
             store.cwd = draft.directory
             store.draft = draft.text
+            store.attachments = draft.attachments
             store.mentions = draft.mentions
             store.goal = draft.goal
             store.model = draft.choices.model

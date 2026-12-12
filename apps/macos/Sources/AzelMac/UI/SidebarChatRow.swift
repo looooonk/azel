@@ -41,7 +41,7 @@ struct ChatRow: View {
                 SymbolButton(title: "Archive chat", symbol: "archivebox", side: 22, glyphVisible: hover) { store.archive([session.id]) }.disabled(session.active || !store.canArchive(session.id))
             }.allowsHitTesting(hover).accessibilityHidden(!hover)
         }
-        .disabled(store.sending)
+        .disabled(!store.canChangeChat)
         .onHover { hover = $0 }
         .azelHoverPanel(edge: .beside, popup: actions) {
             VStack(alignment: .leading, spacing: 5) {

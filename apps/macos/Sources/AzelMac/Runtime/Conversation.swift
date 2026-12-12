@@ -203,8 +203,10 @@ final class ThreadViewState {
 
 @MainActor
 extension DesktopStore {
+    var canChangeChat: Bool { !sending && !submitting }
+
     func newChat(in project: DesktopProject? = nil) {
-        guard !sending, !submitting else { return }
+        guard canChangeChat else { return }
         rememberSelection()
         selectionVersion += 1
         loading = false
@@ -221,7 +223,7 @@ extension DesktopStore {
     }
 
     func open(_ session: DesktopSession) {
-        guard !sending, !submitting else { return }
+        guard canChangeChat else { return }
         if selected?.id == session.id && loading { return }
         rememberSelection(leaving: selected?.id != session.id)
         selectionVersion += 1

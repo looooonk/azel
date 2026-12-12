@@ -52,7 +52,7 @@ struct ProjectSidebar: View {
             Button { navigation.newChat(nil, store: store, prefs: prefs) } label: {
                 Label("New chat", systemImage: "square.and.pencil")
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 9).frame(height: 30)
-            }.buttonStyle(HoverButtonStyle()).padding(.horizontal, 7).disabled(store.sending)
+            }.buttonStyle(HoverButtonStyle()).padding(.horizontal, 7).disabled(!store.canChangeChat)
 
             ScrollViewReader { scroll in
                 ScrollView {

@@ -60,7 +60,7 @@ final class DesktopNavigation {
     var focusedProjectID: String?
 
     func visit(_ chat: DesktopSession, store: DesktopStore) {
-        guard !store.sending, store.archivedAt[chat.id] == nil else { return }
+        guard store.canChangeChat, store.archivedAt[chat.id] == nil else { return }
         if store.selected?.id != chat.id {
             remember(store)
             append(.chat(chat))
@@ -71,7 +71,7 @@ final class DesktopNavigation {
     }
 
     func navigateHistory(_ delta: Int, store: DesktopStore) {
-        guard !store.sending, let index = historyDestination(delta, store: store) else { return }
+        guard let index = historyDestination(delta, store: store) else { return }
         remember(store)
         historyIndex = index
         settings = nil
@@ -80,7 +80,7 @@ final class DesktopNavigation {
     }
 
     func historyDestination(_ delta: Int, store: DesktopStore) -> Int? {
-        guard delta == -1 || delta == 1 else { return nil }
+        guard store.canChangeChat, delta == -1 || delta == 1 else { return nil }
         var index = historyIndex + delta
         while history.indices.contains(index) {
             if case .chat(let chat) = history[index], store.archivedAt[chat.id] != nil {
@@ -93,9 +93,9 @@ final class DesktopNavigation {
     }
 
     func newChat(_ project: DesktopProject?, store: DesktopStore, prefs: DesktopPreferences) {
-        guard !store.sending else { return }
+        guard store.canChangeChat else { return }
         let leavingDraft = store.selected != nil || store.draftProjectID != project?.id
-            || !store.draft.isEmpty || !store.mentions.isEmpty || store.goal != nil
+            || !store.draft.isEmpty || !store.attachments.isEmpty || !store.mentions.isEmpty || store.goal != nil
         remember(store)
         store.newChat(in: project)
         if project?.roots.first == nil { store.cwd = prefs.defaultDirectory }
@@ -112,7 +112,10 @@ final class DesktopNavigation {
     }
 
     private func append(_ location: WorkspaceLocation) {
-        history = Array(history.prefix(historyIndex + 1)) + [location]
+        if historyIndex + 1 < history.count {
+            history.removeSubrange((historyIndex + 1)...)
+        }
+        history.append(location)
         historyIndex = history.count - 1
     }
 
@@ -120,9 +123,10 @@ final class DesktopNavigation {
         switch action {
         case .newChat: newChat(nil, store: store, prefs: prefs)
         case .openFolder:
+            guard store.canChangeChat else { return }
             sheet = nil
             filePicker = FileSelection(folder: store.cwd) { urls in
-                guard let folder = urls.first else { return }
+                guard store.canChangeChat, let folder = urls.first else { return }
                 self.newChat(nil, store: store, prefs: prefs)
                 store.cwd = folder.path
             }

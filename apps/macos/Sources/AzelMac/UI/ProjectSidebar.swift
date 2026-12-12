@@ -48,7 +48,7 @@ struct ProjectRow: View {
                     }.azelPopup(isPresented: $menu) { actions }
                     SymbolButton(title: "New chat in \(project.name)", symbol: "square.and.pencil", side: 23, glyphVisible: hover || menu) {
                         navigation.newChat(project, store: store, prefs: prefs)
-                    }.disabled(store.sending)
+                    }.disabled(!store.canChangeChat)
                 }.allowsHitTesting(hover || menu).accessibilityHidden(!hover && !menu)
             }
             .background(hover || menu ? PanelColor.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
@@ -66,7 +66,7 @@ struct ProjectRow: View {
                 ForEach(sessions.prefix(showAll ? sessions.count : 5)) { session in ChatRow(session: session).padding(.leading, 21) }
                 if sessions.isEmpty {
                     Button("New chat") { navigation.newChat(project, store: store, prefs: prefs) }
-                        .buttonStyle(HoverButtonStyle()).foregroundStyle(.secondary).disabled(store.sending)
+                        .buttonStyle(HoverButtonStyle()).foregroundStyle(.secondary).disabled(!store.canChangeChat)
                         .padding(.leading, 31).frame(height: 27)
                 } else if sessions.count > 5 {
                     Button(showAll ? "Show less" : "Show more") { withAnimation(motion) { showAll.toggle() } }

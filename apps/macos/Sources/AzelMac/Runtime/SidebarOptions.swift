@@ -78,7 +78,7 @@ extension DesktopStore {
 
     func canArchive(_ member: String) -> Bool {
         let state = threadStates[member]
-        return !(selected?.id == member && (sending || startingTurn || goal?.status == "active"))
+        return !(selected?.id == member && (!canChangeChat || startingTurn || goal?.status == "active"))
             && sessionIndex[member]?.active != true && state?.turnID == nil && state?.goal?.status != "active"
     }
 

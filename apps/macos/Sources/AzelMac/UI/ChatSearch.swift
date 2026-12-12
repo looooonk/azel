@@ -216,7 +216,7 @@ struct ChatSearch: View {
                 add("Actions", "Create project", "folder.badge.plus") { navigation.sheet = .createProject }
                 add("Actions", "Archived chats", "archivebox") { category = .archive; query = "" }
                 if let chat = store.selected {
-                    if !chat.active && !store.busy && !store.sending {
+                    if store.canArchive(chat.id) {
                         add("Chat", "Archive chat", "archivebox") { navigation.sheet = nil; store.archive([chat.id]) }
                     }
                     add("Chat", "Toggle pin", "pin") { navigation.sheet = nil; prefs.togglePin(chat.id) }
