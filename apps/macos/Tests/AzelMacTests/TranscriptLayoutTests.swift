@@ -671,14 +671,14 @@ extension FilePreviewTests {
         let turns = TranscriptTurn.partition(WorkspacePerformanceTests.transcript(turns: 300), splittingAtRequests: true)
         window.move(near: ["u0"], newest: "u0", placed: ["u0"])
         let spacers = window.standIns(for: turns, in: layout)
-        XCTAssertNil(spacers["u0"])
-        XCTAssertNil(spacers["u299"])
-        XCTAssertGreaterThan(spacers.count, 280)
+        XCTAssertNil(spacers[0])
+        XCTAssertNil(spacers[299])
+        XCTAssertGreaterThan(spacers.compactMap { $0 }.count, 280)
         window.move(near: ["u140", "u141"], newest: "u299", placed: Set(turns.map(\.id)))
         let moved = window.standIns(for: turns, in: layout)
-        XCTAssertNil(moved["u140"])
-        XCTAssertNil(moved["u141"])
-        XCTAssertEqual(moved.count, 298)
+        XCTAssertNil(moved[140])
+        XCTAssertNil(moved[141])
+        XCTAssertEqual(moved.compactMap { $0 }.count, 298)
     }
 }
 
@@ -703,13 +703,13 @@ extension FilePreviewTests {
         let turn = try XCTUnwrap(TranscriptTurn.partition([request, reply]).first)
         window.record(.init(id: turn.id, revision: turn.revision, layout: layout, height: 379))
         window.move(near: [], newest: turn.id, placed: [turn.id])
-        XCTAssertEqual(window.standIns(for: [turn], in: layout)[turn.id], 379)
+        XCTAssertEqual(window.standIns(for: [turn], in: layout)[0], 379)
 
         var final = reply
         final.text = String(repeating: "The completed reply is much longer.\n\n", count: 100)
         let ending = ChatMessage(id: "s", role: .separator, text: "Took 5s", title: "")
         let updated = TranscriptTurn.partition([request, final, ending], reusing: [turn])
-        let newHeight = try XCTUnwrap(window.standIns(for: updated, in: layout)[turn.id])
+        let newHeight = try XCTUnwrap(window.standIns(for: updated, in: layout)[0])
         XCTAssertGreaterThan(newHeight, 2_000)
         XCTAssertEqual(newHeight, TranscriptEstimate(layout).height(of: .init(updated[0])))
     }

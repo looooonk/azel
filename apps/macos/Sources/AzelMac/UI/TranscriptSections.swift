@@ -29,13 +29,13 @@ struct TranscriptSections {
     /// The view for a completed turn leaving the window can display another
     /// completed turn in the same update. Reuse its native text layouts, never
     /// the identity of an active turn or an extra offscreen pool of views.
-    mutating func update(_ turns: [TranscriptTurn], standIns: [String: CGFloat]) -> [Entry] {
-        var spare = keys.compactMap { id, key in standIns[id] == nil ? nil : key }
+    mutating func update(_ turns: [TranscriptTurn], standIns: [CGFloat?], visible: Set<String>) -> [Entry] {
+        var spare = keys.compactMap { id, key in visible.contains(id) ? nil : key }
         var current: [String: Int] = [:]
         var entries: [Entry] = []
         var spacer = TranscriptSpacer()
-        for turn in turns {
-            if let height = standIns[turn.id] {
+        for (turn, height) in zip(turns, standIns) {
+            if let height {
                 spacer.append(turn.id, height: height, spacing: TranscriptRows.turnSpacing)
                 continue
             }

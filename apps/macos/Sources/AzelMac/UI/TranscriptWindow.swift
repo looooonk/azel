@@ -80,7 +80,7 @@ import SwiftUI
         }
 
         let heights = standIns(for: turns, in: layout)
-        let entries = sections.update(turns, standIns: heights)
+        let entries = sections.update(turns, standIns: heights, visible: laidOut)
         prefix = live.map { turn in
             .init(latestID: turn.id, layout: layout, near: near, revisions: turns.dropLast().map(\.revision),
                   entries: Array(entries.dropLast()))
@@ -92,9 +92,10 @@ import SwiftUI
     /// - Parameters:
     ///   - turns: The transcript's turns, oldest first.
     ///   - layout: The layout the turns are in now.
-    /// - Returns: The heights of the turns not to lay out, by turn identifier.
-    func standIns(for turns: [TranscriptTurn], in layout: Layout) -> [String: CGFloat] {
-        var standIns: [String: CGFloat] = [:]
+    /// - Returns: Each turn's reserved height, or nil for a real row.
+    ///   Both passes walk the turns in order, so no ID lookup is required.
+    func standIns(for turns: [TranscriptTurn], in layout: Layout) -> [CGFloat?] {
+        var standIns = [CGFloat?](repeating: nil, count: turns.count)
         var laidOut = Set<String>()
         if let newest, let index = turns.lastIndex(where: { $0.id == newest }) {
             opening = false
@@ -109,16 +110,17 @@ import SwiftUI
                     laidOut.insert(turn.id)
                     filled += height(of: turn, in: layout)
                 } else {
-                    standIns[turn.id] = height(of: turn, in: layout)
+                    standIns[offset] = height(of: turn, in: layout)
                 }
             }
         } else {
             opening = !opensAtTop
             var filled: CGFloat = 0
             for offset in turns.indices {
-                let turn = turns[opensAtTop ? offset : turns.count - 1 - offset]
+                let index = opensAtTop ? offset : turns.count - 1 - offset
+                let turn = turns[index]
                 let height = height(of: turn, in: layout)
-                if filled < openingHeight { laidOut.insert(turn.id); filled += height } else { standIns[turn.id] = height }
+                if filled < openingHeight { laidOut.insert(turn.id); filled += height } else { standIns[index] = height }
             }
         }
         self.laidOut = laidOut

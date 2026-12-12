@@ -109,7 +109,9 @@ extension FilePreviewTests {
         region.move(near: ["u59", "live"], newest: "live", placed: ids)
         func compare(file: StaticString = #filePath, line: UInt = #line) {
             let entries = region.entries(for: turns, in: layout)
-            let expected = region.standIns(for: turns, in: layout)
+            let heights = region.standIns(for: turns, in: layout)
+            var expected: [String: CGFloat] = [:]
+            for (turn, height) in zip(turns, heights) { expected[turn.id] = height }
             var hidden: [String: CGFloat] = [:]
             var visible: [TranscriptTurn] = []
             for entry in entries {
