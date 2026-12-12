@@ -4,6 +4,29 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testDiffGrowthHoldsTheReaderAfterTheDocumentResizesAndScrollsPartway() {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let stack = ChangeReadingAnchor.Probe(frame: NSRect(x: 0, y: 0, width: 400, height: 1_050))
+        scroll.documentView = stack
+        let clip = scroll.contentView
+        let loading = ChangeRow(path: "loading", isHeader: false)
+        let reading = ChangeRow(path: "reading", isHeader: false)
+        func frames(above height: CGFloat) -> [ChangeRow: CGRect] {
+            [loading: CGRect(x: 0, y: 0, width: 400, height: height),
+             reading: CGRect(x: 0, y: height + 20, width: 400, height: 900)]
+        }
+        stack.update(frames(above: 130), holding: false)
+        stack.layoutSubtreeIfNeeded()
+        clip.scroll(to: CGPoint(x: 0, y: 350))
+        // The preferences arrive before the new document size. SwiftUI
+        // then compensates for only part of the skeleton's growth.
+        stack.update(frames(above: 780), holding: false)
+        stack.setFrameSize(CGSize(width: 400, height: 1_700))
+        clip.scroll(to: CGPoint(x: 0, y: 458))
+        stack.layoutSubtreeIfNeeded()
+        XCTAssertEqual(clip.bounds.minY, 1_000, accuracy: 0.5)
+    }
+
     func testReflowWithRowsBelowTheViewportDoesNotJumpToTheEnd() {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let stack = LazyStackProbe(frame: NSRect(x: 0, y: 0, width: 400, height: 3_000))
