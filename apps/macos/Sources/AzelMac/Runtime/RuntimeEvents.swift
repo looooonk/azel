@@ -246,7 +246,7 @@ extension DesktopStore {
                 guard !submitting, !sending, !loading, selected?.threadID == prompt.threadID, let form = prompt.form else { return }
                 do {
                     let input = try form.reply(to: itemID)
-                    submitInput(input, title: form.current.title) { delivered in
+                    submitInput(ComposerInput(blocks: input), title: form.current.title) { delivered in
                         if delivered { self.approvals.removeAll { $0.id == prompt.id } }
                     }
                 } catch { notice = error.localizedDescription }

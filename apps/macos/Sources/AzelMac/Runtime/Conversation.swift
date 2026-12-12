@@ -103,7 +103,18 @@ final class ThreadViewState {
             if item.text.isEmpty && (item.role == .tool || item.role == .assistant) {
                 item.text = items[index].text
             }
-            if item.role == .user && item.sentAt == nil { item.sentAt = items[index].sentAt }
+            if item.role == .user {
+                if item.sentAt == nil { item.sentAt = items[index].sentAt }
+                // Identical embedded images in a runtime echo have server-side
+                // IDs. Keep the existing thumbnail alive instead of flashing a
+                // placeholder and decoding it again.
+                let previous = items[index].assets
+                for i in item.assets.indices where previous.indices.contains(i) {
+                    if let bytes = previous[i].bytes, item.assets[i].bytes == bytes {
+                        item.assets[i] = previous[i]
+                    }
+                }
+            }
             edit(from: index) { $0[index] = item }
         } else {
             if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }

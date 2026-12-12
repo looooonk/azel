@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import XCTest
 @testable import AzelMac
 
@@ -91,6 +91,47 @@ final class OutgoingMessageTests: XCTestCase {
         }
         XCTAssertEqual(state.items.map(\.id), ["first", "second", "external"])
         XCTAssertEqual(state.items.last, other)
+    }
+
+    func testOptimisticImageEchoKeepsBothThumbnailIdentitiesAndAttachmentOrder() async throws {
+        let store = store("start")
+        let attachments = try [NSColor.red, NSColor.blue].map { color in
+            let image = NSImage(size: CGSize(width: 16, height: 16), flipped: false) { rect in
+                color.setFill()
+                rect.fill()
+                return true
+            }
+            return try XCTUnwrap(ComposerAttachment(try XCTUnwrap(image.tiffRepresentation)))
+        }
+        store.attachments = attachments
+        store.send()
+        let shown = try XCTUnwrap(store.messages.last)
+        XCTAssertEqual(shown.assets.map(\.id), attachments.map { $0.id.uuidString })
+        XCTAssertTrue(store.attachments.isEmpty)
+        try await until(store) { !store.sending && !store.busy }
+        XCTAssertNil(store.notice)
+        let echoed = try XCTUnwrap(store.messages.last { $0.role == .user })
+        XCTAssertEqual(echoed.assets.map(\.id), shown.assets.map(\.id))
+        XCTAssertEqual(echoed.assets.map(\.bytes), attachments.map { $0.imageAsset?.bytes })
+
+        // Only identical images can retain their old thumbnail.
+        let state = try XCTUnwrap(store.threadStates["codex/chat"])
+        var replaced = echoed
+        replaced.assets = Array(replaced.assets.reversed())
+        state.put(replaced)
+        XCTAssertEqual(state.items.last { $0.role == .user }?.assets, replaced.assets)
+    }
+
+    func testFailedEncodingLeavesOtherRuntimeRequestsAvailable() async throws {
+        let store = store("start")
+        let peer = try await store.connect(.codex)
+        do {
+            _ = try await peer.request("invalid", ["number": Double.infinity])
+            XCTFail("The encoder must reject nonfinite values")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "The request cannot be encoded as JSON.")
+        }
+        _ = try await peer.request("model/list")
     }
 
     func testRequestThatNeverStartsReturnsToTheComposer() async throws {

@@ -32,7 +32,7 @@ enum DraftDelivery {
 
 @MainActor
 extension DesktopStore {
-    static func turnInput(_ text: String, attachments: [JSONObject]) -> [JSONObject] {
+    nonisolated static func turnInput(_ text: String, attachments: [JSONObject]) -> [JSONObject] {
         (text.isEmpty ? [] : [["type": "text", "text": text, "text_elements": [] as [Any]]]) + attachments
     }
 
@@ -61,7 +61,7 @@ extension DesktopStore {
         notice = nil
         let sentAttachments = attachments
         let sentMentions = mentions
-        let input = Self.turnInput(text, attachments: sentAttachments.map(\.input) + sentMentions.map(\.input))
+        let input = ComposerInput(text: text, attachments: sentAttachments, mentions: sentMentions)
         Task {
             defer { submitting = false; updateDisplay() }
             // A new chat has no conversation until its first turn starts.
@@ -74,9 +74,8 @@ extension DesktopStore {
             }
             do {
                 let peer = try await connect(thread.harness)
-                let params: JSONObject = ["threadId": thread.threadID, "input": input,
-                                          "clientUserMessageId": UUID().uuidString]
-                let reply = try await peer.request("thread/queue/add", params)
+                let params: JSONObject = ["threadId": thread.threadID, "clientUserMessageId": UUID().uuidString]
+                let reply = try await peer.request("thread/queue/add", params, input: input)
                 if let queued = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init) {
                     state.queueRevision += 1
                     if !state.queue.contains(where: { $0.id == queued.id }) { state.queue.append(queued) }

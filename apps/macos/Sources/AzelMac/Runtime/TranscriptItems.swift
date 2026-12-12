@@ -2,12 +2,16 @@ import Foundation
 
 extension ChatMessage {
     static func fromItem(_ raw: JSONObject) -> ChatMessage? {
+        fromItem(raw, images: nil)
+    }
+
+    private static func fromItem(_ raw: JSONObject, images: [TranscriptAsset]?) -> ChatMessage? {
         guard let id = raw["id"] as? String, let type = raw["type"] as? String else { return nil }
         let role: MessageRole
         let title: String
         let text: String
         var arguments: String?
-        var assets = TranscriptAsset.extract(from: raw)
+        var assets = images ?? TranscriptAsset.extract(from: raw)
         let kind = ToolKind(item: raw)
         switch type {
         case "userMessage":
@@ -99,8 +103,8 @@ extension ChatMessage {
     }
 
     /// The request `input` as the transcript shows it once the runtime reports it, under the client's `id`.
-    static func outgoing(id: String, input: [JSONObject]) -> ChatMessage? {
-        var message = fromItem(["id": id, "type": "userMessage", "content": input, "clientId": id])
+    static func outgoing(id: String, input: [JSONObject], images: [TranscriptAsset]? = nil) -> ChatMessage? {
+        var message = fromItem(["id": id, "type": "userMessage", "content": input, "clientId": id], images: images)
         message?.sentAt = Date()
         return message
     }

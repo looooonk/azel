@@ -9,7 +9,7 @@ final class RuntimePeer {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
-    private let writer = DispatchQueue(label: "azel.desktop.runtime.write")
+    private let writer = DispatchQueue(label: "azel.desktop.runtime.write", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<JSONObject, Error>] = [:]
     private var timeouts: [Int: Task<Void, Never>] = [:]
@@ -73,7 +73,7 @@ final class RuntimePeer {
         }
     }
 
-    func request(_ method: String, _ params: JSONObject = [:]) async throws -> JSONObject {
+    func request(_ method: String, _ params: JSONObject = [:], input: ComposerInput? = nil) async throws -> JSONObject {
         guard !closed else { throw DesktopError("The runtime is offline.") }
         nextID += 1
         let id = nextID
@@ -82,7 +82,7 @@ final class RuntimePeer {
         if method == "thread/list", params["searchTerm"] != nil {
             return try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                return try await sendRequest(id: id, method: method, params: params)
+                return try await sendRequest(id: id, method: method, params: params, input: input)
             } onCancel: {
                 Task { @MainActor [weak self] in
                     self?.timeouts.removeValue(forKey: id)?.cancel()
@@ -90,10 +90,10 @@ final class RuntimePeer {
                 }
             }
         }
-        return try await sendRequest(id: id, method: method, params: params)
+        return try await sendRequest(id: id, method: method, params: params, input: input)
     }
 
-    private func sendRequest(id: Int, method: String, params: JSONObject) async throws -> JSONObject {
+    private func sendRequest(id: Int, method: String, params: JSONObject, input: ComposerInput?) async throws -> JSONObject {
         try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
             // A turn can be accepted while its acknowledgment is delayed.
@@ -106,21 +106,46 @@ final class RuntimePeer {
                     self?.pending.removeValue(forKey: id)?.resume(throwing: DesktopError("\(method) timed out."))
                 }
             }
-            do { try write(["id": id, "method": method, "params": params]) }
-            catch {
-                timeouts.removeValue(forKey: id)?.cancel()
-                pending.removeValue(forKey: id)?.resume(throwing: error)
+            // Encode on the same serial queue that writes the bytes. A
+            // large image must not block the UI or let a later edit overtake it.
+            enqueue(request: id) {
+                var fields = params
+                if let input { fields["input"] = input.wireInput }
+                return try Self.packet(["id": id, "method": method, "params": fields])
             }
         }
     }
 
+    nonisolated private static func packet(_ object: JSONObject) throws -> Data {
+        // Foundation raises an Objective-C exception for some invalid
+        // values (including nonfinite numbers), bypassing Swift's catch.
+        guard JSONSerialization.isValidJSONObject(object) else {
+            throw DesktopError("The request cannot be encoded as JSON.")
+        }
+        var data = try JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])
+        data.append(10)
+        return data
+    }
+
     func write(_ object: JSONObject) throws {
         guard !closed else { throw DesktopError("The runtime is offline.") }
-        var data = try JSONSerialization.data(withJSONObject: object)
-        data.append(10)
-        let packet = data
+        let data = try Self.packet(object)
+        enqueue { data }
+    }
+
+    private func enqueue(request id: Int? = nil, encode: @escaping () throws -> Data) {
         let handle = input.fileHandleForWriting
         writer.async { [weak self] in
+            let packet: Data
+            do { packet = try encode() }
+            catch {
+                Task { @MainActor in
+                    guard let self, let id else { return }
+                    self.timeouts.removeValue(forKey: id)?.cancel()
+                    self.pending.removeValue(forKey: id)?.resume(throwing: error)
+                }
+                return
+            }
             do { try handle.write(contentsOf: packet) }
             catch { Task { @MainActor in self?.finish("Could not write to the runtime.") } }
         }

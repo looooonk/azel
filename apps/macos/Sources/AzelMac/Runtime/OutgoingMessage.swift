@@ -13,7 +13,7 @@ extension DesktopStore {
         let sentAttachments = attachments
         let sentMentions = mentions
         guard !text.isEmpty || !sentAttachments.isEmpty else { return }
-        let input = Self.turnInput(text, attachments: sentAttachments.map(\.input) + sentMentions.map(\.input))
+        let input = ComposerInput(text: text, attachments: sentAttachments, mentions: sentMentions)
         draft = ""
         attachments = []
         mentions = []
@@ -27,7 +27,7 @@ extension DesktopStore {
     }
 
     /// Shows the input before any runtime round trip, whether it starts or steers a turn.
-    func submitInput(_ input: [JSONObject], title: String, completed: @escaping (Bool) -> Void) {
+    func submitInput(_ input: ComposerInput, title: String, completed: @escaping (Bool) -> Void) {
         let steering = busy
         let priorStart = turnStart
         let existing = selected
@@ -35,7 +35,7 @@ extension DesktopStore {
         let directory = cwd
         let project = currentProject
         let clientID = UUID().uuidString
-        guard let request = ChatMessage.outgoing(id: clientID, input: input) else { completed(false); return }
+        guard let request = input.message(id: clientID) else { completed(false); return }
         var holder = existing.flatMap { threadStates[$0.id] }.flatMap { $0.resumed ? $0 : nil }
         if let holder { holder.hold(request) }
         else { outgoing.append((existing?.id, request)) }
@@ -75,13 +75,13 @@ extension DesktopStore {
                     outgoing.removeAll { $0.message.id == clientID }
                 }
                 if !steering && cancelStartingTurn { return }
-                let fields: JSONObject = ["threadId": thread.threadID, "input": input, "clientUserMessageId": clientID]
+                let fields: JSONObject = ["threadId": thread.threadID, "clientUserMessageId": clientID]
                 if let turnID = state.turnID {
                     guard steering else { throw DesktopError("This conversation already has a running turn.") }
                     var params = fields
                     params["expectedTurnId"] = turnID
                     do {
-                        _ = try await peer.request("turn/steer", params)
+                        _ = try await peer.request("turn/steer", params, input: input)
                         delivered = true
                         return
                     } catch {
@@ -95,7 +95,7 @@ extension DesktopStore {
                 }
                 var params = choices.turnParameters(roots: project?.roots ?? [])
                 params.merge(fields) { _, value in value }
-                let reply = try await peer.request("turn/start", params)
+                let reply = try await peer.request("turn/start", params, input: input)
                 delivered = true
                 saveSettings(choices, of: thread)
                 let current = state.acknowledgeStart(reply)
