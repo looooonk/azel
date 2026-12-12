@@ -111,7 +111,9 @@ private struct ImageLightbox: View {
                     else if let url = image.destination(cwd: group.cwd), url.isFileURL { source = CGImageSourceCreateWithURL(url as CFURL, nil) }
                     else { return nil }
                     guard let source, let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                          let width = info[kCGImagePropertyPixelWidth] as? CGFloat, let height = info[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
+                          let width = info[kCGImagePropertyPixelWidth] as? CGFloat, let height = info[kCGImagePropertyPixelHeight] as? CGFloat else {
+                        return SVGImage(bytes: image.bytes, url: image.destination(cwd: group.cwd))?.size
+                    }
                     let rotated = (info[kCGImagePropertyOrientation] as? Int).map { (5...8).contains($0) } ?? false
                     return rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
                 }.value
@@ -150,6 +152,8 @@ private struct ImageLightbox: View {
         else if let data = asset.bytes, let source = CGImageSourceCreateWithData(data as CFData, nil),
                 let type = CGImageSourceGetType(source), let ext = UTType(type as String)?.preferredFilenameExtension {
             panel.nameFieldStringValue = "Image." + ext
+        } else if let data = asset.bytes, SVGImage.recognizes(data) {
+            panel.nameFieldStringValue = "Image.svg"
         }
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         Task {

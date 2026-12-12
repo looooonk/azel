@@ -109,8 +109,11 @@ struct ComposerAttachment: Identifiable {
             var seen = Set<NSPasteboard.PasteboardType>()
             for type in preferred + item.types where seen.insert(type).inserted {
                 guard UTType(type.rawValue)?.conforms(to: .image) == true,
-                      let data = item.data(forType: type),
-                      let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let data = item.data(forType: type) else { continue }
+                if type.rawValue == UTType.svg.identifier, SVGImage.recognizes(data) {
+                    return Self(importing: .paste(data))
+                }
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                       CGImageSourceGetCount(source) > 0 else { continue }
                 return Self(importing: .paste(data))
             }
@@ -126,7 +129,11 @@ struct ComposerAttachment: Identifiable {
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: 320
-              ] as CFDictionary) else { return nil }
+              ] as CFDictionary) else {
+            guard let converted = SVGImage(bytes: bytes)?.attachment() else { return nil }
+            content = converted
+            return
+        }
         if [.png, .jpeg, .gif, .webP].contains(type), let mime = type.preferredMIMEType {
             content = .image(bytes, mime, thumbnail)
         } else {

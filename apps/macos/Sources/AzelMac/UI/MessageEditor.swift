@@ -90,7 +90,7 @@ struct MessageEditor: NSViewRepresentable {
         }
         override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
             guard pasteAttachments != nil else { return super.readablePasteboardTypes }
-            let images = [UTType.png, .jpeg, .tiff, .gif, .webP, .heic].map { NSPasteboard.PasteboardType($0.identifier) }
+            let images = [UTType.png, .jpeg, .tiff, .gif, .webP, .heic, .svg].map { NSPasteboard.PasteboardType($0.identifier) }
             return images + [.fileURL] + super.readablePasteboardTypes
         }
 

@@ -22,7 +22,9 @@ struct AssetImage: View {
             if let bytes { source = CGImageSourceCreateWithData(bytes as CFData, nil) }
             else if let url, url.isFileURL { source = CGImageSourceCreateWithURL(url as CFURL, nil) }
             else { return nil }
-            guard let source else { return nil }
+            guard let source, CGImageSourceGetType(source) != nil else {
+                return SVGImage(bytes: bytes, url: url)?.bitmap(pixels: CGFloat(pixels), fill: fill)
+            }
             var maxDimension = CGFloat(pixels)
             if fill, let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                let width = metadata[kCGImagePropertyPixelWidth] as? CGFloat,
