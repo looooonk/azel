@@ -410,9 +410,9 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     }
 }
 
-/// File previews share the transcript's reading anchors and row measurement,
+/// File previews and the agent inspector share the transcript's reading anchors and row measurement,
 /// but open at the top and never follow newly appended content.
-struct MarkdownPreviewPosition: NSViewRepresentable {
+struct TopReadingPosition: NSViewRepresentable {
     let window: TranscriptWindow
     let width: CGFloat
     let frames: [TranscriptReadingID: CGRect]

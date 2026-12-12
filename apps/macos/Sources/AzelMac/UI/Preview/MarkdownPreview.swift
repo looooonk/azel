@@ -25,7 +25,7 @@ struct MarkdownPreview: View {
                 .environment(\.transcriptMessageID, "preview")
                 .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                     GeometryReader { geometry in
-                        MarkdownPreviewPosition(window: window, width: geometry.size.width,
+                        TopReadingPosition(window: window, width: geometry.size.width,
                                                 frames: TranscriptReadingAnchors.frames(anchors, in: geometry))
                     }
                 }

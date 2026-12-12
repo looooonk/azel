@@ -74,7 +74,7 @@ import SwiftUI
                 let turn = turns[offset]
                 if near.contains(turn.id) {
                     laidOut.insert(turn.id)
-                } else if offset > index && filled < openingHeight {
+                } else if offset > index && filled < openingHeight && !opensAtTop {
                     laidOut.insert(turn.id)
                     filled += height(of: turn, in: layout)
                 } else {
@@ -82,10 +82,10 @@ import SwiftUI
                 }
             }
         } else {
-            // A chat opens at its end.
-            opening = true
+            opening = !opensAtTop
             var filled: CGFloat = 0
-            for turn in turns.reversed() {
+            for offset in turns.indices {
+                let turn = turns[opensAtTop ? offset : turns.count - 1 - offset]
                 let height = height(of: turn, in: layout)
                 if filled < openingHeight { laidOut.insert(turn.id); filled += height } else { standIns[turn.id] = height }
             }

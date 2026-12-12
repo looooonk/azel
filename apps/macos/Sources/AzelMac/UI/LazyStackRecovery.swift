@@ -91,16 +91,6 @@ final class LazyStackRecovery {
     }
 }
 
-/// Brings a lazy stack's rows back after a scroll lands wholly past their real end. Place it in the stack's background.
-struct LazyStackRows: NSViewRepresentable {
-    /// The rows SwiftUI lays out now, in the stack's coordinates.
-    let frames: [CGRect]
-
-    func makeNSView(context: Context) -> LazyStackProbe { LazyStackProbe() }
-
-    func updateNSView(_ view: LazyStackProbe, context: Context) { view.record(frames) }
-}
-
 /// A view filling a lazy stack that brings the stack's rows back after a scroll lands wholly past their real end.
 ///
 /// Every scroll is checked once SwiftUI has laid out where it landed, a drag once the reader lets go, so the

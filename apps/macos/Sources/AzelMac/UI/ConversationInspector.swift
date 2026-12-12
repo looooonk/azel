@@ -184,9 +184,8 @@ private struct AgentDetail: View {
     let agent: DesktopAgent
     let parent: DesktopSession
     let back: () -> Void
-    @State private var items: [ChatMessage] = []
+    @State private var turns: [TranscriptTurn]?
     @State private var error: String?
-    @State private var readHistory = false
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -196,17 +195,24 @@ private struct AgentDetail: View {
                 Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(DesktopFont.caption).foregroundStyle(.secondary)
             }.padding(8)
             Divider()
-            SubagentTranscript(agent: agent, messages: readHistory ? items : nil, cwd: parent.cwd, error: error)
+            SubagentTranscript(agent: agent, turns: turns, cwd: parent.cwd, error: error)
         }.task(id: agent.status) {
             repeat {
                 do {
                     let history = try await store.readAgent(agent, parent: parent)
                     guard !Task.isCancelled else { return }
-                    items = history; error = nil
+                    let previous = turns ?? []
+                    let updated = await Task.detached(priority: .userInitiated) {
+                        TranscriptTurn.partition(history, splittingAtRequests: true, reusing: previous)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    if turns != updated { turns = updated }
+                    if error != nil { error = nil }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if turns == nil { turns = [] }
+                    self.error = error.localizedDescription
                 }
-                catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-                guard !Task.isCancelled else { return }
-                readHistory = true
                 if !agent.active { break }
                 do { try await Task.sleep(for: .seconds(2)) } catch { break }
             } while !Task.isCancelled
@@ -217,33 +223,47 @@ private struct AgentDetail: View {
 /// A subagent's conversation below the task it was given, or placeholder turns until its history is read.
 struct SubagentTranscript: View {
     let agent: DesktopAgent
-    /// The conversation so far, or nil until its history is read.
-    let messages: [ChatMessage]?
+    /// A turn can contain thousands of rows before the agent finishes.
+    /// Share the main conversation's window, with the task at the top.
+    let turns: [TranscriptTurn]?
     let cwd: String
     let error: String?
+    @Environment(DesktopPreferences.self) private var prefs
+    @State private var window = TranscriptWindow(opensAtTop: true)
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                if let messages {
+        GeometryReader { viewport in transcript(size: viewport.size) }
+    }
+
+    private func transcript(size: CGSize) -> some View {
+        window.viewportHeight = size.height
+        let layout = TranscriptWindow.Layout(width: max(1, size.width - 32), textSize: prefs.textSize,
+                                             typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
+                if let turns {
                     if !agent.summary.isEmpty {
-                        // A row the recovery sees, so a viewport within a long task is never taken for a blank one.
                         Text(agent.summary).foregroundStyle(.secondary)
                             .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
-                                [.slot(agent.id): .init(bounds: $0)]
+                                [.init(message: agent.id, block: 0): .init(bounds: $0)]
                             }
                     }
-                    TranscriptRows(messages: messages, cwd: cwd)
+                    TranscriptRows(turns: turns, cwd: cwd, layout: layout)
                     if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
                     if let error { Text(error).foregroundStyle(.secondary) }
                 } else {
                     TranscriptPlaceholder()
                 }
             }
-            .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
-                GeometryReader { geometry in LazyStackRows(frames: anchors.values.map { geometry[$0.bounds] }) }
-            }
+            .environment(\.transcriptWindow, window)
+            .environment(\.markdownLayout, layout)
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
+                GeometryReader { geometry in
+                    TopReadingPosition(window: window, width: geometry.size.width,
+                                       frames: TranscriptReadingAnchors.frames(anchors, in: geometry))
+                }
+            }
         }
     }
 }

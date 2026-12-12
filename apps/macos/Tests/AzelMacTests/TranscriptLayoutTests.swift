@@ -281,7 +281,8 @@ extension FilePreviewTests {
             ChatMessage(id: "ask", role: .user, text: "One more thing.", title: "You"),
         ]
         let agent = DesktopAgent(id: "agent", status: "completed", summary: "Review the loader.")
-        let view = SubagentTranscript(agent: agent, messages: messages, cwd: "/", error: nil)
+        let view = SubagentTranscript(agent: agent, turns: TranscriptTurn.partition(messages, splittingAtRequests: true),
+                                       cwd: "/", error: nil)
         let prefs = DesktopPreferences(directory: try directory())
         let window = window(view.environment(DesktopStore()).environment(prefs), size: CGSize(width: 420, height: 500))
         defer { window.orderOut(nil) }
@@ -310,7 +311,8 @@ extension FilePreviewTests {
         let agent = DesktopAgent(id: "agent", status: "completed", summary: task)
         let messages = [ChatMessage(id: "r0", role: .assistant, text: "Reviewed it.", title: "Azel")]
         let prefs = DesktopPreferences(directory: try directory())
-        let view = SubagentTranscript(agent: agent, messages: messages, cwd: "/", error: nil)
+        let view = SubagentTranscript(agent: agent, turns: TranscriptTurn.partition(messages, splittingAtRequests: true),
+                                       cwd: "/", error: nil)
         let window = window(view.environment(DesktopStore()).environment(prefs), size: CGSize(width: 420, height: 300))
         defer { window.orderOut(nil) }
         window.contentView?.layoutSubtreeIfNeeded()
