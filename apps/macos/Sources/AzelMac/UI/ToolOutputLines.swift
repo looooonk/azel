@@ -11,6 +11,8 @@ struct ToolOutputLines {
     private var afterReturn = false
     private var lineStart = 0
     private var needsMeasurement = false
+    private var plain = true
+    private var wideRows: [WideRow] = []
     private var regular: Set<unichar> = []
     private let font: NSFont
     private(set) var length = 0
@@ -63,6 +65,10 @@ struct ToolOutputLines {
                     lineStart = length
                     if (count - 1).isMultiple(of: Self.stride) { starts[starts.count - 1] = length }
                 case 0x0A, 0x0D:
+                    if plain, length - 1 - lineStart >= WideRow.minimum {
+                        wideRows.append(WideRow(line: count - 1, start: lineStart, end: length - 1))
+                    }
+                    plain = true
                     if needsMeasurement {
                         let range = NSRange(location: lineStart, length: length - 1 - lineStart)
                         exceptionalLength += range.length
@@ -81,9 +87,11 @@ struct ToolOutputLines {
                 case _ where needsMeasurement:
                     break
                 case 0x09:
+                    plain = false
                     guard let stop = Self.tabStops.first(where: { $0 > x }) else { return false }
                     x = stop
                 default:
+                    plain = false
                     if regular.contains(unit) {
                         x += advance
                     } else if isMonospaced(unit) {
@@ -138,17 +146,63 @@ struct ToolOutputLines {
         return true
     }
 
-    /// Whole lines covering a dirty rectangle. Keep the original baseline
-    /// when the first visible line has already scrolled partway out of view.
-    func slice(_ rect: CGRect) -> (range: NSRange, origin: CGPoint)? {
-        guard !rect.isEmpty, lineHeight > 0 else { return nil }
+    /// A generated file or a JSON record can put most of a log on a
+    /// single line. Only printable ASCII has a guaranteed column position.
+    private struct WideRow {
+        static let minimum = 4096
+        let line: Int
+        let start: Int
+        let end: Int
+    }
+
+    typealias Slice = (range: NSRange, origin: CGPoint)
+
+    /// Draw whole lines for ordinary output. On a very wide row, use
+    /// the monospaced advance to lay out just the visible columns.
+    func draw(in rect: CGRect, render: (Slice) -> Void) {
+        guard !rect.isEmpty, lineHeight > 0, advance > 0 else { return }
         let blockHeight = lineHeight * CGFloat(Self.stride)
         let first = max(0, Int(floor(rect.minY / blockHeight)))
         let end = Int(ceil(rect.maxY / blockHeight))
-        guard first < end, first < starts.count else { return nil }
+        guard first < end, first < starts.count else { return }
+        var start = starts[first]
         let last = end < starts.count ? starts[end] : length
-        let range = NSRange(location: starts[first], length: last - starts[first])
-        return (range, CGPoint(x: 0, y: CGFloat(first) * blockHeight))
+        var y = CGFloat(first) * blockHeight
+
+        func drawWide(_ row: WideRow) {
+            if start < row.start {
+                render((NSRange(location: start, length: row.start - start), CGPoint(x: 0, y: y)))
+            }
+            y = CGFloat(row.line) * lineHeight
+            // Leave a little ink past the boundary, even at a fractional offset.
+            let lower = max(0, Int(floor(rect.minX / advance)) - 2)
+            let upper = min(row.end - row.start, Int(ceil(rect.maxX / advance)) + 2)
+            if lower < upper {
+                render((NSRange(location: row.start + lower, length: upper - lower),
+                        CGPoint(x: CGFloat(lower) * advance, y: y)))
+            }
+            // Keep its original newline (including CRLF) with the next run.
+            start = row.end
+        }
+
+        if !wideRows.isEmpty {
+            var lo = 0, hi = wideRows.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if wideRows[mid].start < start { lo = mid + 1 } else { hi = mid }
+            }
+            for row in wideRows[lo...] {
+                if row.start >= last { break }
+                drawWide(row)
+            }
+        }
+        // The final line can still be growing or become non-ASCII.
+        if last == length, plain, length - lineStart >= WideRow.minimum {
+            drawWide(WideRow(line: count - 1, start: lineStart, end: length))
+        }
+        if start < last {
+            render((NSRange(location: start, length: last - start), CGPoint(x: 0, y: y)))
+        }
     }
 }
 
@@ -177,13 +231,16 @@ final class ToolLogTextView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard drawsSlice, let slice = lines?.slice(dirtyRect.intersection(bounds)), let textStorage else {
+        guard drawsSlice, let lines, let textStorage else {
             super.draw(dirtyRect)
             return
         }
-        let value = textStorage.mutableString.substring(with: slice.range)
-        let layout = ToolLogLayout(value, attributes: outputAttributes)
-        layout.manager.drawGlyphs(forGlyphRange: layout.glyphs, at: slice.origin)
+        let attributes = outputAttributes
+        lines.draw(in: dirtyRect.intersection(bounds)) { slice in
+            let value = textStorage.mutableString.substring(with: slice.range)
+            let layout = ToolLogLayout(value, attributes: attributes)
+            layout.manager.drawGlyphs(forGlyphRange: layout.glyphs, at: slice.origin)
+        }
     }
 }
 

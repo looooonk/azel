@@ -81,7 +81,46 @@ extension ToolOutputTextTests {
         try assertMatchesNative(mixed)
     }
 
-    private func assertMatchesNative(_ output: String) throws {
+    func testWideLogMatchesNativeLayoutAcrossColumnAndRowBoundaries() throws {
+        let wide = (0..<6200).map { "id=\($0) ;" }.joined()
+        let mixed = (0..<19).map { "line \($0)\ttext" }.joined(separator: "\r\n")
+        let output = "first\n" + wide + "\r\n" + mixed + "\n" + wide + "\nlast\n" + wide
+        try assertMatchesNative(output, columns: true)
+    }
+
+    func testWideLogKeepsTheOriginalTextForSelectionAsItGrows() throws {
+        let pane = ToolOutputText.Pane(frame: CGRect(x: 0, y: 0, width: 310, height: 148))
+        let window = NSWindow(contentRect: NSRect(x: -12000, y: 0, width: 380, height: 200),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.alphaValue = 0
+        window.contentView?.addSubview(pane)
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        let record = String(repeating: "abcdefghij", count: 8200)
+        let area = CGRect(x: 115_000, y: 0, width: 308, height: 130)
+        var output = record
+        for suffix in ["", " tail\r", "\n" + record, "\n" + record] {
+            output += suffix
+            pane.updateDocument(output)
+            let lines = try XCTUnwrap(pane.text.lines)
+            var units = 0
+            lines.draw(in: area) { units += $0.range.length }
+            XCTAssertGreaterThan(units, 30)
+            XCTAssertLessThan(units, 256)
+        }
+
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let range = NSRange(location: record.utf16.count - 8, length: 25)
+        XCTAssertTrue(window.makeFirstResponder(pane.text))
+        pane.text.setSelectedRange(range)
+        XCTAssertTrue(pane.text.writeSelection(to: board, types: pane.text.writablePasteboardTypes))
+        XCTAssertEqual(board.string(forType: .string), (output as NSString).substring(with: range))
+        pane.updateDocument(output + "\nMore")
+        XCTAssertEqual(pane.text.selectedRange(), range)
+    }
+
+    private func assertMatchesNative(_ output: String, columns: Bool = false) throws {
         let window = NSWindow(contentRect: CGRect(x: -12_000, y: 0, width: 800, height: 400),
                               styleMask: .borderless, backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
@@ -92,8 +131,13 @@ extension ToolOutputTextTests {
         pane.updateDocument(output)
         pane.text.textColor = .systemBlue
         let manager = try XCTUnwrap(pane.text.layoutManager)
-        let positions = [CGPoint(x: 0, y: pane.text.frame.height - pane.contentSize.height),
+        var positions = [CGPoint(x: 0, y: pane.text.frame.height - pane.contentSize.height),
                          CGPoint(x: 9, y: 14_196.5), CGPoint(x: 22, y: 19.5), .zero]
+        if columns {
+            let end = pane.text.frame.width - pane.contentSize.width
+            positions = [.zero, CGPoint(x: 256, y: 19.5), CGPoint(x: end, y: 0),
+                         CGPoint(x: end / 3, y: 15.5), CGPoint(x: 1_120, y: 172), CGPoint(x: end, y: 172)]
+        }
         func image(at position: CGPoint) throws -> Data {
             pane.contentView.scroll(to: position)
             pane.reflectScrolledClipView(pane.contentView)
