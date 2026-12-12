@@ -33,17 +33,25 @@ struct ChatSettings: Codable, Equatable {
 ///
 /// Neither runtime reports a stored chat's permissions until it is resumed, and resuming takes over a chat,
 /// so reading one for display can't recover them.
-final class ChatSettingsStore {
+actor ChatSettingsStore {
     private let file: URL?
     private var saved: [String: ChatSettings] = [:]
     /// Why the saved settings couldn't be read. The next save replaces the file.
-    private(set) var loadError: String?
+    private var loadError: String?
+    private var loaded = false
+    private var dirty = false
 
-    /// Reads the settings saved in `file`.
-    /// - Parameter file: Where settings are saved, or nil to keep them only while the app runs.
+    /// A missing URL keeps settings in memory for the life of the app.
     init(file: URL? = nil) {
         self.file = file
-        guard let file else { return }
+    }
+
+    /// Warm the store alongside the first sidebar reads. A lookup or save
+    /// before that task gets to run performs the same single read.
+    @discardableResult
+    func load() -> String? {
+        guard !loaded, let file else { return loadError }
+        loaded = true
         do {
             saved = try JSONDecoder().decode([String: ChatSettings].self, from: Data(contentsOf: file))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
@@ -51,6 +59,7 @@ final class ChatSettingsStore {
         } catch {
             loadError = "Couldn’t read saved chat settings. \(error.localizedDescription)"
         }
+        return loadError
     }
 
     /// The settings saved in Azel's desktop directory.
@@ -60,20 +69,27 @@ final class ChatSettingsStore {
     }
 
     /// The settings the latest turn of the chat with ID `chat` ran with, if this app started one.
-    func settings(for chat: String) -> ChatSettings? { saved[chat] }
+    func settings(for chat: String) -> ChatSettings? {
+        load()
+        return saved[chat]
+    }
 
     /// Records the settings the latest turn of the chat with ID `chat` runs with.
     /// - Throws: `DesktopError` when the settings file can't be written.
     func save(_ settings: ChatSettings, for chat: String) throws {
-        guard saved[chat] != settings else { return }
+        load()
+        guard dirty || saved[chat] != settings else { return }
         saved[chat] = settings
         guard let file else { return }
+        dirty = true
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             try encoder.encode(saved).write(to: file, options: .atomic)
+            dirty = false
+            loadError = nil
         } catch {
             throw DesktopError("Couldn’t save this chat’s settings. \(error.localizedDescription)")
         }
@@ -83,8 +99,8 @@ final class ChatSettingsStore {
 @MainActor
 extension DesktopStore {
     /// Records the settings a chat's turn runs with, which reopening the chat after a relaunch restores.
-    func saveSettings(_ choices: ComposerChoices, of thread: DesktopSession) {
-        do { try chatSettings.save(ChatSettings(choices), for: thread.id) }
+    func saveSettings(_ choices: ComposerChoices, of thread: DesktopSession) async {
+        do { try await chatSettings.save(ChatSettings(choices), for: thread.id) }
         catch { notice = error.localizedDescription }
     }
 

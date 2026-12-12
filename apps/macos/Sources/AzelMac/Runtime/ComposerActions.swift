@@ -147,7 +147,7 @@ extension DesktopStore {
                 var settings = choices.turnParameters(roots: project?.roots ?? [])
                 settings["threadId"] = thread.threadID
                 _ = try await peer.request("thread/settings/update", settings)
-                saveSettings(choices, of: thread)
+                await saveSettings(choices, of: thread)
             }
             let reply = try await peer.request("thread/goal/set", fields)
             guard let saved = ComposerGoal(reply["goal"] as? JSONObject) else { throw DesktopError("The runtime returned an invalid goal.") }

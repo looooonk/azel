@@ -40,7 +40,8 @@ struct AzelApp: App {
         let shortcut = prefs.shortcut(action)
         return Button(action.title) { navigation.perform(action, store: store, prefs: prefs) }
             .keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
-            .disabled(navigation.sheet != nil || navigation.filePicker != nil || (action == .newChat && (store.sending)))
+            .disabled(navigation.sheet != nil || navigation.filePicker != nil
+                || ((action == .newChat || action == .openFolder) && !store.canChangeChat))
     }
 }
 

@@ -175,7 +175,9 @@ final class DesktopStore {
     func start() {
         guard !started else { return }
         started = true
-        notice = chatSettings.loadError
+        Task {
+            if let error = await chatSettings.load(), notice == nil { notice = error }
+        }
         pendingLists = Set(Harness.allCases.map(SidebarList.chats)).union([.projects])
         refresh()
     }
@@ -235,7 +237,7 @@ final class DesktopStore {
     }
 
     func setHarness(_ source: Harness) {
-        guard selected == nil, !sending, harness != source else { return }
+        guard selected == nil, canChangeChat, harness != source else { return }
         harness = source
         mentions = []
         goal = nil

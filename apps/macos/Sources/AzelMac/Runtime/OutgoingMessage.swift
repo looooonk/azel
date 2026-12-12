@@ -116,10 +116,10 @@ extension DesktopStore {
                 params.merge(fields) { _, value in value }
                 let reply = try await peer.request("turn/start", params, input: input)
                 delivered = true
-                saveSettings(choices, of: thread)
                 let current = state.acknowledgeStart(reply)
                 if current && !steering && cancelStartingTurn { stop() }
                 savePendingProject(thread)
+                await saveSettings(choices, of: thread)
             } catch { notice = error.localizedDescription }
         }
         if !steering { turnStart = task }

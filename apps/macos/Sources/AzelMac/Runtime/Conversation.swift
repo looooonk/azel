@@ -31,6 +31,8 @@ final class ThreadViewState {
     var activeLabel = "Working"
     var resumed = false
     var usesHistoryPages = false
+    enum SavedSettings { case pending, missing, restored }
+    var savedSettings: SavedSettings = .missing
     var release: Task<Void, Never>?
     var draft = ""
     var model = ""
@@ -222,6 +224,16 @@ extension DesktopStore {
         updateDisplay()
     }
 
+    private func showSettings(_ state: ThreadViewState) {
+        model = state.model
+        effort = state.effort
+        fastMode = state.fastMode
+        planMode = state.planMode
+        permission = state.permission
+        selectedPermissions = state.configuredPermissions
+        applyCatalog()
+    }
+
     func open(_ session: DesktopSession) {
         guard canChangeChat else { return }
         if selected?.id == session.id && loading { return }
@@ -241,20 +253,12 @@ extension DesktopStore {
         let known = threadStates[session.id]
         let state = known ?? ThreadViewState()
         threadStates[session.id] = state
-        // A chat this run hasn't opened takes the settings its latest turn ran with, which the runtime can't report.
-        let restored = known == nil ? chatSettings.settings(for: session.id) : nil
-        restored?.apply(to: state, harness: session.harness)
+        if known == nil { state.savedSettings = .pending }
         draft = state.draft
         attachments = state.attachments
         mentions = state.mentions
         goal = state.goal
-        model = state.model
-        effort = state.effort
-        fastMode = state.fastMode
-        planMode = state.planMode
-        permission = state.permission
-        selectedPermissions = state.configuredPermissions
-        applyCatalog()
+        showSettings(state)
         loadCatalogIfNeeded(session.harness)
         updateDisplay()
         notice = nil
@@ -265,6 +269,17 @@ extension DesktopStore {
             do {
                 if let release = state.release { await release.value }
                 guard selectionVersion == generation, !state.resumed else { return }
+                // Keep this pending on the state if a quick selection
+                // change interrupts the first lookup.
+                if state.savedSettings == .pending {
+                    let restored = await chatSettings.settings(for: session.id)
+                    guard selectionVersion == generation else { return }
+                    state.savedSettings = restored == nil ? .missing : .restored
+                    if let restored {
+                        restored.apply(to: state, harness: session.harness)
+                        showSettings(state)
+                    }
+                }
                 let peer = try await connect(session.harness)
                 guard selectionVersion == generation else { return }
                 let cache = turnSpeedHistory
@@ -295,7 +310,7 @@ extension DesktopStore {
                     permission = state.permission
                     selectedPermissions = state.configuredPermissions
                 }
-                if restored == nil, state.model.isEmpty {
+                if state.savedSettings == .missing, state.model.isEmpty {
                     if let saved = (reply["model"] ?? raw["model"]) as? String { model = saved }
                     if let saved = (reply["effort"] ?? raw["reasoningEffort"]) as? String { effort = saved }
                     if session.harness.bridged, let mode = reply["permissionMode"] as? String {

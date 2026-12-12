@@ -103,7 +103,7 @@ final class ChatSettingsTests: XCTestCase {
         let saved = ChatSettingsStore(file: file)
         let configured = ComposerChoices(harness: .codex, permission: ConfiguredPermissions.title, model: "sol",
                                          effort: "high", fastTier: nil)
-        for id in ["codex/configured", "codex/moved"] { try saved.save(ChatSettings(configured), for: id) }
+        for id in ["codex/configured", "codex/moved"] { try await saved.save(ChatSettings(configured), for: id) }
 
         let store = try launch(file)
         try await open("configured", on: .codex, in: store)
@@ -128,19 +128,73 @@ final class ChatSettingsTests: XCTestCase {
         XCTAssertEqual(state.permission, "Ask for approval")
     }
 
-    func testADamagedFileIsReportedAndReplacedAtTheNextSave() throws {
+    func testADamagedFileIsReportedAndReplacedAtTheNextSave() async throws {
         let file = settingsFile()
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{".utf8).write(to: file)
         let damaged = ChatSettingsStore(file: file)
-        XCTAssertNotNil(damaged.loadError)
+        let error = await damaged.load()
+        XCTAssertNotNil(error)
         let settings = ChatSettings(ComposerChoices(harness: .codex, permission: "Full Access", model: "sol",
                                                     effort: "high", fastTier: "fast", planMode: true))
-        try damaged.save(settings, for: "codex/one")
+        try await damaged.save(settings, for: "codex/one")
 
         let reloaded = ChatSettingsStore(file: file)
-        XCTAssertNil(reloaded.loadError)
-        XCTAssertEqual(reloaded.settings(for: "codex/one"), settings)
-        XCTAssertNil(ChatSettingsStore(file: settingsFile()).loadError, "A missing file is not an error.")
+        let reloadedError = await reloaded.load()
+        let value = await reloaded.settings(for: "codex/one")
+        let missingError = await ChatSettingsStore(file: settingsFile()).load()
+        XCTAssertNil(reloadedError)
+        XCTAssertEqual(value, settings)
+        XCTAssertNil(missingError, "A missing file is not an error.")
+    }
+
+    func testFailedSaveCanBeRetriedWithTheSameSettings() async throws {
+        let file = settingsFile()
+        let parent = file.deletingLastPathComponent()
+        try Data("blocked".utf8).write(to: parent)
+        let saved = ChatSettingsStore(file: file)
+        let settings = ChatSettings(ComposerChoices(harness: .codex, permission: "Read only", model: "sol",
+                                                    effort: "high", fastTier: nil))
+        do {
+            try await saved.save(settings, for: "codex/one")
+            XCTFail("Saving inside a regular file should fail.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("save")) }
+        try FileManager.default.removeItem(at: parent)
+        try await saved.save(settings, for: "codex/one")
+        let restored = await ChatSettingsStore(file: file).settings(for: "codex/one")
+        XCTAssertEqual(restored, settings)
+    }
+
+    func testInterruptedFirstLookupStillRestoresOnlyTheMatchingChat() async throws {
+        let file = settingsFile()
+        let saved = ChatSettingsStore(file: file)
+        let settings = ChatSettings(ComposerChoices(harness: .codex, permission: "Read only", model: "sol",
+                                                    effort: "high", fastTier: "fast", planMode: true))
+        try await saved.save(settings, for: "codex/first")
+        let store = try launch(file)
+        for id in ["first", "second"] {
+            store.open(try XCTUnwrap(DesktopSession(["id": id, "cwd": "/tmp"], harness: .codex)))
+        }
+        try await waitUntil { !store.loading }
+        XCTAssertEqual(store.selected?.threadID, "second")
+        XCTAssertEqual(store.permission, "Ask for approval")
+        XCTAssertFalse(store.planMode)
+        try await open("first", on: .codex, in: store)
+        XCTAssertEqual(store.permission, "Read only")
+        XCTAssertEqual(store.model, "sol")
+        XCTAssertTrue(store.planMode)
+        XCTAssertTrue(store.fastMode)
+    }
+
+    func testUsingTheDefaultModelStillRestoresSavedPermissions() async throws {
+        let file = settingsFile()
+        let saved = ChatSettingsStore(file: file)
+        let settings = ChatSettings(ComposerChoices(harness: .claude, permission: "Accept edits", model: "",
+                                                    effort: "", fastTier: nil, planMode: true))
+        try await saved.save(settings, for: "claude/first")
+        let store = try launch(file)
+        try await open("first", on: .claude, in: store)
+        XCTAssertEqual(store.permission, "Accept edits")
+        XCTAssertTrue(store.planMode)
     }
 }
