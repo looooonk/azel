@@ -421,7 +421,7 @@ extension TranscriptEstimate {
                 if paragraph > 0 { if inItem { items.append(paragraph) } else { paragraphs.append(paragraph) } }
                 paragraph = 0
             }
-            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            for (line, _) in MarkdownLines(text) {
                 let content = line.drop { $0 == " " || $0 == "\t" }
                 if content.hasPrefix("```") || content.hasPrefix("~~~") {
                     close()

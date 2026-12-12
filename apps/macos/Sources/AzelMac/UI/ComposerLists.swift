@@ -39,14 +39,7 @@ struct ComposerLists {
         // Keep the original terminator on each line. A CRLF is a single
         // Character, but occupies two units of the editor's selection.
         var fence: (marker: Character, length: Int)?
-        var source = text
-        source.makeContiguousUTF8()
-        let bytes = source.utf8
-        var lines: [Line] = []
-        var startOfLine = bytes.startIndex
-        while true {
-            let endOfLine = bytes[startOfLine...].firstIndex { $0 == 10 || $0 == 13 } ?? bytes.endIndex
-            let line = String(source[startOfLine..<endOfLine])
+        let lines = MarkdownLines(text).map { line, ending in
             let trimmed = line.drop { $0 == " " || $0 == "\t" }
             let wasOpen = fence != nil
             if let marker = trimmed.first, marker == "`" || marker == "~" {
@@ -60,11 +53,7 @@ struct ComposerLists {
                     fence = (marker, run.count)
                 }
             }
-            let atEnd = endOfLine == source.endIndex
-            let ending = atEnd ? "" : String(source[endOfLine])
-            lines.append(Line(text: line, ending: ending, fenced: wasOpen || fence != nil))
-            if atEnd { break }
-            startOfLine = source.index(after: endOfLine)
+            return Line(text: String(line), ending: String(ending), fenced: wasOpen || fence != nil)
         }
         original = lines
         self.lines = lines

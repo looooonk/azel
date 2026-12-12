@@ -683,6 +683,18 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
+    func testOffscreenHeightHandlesWindowsAndMacLineEndings() {
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        let estimate = TranscriptEstimate(layout)
+        func height(_ ending: String) -> CGFloat {
+            let text = ["# Reply", "", "- one", "- two", "", "```", "sample", "output", "```"].joined(separator: ending)
+            let reply = ChatMessage(id: "r", role: .assistant, text: text, title: "")
+            return estimate.height(of: .init(TranscriptTurn.partition([reply])[0]))
+        }
+        XCTAssertEqual(height("\r\n"), height("\n"))
+        XCTAssertEqual(height("\r"), height("\n"))
+    }
+
     func testChangingAnOffscreenReplyInvalidatesItsMeasuredHeight() throws {
         let window = TranscriptWindow()
         let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
