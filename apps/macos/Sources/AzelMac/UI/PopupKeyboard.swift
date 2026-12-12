@@ -73,7 +73,7 @@ struct PopupMenuButton<Label: View>: View {
                     DispatchQueue.main.async(execute: action)
                     return .handled
                 }
-                .onChange(of: movement?.activate) { _, target in
+                .onChange(of: movement?.activate, initial: true) { _, target in
                     guard enabled, target == id, focus.wrappedValue == id else { return }
                     movement?.activate = nil
                     DispatchQueue.main.async(execute: action)
@@ -119,7 +119,7 @@ struct PopupKeyboardNavigation: ViewModifier {
                 .onPreferenceChange(PopupRowsKey.self) { newRows in
                     let previous = rows
                     rows = newRows
-                    if let destination = movement.destination, !newRows.contains(where: { $0.id == destination }) {
+                    if let destination = movement.destination, !newRows.isEmpty, !newRows.contains(where: { $0.id == destination }) {
                         movement.clear()
                     }
                     guard let first = newRows.first, !newRows.contains(where: { $0.id == focus }) else { return }
@@ -130,20 +130,19 @@ struct PopupKeyboardNavigation: ViewModifier {
                 }
                 .onDisappear { movement.clear() }
                 .onChange(of: focus) { _, current in
-                    guard movement.destination != nil else { return }
-                    guard let current, current == movement.destination else { movement.clear(); return }
+                    // The old responder can resign before the new one
+                    // receives focus, leaving a transient nil in between.
+                    guard let current, movement.destination != nil else { return }
+                    guard current == movement.destination else { movement.clear(); return }
                     Task { @MainActor in
                         // Wait for preference delivery after the scroll. A
                         // lazy list reports only the buttons it has laid out.
-                        await Task.yield()
-                        guard current == movement.destination, focus == current else { return }
-                        movement.destination = nil
                         if movement.steps != 0 {
-                            advance(scroll: scroll)
-                        } else if movement.confirm {
-                            movement.confirm = false
-                            movement.activate = current
+                            try? await Task.sleep(for: .milliseconds(16))
+                        } else {
+                            await Task.yield()
                         }
+                        advance(from: current, scroll: scroll)
                     }
                 }
                 .onKeyPress(.downArrow) { move(1, scroll: scroll) }
@@ -152,14 +151,28 @@ struct PopupKeyboardNavigation: ViewModifier {
     }
 
     private func move(_ step: Int, scroll: ScrollViewProxy) -> KeyPress.Result {
-        guard rows.contains(where: { $0.id == focus }) else { return .ignored }
+        guard let current = focus, rows.contains(where: { $0.id == current }) else { return .ignored }
         if !movement.confirm { movement.steps += step }
-        if movement.destination == nil { advance(scroll: scroll) }
+        if movement.destination == nil {
+            // Drain keys received in the same AppKit dispatch before
+            // changing responders, especially Return at the end of a burst.
+            movement.destination = current
+            DispatchQueue.main.async { advance(from: current, scroll: scroll) }
+        }
         return .handled
     }
 
-    private func advance(scroll: ScrollViewProxy) {
-        guard let index = rows.firstIndex(where: { $0.id == focus }) else { movement.clear(); return }
+    private func advance(from current: UUID, scroll: ScrollViewProxy) {
+        guard movement.destination == current else { return }
+        guard current == focus, let index = rows.firstIndex(where: { $0.id == current }) else { movement.clear(); return }
+        if movement.steps == 0 {
+            movement.destination = nil
+            if movement.confirm {
+                movement.confirm = false
+                movement.activate = current
+            }
+            return
+        }
         // Combine repeats within the current group of visible choices,
         // then let centering the last one bring the next group into view.
         let direction = movement.steps.signum()
