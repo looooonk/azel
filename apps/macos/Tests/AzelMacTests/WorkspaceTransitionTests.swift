@@ -89,3 +89,48 @@ extension FilePreviewTests {
         _ = try visibleText(in: window, snapshot: "inspector-mid-close")
     }
 }
+
+extension FilePreviewTests {
+    func testChangingChatsDoesNotBlendDraftsOrQueuedMessagesDuringModeChanges() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        let navigation = DesktopNavigation()
+        func show(_ title: String, mode: Bool) throws {
+            store.selectionVersion += 1
+            store.selected = DesktopSession(["id": title, "name": title], harness: .codex)
+            store.planMode = mode
+            store.fastMode = mode
+            store.draft = "Draft for \(title)"
+            store.queue = [try XCTUnwrap(QueuedMessage(["id": title, "input": [["type": "text", "text": "Queued for \(title)"]]]))]
+        }
+        try show("Lemons", mode: true)
+        let view = ComposerView().environment(store).environment(prefs).environment(navigation)
+            .environment(\.desktopMotion, .linear(duration: 0.8))
+        let window = window(view, size: CGSize(width: 540, height: 245), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        _ = try await renderedCenter("Queued for Lemons", in: window)
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageEditor.Editor }.first)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        try show("Oranges", mode: false)
+        try await settle(window, 0.2)
+        let labels = try visibleText(in: window, snapshot: "composer-switch").map(\.0)
+        XCTAssertTrue(labels.contains { $0.contains("Queued for Oranges") }, "\(labels)")
+        XCTAssertFalse(labels.contains { $0.contains("Lemons") }, "\(labels)")
+        XCTAssertEqual(descendants(of: host).compactMap { ($0 as? MessageEditor.Editor)?.string }, [store.draft])
+        XCTAssertFalse(window.firstResponder === editor)
+        try await settle(window, 0.8)
+        store.queue = [try XCTUnwrap(QueuedMessage(["id": "p", "input": [["type": "text", "text": "Queued for Pears"]]]))]
+        try await settle(window, 0.2)
+        let refreshed = try visibleText(in: window, snapshot: "composer-queue-replaced").map(\.0)
+        XCTAssertTrue(refreshed.contains { $0.contains("Queued for Pears") }, "\(refreshed)")
+        XCTAssertFalse(refreshed.contains { $0.contains("Queued for Oranges") }, "\(refreshed)")
+        for plan in [true, false] {
+            store.planMode = plan
+            try await settle(window, 0.33)
+            let controls = try visibleText(in: window, snapshot: plan ? "composer-plan-on" : "composer-plan-off")
+            XCTAssertTrue(controls.contains { $0.0.contains("Ask for approval") }, "\(controls)")
+            try await settle(window, 0.6)
+        }
+    }
+}

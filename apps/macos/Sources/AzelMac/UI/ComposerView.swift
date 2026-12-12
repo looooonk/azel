@@ -77,13 +77,16 @@ struct ComposerView: View {
                 HStack(spacing: 2) {
                     SymbolButton(title: "Add to message", symbol: "plus", active: open == .add, side: 26) { open = .add }
 
-                    if store.planMode {
-                        Button { store.planMode = false } label: {
-                            if compact { Image(systemName: "checklist").frame(width: 26, height: 25) }
-                            else { Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5) }
-                        }.buttonStyle(HoverButtonStyle(active: true)).disabled(store.loading)
-                        .accessibilityLabel("Turn off Plan mode").azelHelp("Turn off Plan mode")
+                    HStack(spacing: 0) {
+                        if store.planMode {
+                            Button { store.planMode = false } label: {
+                                if compact { Image(systemName: "checklist").frame(width: 26, height: 25) }
+                                else { Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5) }
+                            }.buttonStyle(HoverButtonStyle(active: true)).disabled(store.loading)
+                            .accessibilityLabel("Turn off Plan mode").azelHelp("Turn off Plan mode")
+                        }
                     }
+                    .animation(store.planMode ? motion : nil, value: store.planMode)
                     PermissionPicker(edge: .above, compact: compact)
                         .azelHelp(store.permission)
                     Spacer(minLength: 2)
@@ -128,6 +131,7 @@ struct ComposerView: View {
                         .accessibilityLabel(stops ? "Stop response" : canSteer ? "Send now" : "Send message")
                         .azelHelp(stops ? "Stop response" : canSteer ? "Send now (\(prefs.sendKey)) or queue (Tab)" : "Send message (\(prefs.sendKey))")
                 }
+                .animation(motion, value: store.fastMode)
             }
             .padding(8).padding(.top, 4)
             .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
@@ -151,11 +155,14 @@ struct ComposerView: View {
                 ComposerGoalEditor(close: { open = nil }).frame(width: composerWidth)
             }
         }
-        .animation(motion, value: store.fastMode)
-        .animation(motion, value: store.planMode)
-        .animation(motion, value: store.goal != nil)
-        .animation(motion, value: store.queue.map(\.id))
-        .animation(motion, value: store.permission)
+        // Fade in a new strip, but never blend two drafts or two sets
+        // of queued instructions when switching conversations.
+        .animation(store.goal == nil ? nil : motion, value: store.goal != nil)
+        .animation(store.queue.isEmpty ? nil : motion, value: store.queue.isEmpty)
+        .transaction(value: store.selectionVersion) { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
         .onChange(of: store.selectionVersion) { _, _ in open = nil }
         .onChange(of: store.harness) { _, _ in open = nil }
         .task(id: "\(store.harness.rawValue)/\(store.cwd)/\(store.models.isEmpty)") {
