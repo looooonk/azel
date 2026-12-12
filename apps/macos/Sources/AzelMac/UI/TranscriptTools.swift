@@ -37,7 +37,9 @@ struct ToolGroup: View {
         if calls.allSatisfy({ $0.title == "Finished working" }) { return "finished working" }
         return nil
     }
-    private var gallery: Bool { calls.allSatisfy(\.hasImageOutput) }
+    private var gallery: Bool {
+        calls.allSatisfy { $0.hasImageOutput && $0.toolStatus != "failed" && $0.toolStatus != "declined" }
+    }
     private var isExpanded: Bool {
         disclosure.isOpen(.tools(calls[0].id), fallback: gallery || prefs.expandedTools)
     }
@@ -45,10 +47,21 @@ struct ToolGroup: View {
         if let agentAction { return agents.map(\.displayName).formatted(.list(type: .and)) + " " + agentAction }
         if calls.count == 1 {
             let call = calls[0]
+            if call.toolStatus == "declined" { return "Tool call declined" }
+            if call.toolStatus == "failed" {
+                switch call.toolKind {
+                case .read: return "File read failed"
+                case .command: return "Command failed"
+                case .search, .web: return "Search failed"
+                case .list: return "Could not list files"
+                case .edit: return "Edit failed"
+                default: return call.title.isEmpty ? "Tool call failed" : call.title + " failed"
+                }
+            }
             switch call.toolKind {
             case .image: return call.assets.contains(where: \.generatedImage) ? "Generated an image" : "Viewed an image"
             case .read: return "Read a file"
-            case .command: return call.toolStatus == "failed" ? "Command failed" : "Ran a command"
+            case .command: return "Ran a command"
             default: return call.title.isEmpty ? call.toolKind.summary : call.title
             }
         }
@@ -219,7 +232,8 @@ private struct ToolDetailRow: View {
                         HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " · " + call.title) }
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }
-            } else if call.toolKind == .read, let url = call.assets.first?.destination(cwd: cwd), url.isFileURL {
+            } else if call.toolKind == .read, call.toolStatus != "failed", call.toolStatus != "declined",
+                      let url = call.assets.first?.destination(cwd: cwd), url.isFileURL {
                 HStack(spacing: 8) {
                     ToolIcon(kind: call.toolKind)
                     HStack(spacing: 3) {
@@ -282,12 +296,18 @@ private struct ToolOutput: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(call.toolKind == .command ? "Shell" : call.title).font(DesktopFont.caption)
+                Text(call.rawCommand != nil || call.toolKind == .command ? "Shell" : call.title)
+                    .font(DesktopFont.caption).lineLimit(2)
                 Spacer()
                 SymbolButton(title: "Copy output", symbol: copied ? "checkmark" : "doc.on.doc", side: 20) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(call.text, forType: .string)
                     copied = true
+                }
+                .disabled(call.text.isEmpty)
+                .task(id: copied) {
+                    guard copied else { return }
+                    do { try await Task.sleep(for: .seconds(1.2)); copied = false } catch {}
                 }
             }
             if let command = call.rawCommand {
@@ -301,9 +321,15 @@ private struct ToolOutput: View {
             ToolOutputText(value: call.text, label: "Tool output", maxHeight: 148)
             if call.toolKind == .edit { AssetCards(assets: call.assets, cwd: cwd) }
             if let status = call.toolStatus {
-                HStack { Spacer(); Label(status == "completed" ? "Success" : status.capitalized,
-                                         systemImage: status == "completed" ? "checkmark" : "circle") }
-                    .font(DesktopFont.caption)
+                HStack {
+                    Spacer()
+                    switch status {
+                    case "completed": Label("Success", systemImage: "checkmark")
+                    case "inProgress": Label("In progress", systemImage: "circle")
+                    case "failed", "declined": Label(status.capitalized, systemImage: "xmark.circle")
+                    default: Label(status.capitalized, systemImage: "circle")
+                    }
+                }.font(DesktopFont.caption)
             }
         }.foregroundStyle(.secondary).padding(7)
             .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 9))

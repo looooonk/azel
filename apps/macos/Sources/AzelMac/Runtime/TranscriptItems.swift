@@ -11,6 +11,7 @@ extension ChatMessage {
         let title: String
         let text: String
         var arguments: String?
+        var status = raw["status"] as? String
         var assets = images ?? TranscriptAsset.extract(from: raw)
         let kind = ToolKind(item: raw)
         switch type {
@@ -62,17 +63,23 @@ extension ChatMessage {
                       let data = try? JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed, .prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
                 arguments = String(decoding: data, as: UTF8.self)
             }
-            let result = raw["result"] as? JSONObject
-            let content = result?["content"] as? [JSONObject] ?? raw["contentItems"] as? [JSONObject] ?? []
-            text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
+            text = ToolResultText.output(raw)
+            if raw["success"] as? Bool == false || raw["error"] is JSONObject { status = "failed" }
         case "functionCallOutput":
             role = .tool
             title = [raw["namespace"], raw["name"]].compactMap { $0 as? String }.joined(separator: " · ")
             let content = raw["output"] as? [JSONObject] ?? []
             text = raw["output"] as? String ?? content.compactMap { $0["text"] as? String }.joined(separator: "\n")
         case "webSearch":
-            role = .tool; title = "Web search"
-            text = raw["query"] as? String ?? ""
+            role = .tool
+            (title, text) = ToolResultText.webAction(raw)
+        case "imageGeneration":
+            role = .tool; title = "Image generation"
+            if let failure = raw["failure"] as? JSONObject {
+                status = "failed"
+                text = failure["type"] as? String == "usageLimitExceeded"
+                    ? "Image generation limit reached." : "Image generation failed."
+            } else { text = status ?? "" }
         case "imageView":
             role = .tool; title = "View image"
             text = raw["path"] as? String ?? ""
@@ -89,7 +96,7 @@ extension ChatMessage {
         }
         let sentAt = (raw["startedAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
         return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind,
-                           assets: assets, toolStatus: role == .tool ? raw["status"] as? String : nil,
+                           assets: assets, toolStatus: role == .tool ? status : nil,
                            rawCommand: raw["command"] as? String, toolArguments: arguments, agents: agents, sentAt: role == .user ? sentAt : nil,
                            isAgentUpdate: type == "subAgentActivity", clientID: role == .user ? raw["clientId"] as? String : nil)
     }
@@ -131,7 +138,8 @@ extension ChatMessage {
         } else {
             seconds = observedStart.flatMap { Int(exactly: max(0, Date().timeIntervalSince($0)).rounded()) }
         }
-        var labels: [String] = status == "interrupted" ? ["Interrupted"] : []
+        var labels: [String] = []
+        if status != "completed" { labels.append(status.capitalized) }
         if let seconds {
             let time = switch seconds {
             case ..<60: "\(seconds)s"
@@ -179,7 +187,9 @@ enum ToolKind: Equatable {
 
     func commandTitle(_ item: JSONObject) -> String {
         let command = item["command"] as? String ?? "Command"
-        if item["status"] as? String == "failed" { return "Command failed (\(command))" }
+        if let status = item["status"] as? String, status == "failed" || status == "declined" {
+            return "Command \(status) (\(command))"
+        }
         guard let actions = item["commandActions"] as? [JSONObject], actions.count == 1,
               let action = actions.first else { return command }
         switch self {
