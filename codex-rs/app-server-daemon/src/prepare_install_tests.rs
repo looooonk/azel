@@ -505,7 +505,7 @@ async fn broken_selection_requires_explicit_repair() {
     assert!(
         error
             .to_string()
-            .contains("codex app-server daemon update --from-cli")
+            .contains("azel app-server daemon update --from-cli")
     );
     let start_error = daemon.start(&BTreeMap::new()).await.unwrap_err();
     assert_eq!(start_error.failure_reason(), "install");
@@ -525,8 +525,8 @@ async fn broken_selection_requires_explicit_repair() {
             |_| Ok(true),
         )
     };
-    std::fs::create_dir_all(home.join("app-server-daemon")).unwrap();
     let updater = daemon.update_pid_file.clone();
+    std::fs::create_dir_all(updater.parent().unwrap()).unwrap();
     std::fs::write(&updater, b"ambiguous").unwrap();
     repair().await.expect_err("cannot verify updater");
     assert_eq!(std::fs::read(&updater).unwrap(), b"ambiguous");

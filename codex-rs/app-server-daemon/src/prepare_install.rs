@@ -118,11 +118,6 @@ async fn prepare_from_package(
             daemon.ensure_managed_codex_bin()?;
             return Ok(true);
         }
-    } else {
-        anyhow::ensure!(
-            previous_root.join("current").symlink_metadata().is_ok(),
-            "no daemon package is selected; run `azel app-server daemon start` first"
-        );
     }
     std::fs::create_dir_all(&root)?;
     anyhow::ensure!(
@@ -148,7 +143,7 @@ async fn prepare_from_package(
     if !installed {
         anyhow::ensure!(
             backend.is_none(),
-            "stop the daemon with `codex app-server daemon stop` before repairing its package"
+            "stop the daemon with `azel app-server daemon stop` before repairing its package"
         );
         if previous_root == root && previous_link.is_none() {
             anyhow::ensure!(
