@@ -9,17 +9,14 @@ struct FileSelection: Identifiable {
 }
 
 struct FileBrowser: View {
-    private struct Entry: Identifiable {
-        let url: URL
-        let directory: Bool
-        var id: URL { url }
-    }
-
     let request: FileSelection
     let finish: ([URL]?) -> Void
     @State private var directory: URL
     @State private var path: String
-    @State private var entries: [Entry] = []
+    @State private var entries: [DirectoryEntry] = []
+    @State private var listing = true
+    @State private var checkedInitial = false
+    @State private var navigation: Task<Void, Never>?
     @State private var selection: Set<URL> = []
     @State private var hidden = false
     @State private var creating = false
@@ -29,8 +26,7 @@ struct FileBrowser: View {
     init(request: FileSelection, finish: @escaping ([URL]?) -> Void) {
         self.request = request
         self.finish = finish
-        let initial = URL(fileURLWithPath: request.folder, isDirectory: true)
-        let dir = FileManager.default.fileExists(atPath: initial.path) ? initial : FileManager.default.homeDirectoryForCurrentUser
+        let dir = URL(fileURLWithPath: request.folder, isDirectory: true).standardizedFileURL
         _directory = State(initialValue: dir)
         _path = State(initialValue: dir.path)
     }
@@ -60,7 +56,7 @@ struct FileBrowser: View {
                             } label: {
                                 HStack {
                                     Image(systemName: entry.directory ? "folder" : "doc").frame(width: 18)
-                                    Text(entry.url.lastPathComponent).lineLimit(1)
+                                    Text(entry.name).lineLimit(1)
                                     Spacer()
                                     if selection.contains(entry.url) { Image(systemName: "checkmark") }
                                 }.padding(6).contentShape(Rectangle())
@@ -70,13 +66,19 @@ struct FileBrowser: View {
                                     else if request.multiple { finish([entry.url]) }
                                 })
                             if entry.directory {
-                                SymbolButton(title: "Open \(entry.url.lastPathComponent)", symbol: "chevron.right", side: 24) { enter(entry.url) }
+                                SymbolButton(title: "Open \(entry.name)", symbol: "chevron.right", side: 24) { enter(entry.url) }
                             }
                         }
                     }
-                    if entries.isEmpty && error == nil { Text("Empty folder").foregroundStyle(.secondary).padding() }
+                    if listing {
+                        Text("Loading…").foregroundStyle(.secondary).padding()
+                    } else if entries.isEmpty && error == nil {
+                        Text("Empty folder").foregroundStyle(.secondary).padding()
+                    }
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .id(directory)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let error { Text(error).foregroundStyle(.secondary).font(DesktopFont.caption) }
             if creating {
                 HStack {
@@ -89,55 +91,113 @@ struct FileBrowser: View {
                 Button("New folder") { creating.toggle(); folderName = "" }
                 Spacer()
                 Button("Cancel") { finish(nil) }.keyboardShortcut(.cancelAction)
-                Button(request.multiple ? "Insert paths" : "Choose folder") {
-                    finish(selection.isEmpty ? [directory] : selection.sorted { $0.path < $1.path })
-                }.disabled(request.multiple && selection.isEmpty)
+                Button(request.multiple ? "Insert paths" : "Choose folder", action: choose)
+                    .disabled((request.multiple && selection.isEmpty) || listing)
             }
         }
         .padding(16).frame(width: 520, height: 410)
+        .disabled(navigation != nil)
+        .onDisappear { navigation?.cancel() }
+        .onChange(of: path) {
+            if path != directory.path, !request.multiple { selection = [] }
+        }
         .task(id: "\(directory.path)|\(hidden)") {
-            let folder = directory, showHidden = hidden, files = request.multiple
-            do {
-                let result = try await Task.detached(priority: .userInitiated) {
-                    let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
-                                                                          options: showHidden ? [] : .skipsHiddenFiles)
-                    return urls.compactMap { url -> Entry? in
-                        let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-                        return files || isDirectory ? Entry(url: url, directory: isDirectory) : nil
-                    }.sorted {
-                        if $0.directory != $1.directory { return $0.directory }
-                        return $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
-                    }
+            let folder = directory
+            if !checkedInitial {
+                let valid = await Task.detached(priority: .userInitiated) {
+                    var isFolder: ObjCBool = false
+                    return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue
                 }.value
-                if !Task.isCancelled { entries = result; error = nil }
-            } catch { if !Task.isCancelled { entries = []; self.error = error.localizedDescription } }
+                guard !Task.isCancelled else { return }
+                checkedInitial = true
+                if !valid, folder != FileManager.default.homeDirectoryForCurrentUser {
+                    enter(FileManager.default.homeDirectoryForCurrentUser)
+                    return
+                }
+            }
+            listing = true
+            do {
+                let result = try await DirectoryEntry.list(folder, includeFiles: request.multiple, includeHidden: hidden)
+                guard !Task.isCancelled else { return }
+                entries = result
+                if !request.multiple, let selected = selection.first, !result.contains(where: { $0.url == selected }) {
+                    selection = []
+                }
+                error = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                entries = []
+                self.error = error.localizedDescription
+            }
+            listing = false
         }
     }
 
     private func enter(_ url: URL) {
-        directory = url.standardizedFileURL
+        let next = url.standardizedFileURL
+        if directory != next {
+            entries = []
+            listing = true
+            directory = next
+        }
         path = directory.path
+        error = nil
         creating = false
         if !request.multiple { selection = [] }
     }
 
+    private func choose() {
+        if request.multiple {
+            finish(selection.sorted { $0.path < $1.path })
+        } else {
+            // Validate again in case a selected folder disappeared while the
+            // picker was open. A typed path need not have been submitted yet.
+            resolve(selection.first?.path ?? path, chooseFolder: true)
+        }
+    }
+
     private func openPath() {
-        let expanded = (path as NSString).expandingTildeInPath
-        let url = URL(fileURLWithPath: expanded, relativeTo: directory).standardizedFileURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { error = "Path does not exist."; return }
-        if isDirectory.boolValue { enter(url) }
-        else if request.multiple { enter(url.deletingLastPathComponent()); selection.insert(url) }
-        else { error = "Choose a folder."; return }
-        error = nil
+        resolve(path, chooseFolder: false)
+    }
+
+    private func resolve(_ input: String, chooseFolder: Bool) {
+        let base = directory
+        guard !input.isEmpty else { error = "Enter a path."; return }
+        navigate {
+            let expanded = (input as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded, relativeTo: base).standardizedFileURL
+            var folder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) else {
+                throw DesktopError("Path does not exist.")
+            }
+            return URL(fileURLWithPath: url.path, isDirectory: folder.boolValue)
+        } then: { url in
+            if url.hasDirectoryPath {
+                if chooseFolder { finish([url]) } else { enter(url) }
+            } else if request.multiple {
+                enter(url.deletingLastPathComponent())
+                selection.insert(url)
+            } else { error = "Choose a folder." }
+        }
     }
 
     private func createFolder() {
         guard !folderName.isEmpty, ![".", ".."].contains(folderName), !folderName.contains("/") else { error = "Enter a folder name."; return }
         let url = directory.appendingPathComponent(folderName, isDirectory: true)
-        do {
+        navigate {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-            enter(url)
-        } catch { self.error = error.localizedDescription }
+            return url
+        } then: { enter($0) }
+    }
+
+    private func navigate(_ work: @escaping @Sendable () throws -> URL, then apply: @escaping (URL) -> Void) {
+        guard navigation == nil else { return }
+        navigation = Task {
+            defer { navigation = nil }
+            do {
+                let url = try await Task.detached(priority: .userInitiated, operation: work).value
+                if !Task.isCancelled { apply(url) }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
     }
 }

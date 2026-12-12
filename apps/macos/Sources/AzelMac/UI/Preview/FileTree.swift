@@ -24,7 +24,7 @@ struct FileTree: View {
     let directory: URL
     let current: URL
     let choose: (URL) -> Void
-    @State private var contents: [URL] = []
+    @State private var contents: [DirectoryEntry] = []
     @State private var error: String?
     @State private var expanded: Set<String> = []
 
@@ -52,28 +52,33 @@ struct FileTree: View {
 
     @ViewBuilder private var rows: some View {
         let selectedPath = current.standardizedFileURL.path
-        ForEach(contents, id: \.self) { item in
-            let folder = item.hasDirectoryPath
-            let path = item.standardizedFileURL.path
-            let selected = path == selectedPath
-            PopupMenuButton(selected: selected) {
-                if folder {
-                    if !expanded.insert(path).inserted { expanded.remove(path) }
-                } else { choose(item) }
-            } label: {
-                HStack(spacing: 5) {
+        ForEach(contents) { entry in
+            // One child per entry keeps the lazy stack from visiting every
+            // folder to count the rows of its potentially expanded subtree.
+            VStack(alignment: .leading, spacing: 1) {
+                let item = entry.url
+                let folder = entry.directory
+                let path = item.standardizedFileURL.path
+                let selected = path == selectedPath
+                PopupMenuButton(selected: selected) {
                     if folder {
-                        Image(systemName: expanded.contains(path) ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 13)
-                    } else {
-                        FileTreeIcon(url: item).frame(width: 13)
-                    }
-                    Text(item.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 3)
-                }.padding(.horizontal, 5).frame(height: 24)
-            }.buttonStyle(HoverButtonStyle(active: selected, radius: 5))
-            if expanded.contains(path) {
-                FileTree(directory: item, current: current, choose: choose).padding(.leading, 12)
+                        if !expanded.insert(path).inserted { expanded.remove(path) }
+                    } else { choose(item) }
+                } label: {
+                    HStack(spacing: 5) {
+                        if folder {
+                            Image(systemName: expanded.contains(path) ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 13)
+                        } else {
+                            FileTreeIcon(url: item).frame(width: 13)
+                        }
+                        Text(entry.name).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 3)
+                    }.padding(.horizontal, 5).frame(height: 24)
+                }.buttonStyle(HoverButtonStyle(active: selected, radius: 5))
+                if folder && expanded.contains(path) {
+                    FileTree(directory: item, current: current, choose: choose).padding(.leading, 12)
+                }
             }
         }
         if let error { Text(error).foregroundStyle(.secondary) }
@@ -81,15 +86,10 @@ struct FileTree: View {
 
     private func refresh() async {
         do {
-            let urls = try await Task.detached(priority: .utility) {
-                try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
-                    .sorted { lhs, rhs in
-                        if lhs.hasDirectoryPath != rhs.hasDirectoryPath { return lhs.hasDirectoryPath }
-                        return lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
-                    }
-            }.value
+            let entries = try await DirectoryEntry.list(directory)
             guard !Task.isCancelled else { return }
-            contents = urls; error = nil
+            if entries != contents { contents = entries }
+            error = nil
         } catch { if !Task.isCancelled { contents = []; self.error = error.localizedDescription } }
     }
 }
