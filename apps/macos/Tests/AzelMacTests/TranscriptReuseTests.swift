@@ -72,6 +72,21 @@ extension FilePreviewTests {
         _ = try await renderedCenter("Show less", in: window)
         _ = try await renderedCenter("Report.pdf", in: window)
         XCTAssertEqual(try sharedLine().selectedRange().length, 0)
+
+        // Return to the same request through a different recycled row,
+        // collapse it there, then come back through the original row.
+        show("u1")
+        try await settle(window)
+        region.move(near: ["u0", "u1"], newest: "u1", placed: ["u0", "u1"])
+        try click(await renderedCenter("Show less", in: window), in: window)
+        try await settle(window)
+        XCTAssertEqual(region.disclosures[.request("u0")], false)
+        show("u1")
+        try await settle(window)
+        show("u0")
+        try await settle(window)
+        try click(await renderedCenter("Show more", in: window, snapshot: "reuse-return"), in: window)
+        _ = try await renderedCenter("Show less", in: window)
     }
 }
 

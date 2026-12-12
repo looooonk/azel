@@ -40,12 +40,22 @@ struct TranscriptDisclosure: DynamicProperty {
     @State private var choice: (key: Key, open: Bool)?
 
     func isOpen(_ key: Key, fallback: @autoclosure () -> Bool = false) -> Bool {
-        if let choice, choice.key == key { return choice.open }
-        return window?.disclosures[key] ?? fallback()
+        // Observe this row's edits, but use the latest choice for the
+        // message. It may have been toggled through a different row.
+        let local = choice
+        if let saved = window?.disclosures[key] { return saved }
+        if let local, local.key == key { return local.open }
+        return fallback()
     }
 
     func set(_ key: Key, open: Bool) {
-        choice = (key, open)
         window?.disclosures[key] = open
+        // If this row last wrote the very same value, assigning it again
+        // won't invalidate the view. Drop its copy and read the window's.
+        if window != nil, choice?.key == key, choice?.open == open {
+            choice = nil
+        } else {
+            choice = (key, open)
+        }
     }
 }
