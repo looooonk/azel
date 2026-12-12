@@ -55,11 +55,17 @@ struct DesktopSession: Identifiable, Equatable {
         cwd = data["cwd"] as? String ?? ""
         preview = data["preview"] as? String ?? ""
         active = (data["status"] as? JSONObject)?["type"] as? String == "active"
-        let name = [data["name"], data["preview"]].compactMap { $0 as? String }
-            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        title = name?.components(separatedBy: .newlines).first ?? "New chat"
+        title = Self.firstLine(data["name"] as? String) ?? Self.firstLine(preview) ?? "New chat"
         let time = (data["recencyAt"] as? NSNumber) ?? (data["updatedAt"] as? NSNumber)
         updatedAt = Date(timeIntervalSince1970: time?.doubleValue ?? 0)
+    }
+
+    /// A pasted message can start with blank lines and contain a long document.
+    /// Stop after its title instead of splitting the entire preview.
+    static func firstLine(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let line = value.drop(while: \.isWhitespace).prefix { !$0.isNewline }
+        return line.isEmpty ? nil : line.trimmingCharacters(in: .whitespaces)
     }
 }
 

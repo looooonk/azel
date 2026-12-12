@@ -38,7 +38,7 @@ extension DesktopStore {
                   var newSession = DesktopSession(raw, harness: peer.harness) else {
                 throw DesktopError("The runtime returned an invalid conversation.")
             }
-            newSession.title = String(title.prefix(90))
+            newSession.title = String((DesktopSession.firstLine(title) ?? newSession.title).prefix(90))
             newSession.updatedAt = Date()
             newSession.projectID = project?.id
             thread = newSession

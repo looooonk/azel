@@ -61,17 +61,26 @@ extension DesktopStore {
             return
         }
         if method == "thread/name/updated", let name = params["threadName"] as? String {
-            sessionIndex[key]?.title = name
+            sessionIndex[key]?.title = DesktopSession.firstLine(name) ?? "New chat"
             rebuildSessions()
             return
         }
-        if method == "turn/started" || method == "turn/completed" {
-            sessionIndex[key]?.active = method == "turn/started"
-            if method == "turn/completed", sessionIndex[key] != nil, key != selected?.id { unread.insert(key) }
-            rebuildSessions()
-        }
-        guard let state = threadStates[key] else { return }
         let turn = params["turn"] as? JSONObject ?? [:]
+        let state = threadStates[key]
+        if method == "turn/started" || method == "turn/completed" {
+            guard let id = turn["id"] as? String else { return }
+            let starting = method == "turn/started"
+            // A delayed completion cannot end a newer turn or insert a
+            // separator in the middle of its response.
+            if !starting, let current = state?.turnID, current != id { return }
+            if sessionIndex[key] != nil {
+                sessionIndex[key]?.active = starting
+                if starting { sessionIndex[key]?.updatedAt = Date() }
+                else if key != selected?.id { unread.insert(key) }
+                rebuildSessions()
+            }
+        }
+        guard let state else { return }
         if let id = params["turnId"] as? String, id == state.turnID {
             if state.outputRate == nil {
                 state.outputRate = TurnOutputRate(id: id, harness: source, witnessedStart: false)
@@ -103,8 +112,6 @@ extension DesktopStore {
             }
             state.liveTurnStarted = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? Date()
             state.activeLabel = "Working"
-            sessionIndex[key]?.updatedAt = Date()
-            rebuildSessions()
         case "turn/modelActivity":
             guard let id = params["turnId"] as? String, id == state.turnID else { return }
             switch (params["activity"] as? JSONObject)?["type"] as? String {
@@ -146,6 +153,7 @@ extension DesktopStore {
             }
         case "item/agentMessage/delta", "item/commandExecution/outputDelta", "item/fileChange/outputDelta",
              "item/plan/delta":
+            if let turn = params["turnId"] as? String, let active = state.turnID, turn != active { return }
             guard let id = params["itemId"] as? String, let delta = params["delta"] as? String else { return }
             if let index = state.items.lastIndex(where: { $0.id == id }) {
                 state.appendDelta(delta, at: index)

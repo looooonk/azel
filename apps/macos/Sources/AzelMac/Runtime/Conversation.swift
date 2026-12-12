@@ -48,6 +48,18 @@ final class ThreadViewState {
     private var pendingIDs: [String] = []
     private var shownIDs: [String: String] = [:]
 
+    /// A turn may already have completed, or the next one started, before
+    /// the response to turn/start reaches its caller.
+    /// Returns whether the acknowledged turn is still the one a pending stop should interrupt.
+    @discardableResult
+    func acknowledgeStart(_ reply: JSONObject) -> Bool {
+        guard let id = (reply["turn"] as? JSONObject)?["id"] as? String else { return false }
+        if let turnID { return turnID == id }
+        guard id != lastFinishedTurnID else { return false }
+        turnID = id
+        return true
+    }
+
     func hold(_ request: ChatMessage) {
         pendingIDs.append(request.id)
         edit(from: items.count) { $0.append(request) }

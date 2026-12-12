@@ -139,7 +139,7 @@ extension DesktopStore {
                                                               project: project, title: message.text)
                 let reply = try await peer.request("thread/queue/start", ["threadId": thread.threadID,
                                                                           "queuedSubmissionId": message.id])
-                if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
+                state.acknowledgeStart(reply)
                 state.queueRevision += 1
                 state.queue.removeAll { $0.id == message.id }
             } catch { notice = error.localizedDescription }

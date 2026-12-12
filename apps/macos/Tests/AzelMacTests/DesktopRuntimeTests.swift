@@ -153,4 +153,38 @@ extension DesktopRuntimeTests {
         catch { XCTAssertTrue(error.localizedDescription.contains("closed")) }
         XCTAssertEqual(count, 1)
     }
+
+    @MainActor func testLateEventsCannotFinishOrAppendToANewerTurn() throws {
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "background"], harness: .codex))
+        let state = ThreadViewState()
+        store.sessionIndex[session.id] = session
+        store.threadStates[session.id] = state
+        func send(_ method: String, _ fields: JSONObject) {
+            store.receive(["method": method, "params": fields.merging(["threadId": session.threadID]) { $1 }], from: .codex)
+        }
+        send("turn/started", ["turn": ["id": "active"]])
+        send("item/agentMessage/delta", ["turnId": "active", "itemId": "a", "delta": "current"])
+        send("item/agentMessage/delta", ["turnId": "earlier", "itemId": "b", "delta": "late"])
+        send("turn/completed", ["turn": ["id": "earlier", "status": "completed"]])
+        XCTAssertFalse(state.acknowledgeStart(["turn": ["id": "earlier"]]))
+        XCTAssertTrue(state.acknowledgeStart(["turn": ["id": "active"]]))
+        XCTAssertEqual(state.turnID, "active")
+        XCTAssertEqual(state.items.map(\.text), ["current"])
+        XCTAssertTrue(store.unread.isEmpty)
+        XCTAssertEqual(store.sessions.first?.active, true)
+        send("turn/completed", ["turn": ["id": "active", "status": "completed"]])
+        XCTAssertFalse(state.acknowledgeStart(["turn": ["id": "active"]]))
+        XCTAssertNil(state.turnID)
+        XCTAssertTrue(store.unread.contains(session.id))
+        XCTAssertEqual(store.sessions.first?.active, false)
+    }
+
+    func testChatTitlesUseFirstNonemptyLine() throws {
+        let chat = try XCTUnwrap(DesktopSession(["id": "one", "name": " \r\n\t \n  🦊 title  \npreview"], harness: .codex))
+        XCTAssertEqual(chat.title, "🦊 title")
+        let fallback = try XCTUnwrap(DesktopSession(["id": "two", "name": " \t", "preview": "\n First\rSecond"], harness: .codex))
+        XCTAssertEqual(fallback.title, "First")
+        XCTAssertEqual(fallback.preview, "\n First\rSecond")
+    }
 }

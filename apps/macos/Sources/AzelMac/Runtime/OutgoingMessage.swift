@@ -98,8 +98,8 @@ extension DesktopStore {
                 let reply = try await peer.request("turn/start", params)
                 delivered = true
                 saveSettings(choices, of: thread)
-                if let id = (reply["turn"] as? JSONObject)?["id"] as? String, id != state.lastFinishedTurnID { state.turnID = id }
-                if !steering && cancelStartingTurn, state.turnID != nil { stop() }
+                let current = state.acknowledgeStart(reply)
+                if current && !steering && cancelStartingTurn { stop() }
                 savePendingProject(thread)
             } catch { notice = error.localizedDescription }
         }
