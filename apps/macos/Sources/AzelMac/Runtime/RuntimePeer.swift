@@ -171,7 +171,9 @@ final class RuntimePeer {
     private func receiveReply(_ message: JSONObject) async {
         guard let id = message["id"] as? Int, let request = pending.removeValue(forKey: id) else { return }
         request.timeout?.cancel()
-        if let error = message["error"] as? JSONObject {
+        if let limit = message["error"] as? RuntimePacketLimit {
+            request.continuation.resume(throwing: limit)
+        } else if let error = message["error"] as? JSONObject {
             request.continuation.resume(throwing: DesktopError(error["message"] as? String ?? "The request failed."))
         } else {
             let result = message["result"] as? JSONObject ?? [:]

@@ -54,38 +54,50 @@ struct RuntimePackets {
 
     struct Decoder {
         private var tail = Data()
-        private var oversized = false
-        private let limit = 64 * 1024 * 1024
+        private var oversized: RuntimePacketLimit?
+        private let limit: Int
+
+        init(limit: Int = RuntimePacketLimit.bytes) { self.limit = limit }
+
+        private mutating func append(_ bytes: ArraySlice<UInt8>) {
+            if oversized != nil {
+                oversized?.append(bytes)
+                return
+            }
+            if tail.count + bytes.count > limit {
+                // Avoid growing a full 64 MiB allocation just to discard it.
+                let head = bytes.prefix(max(0, 512 - tail.count))
+                tail.append(contentsOf: head)
+                oversized = RuntimePacketLimit(tail)
+                oversized?.append(bytes.dropFirst(head.count))
+                tail.removeAll()
+            } else {
+                tail.append(contentsOf: bytes)
+            }
+        }
 
         mutating func read(_ bytes: ArraySlice<UInt8>) -> [[JSONObject]] {
             var groups: [[JSONObject]] = []
             var deltas: [JSONObject] = []
             var start = bytes.startIndex
-            for index in bytes.indices where bytes[index] == 10 {
-                if !oversized {
-                    tail.append(contentsOf: bytes[start..<index])
-                    if let packet = (try? JSONSerialization.jsonObject(with: tail)) as? JSONObject {
-                        if packet["id"] == nil, let method = packet["method"] as? String,
-                           method.hasSuffix("/delta") || method.hasSuffix("/outputDelta") {
-                            deltas.append(packet)
-                            if deltas.count == 64 { groups.append(deltas); deltas = [] }
-                        } else {
-                            if !deltas.isEmpty { groups.append(deltas); deltas = [] }
-                            groups.append([packet])
-                        }
+            while let index = bytes[start...].firstIndex(of: 10) {
+                append(bytes[start..<index])
+                let packet = oversized?.failure ?? ((try? JSONSerialization.jsonObject(with: tail)) as? JSONObject)
+                if let packet {
+                    if packet["id"] == nil, let method = packet["method"] as? String,
+                       method.hasSuffix("/delta") || method.hasSuffix("/outputDelta") {
+                        deltas.append(packet)
+                        if deltas.count == 64 { groups.append(deltas); deltas = [] }
+                    } else {
+                        if !deltas.isEmpty { groups.append(deltas); deltas = [] }
+                        groups.append([packet])
                     }
                 }
                 start = index + 1
                 tail.removeAll(keepingCapacity: tail.count <= 64 * 1024)
-                oversized = false
+                oversized = nil
             }
-            if !oversized {
-                tail.append(contentsOf: bytes[start...])
-                if tail.count > limit {
-                    tail.removeAll()
-                    oversized = true
-                }
-            }
+            if start < bytes.endIndex { append(bytes[start...]) }
             if !deltas.isEmpty { groups.append(deltas) }
             return groups
         }

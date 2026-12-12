@@ -6,6 +6,14 @@ extension DesktopStore {
                  prepared: RuntimeItems? = nil) {
         guard let method = event["method"] as? String else { return }
         let params = event["params"] as? JSONObject ?? [:]
+        if method == RuntimePacketLimit.notification {
+            let explanation = RuntimePacketLimit.explanation
+            if let id = event["id"] {
+                try? peers[source]?.write(["id": id, "error": ["code": -32603, "message": explanation] as JSONObject])
+            }
+            notice = "\(source.title): \(explanation)"
+            return
+        }
         if let id = event["id"] {
             handleRequest(id: id, method: method, params: params, from: source)
             return
