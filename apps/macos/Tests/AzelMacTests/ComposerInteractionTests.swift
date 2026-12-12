@@ -103,8 +103,9 @@ final class ComposerInteractionTests: XCTestCase {
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let size = CGSize(width: 720, height: 480)
         store.models = try (0..<20).map { n in
-            try XCTUnwrap(ModelChoice(["model": "gpt-6.\(20 - n)-astra", "displayName": "GPT-6.\(20 - n)-Astra",
-                                       "supportedReasoningEfforts": ["low", "xhigh", "ultra"].map { ["reasoningEffort": $0] },
+            let version = n == 0 ? "6.3" : "5.\(20 - n)"
+            return try XCTUnwrap(ModelChoice(["model": "gpt-\(version)-astra", "displayName": "GPT-\(version)-Astra",
+                                       "supportedReasoningEfforts": ["low", "xhigh", "ultra", "persistent"].map { ["reasoningEffort": $0] },
                                        "serviceTiers": n == 0 ? [["id": "priority"]] : []]))
         }
         store.chooseModel(store.models[0].id)
@@ -151,6 +152,10 @@ final class ComposerInteractionTests: XCTestCase {
         XCTAssertTrue(store.fastMode, "The bolt toggles fast mode without dismissing the panel.")
         try click(611, 78)
         try await settle()
+        XCTAssertEqual(store.effort, "persistent")
+        try snapshot("compact-fast-persistent")
+        try pressKey(123, "\u{f702}")
+        try await settle()
         XCTAssertEqual(store.effort, "ultra")
         try pressKey(123, "\u{f702}")
         try await settle()
@@ -188,13 +193,13 @@ final class ComposerInteractionTests: XCTestCase {
         try await settle()
         try snapshot("active-add-menu")
         // The whole row, including whitespace near its right edge, selects the action.
-        try click(674, 179)
+        try click(674, 192)
         try await settle()
         XCTAssertTrue(store.planMode)
         XCTAssertTrue(store.busy)
         try click(37, 37)
         try await settle()
-        try click(675, 125)
+        try click(675, 138)
         try await settle()
         XCTAssertEqual(store.mentions.map(\.id), ["sample@local"])
         try snapshot("active-plugin-mention")

@@ -28,7 +28,7 @@ use effort_rail::RAINBOW_FRAMES;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct EffortSlider {
     default_stop: usize,
-    ultra_stop: Option<usize>,
+    rainbow_stops: [Option<usize>; 2],
     pub(super) dragging: bool,
     rainbow_frame: u16,
 }
@@ -46,7 +46,10 @@ impl EffortSlider {
         };
         Self {
             default_stop: stop(&preset.default_reasoning_effort).unwrap_or_default(),
-            ultra_stop: stop(&ReasoningEffort::Ultra),
+            rainbow_stops: [
+                stop(&ReasoningEffort::Ultra),
+                stop(&ReasoningEffort::Persistent),
+            ],
             dragging: false,
             rainbow_frame: 0,
         }
@@ -100,7 +103,7 @@ impl EffortSlider {
                 );
         }
         let rail = selector.effort_rail(panel);
-        let rainbow = (self.ultra_stop == Some(stop)).then_some(self.rainbow_frame);
+        let rainbow = selector.shows_rainbow().then_some(self.rainbow_frame);
         rail.render(stop, rainbow, buf);
     }
 }
@@ -114,8 +117,8 @@ impl<T> SelectorState<T> {
         matches!(self.presentation, Presentation::Slider(_))
     }
 
-    pub(in crate::app_shell) fn shows_ultra(&self) -> bool {
-        matches!(&self.presentation, Presentation::Slider(s) if s.ultra_stop == Some(s.active_stop(self.selected)))
+    pub(in crate::app_shell) fn shows_rainbow(&self) -> bool {
+        matches!(&self.presentation, Presentation::Slider(s) if s.rainbow_stops.contains(&Some(s.active_stop(self.selected))))
     }
 
     pub(in crate::app_shell) fn advance_rainbow(&mut self) {

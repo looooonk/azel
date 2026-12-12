@@ -26,7 +26,8 @@ struct ModelPopover: View {
                     PopupMenuButton(selected: true, showsFocusRing: false) { list = true } label: {
                         VStack(spacing: 1) {
                             Text(store.effort.isEmpty ? "Model" : effortName(store.effort))
-                                .font(DesktopFont.font(size: 14, weight: .semibold)).ultraColor(effort: store.effort)
+                                .font(DesktopFont.font(size: 14, weight: .semibold))
+                                .modifier(EffortColor(effort: store.effort))
                             HStack(spacing: 3) {
                                 Text(selected.name).lineLimit(1)
                                 Image(systemName: "chevron.right").font(.caption2)
@@ -124,7 +125,7 @@ private struct EffortSlider: View {
             let overThumb = pointer.map { hypot($0.x - x, $0.y - 13) <= 14 } ?? false
             ZStack(alignment: .leading) {
                 Capsule().fill(PanelColor.hover)
-                Capsule().ultraColor(effort: selection).frame(width: min(frame.size.width, x + inset))
+                Capsule().modifier(EffortColor(effort: selection)).frame(width: min(frame.size.width, x + inset))
                 ForEach(values.indices, id: \.self) { i in
                     Circle().fill(Color.primary.opacity(0.27)).frame(width: 3, height: 3)
                         .position(x: inset + CGFloat(i) * track / denominator, y: 13)
@@ -165,17 +166,13 @@ private struct EffortSlider: View {
     }
 }
 
-private extension View {
-    func ultraColor(effort: String) -> some View { modifier(EffortColor(ultra: ["ultra", "ultracode"].contains(effort))) }
-}
-
 private struct EffortColor: ViewModifier {
-    let ultra: Bool
+    let effort: String
     @Environment(DesktopPreferences.self) private var prefs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if ultra {
+        if ["ultra", "ultracode", "persistent"].contains(effort) {
             TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || prefs.reduceMotion)) { frame in
                 let phase = reduceMotion || prefs.reduceMotion ? 0 : frame.date.timeIntervalSinceReferenceDate / 4
                 let colors = (0...8).map { stop in

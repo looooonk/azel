@@ -182,6 +182,37 @@ fn astra_catalog_drives_model_reasoning_and_fast_selectors() {
 }
 
 #[test]
+fn astra_persistent_matches_ultra_rainbow_across_frames() {
+    let mut shell = ShellState::snapshot_fixture();
+    shell.model = "gpt-6.3-astra".into();
+    shell.available_models = codex_models_manager::bundled_models_response()
+        .unwrap()
+        .models
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let area = Rect::new(0, 0, 100, 28);
+    let [ultra, persistent] = [ReasoningEffort::Ultra, ReasoningEffort::Persistent].map(|effort| {
+        shell.reasoning_effort = Some(effort);
+        shell.open_reasoning_selector();
+        let panel = ShellView { shell: &shell }.selector_area(area);
+        let selector = shell.selector.as_ref().unwrap();
+        assert!(selector.shows_rainbow());
+        let start = position_in(panel, |p| selector.option_at(panel, p) == Some(1));
+        // Compare the shared portion of the fill. Persistent extends one stop farther.
+        std::array::from_fn::<_, 2, _>(|_| {
+            let buffer = render_shell_buffer(&shell, area);
+            shell.selector.as_mut().unwrap().advance_rainbow();
+            (start.x..start.x + panel.width / 2)
+                .map(|x| buffer[(x, start.y)].bg)
+                .collect::<Vec<_>>()
+        })
+    });
+    assert_ne!(persistent[0], persistent[1]);
+    assert_eq!(persistent, ultra);
+}
+
+#[test]
 fn astra_async_question_is_visible_while_the_turn_runs() {
     let mut shell = ShellState::snapshot_fixture();
     shell.ingest_completed_item(
@@ -255,7 +286,7 @@ async fn effort_slider_previews_drags_and_applies_on_release() {
     assert_ne!(preview[(start + 9, rail.y)].bg, color);
     // The 36-column rail moves right by nine columns in a quarter cycle.
     let selector = shell.selector.as_mut().unwrap();
-    assert!(selector.shows_ultra());
+    assert!(selector.shows_rainbow());
     for _ in 0..10 {
         selector.advance_rainbow();
     }
@@ -284,11 +315,11 @@ async fn effort_slider_previews_drags_and_applies_on_release() {
         .unwrap();
     complete_backend_actions(&mut shell, &backend).await;
     assert_eq!(shell.reasoning_effort, Some(ReasoningEffort::Ultra));
-    assert!(shell.selector.as_ref().unwrap().shows_ultra());
+    assert!(shell.selector.as_ref().unwrap().shows_rainbow());
 
     press_plain_key(&mut shell, &config, &mut backend, KeyCode::Left).await;
     press_plain_key(&mut shell, &config, &mut backend, KeyCode::Enter).await;
-    assert!(!shell.selector.as_ref().unwrap().shows_ultra());
+    assert!(!shell.selector.as_ref().unwrap().shows_rainbow());
     // Choose another stop before the preceding write completes, then dismiss.
     press_plain_key(&mut shell, &config, &mut backend, KeyCode::Left).await;
     press_plain_key(&mut shell, &config, &mut backend, KeyCode::Enter).await;

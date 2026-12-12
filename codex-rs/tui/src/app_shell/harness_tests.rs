@@ -255,7 +255,7 @@ fn the_claude_code_effort_slider_ends_at_ultracode_with_the_ultra_rainbow() {
         shell
             .selector
             .as_ref()
-            .is_some_and(SelectorState::shows_ultra)
+            .is_some_and(SelectorState::shows_rainbow)
     );
     insta::assert_snapshot!(
         "claude_ultracode_effort_slider",

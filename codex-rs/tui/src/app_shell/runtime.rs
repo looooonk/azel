@@ -323,7 +323,7 @@ pub(crate) async fn run(
             }
             let terminal_size = tui.terminal.size()?;
             let show_shell = terminal_size_supported(terminal_size.width, terminal_size.height);
-            let animate_ultra = show_shell && shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_ultra);
+            let animate_rainbow = show_shell && shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_rainbow);
             let animate_activity = show_shell && shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
             let animate_logo = show_shell && tui.is_focused() && shell.start_logo_animates();
             let animate_session_rows = tui.is_focused() && shell.animations && shell.dashboard_visible
@@ -651,8 +651,8 @@ pub(crate) async fn run(
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = animation_refresh.tick(), if animate_ultra || animate_activity || animate_logo => {
-                    if animate_ultra && let Some(selector) = shell.selector.as_mut() {
+                _ = animation_refresh.tick(), if animate_rainbow || animate_activity || animate_logo => {
+                    if animate_rainbow && let Some(selector) = shell.selector.as_mut() {
                         selector.advance_rainbow();
                     }
                     if animate_logo {
