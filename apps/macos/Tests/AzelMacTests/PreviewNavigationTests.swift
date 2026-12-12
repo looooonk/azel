@@ -64,3 +64,31 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testQuicklySwitchingPreviewColorsAndLanguagesKeepsSourceAndTheme() async throws {
+        let text = "let favorite = \"🦊\"\n"
+        func color(_ dark: Bool) throws -> NSColor {
+            let lines = PreviewSource(text, ext: "swift", dark: dark).lines
+            let styled = try XCTUnwrap(lines.styled)
+            XCTAssertEqual(styled.string, text)
+            return try XCTUnwrap(styled.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        }
+        let dark = try color(true)
+        XCTAssertNil(PreviewSource(text, ext: "log", dark: true).lines.styled)
+        let light = try color(false)
+        XCTAssertNotEqual(dark, light)
+        XCTAssertEqual(try color(true), dark)
+        let samples = await withTaskGroup(of: String?.self, returning: [String?].self) { group in
+            for i in 0..<8 {
+                group.addTask {
+                    PreviewSource(text, ext: "swift", dark: i.isMultiple(of: 2)).lines.styled?.string
+                }
+            }
+            var values: [String?] = []
+            for await value in group { values.append(value) }
+            return values
+        }
+        XCTAssertEqual(samples.compactMap { $0 }, Array(repeating: text, count: 8))
+    }
+}

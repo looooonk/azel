@@ -1,5 +1,4 @@
 import AppKit
-import Highlightr
 import UniformTypeIdentifiers
 
 struct PreviewSource {
@@ -36,20 +35,8 @@ struct PreviewSource {
             offset = next
         }
         if text.isEmpty || text.last?.isNewline == true { ranges.append(NSRange(location: offset, length: 0)) }
-        let languages = ["swift": "swift", "py": "python", "rs": "rust", "js": "javascript",
-                         "jsx": "javascript", "ts": "typescript", "tsx": "typescript", "sh": "bash",
-                         "zsh": "bash", "md": "markdown", "tex": "latex", "yml": "yaml", "h": "c", "m": "objectivec"]
-        let range = NSRange(location: 0, length: (text as NSString).length)
-        if text.utf8.count < 300_000, let engine = Highlightr(),
-           engine.setTheme(to: dark ? "atom-one-dark" : "xcode"),
-           let richText = engine.highlight(text, as: languages[ext] ?? ext), richText.string.utf16.elementsEqual(text.utf16) {
-            let styled = NSMutableAttributedString(attributedString: richText)
-            styled.removeAttribute(.font, range: range)
-            styled.removeAttribute(.backgroundColor, range: range)
-            self.lines = Lines(source: source, ranges: ranges, styled: styled)
-        } else {
-            self.lines = Lines(source: source, ranges: ranges, styled: nil)
-        }
+        let styled = PreviewHighlighter.shared.highlight(text, ext: ext, dark: dark)
+        lines = Lines(source: source, ranges: ranges, styled: styled)
     }
 
     /// The empty editable line after a final newline is not a line in a Git patch.
