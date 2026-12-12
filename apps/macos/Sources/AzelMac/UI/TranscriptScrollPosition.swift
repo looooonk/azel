@@ -78,7 +78,13 @@ struct TranscriptScrollPosition: NSViewRepresentable {
     final class Probe: NSView {
         fileprivate var follows = true
         fileprivate var working = false
-        fileprivate var folding: FoldingHold?
+        fileprivate var folding: FoldingHold? {
+            didSet {
+                guard oldValue !== folding else { return }
+                folding?.onHold = { [weak self] in self?.beginFold() }
+            }
+        }
+        private var foldOrigin: CGFloat?
         private var reconciledFold: ContinuousClock.Instant?
         fileprivate(set) var turnWindow: TranscriptWindow?
         fileprivate var reportPosition: ((Bool) -> Void)?
@@ -157,6 +163,26 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             return folding.active || folding.until != reconciledFold
         }
 
+        private func beginFold() {
+            explicitJump = false
+            restoring = false
+            foldOrigin = scroll?.contentView.bounds.minY
+        }
+
+        /// A legacy scroller appearing mid-disclosure can make SwiftUI
+        /// realign the bottom even though the transcript stopped following.
+        /// Keep the clicked header in place until the user scrolls.
+        private func preserveFoldOrigin(in scroll: NSScrollView) {
+            guard let foldOrigin, holdingFold, !liveScrolling else { return }
+            let clip = scroll.contentView
+            var target = clip.bounds
+            target.origin.y = foldOrigin
+            let origin = clip.constrainBoundsRect(target).origin
+            guard abs(origin.y - clip.bounds.minY) > 0.5 else { return }
+            clip.scroll(to: origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+
         /// Whether the view keeps the end of the transcript in view, by the reader's choice or a jump they asked for.
         private var following: Bool { explicitJump || (follows && pinned && !holdingFold) }
 
@@ -169,8 +195,9 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             guard let scroll else { return }
             let clip = scroll.contentView
             defer { capture() }
+            if holdingFold { preserveFoldOrigin(in: scroll); return }
             // Following the end, jumping to it, and folds the reader asked for place the view themselves.
-            guard !explicitJump, !(follows && pinned), !holdingFold, let seen = onScreen else { return }
+            guard !explicitJump, !(follows && pinned), let seen = onScreen else { return }
             // A layout can drop the rows the reader saw along with the shift, so hold the nearest one it still places.
             guard let held = TranscriptReadingPosition.nearest(in: seen.frames.around(seen.viewport), to: seen.viewport,
                                                                 including: { id, _ in frames[id] != nil }),
@@ -302,6 +329,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         }
 
         fileprivate func requestJump() {
+            foldOrigin = nil
             pinned = true
             explicitJump = true
             restoring = false
@@ -372,6 +400,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             }
         }
         @objc private func userScrolled() {
+            foldOrigin = nil
             explicitJump = false
             restoring = false
             updatePosition(scrolledByReader: true)
@@ -426,6 +455,13 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                     self?.settleTask = nil
                 }
             } else { settleTask = nil }
+            if holdingFold, foldOrigin != nil {
+                preserveFoldOrigin(in: scroll)
+                lastGap = gap
+                pinned = (lastGap ?? 0) < 1
+                reportPosition?(pinned)
+                return
+            }
             if restoring { restore(in: scroll) }
             // A fold the reader asked for stays under the pointer. Whether the reader is still at the end is
             // decided afterwards, from where the fold left the viewport.

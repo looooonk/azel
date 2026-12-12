@@ -28,9 +28,11 @@ extension FilePreviewTests {
         XCTAssertTrue(scroller.isHidden)
 
         let row = try await renderedCenter("listing", in: window, where: { $0.y > resting.y })
+        let originalTop = scroll.contentView.bounds.minY
         try click(row, in: window)
         try await settle(window, 0.4)
         XCTAssertFalse(scroller.isHidden)
+        XCTAssertEqual(scroll.contentView.bounds.minY, originalTop, accuracy: 1, "Opening output moved the command")
         // The output opens below the clicked row and pushes the reply out of view.
         let opened = try await renderedCenter("listing", in: window)
         XCTAssertEqual(opened.x, row.x, accuracy: 2)

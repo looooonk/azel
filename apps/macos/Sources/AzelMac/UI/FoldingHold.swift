@@ -4,9 +4,13 @@ import SwiftUI
 /// the content where the reader's change puts it instead of following the end or holding other text.
 @MainActor final class FoldingHold {
     private(set) var until: ContinuousClock.Instant?
+    var onHold: (() -> Void)?
 
     /// Call just before applying a change the reader asked for. The hold outlasts its animation.
-    func hold() { until = .now + .milliseconds(300) }
+    func hold() {
+        until = .now + .milliseconds(300)
+        onHold?()
+    }
 
     /// Whether a change the reader asked for may still be laying out or animating.
     var active: Bool { until.map { .now < $0 } ?? false }
