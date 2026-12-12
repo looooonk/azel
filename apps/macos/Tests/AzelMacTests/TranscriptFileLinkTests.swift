@@ -12,12 +12,17 @@ extension FilePreviewTests {
         for address in [
             "Reader.swift:37", "Reader.swift:37:9", "./Reader.swift:37:9",
             source.path + ":37:9", source.absoluteString + ":37:9",
-            "Reader.swift#L37-L51", "Reader.swift#l37c4", "Reader.swift:1:2#L37"
+            "Reader.swift#L37-L51", "Reader.swift#l37c4", "Reader.swift:1:2#L37", "Reader.swift:37?x=2"
         ] {
             let url = try XCTUnwrap(TranscriptAsset(address: address).destination(cwd: root.path), address)
             XCTAssertEqual(PreviewFile(url: url), linked, address)
         }
 
+        for name in ["README", "Makefile", "Dockerfile", "Justfile", "File.name.swift"] {
+            let url = try XCTUnwrap(TranscriptAsset.linkURL(name + ":37:5", cwd: root.path))
+            XCTAssertTrue(url.isFileURL)
+            XCTAssertEqual(PreviewFile(url: url), PreviewFile(url: root.appendingPathComponent(name), line: 37))
+        }
         let numbered = root.appendingPathComponent("Reader.swift:37")
         try "literal".write(to: numbered, atomically: true, encoding: .utf8)
         let literal = try XCTUnwrap(TranscriptAsset.path(numbered.lastPathComponent).destination(cwd: root.path))

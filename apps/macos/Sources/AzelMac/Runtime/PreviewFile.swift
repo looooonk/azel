@@ -149,13 +149,17 @@ struct TranscriptAsset: Identifiable, Equatable {
             return URL(string: "./" + address.dropFirst(2), relativeTo: home)?.absoluteURL
         }
         let base = URL(fileURLWithPath: cwd, isDirectory: true)
-        guard let url = URL(string: address, relativeTo: base)?.absoluteURL else { return nil }
-        if let scheme = url.scheme, !url.isFileURL,
-           scheme.contains(".") || ["readme", "makefile", "dockerfile", "justfile"].contains(scheme.lowercased()),
-           url.host == nil, url.path.wholeMatch(of: #/[0-9]+(?::[0-9]+)?/#) != nil {
-            return URL(string: "./" + address, relativeTo: base)?.absoluteURL
+        // On macOS 15 a scheme with no slashes can have an empty URL.path.
+        // Inspect the original coordinates before Foundation parses the URL.
+        if let colon = address.firstIndex(of: ":") {
+            let name = address[..<colon]
+            let suffix = address[address.index(after: colon)...].prefix { $0 != "#" && $0 != "?" }
+            if !name.contains("/"), name.contains(".") || ["readme", "makefile", "dockerfile", "justfile"].contains(name.lowercased()),
+               suffix.wholeMatch(of: #/[0-9]+(?::[0-9]+)?/#) != nil {
+                return URL(string: "./" + address, relativeTo: base)?.absoluteURL
+            }
         }
-        return url
+        return URL(string: address, relativeTo: base)?.absoluteURL
     }
 
     func destination(cwd: String) -> URL? {
