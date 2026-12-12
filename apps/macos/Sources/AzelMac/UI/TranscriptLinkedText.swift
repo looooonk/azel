@@ -11,6 +11,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
     @Environment(\.documentSelection) private var selection
     @Environment(\.selectionPath) private var path
     @Environment(DesktopPreferences.self) private var prefs
+    @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.openURL) private var openURL
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -42,7 +43,12 @@ struct TranscriptLinkedText: NSViewRepresentable {
 
     func updateNSView(_ text: DocumentTextView, context: Context) {
         text.bind(selection, path: path)
-        context.coordinator.open = { openURL($0) }
+        // Routing file clicks here keeps the URL action of every other
+        // paragraph stable when the end of this segment changes.
+        context.coordinator.open = { url in
+            if url.isFileURL { openFile(PreviewFile(url: url)) }
+            else { openURL(url) }
+        }
         let palette = context.environment.themePalette
         let style = Style(spans: spans, font: prefs.conversationTypeface.appKitFont(size: size),
                           ink: palette.ink.nsColor, accent: palette.accent.nsColor, alignment: alignment, leading: leading)

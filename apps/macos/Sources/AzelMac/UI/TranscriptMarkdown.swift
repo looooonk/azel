@@ -91,8 +91,6 @@ private struct RequestSegments<Content: View>: View {
 /// while a streamed reply grows.
 private struct TranscriptSegment: View, Equatable {
     @Environment(DesktopPreferences.self) private var prefs
-    @Environment(\.openTranscriptFile) private var openFile
-    @Environment(\.openURL) private var openURL
     let source: String
     let index: Int
     let cwd: String
@@ -119,11 +117,6 @@ private struct TranscriptSegment: View, Equatable {
                                                    collapsedRequest: collapsedRequest, fromStart: preserveLineBreaks),
                              segment: index)
                 .font(prefs.conversationTypeface.font(size: prefs.textSize))
-                .environment(\.openURL, OpenURLAction { url in
-                    if url.isFileURL { openFile(PreviewFile(url: url)); return .handled }
-                    openURL(url)
-                    return .handled
-                })
         }
         .selectionPart(index)
     }

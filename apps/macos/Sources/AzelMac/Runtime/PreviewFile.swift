@@ -141,7 +141,7 @@ struct TranscriptAsset: Identifiable, Equatable {
     }
 
     static func webLabel(_ url: URL) -> String {
-        if url.host == "docs.google.com" {
+        if url.host?.lowercased() == "docs.google.com" {
             if url.path.hasPrefix("/presentation/") { return "Google Slides" }
             if url.path.hasPrefix("/document/") { return "Google Docs" }
             if url.path.hasPrefix("/spreadsheets/") { return "Google Sheets" }
@@ -149,9 +149,16 @@ struct TranscriptAsset: Identifiable, Equatable {
         return url.host ?? "Link"
     }
 
+    private static let outputExtensions: Set<String> = [
+        "pdf", "docx", "pptx", "xlsx", "csv", "pages", "key", "numbers", "zip"
+    ]
+
     func isOutputDocument(cwd: String) -> Bool {
-        guard let url = destination(cwd: cwd) else { return false }
-        if url.isFileURL { return ["pdf", "docx", "pptx", "xlsx", "csv", "pages", "key", "numbers", "zip"].contains(url.pathExtension.lowercased()) }
+        destination(cwd: cwd).map(Self.isOutputDocument) == true
+    }
+
+    static func isOutputDocument(_ url: URL) -> Bool {
+        if url.isFileURL { return outputExtensions.contains(url.pathExtension.lowercased()) }
         return url.host?.lowercased() == "docs.google.com" &&
             ["/presentation/", "/document/", "/spreadsheets/"].contains { url.path.hasPrefix($0) }
     }

@@ -5,7 +5,7 @@ import SwiftUI
 
 /// One native text layout per paragraph lets words after a formula or link use
 /// the remainder of its line. Each typeset formula occupies one baseline-aligned glyph.
-struct TranscriptProse {
+struct TranscriptProse: Equatable {
     let cwd: String
     let size: CGFloat
     let math: MarkdownMathContext?

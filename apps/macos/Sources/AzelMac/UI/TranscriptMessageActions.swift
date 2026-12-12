@@ -1,22 +1,6 @@
 import AppKit
 import AVFoundation
-import Markdown
 import SwiftUI
-
-/// Only document destinations become output cards. Ordinary citations remain inline links.
-private struct OutputLinkCollector: MarkupWalker {
-    var assets: [TranscriptAsset] = []
-    let cwd: String
-
-    mutating func visitLink(_ link: Markdown.Link) {
-        guard let raw = link.destination else { return }
-        let asset = TranscriptAsset(address: raw)
-        guard asset.isOutputDocument(cwd: cwd), !assets.contains(where: { $0.address == raw }) else { return }
-        var output = asset
-        if asset.destination(cwd: cwd)?.isFileURL == false { output.title = link.plainText }
-        assets.append(output)
-    }
-}
 
 struct TranscriptResponse: View {
     let message: ChatMessage
@@ -26,6 +10,7 @@ struct TranscriptResponse: View {
     @State private var linkedAssets: [TranscriptAsset] = []
 
     private var allOutputs: [TranscriptAsset] {
+        if turnAssets.isEmpty { return linkedAssets }
         var seen = Set<String>()
         return (linkedAssets + turnAssets).filter { asset in
             let identity = asset.destination(cwd: cwd)?.absoluteString ?? asset.id
@@ -34,6 +19,7 @@ struct TranscriptResponse: View {
     }
 
     var body: some View {
+        let search = OutputLinks(text: message.text, cwd: cwd)
         VStack(alignment: .leading, spacing: 8) {
             TranscriptMarkdown(text: message.text, cwd: cwd, rendersFileCitations: true)
             let assets = allOutputs
@@ -43,17 +29,15 @@ struct TranscriptResponse: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: message.text) {
-            // The streaming reply runs this on every update, so compare bytes rather than characters.
-            let text = message.text
-            guard text.containsBytes("](") || text.containsBytes("][") || text.containsBytes("<http") ||
-                    text.containsBytes("https://docs.google.com/") else { linkedAssets = []; return }
-            let assets = await Task.detached(priority: .utility) {
-                var collector = OutputLinkCollector(cwd: cwd)
-                collector.visit(Document(parsing: message.text))
-                return collector.assets
-            }.value
-            if !Task.isCancelled { linkedAssets = assets }
+        .task(id: search) {
+            guard !Task.isCancelled else { return }
+            guard search.mayHaveLinks else {
+                if !linkedAssets.isEmpty { linkedAssets = [] }
+                return
+            }
+            let job = Task.detached(priority: .utility) { search.collect() }
+            let assets = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+            if !Task.isCancelled, linkedAssets != assets { linkedAssets = assets }
         }
     }
 }

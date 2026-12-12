@@ -2,7 +2,7 @@ import Markdown
 import MarkdownView
 import SwiftUI
 
-struct TranscriptBlocks: View {
+struct TranscriptBlocks: View, Equatable {
     let result: MarkdownParseResult
     let node: any Markup
     let prose: TranscriptProse
@@ -10,6 +10,13 @@ struct TranscriptBlocks: View {
     var segment = 0
 
     @Environment(\.transcriptMessageID) private var messageID
+
+    /// A new packet reparses its segment, but usually only changes the
+    /// last block. Compare the parsed values, including link destinations
+    /// and formatting, because later reference definitions can change them.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.segment == rhs.segment && lhs.prose == rhs.prose && lhs.node.hasSameStructure(as: rhs.node)
+    }
 
     private func visible<Rows: Sequence>(_ rows: Rows) -> [(offset: Int, element: Rows.Element)] {
         if prose.collapsedRequest { return Array(rows.prefix(TranscriptProse.previewRows).enumerated()) }
@@ -103,10 +110,18 @@ struct TranscriptBlocks: View {
     /// The baseline-to-baseline distance of conversation text.
     private static func linePitch(_ font: NSFont) -> CGFloat { font.pointSize * 23 / 15 }
 
-    private func standardBlock(_ child: any BlockMarkup) -> MarkdownView {
+    @Environment(\.openTranscriptFile) private var openFile
+    @Environment(\.openURL) private var openURL
+
+    private func standardBlock(_ child: any BlockMarkup) -> some View {
         var parsed = result
         parsed.document = Markdown.Document([child])
         return MarkdownView(parsed)
+            .environment(\.openURL, OpenURLAction { url in
+                if url.isFileURL { openFile(PreviewFile(url: url)) }
+                else { openURL(url) }
+                return .handled
+            })
     }
 
     private func headingSize(_ level: Int) -> CGFloat {
@@ -122,8 +137,8 @@ struct TranscriptBlocks: View {
         return !requiresView(node)
     }
 
-    private func block(_ child: any Markup) -> TranscriptBlocks {
-        TranscriptBlocks(result: result, node: child, prose: prose)
+    private func block(_ child: any Markup) -> some View {
+        TranscriptBlocks(result: result, node: child, prose: prose).equatable()
     }
 
     private var listGap: CGFloat {
