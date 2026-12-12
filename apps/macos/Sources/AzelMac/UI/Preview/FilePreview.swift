@@ -1,8 +1,5 @@
 import AppKit
-import PDFKit
-import Quartz
 import SwiftUI
-import UniformTypeIdentifiers
 
 private struct OpenTranscriptFile: EnvironmentKey {
     static let defaultValue: (PreviewFile) -> Void = { file in NSWorkspace.shared.open(file.url) }
@@ -48,11 +45,7 @@ struct FilePreview: View {
 
     private var markdown: Bool { ["md", "markdown", "mdown"].contains(file.ext) }
     private var rendersMarkdown: Bool { markdown && !raw && !changes && !search }
-    private var quickLook: Bool {
-        guard !file.isImage && file.ext != "pdf" else { return false }
-        return ["doc", "docx", "ppt", "pptx", "xls", "xlsx", "key", "pages", "numbers", "rtf", "mov", "mp4", "mp3", "wav"].contains(file.ext)
-    }
-    private var isText: Bool { !file.isImage && file.ext != "pdf" && !quickLook && !file.url.hasDirectoryPath }
+    private var isText: Bool { file.kind == .text }
     private var root: URL { URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL }
     private struct SearchKey: Equatable {
         let source: UUID?
@@ -217,12 +210,14 @@ struct FilePreview: View {
     @ViewBuilder private var content: some View {
         if let error {
             Text(error).foregroundStyle(.secondary).padding()
-        } else if file.url.hasDirectoryPath {
+        } else if file.kind == .directory {
             ScrollView { FileTree(directory: file.url, current: file.url) { openFile(PreviewFile(url: $0)) }.padding(8) }
-        } else if file.isImage {
+        } else if file.kind == .image {
             LocalImagePreview(url: file.url).id(revision)
-        } else if file.ext == "pdf" || quickLook {
-            SystemFilePreview(url: file.url).id(revision)
+        } else if file.kind == .pdf {
+            PDFPreview(source: .file(file.url, revision: revision))
+        } else if file.kind == .quickLook {
+            QuickLookPreview(url: file.url).id(revision)
         } else if let source {
             if rendersMarkdown {
                 MarkdownPreview(text: source.text, cwd: file.url.deletingLastPathComponent().path)
@@ -367,25 +362,6 @@ struct PreviewOpenMenu: View {
             }
         }.fixedSize().padding(.vertical, 3).background(PanelColor.strip, in: Capsule())
     }
-}
-
-private struct SystemFilePreview: NSViewRepresentable {
-    let url: URL
-    func makeNSView(context: Context) -> NSView {
-        if url.pathExtension.lowercased() == "pdf" {
-            let view = PDFView()
-            guard let document = PDFDocument(url: url) else {
-                return NSTextField(wrappingLabelWithString: "This PDF could not be read.")
-            }
-            view.autoScales = true
-            view.document = document
-            return view
-        }
-        let view = QLPreviewView(frame: .zero, style: .normal)!
-        view.autostarts = false; view.previewItem = url as NSURL
-        return view
-    }
-    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 private struct LocalImagePreview: View {

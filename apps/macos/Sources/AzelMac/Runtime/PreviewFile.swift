@@ -49,7 +49,34 @@ struct PreviewFile: Identifiable, Hashable {
     let id: URL
     var name: String { url.lastPathComponent }
     var ext: String { url.pathExtension.lowercased() }
-    var isImage: Bool { Self.isImage(url) }
+    var isImage: Bool { kind == .image }
+    let kind: Kind
+
+    enum Kind {
+        case directory, image, text, pdf, quickLook
+
+        init(url: URL) {
+            let ext = url.pathExtension.lowercased()
+            if url.hasDirectoryPath {
+                self = .directory
+            } else if ext == "pdf" {
+                self = .pdf
+            } else if PreviewFile.isImage(url) {
+                self = .image
+            } else {
+                // Only send known media to Quick Look. Launch Services also
+                // identifies some source files (notably .ts) as video.
+                switch ext {
+                case "doc", "docx", "ppt", "pptx", "xls", "xlsx", "key", "pages", "numbers",
+                     "rtf", "odt", "ods", "odp", "mov", "mp4", "m4v", "webm", "avi",
+                     "mp3", "wav", "m4a", "ogg", "aif", "aiff", "flac", "aac", "caf":
+                    self = .quickLook
+                default:
+                    self = .text
+                }
+            }
+        }
+    }
 
     static func isImage(_ url: URL) -> Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true }
 
@@ -74,6 +101,7 @@ struct PreviewFile: Identifiable, Hashable {
         self.url = url.isFileURL ? URL(fileURLWithPath: path).standardizedFileURL : url
         self.id = self.url.isFileURL ? self.url.resolvingSymlinksInPath() : self.url
         self.line = line ?? fragmentLine ?? colonLine
+        self.kind = Kind(url: self.url)
     }
 
     private static func coordinate(_ path: String) -> (path: String, number: Int)? {
