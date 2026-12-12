@@ -11,8 +11,15 @@ final class RuntimePeer {
     private let output = Pipe()
     private let writer = DispatchQueue(label: "azel.desktop.runtime.write", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private var nextID = 0
-    private var pending: [Int: CheckedContinuation<JSONObject, Error>] = [:]
-    private var timeouts: [Int: Task<Void, Never>] = [:]
+    typealias ApplySnapshot = @MainActor (JSONObject) async -> Void
+
+    private struct Pending {
+        let continuation: CheckedContinuation<JSONObject, Error>
+        let applySnapshot: ApplySnapshot?
+        var timeout: Task<Void, Never>?
+    }
+
+    private var pending: [Int: Pending] = [:]
     private var closed = false
     var onMessage: ((JSONObject, TimeInterval) -> Void)?
     var onExit: ((String) -> Void)?
@@ -66,14 +73,19 @@ final class RuntimePeer {
                 guard let self else { return }
                 for message in batch.messages {
                     guard !self.closed else { return }
-                    self.receive(message, at: batch.receivedAt)
+                    if message["method"] != nil { self.onMessage?(message, batch.receivedAt) }
+                    else { await self.receiveReply(message) }
                 }
             }
             self?.finish("The runtime disconnected. Refresh to reconnect.")
         }
     }
 
-    func request(_ method: String, _ params: JSONObject = [:], input: ComposerInput? = nil) async throws -> JSONObject {
+    /// A subscription snapshot must be installed before delivering the next
+    /// notification on this pipe. Its callback may parse off the main actor
+    /// but must not wait for another request on the same connection.
+    func request(_ method: String, _ params: JSONObject = [:], input: ComposerInput? = nil,
+                 applySnapshot: ApplySnapshot? = nil) async throws -> JSONObject {
         guard !closed else { throw DesktopError("The runtime is offline.") }
         nextID += 1
         let id = nextID
@@ -82,30 +94,30 @@ final class RuntimePeer {
         if method == "thread/list", params["searchTerm"] != nil {
             return try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                return try await sendRequest(id: id, method: method, params: params, input: input)
+                return try await sendRequest(id: id, method: method, params: params, input: input, applySnapshot: applySnapshot)
             } onCancel: {
                 Task { @MainActor [weak self] in
-                    self?.timeouts.removeValue(forKey: id)?.cancel()
-                    self?.pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
+                    self?.fail(id, with: CancellationError())
                 }
             }
         }
-        return try await sendRequest(id: id, method: method, params: params, input: input)
+        return try await sendRequest(id: id, method: method, params: params, input: input, applySnapshot: applySnapshot)
     }
 
-    private func sendRequest(id: Int, method: String, params: JSONObject, input: ComposerInput?) async throws -> JSONObject {
+    private func sendRequest(id: Int, method: String, params: JSONObject, input: ComposerInput?,
+                             applySnapshot: ApplySnapshot?) async throws -> JSONObject {
         try await withCheckedThrowingContinuation { continuation in
-            pending[id] = continuation
+            var request = Pending(continuation: continuation, applySnapshot: applySnapshot)
             // A turn can be accepted while its acknowledgment is delayed.
             // Keep ownership-changing requests pending until the reply or disconnect.
             // The first Statistics read indexes local history of unbounded size.
             if !["thread/start", "thread/resume", "turn/start", "statistics/read"].contains(method) {
-                timeouts[id] = Task { [weak self] in
+                request.timeout = Task { [weak self] in
                     do { try await Task.sleep(nanoseconds: 90_000_000_000) } catch { return }
-                    self?.timeouts[id] = nil
-                    self?.pending.removeValue(forKey: id)?.resume(throwing: DesktopError("\(method) timed out."))
+                    self?.fail(id, with: DesktopError("\(method) timed out."))
                 }
             }
+            pending[id] = request
             // Encode on the same serial queue that writes the bytes. A
             // large image must not block the UI or let a later edit overtake it.
             enqueue(request: id) {
@@ -141,8 +153,7 @@ final class RuntimePeer {
             catch {
                 Task { @MainActor in
                     guard let self, let id else { return }
-                    self.timeouts.removeValue(forKey: id)?.cancel()
-                    self.pending.removeValue(forKey: id)?.resume(throwing: error)
+                    self.fail(id, with: error)
                 }
                 return
             }
@@ -151,14 +162,21 @@ final class RuntimePeer {
         }
     }
 
-    private func receive(_ message: JSONObject, at receivedAt: TimeInterval) {
-        if message["method"] != nil { onMessage?(message, receivedAt); return }
-        guard let id = message["id"] as? Int, let waiter = pending.removeValue(forKey: id) else { return }
-        timeouts.removeValue(forKey: id)?.cancel()
+    private func fail(_ id: Int, with error: Error) {
+        guard let request = pending.removeValue(forKey: id) else { return }
+        request.timeout?.cancel()
+        request.continuation.resume(throwing: error)
+    }
+
+    private func receiveReply(_ message: JSONObject) async {
+        guard let id = message["id"] as? Int, let request = pending.removeValue(forKey: id) else { return }
+        request.timeout?.cancel()
         if let error = message["error"] as? JSONObject {
-            waiter.resume(throwing: DesktopError(error["message"] as? String ?? "The request failed."))
+            request.continuation.resume(throwing: DesktopError(error["message"] as? String ?? "The request failed."))
         } else {
-            waiter.resume(returning: message["result"] as? JSONObject ?? [:])
+            let result = message["result"] as? JSONObject ?? [:]
+            if let apply = request.applySnapshot { await apply(result) }
+            request.continuation.resume(returning: result)
         }
     }
 
@@ -178,9 +196,10 @@ final class RuntimePeer {
                 if child.isRunning { child.terminate() }
             }
         } else if process.isRunning { process.terminate() }
-        for timer in timeouts.values { timer.cancel() }
-        timeouts.removeAll()
-        for waiter in pending.values { waiter.resume(throwing: DesktopError(reason)) }
+        for request in pending.values {
+            request.timeout?.cancel()
+            request.continuation.resume(throwing: DesktopError(reason))
+        }
         pending.removeAll()
         onExit?(reason)
     }

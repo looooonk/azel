@@ -43,6 +43,34 @@ final class DesktopRuntimeTests: XCTestCase {
         catch { XCTAssertTrue(error.localizedDescription.contains("disconnected")) }
     }
 
+    @MainActor func testResumeInstallsSnapshotBeforeAnImmediatelyFollowingDelta() async throws {
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            message = json.loads(line)
+            reply = {"id": message["id"], "result": {"text": "before"}}
+            delta = {"method": "item/agentMessage/delta", "params": {"delta": " after"}}
+            print(json.dumps(reply) + "\n" + json.dumps(delta), flush=True)
+        """#
+        let peer = RuntimePeer(harness: .codex, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                               arguments: ["-u", "-c", script])
+        let received = expectation(description: "Received the first delta after resume")
+        var text = ""
+        peer.onMessage = { message, _ in
+            text += (message["params"] as? JSONObject)?["delta"] as? String ?? ""
+            received.fulfill()
+        }
+        try peer.launch()
+        defer { peer.shutdown() }
+        _ = try await peer.request("thread/resume") { result in
+            // Suspend while the next packet is already available to the reader.
+            try? await Task.sleep(for: .milliseconds(30))
+            text = result["text"] as? String ?? ""
+        }
+        await fulfillment(of: [received], timeout: 3)
+        XCTAssertEqual(text, "before after")
+    }
+
     @MainActor func testStreamCompletionReconcilesOnlyTheOwningConversation() throws {
         let store = DesktopStore()
         let thread = try XCTUnwrap(DesktopSession(["id": "same"], harness: .codex))
