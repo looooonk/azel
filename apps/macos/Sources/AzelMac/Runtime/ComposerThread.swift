@@ -44,6 +44,7 @@ extension DesktopStore {
             state.resumed = true
             threadStates[thread.id] = state
             if let project { pendingProjects[thread.id] = project.id }
+            sessionReads[peer.harness]?.created(thread)
             sessionIndex[thread.id] = thread
             for index in outgoing.indices where outgoing[index].chat == nil { outgoing[index].chat = thread.id }
             selected = thread

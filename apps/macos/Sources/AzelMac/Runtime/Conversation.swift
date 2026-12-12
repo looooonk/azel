@@ -229,7 +229,11 @@ extension DesktopStore {
         selectionVersion += 1
         let generation = selectionVersion
         selected = session
-        sessionIndex[session.id] = session
+        if sessionIndex[session.id] == nil {
+            // A search result can fall outside the loaded pages.
+            sessionIndex[session.id] = session
+            rebuildSessions()
+        }
         unread.remove(session.id)
         harness = session.harness
         cwd = session.cwd

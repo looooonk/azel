@@ -236,3 +236,119 @@ extension LoadingStateTests {
         XCTAssertTrue(store.hasMore(from: nil))
     }
 }
+
+extension LoadingStateTests {
+    func testLiveSidebarChangesOutlastOlderListResponse() async throws {
+        let script = #"""
+        import json, sys
+        def event(method, **params):
+            print(json.dumps(dict(method=method, params=params)))
+        for line in sys.stdin:
+            request = json.loads(line)
+            if "id" not in request:
+                continue
+            result = {}
+            if request["method"] == "thread/list":
+                event("thread/name/updated", threadId="rename", threadName="Latest name")
+                event("thread/name/updated", threadId="initial", threadName="Arrived first")
+                event("thread/started", thread={"id":"created", "name":"New chat"})
+                event("turn/started", threadId="running", turn={"id":"work"})
+                event("turn/completed", threadId="done", turn={"id":"previous"})
+                event("thread/archived", threadId="archived")
+                result = {"data":[
+                    {"id":"rename", "name":"Old", "cwd":"/updated"},
+                    {"id":"initial", "name":"Original"},
+                    {"id":"other", "name":"Different"},
+                    {"id":"running", "status":{"type":"idle"}},
+                    {"id":"done", "status":{"type":"active"}},
+                    {"id":"archived"}
+                ]}
+            print(json.dumps({"id":request["id"],"result":result}), flush=True)
+        """#
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        for id in ["rename", "other", "done", "running", "removed", "archived"] {
+            var chat = try XCTUnwrap(DesktopSession(["id": id, "name": "Old"], harness: .codex))
+            chat.active = id == "done"
+            store.sessionIndex[chat.id] = chat
+        }
+        store.rebuildSessions()
+        let peer = try await store.connect(.codex)
+        try await store.fetchSessions(peer, after: nil, version: store.refreshVersion)
+        XCTAssertEqual(store.sessions.count, 6)
+        XCTAssertEqual(store.sessionIndex["codex/rename"]?.title, "Latest name")
+        XCTAssertEqual(store.sessionIndex["codex/rename"]?.cwd, "/updated")
+        XCTAssertEqual(store.sessionIndex["codex/initial"]?.title, "Arrived first")
+        XCTAssertEqual(store.sessionIndex["codex/other"]?.title, "Different")
+        XCTAssertEqual(store.sessionIndex["codex/created"]?.title, "New chat")
+        XCTAssertEqual(store.sessionIndex["codex/running"]?.active, true)
+        XCTAssertEqual(store.sessions.first?.id, "codex/running")
+        XCTAssertEqual(store.sessionIndex["codex/done"]?.active, false)
+        XCTAssertNil(store.sessionIndex["codex/archived"])
+        XCTAssertNil(store.sessionIndex["codex/removed"])
+    }
+
+    func testVisitingSearchResultUsesFreshestMetadataAndAddsUnlistedChatToSidebar() throws {
+        let store = DesktopStore()
+        let navigation = DesktopNavigation()
+        let search = try XCTUnwrap(DesktopSession(["id": "chat", "name": "Old"], harness: .codex))
+        let state = ThreadViewState()
+        state.resumed = true
+        store.threadStates[search.id] = state
+        navigation.visit(search, store: store)
+        XCTAssertEqual(store.sessions.map(\.id), [search.id])
+        store.newChat()
+        store.receive(["method": "thread/name/updated", "params": ["threadId": "chat", "threadName": "New"]], from: .codex)
+        navigation.visit(search, store: store)
+        XCTAssertEqual(store.selected?.title, "New")
+        XCTAssertEqual(store.sessionIndex[search.id]?.title, "New")
+    }
+}
+
+extension LoadingStateTests {
+    func testRefreshWithinSameVersionDiscardsEarlierListAndBreaksCursorCycle() async throws {
+        let script = #"""
+        import json, sys
+        pending = None
+        def answer(i, title, cursor):
+            print(json.dumps(dict(id=i, result=dict(data=[dict(id=title)], nextCursor=cursor))), flush=True)
+        for line in sys.stdin:
+            request = json.loads(line)
+            if "id" not in request:
+                continue
+            i = request["id"]
+            if request["method"] != "thread/list":
+                print(json.dumps(dict(id=i, result={})), flush=True)
+            elif "cursor" in request["params"]:
+                cursor = request["params"]["cursor"]
+                answer(i, cursor, "second" if cursor == "first" else "first")
+            elif pending is None:
+                pending = i
+            else:
+                answer(i, "new", "first")
+                answer(pending, "old", "stale")
+        """#
+        let store = DesktopStore { source in
+            RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                        arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        let peer = try await store.connect(.codex)
+        let version = store.refreshVersion
+        let first = Task { try await store.fetchSessions(peer, after: nil, version: version) }
+        try await waitUntil { store.sessionReads[.codex] != nil }
+        try await store.fetchSessions(peer, after: nil, version: version)
+        try await first.value
+        XCTAssertEqual(store.sessions.map(\.threadID), ["new"])
+        XCTAssertEqual(store.nextPage[.codex], "first")
+        for page in ["first", "second"] {
+            try await store.fetchSessions(peer, after: page, version: version)
+        }
+        XCTAssertFalse(store.hasMore(from: .codex))
+        XCTAssertEqual(Set(store.sessions.map(\.threadID)), ["new", "first", "second"])
+        XCTAssertTrue(store.sessionReads.isEmpty)
+    }
+}

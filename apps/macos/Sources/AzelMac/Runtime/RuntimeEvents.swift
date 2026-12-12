@@ -43,6 +43,7 @@ extension DesktopStore {
         if method == "thread/started", let raw = params["thread"] as? JSONObject, raw["ephemeral"] as? Bool != true,
            raw["parentThreadId"] as? String == nil, let session = DesktopSession(raw, harness: source),
            sessionIndex[session.id] == nil, archivedAt[session.id] == nil {
+            sessionReads[source]?.created(session)
             sessionIndex[session.id] = session
             rebuildSessions()
             return
@@ -70,13 +71,16 @@ extension DesktopStore {
             return
         }
         if method == "thread/name/updated", let name = params["threadName"] as? String {
-            sessionIndex[key]?.title = DesktopSession.firstLine(name) ?? "New chat"
+            let title = DesktopSession.firstLine(name) ?? "New chat"
+            sessionReads[source]?.changes[key, default: .init()].title = title
+            sessionIndex[key]?.title = title
             rebuildSessions()
             return
         }
         let turn = params["turn"] as? JSONObject ?? [:]
         let state = threadStates[key]
         if method == "thread/closed" {
+            sessionReads[source]?.changes[key, default: .init()].active = false
             if sessionIndex[key]?.active == true {
                 sessionIndex[key]?.active = false
                 rebuildSessions()
@@ -104,9 +108,14 @@ extension DesktopStore {
                     if state.turnID == id, state.outputRate?.witnessedStart == true { return }
                 } else if !state.acceptsEvent(for: id) { return }
             }
+            let now = Date()
+            if let read = sessionReads[source] {
+                read.changes[key, default: .init()].active = starting
+                if starting { read.changes[key, default: .init()].updatedAt = now }
+            }
             if sessionIndex[key] != nil {
                 sessionIndex[key]?.active = starting
-                if starting { sessionIndex[key]?.updatedAt = Date() }
+                if starting { sessionIndex[key]?.updatedAt = now }
                 else if key != selected?.id { unread.insert(key) }
                 rebuildSessions()
             }

@@ -63,6 +63,7 @@ final class DesktopNavigation {
         guard store.canChangeChat, store.archivedAt[chat.id] == nil else { return }
         if store.selected?.id != chat.id {
             remember(store)
+            let chat = store.sessionIndex[chat.id] ?? chat
             append(.chat(chat))
             store.open(chat)
         }

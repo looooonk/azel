@@ -127,6 +127,8 @@ final class DesktopStore {
     /// The harness and settings a new chat starts with, from the desktop preferences.
     var chatDefaults = ChatDefaults()
     @ObservationIgnored var sessionIndex: [String: DesktopSession] = [:]
+    @ObservationIgnored var sessionReads: [Harness: SessionListRead] = [:]
+    @ObservationIgnored var loadedCursors: [Harness: Set<String>] = [:]
     @ObservationIgnored var archiveRevision = 0
     var archivedAt: [String: Int] = [:]
     var nextPage: [Harness: String] = [:]

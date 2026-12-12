@@ -110,31 +110,54 @@ extension DesktopStore {
     }
 
     func fetchSessions(_ peer: RuntimePeer, after cursor: String?, version: Int) async throws {
+        let source = peer.harness
+        // A new first page supersedes an older read. Never let a stale
+        // pagination request supersede a refresh.
+        guard version == refreshVersion, cursor == nil || sessionReads[source] == nil else { return }
         let atStart = archiveRevision
+        let read = SessionListRead()
+        sessionReads[source] = read
+        defer { if sessionReads[source] === read { sessionReads[source] = nil } }
         var params: JSONObject = ["limit": 80, "sortKey": "recency_at"]
         if let cursor { params["cursor"] = cursor }
-        let reply = try await peer.request("thread/list", params)
-        guard version == refreshVersion else { return }
-        if let cursor, nextPage[peer.harness] != cursor { return }
-        if cursor == nil {
+        let reply: JSONObject
+        do { reply = try await peer.request("thread/list", params) }
+        catch {
+            guard sessionReads[source] === read else { return }
+            throw error
+        }
+        guard version == refreshVersion, sessionReads[source] === read else { return }
+        if let cursor {
+            guard nextPage[source] == cursor else { return }
+            loadedCursors[source, default: []].insert(cursor)
+        } else {
+            loadedCursors[source] = nil
             sessionIndex = sessionIndex.filter { id, session in
-                session.harness != peer.harness || selected?.id == id || threadStates[id]?.turnID != nil
+                session.harness != source || selected?.id == id || threadStates[id]?.turnID != nil || read.changes[id] != nil
             }
         }
-        let next = reply["nextCursor"] as? String
-        // A server returning the same cursor cannot advance this page.
-        nextPage[peer.harness] = next == cursor || next?.isEmpty == true ? nil : next
-        let listed = (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: peer.harness) }
+        if let next = reply["nextCursor"] as? String, !next.isEmpty, loadedCursors[source]?.contains(next) != true {
+            nextPage[source] = next
+        } else {
+            nextPage[source] = nil
+        }
+        let listed = (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: source) }
         mergeListedSessions(listed, requestedAt: atStart)
+        for (id, change) in read.changes {
+            if let name = change.title { sessionIndex[id]?.title = name }
+            if let active = change.active { sessionIndex[id]?.active = active }
+            if let date = change.updatedAt { sessionIndex[id]?.updatedAt = date }
+        }
         rebuildSessions()
         if cursor == nil { pendingLists.remove(.chats(peer.harness)) }
     }
 
     func mergeListedSessions(_ sessions: [DesktopSession], requestedAt revision: Int) {
-        for session in sessions {
+        for var session in sessions {
             if let archived = archivedAt[session.id], archived > revision { continue }
             // A newer list can report a chat restored in another window.
             archivedAt[session.id] = nil
+            if threadStates[session.id]?.turnID != nil { session.active = true }
             sessionIndex[session.id] = session
         }
     }
@@ -169,5 +192,22 @@ extension DesktopStore {
                 }
             }
         }
+    }
+}
+
+/// Track just the fields changed by notifications during a list read. Other
+/// fields (e.g. cwd and preview) can still come from that response.
+@MainActor
+final class SessionListRead {
+    struct Change {
+        var title: String?
+        var active: Bool?
+        var updatedAt: Date?
+    }
+
+    var changes: [String: Change] = [:]
+
+    func created(_ session: DesktopSession) {
+        changes[session.id] = Change(title: session.title, active: session.active, updatedAt: session.updatedAt)
     }
 }
