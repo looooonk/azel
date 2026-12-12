@@ -11,7 +11,7 @@ struct ToolGroup: View {
     /// The layout of the transcript the group is in. With a window in the environment, a long group lays out
     /// only the rows near the viewport.
     var layout: TranscriptWindow.Layout?
-    @State private var expanded: Bool?
+    private var disclosure = TranscriptDisclosure()
     @State private var hovering = false
 
     /// The space between the rows of the group's calls.
@@ -38,7 +38,9 @@ struct ToolGroup: View {
         return nil
     }
     private var gallery: Bool { calls.allSatisfy(\.hasImageOutput) }
-    private var isExpanded: Bool { expanded ?? (gallery || prefs.expandedTools) }
+    private var isExpanded: Bool {
+        disclosure.isOpen(.tools(calls[0].id), fallback: gallery || prefs.expandedTools)
+    }
     private var title: String {
         if let agentAction { return agents.map(\.displayName).formatted(.list(type: .and)) + " " + agentAction }
         if calls.count == 1 {
@@ -62,7 +64,7 @@ struct ToolGroup: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 folding?.hold()
-                withAnimation(motion) { expanded = !isExpanded }
+                withAnimation(motion) { disclosure.set(.tools(calls[0].id), open: !isExpanded) }
             } label: {
                 ActivityShimmer(active: calls.contains { $0.toolStatus == "inProgress" }) {
                     HStack(spacing: 8) {
@@ -206,10 +208,11 @@ private struct ToolDetailRow: View {
     @Environment(\.openTranscriptAgent) private var openAgent
     let call: ChatMessage
     let cwd: String
-    @State private var details = false
+    private var disclosure = TranscriptDisclosure()
     @State private var hovered = false
 
     var body: some View {
+        let details = disclosure.isOpen(.output(call.id))
         let title = call.title.isEmpty ? call.toolKind.summary : call.title
         VStack(alignment: .leading, spacing: 0) {
             if call.toolKind == .agent && !call.agents.isEmpty {
@@ -230,7 +233,10 @@ private struct ToolDetailRow: View {
                     }
                 }.lineLimit(1).truncationMode(.tail).foregroundStyle(hovered ? .primary : .secondary)
             } else {
-                Button { folding?.hold(); withAnimation(motion) { details.toggle() } } label: {
+                Button {
+                    folding?.hold()
+                    withAnimation(motion) { disclosure.set(.output(call.id), open: !details) }
+                } label: {
                     HStack(spacing: 8) {
                         ToolIcon(kind: call.toolKind)
                         Text(verbatim: title.split(whereSeparator: \.isNewline).joined(separator: " "))

@@ -259,11 +259,12 @@ private struct TurnRows: View {
     let turn: TranscriptTurn
     let cwd: String
     var layout: TranscriptWindow.Layout?
-    @State private var showWork = false
+    private var disclosure = TranscriptDisclosure()
 
     var body: some View {
         let messages = turn.messages
         if let end = turn.ending, let (workStart, lastReply) = turn.fold {
+            let showWork = disclosure.isOpen(.work(turn.id))
             let duration = end.text.dropFirst(5).prefix { $0 != "·" }.trimmingCharacters(in: .whitespaces)
             rows(Array(messages.prefix(workStart)))
             let earlier = Array(messages[workStart..<lastReply])
@@ -273,7 +274,7 @@ private struct TurnRows: View {
                 } else {
                     Button {
                         folding?.hold()
-                        withAnimation(motion) { showWork.toggle() }
+                        withAnimation(motion) { disclosure.set(.work(turn.id), open: !showWork) }
                     } label: {
                         HStack(spacing: 4) {
                             Text("Worked for " + duration)
@@ -410,7 +411,7 @@ private struct MessageBubble: View {
     let lastReply: Bool
     var turnAssets: [TranscriptAsset] = []
     @State private var copyMenu = false
-    @State private var expanded = false
+    private var disclosure = TranscriptDisclosure()
     @State private var hoveringUser = false
     @State private var overLimit = false
     @Environment(\.desktopMotion) private var motion
@@ -491,13 +492,17 @@ private struct MessageBubble: View {
     private var userTextBubble: some View {
         VStack(alignment: .leading, spacing: 5) {
             let limit = TranscriptMarkdown.requestHeight
+            let expanded = disclosure.isOpen(.request(message.id))
             TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true, collapsedRequest: !expanded)
                 .onGeometryChange(for: Bool.self) { $0.size.height > limit } action: { overLimit = $0 }
                 .frame(maxHeight: !expanded && overLimit ? limit : nil, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
             if overLimit {
-                Button { folding?.hold(); withAnimation(motion) { expanded.toggle() } } label: {
+                Button {
+                    folding?.hold()
+                    withAnimation(motion) { disclosure.set(.request(message.id), open: !expanded) }
+                } label: {
                     HStack(spacing: 5) {
                         Text(expanded ? "Show less" : "Show more")
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))

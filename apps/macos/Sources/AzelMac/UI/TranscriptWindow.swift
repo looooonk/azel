@@ -36,6 +36,7 @@ import SwiftUI
     @ObservationIgnored private var estimated: [String: Estimate<TranscriptTurn>] = [:]
     @ObservationIgnored private var estimatedWork: [String: Estimate<[ChatMessage]>] = [:]
     @ObservationIgnored private var estimator: TranscriptEstimate?
+    @ObservationIgnored var disclosures: [TranscriptDisclosure.Key: Bool] = [:]
 
     /// The height of the viewport the transcript shows in, or zero until it is known.
     @ObservationIgnored var viewportHeight: CGFloat = 0
