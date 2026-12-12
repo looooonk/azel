@@ -382,8 +382,8 @@ private enum ActivityGlint {
 private struct ActivityOrbit: View {
     // Bolder than the large logo, so the ring, planet and gap stay legible at text size.
     static let mark = OrbitMark(major: 6.4, ring: 1.3, planet: 1.9, clearance: 1)
+    // WorkspaceView resolves both the system and app Reduce Motion settings.
     @Environment(\.desktopMotion) private var motion
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.activityGlintMask) private var glintMask
     @Environment(\.activityGlintLabel) private var glintLabel
 
@@ -391,7 +391,7 @@ private struct ActivityOrbit: View {
         Group {
             // The mark shows its own part of the glint, so the label's glint passes over empty space here.
             if glintMask { Color.clear } else {
-                OrbitLayers(mark: Self.mark, period: ActivityGlint.period, moving: motion != nil && !reduceMotion,
+                OrbitLayers(mark: Self.mark, period: ActivityGlint.period, moving: motion != nil,
                             glint: glintLabel)
             }
         }
@@ -432,14 +432,13 @@ private extension EnvironmentValues {
 /// A glint that sweeps across `label` while it is active.
 private struct ActivityShimmer<Label: View>: View {
     @Environment(\.desktopMotion) private var motion
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let active: Bool
     @ViewBuilder let label: Label
     /// The label's frame in the coordinates of its orbit mark, which shows its own part of the glint.
     @State private var markLabel: CGRect?
 
     var body: some View {
-        let glinting = active && motion != nil && !reduceMotion
+        let glinting = active && motion != nil
         label.environment(\.activityGlintLabel, glinting ? markLabel : nil)
             .overlayPreferenceValue(ActivityOrbitBounds.self) { orbit in
                 if glinting {

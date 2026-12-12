@@ -4,6 +4,17 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testActiveLabelHasNoGlintWithMotionDisabled() async throws {
+        let label = ActiveTranscriptLabel(title: "Working").padding(10)
+            .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, nil)
+        let window = window(label, size: CGSize(width: 160, height: 40))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let content = try XCTUnwrap(window.contentView)
+        XCTAssertTrue(descendants(of: content).contains { $0 is LayerMotionView })
+        XCTAssertTrue(glintBands(in: content).isEmpty)
+    }
+
     func testActiveLabelGlintShowsOnlyThroughTheLabel() async throws {
         // At 1x, AppKit puts each of the label's views on whole points by itself, so a label that starts between
         // pixels tests whether the glint over the mark stays in the mark's own pixels.
