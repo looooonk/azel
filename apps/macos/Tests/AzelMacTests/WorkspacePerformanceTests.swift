@@ -687,3 +687,60 @@ extension WorkspacePerformanceTests {
         reportFootprint("after runtime deltas")
     }
 }
+
+extension WorkspacePerformanceTests {
+    func testLargeFilePreview() throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let text = String(repeating: "Record 0123456789: a line of output\r\n", count: 100_000)
+        var load = Frames(), search = Frames()
+        reportFootprint("before file preview")
+        var source: PreviewSource!
+        load.time { source = PreviewSource(text, ext: "txt", dark: false) }
+        load.report("100k line preview")
+        reportFootprint("with file preview")
+        for query in ["Record", "missing", "line"] {
+            var count = 0
+            search.time {
+                count = source.matchingLines(query).count
+            }
+            XCTAssertEqual(count, query == "missing" ? 0 : 100_000)
+        }
+        search.report("100k line preview search")
+        reportFootprint("after file search")
+    }
+}
+
+extension WorkspacePerformanceTests {
+    /// Give the main queue a turn between scroll steps so deferred virtualization
+    /// and layout run before timing the next step.
+    func testPacedScrollAndSettledFootprint() async throws {
+        let fixture = try fixture(turns: 600)
+        for _ in 0..<4 { try await settle(fixture) }
+        let scroll = try transcriptScroll(in: fixture)
+        let clip = scroll.contentView
+        let center = NotificationCenter.default
+        reportFootprint("settled")
+        let start = clip.bounds.minY
+        var frames = Frames()
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        for _ in 0..<240 {
+            let clock = ContinuousClock.now
+            var target = clip.bounds
+            target.origin.y += clip.isFlipped ? -52 : 52
+            clip.scroll(to: clip.constrainBoundsRect(target).origin)
+            scroll.reflectScrolledClipView(clip)
+            center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            flush(fixture)
+            await Task.yield()
+            flush(fixture)
+            let elapsed = ContinuousClock.now - clock
+            frames.times.append(Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+            try await Task.sleep(until: clock + .milliseconds(8), clock: .continuous)
+        }
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(fixture)
+        frames.report("paced scroll")
+        XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
+        reportFootprint("after paced scroll")
+    }
+}

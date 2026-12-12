@@ -851,3 +851,23 @@ final class FilePreviewTests: XCTestCase {
         XCTAssertEqual(bottomDistance(), 0, accuracy: 2, "A manual jump works with automatic following disabled.")
     }
 }
+
+extension FilePreviewTests {
+    func testSourceRowsKeepBlanksAndSearchIndicesAcrossHighlightLimit() {
+        let examples = ["👋 let message = \"Café\"", "", "return 0", ""]
+        for repeats in [0, 12_000] {
+            let prefix = String(repeating: "let example = 42 // filler\r\n", count: repeats)
+            let text = prefix + examples.joined(separator: "\r\n")
+            let source = PreviewSource(text, ext: "swift", dark: true)
+            XCTAssertEqual(source.lines.count, repeats + examples.count)
+            XCTAssertEqual(source.lines.suffix(4).map { String($0.characters) }, examples)
+            XCTAssertEqual(examples.indices.compactMap { source.lineText(at: repeats + $0) }, examples)
+            XCTAssertEqual(source.matchingLines("CAFÉ"), [repeats])
+            XCTAssertEqual(source.matchingLines("RETURN"), [repeats + 2])
+            XCTAssertEqual(source.matchingLines(""), [])
+        }
+        let empty = PreviewSource("", ext: "txt", dark: false)
+        XCTAssertEqual(empty.lineText(at: 0), "")
+        XCTAssertNil(empty.lineText(at: 1))
+    }
+}

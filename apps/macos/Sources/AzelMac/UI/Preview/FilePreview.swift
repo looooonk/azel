@@ -48,12 +48,14 @@ struct FilePreview: View {
     }
     private var isText: Bool { !file.isImage && file.ext != "pdf" && !quickLook && !file.url.hasDirectoryPath }
     private var root: URL { URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL }
-    private var matches: [Int] {
-        guard !query.isEmpty else { return [] }
-        return (source?.lines ?? []).enumerated().compactMap { index, value in
-            String(value.characters).localizedCaseInsensitiveContains(query) ? index : nil
-        }
+    private struct SearchKey: Equatable {
+        let source: UUID?
+        let query: String
     }
+
+    @State private var results: (key: SearchKey, rows: [Int])?
+    private var searchKey: SearchKey { SearchKey(source: source?.id, query: query) }
+    private var matches: [Int] { results?.key == searchKey ? results?.rows ?? [] : [] }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,7 +111,14 @@ struct FilePreview: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
-        .onChange(of: query) { matchIndex = 0 }
+        .task(id: searchKey) {
+            let key = searchKey
+            matchIndex = 0
+            guard let source, !key.query.isEmpty else { results = nil; return }
+            let worker = Task.detached(priority: .userInitiated) { source.matchingLines(key.query) }
+            let rows = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            if !Task.isCancelled { results = (key, rows) }
+        }
         .onChange(of: changes) { hunkIndex = 0 }
         .onChange(of: scope) { hunkIndex = 0 }
         .background {

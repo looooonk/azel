@@ -3,42 +3,71 @@ import Highlightr
 import UniformTypeIdentifiers
 
 struct PreviewSource {
-    var text: String
-    var lines: [AttributedString]
+    let id = UUID()
+    let text: String
+    let lines: Lines
+
+    /// A plain log can have hundreds of thousands of lines. Keep ranges in one
+    /// string and create attributed strings only for rows the reader visits.
+    struct Lines: RandomAccessCollection {
+        let source: NSString
+        let ranges: [NSRange]
+        let styled: NSAttributedString?
+
+        var startIndex: Int { 0 }
+        var endIndex: Int { ranges.count }
+
+        subscript(index: Int) -> AttributedString {
+            let range = ranges[index]
+            if let styled { return AttributedString(styled.attributedSubstring(from: range)) }
+            return AttributedString(source.substring(with: range))
+        }
+    }
 
     init(_ text: String, ext: String, dark: Bool) {
         self.text = text
+        let source = text as NSString
+        var ranges: [NSRange] = []
+        var offset = 0
+        while offset < source.length {
+            var next = 0, end = 0
+            source.getLineStart(nil, end: &next, contentsEnd: &end, for: NSRange(location: offset, length: 0))
+            ranges.append(NSRange(location: offset, length: end - offset))
+            offset = next
+        }
+        if text.isEmpty || text.last?.isNewline == true { ranges.append(NSRange(location: offset, length: 0)) }
         let languages = ["swift": "swift", "py": "python", "rs": "rust", "js": "javascript",
                          "jsx": "javascript", "ts": "typescript", "tsx": "typescript", "sh": "bash",
                          "zsh": "bash", "md": "markdown", "tex": "latex", "yml": "yaml", "h": "c", "m": "objectivec"]
         let range = NSRange(location: 0, length: (text as NSString).length)
         if text.utf8.count < 300_000, let engine = Highlightr(),
            engine.setTheme(to: dark ? "atom-one-dark" : "xcode"),
-           let richText = engine.highlight(text, as: languages[ext] ?? ext), richText.string == text {
+           let richText = engine.highlight(text, as: languages[ext] ?? ext), richText.string.utf16.elementsEqual(text.utf16) {
             let styled = NSMutableAttributedString(attributedString: richText)
             styled.removeAttribute(.font, range: range)
             styled.removeAttribute(.backgroundColor, range: range)
-            let string = text as NSString
-            var rendered: [AttributedString] = []
-            var position = 0
-            while position < string.length {
-                let line = string.lineRange(for: NSRange(location: position, length: 0))
-                var end = NSMaxRange(line)
-                while end > position, [10, 13].contains(string.character(at: end - 1)) { end -= 1 }
-                let body = styled.attributedSubstring(from: NSRange(location: position, length: end - position))
-                rendered.append(AttributedString(body))
-                position = NSMaxRange(line)
-            }
-            if text.isEmpty || text.last?.isNewline == true { rendered.append(AttributedString()) }
-            self.lines = rendered
+            self.lines = Lines(source: source, ranges: ranges, styled: styled)
         } else {
-            self.lines = text.components(separatedBy: "\n").map { AttributedString($0) }
+            self.lines = Lines(source: source, ranges: ranges, styled: nil)
         }
     }
 
     func lineText(at index: Int?) -> String? {
         guard let index, lines.indices.contains(index) else { return nil }
-        return String(lines[index].characters)
+        return lines.source.substring(with: lines.ranges[index])
+    }
+
+    func matchingLines(_ query: String) -> [Int] {
+        guard !query.isEmpty else { return [] }
+        var hits: [Int] = []
+        for index in lines.indices {
+            if index.isMultiple(of: 256), Task.isCancelled { return [] }
+            let range = lines.ranges[index]
+            if lines.source.range(of: query, options: .caseInsensitive, range: range, locale: .current).location != NSNotFound {
+                hits.append(index)
+            }
+        }
+        return hits
     }
 
     static func read(_ url: URL) throws -> String {
