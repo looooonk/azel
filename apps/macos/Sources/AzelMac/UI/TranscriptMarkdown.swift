@@ -125,10 +125,9 @@ private struct TranscriptSegment: View, Equatable {
     }
 
     var body: some View {
-        let preprocess = SegmentParser.needsMath(source)
-        MarkdownReader(preprocess ? source : "") { result in
-            let document = parser.document(source, preprocessed: preprocess ? result.document : nil)
-            TranscriptBlocks(result: result, node: document,
+        let plain = parser.plainDocument(source)
+        MarkdownReader(plain == nil ? source : "") { result in
+            TranscriptBlocks(result: result, node: plain ?? result.document,
                              prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
                                                    blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks),
                                                    collapsedRequest: collapsedRequest, fromStart: preserveLineBreaks),
@@ -136,30 +135,6 @@ private struct TranscriptSegment: View, Equatable {
                 .font(prefs.conversationTypeface.font(size: prefs.textSize))
         }
         .selectionPart(index)
-    }
-}
-
-/// The reader builds source ranges for incremental parsing by counting
-/// from line 1 for each block. We only use its rendering environment and
-/// math preprocessor. Without math, parse the same CommonMark tree once
-/// and give the renderer each block directly, as in standardBlock.
-private final class SegmentParser {
-    private var cached: (source: String, document: Markdown.Document)?
-
-    static func needsMath(_ text: String) -> Bool {
-        text.containsBytes("$") || text.containsBytes("\\(") ||
-            text.containsBytes("\\[") || text.containsBytes("\\begin{")
-    }
-
-    func document(_ source: String, preprocessed: Markdown.Document?) -> Markdown.Document {
-        if let preprocessed {
-            cached = nil
-            return preprocessed
-        }
-        if let cached, cached.source == source { return cached.document }
-        let document = Markdown.Document(parsing: source)
-        cached = (source, document)
-        return document
     }
 }
 

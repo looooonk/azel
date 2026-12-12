@@ -73,6 +73,10 @@ enum TranscriptSegments {
     /// Whether the text may contain a construct whose meaning depends on text across a blank line:
     /// display math, a reference or footnote definition, or an HTML block that blank lines don't end.
     private static func spansBlankLines(_ bytes: Bytes) -> Bool {
+        // Parenthesized TeX can cross paragraphs. Keep single-line math
+        // and Swift string interpolation eligible for ordinary splits.
+        var parenthesisOpen = false
+        var crossedLine = false
         for index in bytes.indices {
             let rest = bytes[(index + 1)...]
             switch bytes[index] {
@@ -80,6 +84,13 @@ enum TranscriptSegments {
             case UInt8(ascii: "]"): if rest.first == UInt8(ascii: ":") { return true }
             case UInt8(ascii: "\\"):
                 if rest.first == UInt8(ascii: "[") || hasPrefix(rest, "begin") { return true }
+                if rest.first == UInt8(ascii: "(") { parenthesisOpen = true }
+                if rest.first == UInt8(ascii: ")") {
+                    if crossedLine { return true }
+                    parenthesisOpen = false
+                }
+            case .newline, .carriageReturn:
+                crossedLine = parenthesisOpen
             case UInt8(ascii: "<"):
                 if rest.first == UInt8(ascii: "!") || rest.first == UInt8(ascii: "?") { return true }
                 if htmlBlockTags.contains(where: { hasPrefix(rest, $0) }) { return true }

@@ -66,6 +66,10 @@ extension FilePreviewTests {
         let lines = (1...count).map { "Requirement \($0). Check **all** results in `Store.swift`." }
         switch format {
         case "paragraphs": return lines.joined(separator: "\n\n")
+        case "prices":
+            return lines.map { $0 + " Price $25." }.joined(separator: "\n\n") + "\n\n[docs]: ./Guide.md"
+        case "commands":
+            return lines.map { $0 + " Run `echo $HOME $SHELL`." }.joined(separator: "\n\n") + "\n\n[docs]: ./Guide.md"
         case "references": return "[Manual][docs]\n\n" + lines.joined(separator: "\n\n") + "\n\n[docs]: ./Guide.md"
         case "table": return "| Number | Requirement |\n|---|---|\n" + lines.enumerated().map { "| \($0.offset) | \($0.element) |" }.joined(separator: "\n")
         default: return lines.map { "- " + $0 }.joined(separator: "\n")

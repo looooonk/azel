@@ -265,3 +265,33 @@ final class TranscriptSegmentsTests: XCTestCase {
         XCTAssertEqual(Set(stopped.map(\.finalReply)), ["a39"])
     }
 }
+
+extension TranscriptSegmentsTests {
+    func testInlineParenthesisEquationAcrossParagraphsStaysInOneSegment() {
+        let intro = (0..<12).map(paragraph).joined(separator: "\n\n")
+        let equation = "\\(" + String(repeating: "x+", count: 120) + "\n\ny\\)"
+        let pieces = TranscriptSegments.split(intro + "\n\n" + equation + "\n\nEnd.\n", minimumLength: 80)
+        XCTAssertTrue(pieces.contains { $0.contains(equation) })
+        for suffix in [#"A single \(x+y\) expression."#, #"Print "\($0)" in Swift."#] {
+            let reply = (0..<10).map { paragraph($0) + suffix }.joined(separator: "\n\n")
+            XCTAssertGreaterThan(TranscriptSegments.split(reply, minimumLength: 80).count, 1)
+        }
+    }
+}
+
+extension TranscriptSegmentsTests {
+    func testMoneyAndCodeSkipMathWhileCompleteExpressionsUseTheReader() {
+        let intro = String(repeating: "Another paragraph. \n\n", count: 110)
+        let parser = SegmentParser()
+        for literal in ["Costs $25", "$100\n$90", "$1\r$2", "$1\r\n$2", "Unfinished $x",
+                        #"Swift uses \(count) here."#, "Run `echo $HOME $SHELL`",
+                        "~~~\n$$x$$\n~~~", "```sh\necho \"$v\" \"$x\"\n```"] {
+            XCTAssertNotNil(parser.plainDocument(intro + literal), literal)
+        }
+        for math in [#"$x$"#, #"\(x\)"#, #"\[x\]"#, "$$\nx\n$$",
+                     #"\begin{equation}x\end{equation}"#, "1. $2+2=4$", "[**$x$**](./doc.md)",
+                     "`echo $HOME $SHELL`, then $x$.", "\\(x +\n\ny\\)"] {
+            XCTAssertNil(parser.plainDocument(intro + math), math)
+        }
+    }
+}
