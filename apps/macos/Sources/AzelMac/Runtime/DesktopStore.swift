@@ -142,7 +142,8 @@ final class DesktopStore {
     }
 
     var peers: [Harness: RuntimePeer] = [:]
-    var connecting: [Harness: Task<RuntimePeer, Error>] = [:]
+    var connecting: [Harness: (peer: RuntimePeer, task: Task<RuntimePeer, Error>)] = [:]
+    @ObservationIgnored private var shuttingDown = false
     var catalog: [Harness: [ModelChoice]] = [:]
     /// The harness and settings a new chat starts with, from the desktop preferences.
     var chatDefaults = ChatDefaults()
@@ -207,10 +208,12 @@ final class DesktopStore {
     }
 
     func connect(_ harness: Harness) async throws -> RuntimePeer {
+        guard !shuttingDown else { throw CancellationError() }
         if let peer = peers[harness] { return peer }
-        if let task = connecting[harness] { return try await task.value }
+        if let connection = connecting[harness] { return try await connection.task.value }
         let peer = makePeer(harness)
         let task = Task { @MainActor [self, peer] in
+            guard !shuttingDown else { throw CancellationError() }
             peer.onMessage = { [weak self, weak peer] message, time in
                 guard let self, let peer else { return }
                 await self.receiveFromRuntime(message, peer: peer, at: time)
@@ -239,7 +242,7 @@ final class DesktopStore {
                 throw error
             }
         }
-        connecting[harness] = task
+        connecting[harness] = (peer, task)
         defer { connecting[harness] = nil }
         return try await task.value
     }
@@ -339,6 +342,11 @@ final class DesktopStore {
     }
 
     func shutdown() {
+        // A peer waiting for initialize has a live pipe but isn't in peers
+        // yet. Close it now, and prevent deferred refreshes from reopening it.
+        shuttingDown = true
+        for connection in connecting.values { connection.peer.shutdown() }
+        connecting.removeAll()
         for peer in peers.values { peer.shutdown() }
         peers.removeAll()
         turnSpeedHistory.finishSaves()
