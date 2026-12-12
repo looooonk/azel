@@ -38,6 +38,7 @@ struct ChatSearch: View {
     @State private var loaded: SearchRequest?
     @State private var submitted: SearchRequest?
     @State private var selection: String?
+    @State private var resultIDs: [String] = []
     @FocusState private var focused: Bool
 
     init(initial: SearchCategory = .all) {
@@ -72,34 +73,9 @@ struct ChatSearch: View {
                 .onKeyPress(.upArrow) { move(-1); return .handled }
                 .onKeyPress(.downArrow) { move(1); return .handled }
             Divider()
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            if index == 0 || rows[index - 1].group != row.group {
-                                Text(row.group).font(DesktopFont.caption).foregroundStyle(.secondary)
-                                    .padding(.leading, 9).padding(.top, 8).padding(.bottom, 2)
-                            }
-                            Button(action: row.action) {
-                                HStack(spacing: 8) {
-                                    if let project = row.project { ProjectGlyph(project: project) }
-                                    else { Image(systemName: row.symbol).frame(width: 16) }
-                                    Text(row.title).lineLimit(1)
-                                    Spacer(minLength: 6)
-                                    if !row.detail.isEmpty { Text(row.detail).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(1) }
-                                }.padding(.horizontal, 9).frame(height: 30)
-                            }.buttonStyle(HoverButtonStyle(active: selection == row.id || (selection == nil && index == 0)))
-                                .onHover { if $0 { selection = row.id } }.id(row.id)
-                        }
-                        if rows.isEmpty {
-                            if searching { SearchSkeleton(rows: 6, detail: true) }
-                            else { Text(category == .text && query.isEmpty ? "Enter text to search project files." : "No matches")
-                                .foregroundStyle(.secondary).padding(14) }
-                        }
-                    }.padding(.horizontal, 5)
-                }.scrollIndicators(.hidden)
-                    .onChange(of: selection) { _, id in if let id { scroll.scrollTo(id) } }
-            }
+            SearchResults(rows: rows, selection: $selection, searching: searching,
+                          needsQuery: category == .text && query.isEmpty)
+                .onChange(of: rows.map(\.id), initial: true) { _, ids in resultIDs = ids }
             Divider()
             HStack(spacing: 2) {
                 ForEach(SearchCategory.allCases.filter { $0 != .archive || category == .archive }, id: \.self) { page in
@@ -147,10 +123,9 @@ struct ChatSearch: View {
     }
 
     private func move(_ step: Int) {
-        let rows = entries
-        guard !rows.isEmpty else { return }
-        let index = rows.firstIndex { $0.id == selection } ?? 0
-        selection = rows[min(rows.count - 1, max(0, index + step))].id
+        guard !resultIDs.isEmpty else { return }
+        let index = resultIDs.firstIndex { $0 == selection } ?? 0
+        selection = resultIDs[min(resultIDs.count - 1, max(0, index + step))]
     }
 
     private func search(_ current: SearchRequest) async {
@@ -312,5 +287,45 @@ struct ChatSearch: View {
             }
         }
         return rows
+    }
+}
+
+/// Moving the highlight invalidates just the list. Keep query matching
+/// and result construction out of pointer and keyboard navigation.
+private struct SearchResults: View {
+    let rows: [SearchEntry]
+    @Binding var selection: String?
+    let searching: Bool
+    let needsQuery: Bool
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index == 0 || rows[index - 1].group != row.group {
+                            Text(row.group).font(DesktopFont.caption).foregroundStyle(.secondary)
+                                .padding(.leading, 9).padding(.top, 8).padding(.bottom, 2)
+                        }
+                        Button(action: row.action) {
+                            HStack(spacing: 8) {
+                                if let project = row.project { ProjectGlyph(project: project) }
+                                else { Image(systemName: row.symbol).frame(width: 16) }
+                                Text(row.title).lineLimit(1)
+                                Spacer(minLength: 6)
+                                if !row.detail.isEmpty { Text(row.detail).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            }.padding(.horizontal, 9).frame(height: 30)
+                        }.buttonStyle(HoverButtonStyle(active: selection == row.id || (selection == nil && index == 0)))
+                            .onHover { if $0 { selection = row.id } }.id(row.id)
+                    }
+                    if rows.isEmpty {
+                        if searching { SearchSkeleton(rows: 6, detail: true) }
+                        else { Text(needsQuery ? "Enter text to search project files." : "No matches")
+                            .foregroundStyle(.secondary).padding(14) }
+                    }
+                }.padding(.horizontal, 5)
+            }.scrollIndicators(.hidden)
+                .onChange(of: selection) { _, id in if let id { scroll.scrollTo(id) } }
+        }
     }
 }
