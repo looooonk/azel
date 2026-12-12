@@ -116,7 +116,9 @@ struct TranscriptBlocks: View, Equatable {
     private func standardBlock(_ child: any BlockMarkup) -> some View {
         var parsed = result
         parsed.document = Markdown.Document([child])
-        return MarkdownView(parsed).id(messageID)
+        // Code binds to the message's selection group like native prose.
+        // Other renderers (e.g. image galleries) keep message-local state.
+        return MarkdownView(parsed).id(child is CodeBlock ? nil : messageID)
             .environment(\.openURL, OpenURLAction { url in
                 if url.isFileURL { openFile(PreviewFile(url: url)) }
                 else { openURL(url) }

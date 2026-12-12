@@ -10,10 +10,10 @@ extension FilePreviewTests {
         let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
         let turns = TranscriptTurn.partition([
             ChatMessage(id: "u0", role: .user, text: "First request\n" + String(repeating: "details\n", count: 20), title: ""),
-            ChatMessage(id: "a0", role: .assistant, text: "First [guide](Report.pdf).\n\nShared line", title: ""),
+            ChatMessage(id: "a0", role: .assistant, text: "First [guide](Report.pdf).\n\nShared line\n\n```swift\nlet first = 1\n```", title: ""),
             ChatMessage(id: "e0", role: .separator, text: "Took 3s", title: ""),
             ChatMessage(id: "u1", role: .user, text: "Second request", title: ""),
-            ChatMessage(id: "a1", role: .assistant, text: "Second [guide](Changed.swift#L5).\n\nShared line", title: ""),
+            ChatMessage(id: "a1", role: .assistant, text: "Second [guide](Changed.swift#L5).\n\nShared line\n\n```swift\nlet second = 2\n```", title: ""),
             ChatMessage(id: "e1", role: .separator, text: "Took 8s", title: "")
         ])
         var opened: [PreviewFile] = []
@@ -38,6 +38,10 @@ extension FilePreviewTests {
 
         try click(await renderedCenter("Show more", in: window), in: window)
         _ = try await renderedCenter("Report.pdf", in: window)
+        func code(_ expected: String) throws -> DocumentTextView {
+            try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }.first { $0.string == expected })
+        }
+        let oldCode = try code("let first = 1")
         let original = try sharedLine()
         let selection = try XCTUnwrap(original.selection)
         window.makeFirstResponder(original)
@@ -49,6 +53,9 @@ extension FilePreviewTests {
         show("u1")
         try await settle(window)
         let replacement = try sharedLine()
+        let newCode = try code("let second = 2")
+        XCTAssertTrue(oldCode === newCode)
+        XCTAssertTrue(newCode.selection === replacement.selection)
         XCTAssertTrue(original === replacement, "Exercise the reused native text view")
         XCTAssertFalse(replacement.selection === selection)
         XCTAssertEqual(replacement.selectedRange().length, 0)

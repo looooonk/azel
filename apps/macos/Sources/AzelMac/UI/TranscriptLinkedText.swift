@@ -53,8 +53,10 @@ struct TranscriptLinkedText: NSViewRepresentable {
         let style = Style(spans: spans, font: prefs.conversationTypeface.appKitFont(size: size),
                           ink: palette.ink.nsColor, accent: palette.accent.nsColor, alignment: alignment, leading: leading)
         guard context.coordinator.lastStyle != style else { return }
+        if context.coordinator.lastStyle?.accent != style.accent {
+            text.linkTextAttributes = [.foregroundColor: style.accent, .underlineStyle: NSUnderlineStyle.single.rawValue]
+        }
         context.coordinator.lastStyle = style
-        text.linkTextAttributes = [.foregroundColor: style.accent, .underlineStyle: NSUnderlineStyle.single.rawValue]
         let content = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment

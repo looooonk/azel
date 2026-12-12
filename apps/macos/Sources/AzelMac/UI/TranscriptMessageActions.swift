@@ -121,7 +121,7 @@ private final class ResponseSpeech: NSObject, ObservableObject, AVSpeechSynthesi
 
     func stop() {
         reader?.stopSpeaking(at: .immediate)
-        speaking = false
+        if speaking { speaking = false }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
