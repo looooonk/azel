@@ -13,10 +13,12 @@ struct DailyTokens {
         date.locale = Locale(identifier: "en_US_POSIX")
         date.dateFormat = "yyyy-MM-dd"
         date.timeZone = .current
+        var dates: [String: Date] = [:]
         return try rows.map { row in
-            guard let label = row["day"] as? String, let day = date.date(from: label),
+            guard let label = row["day"] as? String, let day = dates[label] ?? date.date(from: label),
                   let model = row["model"] as? String, let tokens = row["tokens"] as? Int64, tokens >= 0
             else { throw DesktopError("Could not read a token count.") }
+            dates[label] = day
             return Self(day: day, harness: harness, model: model, tokens: tokens)
         }
     }
@@ -50,13 +52,24 @@ struct TokenSummary {
     let total: Int64
     let days: Int
 
-    func dailyAverage(_ tokens: Int64) -> Int64 { Int64((Double(tokens) / Double(days)).rounded()) }
+    func dailyAverage(_ tokens: Int64) -> Int64 {
+        let count = Int64(days)
+        let (whole, remainder) = tokens.quotientAndRemainder(dividingBy: count)
+        return whole + (remainder >= (count + 1) / 2 ? 1 : 0)
+    }
+
+    /// Imported counts are nonnegative. Keep an out-of-range sum from
+    /// wrapping or crashing the chart when several histories are combined.
+    static func sum(_ lhs: Int64, _ rhs: Int64) -> Int64 {
+        let (total, overflow) = lhs.addingReportingOverflow(rhs)
+        return overflow ? .max : total
+    }
 
     init(_ records: [DailyTokens], period: StatisticsPeriod, anchor: Date, now: Date, calendar: Calendar = .current) {
         let today = calendar.startOfDay(for: now)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
-        let full = DateInterval(start: min(records.map(\.day).min() ?? today, today), end: tomorrow)
-        let interval = period.component.flatMap { calendar.dateInterval(of: $0, for: anchor) } ?? full
+        let interval = period.component.flatMap { calendar.dateInterval(of: $0, for: anchor) }
+            ?? DateInterval(start: min(records.lazy.map(\.day).min() ?? today, today), end: tomorrow)
         self.interval = interval
         let end = min(tomorrow, interval.end)
         days = max(1, calendar.dateComponents([.day], from: interval.start, to: end).day ?? 1)
@@ -65,20 +78,24 @@ struct TokenSummary {
         var byModel: [Model: Int64] = [:], byHarness: [Harness: Int64] = [:]
         var timeline: [Date: [Harness: Int64]] = [:]
         var modelNames: [String: String] = [:]
+        var bucketForDay: [Date: Date] = [:]
         for record in records where record.day >= interval.start && record.day < end {
             let name = modelNames[record.model] ?? ModelChoice.historyName(record.model)
             modelNames[record.model] = name
-            byModel[Model(harness: record.harness, name: name), default: 0] += record.tokens
-            byHarness[record.harness, default: 0] += record.tokens
-            let bucket = calendar.dateInterval(of: unit, for: record.day)!.start
-            timeline[bucket, default: [:]][record.harness, default: 0] += record.tokens
+            let model = Model(harness: record.harness, name: name)
+            byModel[model] = Self.sum(byModel[model] ?? 0, record.tokens)
+            byHarness[record.harness] = Self.sum(byHarness[record.harness] ?? 0, record.tokens)
+            let bucket = bucketForDay[record.day] ?? calendar.dateInterval(of: unit, for: record.day)!.start
+            bucketForDay[record.day] = bucket
+            let current = timeline[bucket]?[record.harness] ?? 0
+            timeline[bucket, default: [:]][record.harness] = Self.sum(current, record.tokens)
         }
         harnesses = byHarness
         models = byModel.sorted {
             if $0.value != $1.value { return $0.value > $1.value }
             return ($0.key.name, $0.key.harness.rawValue) < ($1.key.name, $1.key.harness.rawValue)
         }
-        total = byHarness.values.reduce(0, +)
+        total = byHarness.values.reduce(0, Self.sum)
         var bins: [Bucket] = []
         var day = calendar.dateInterval(of: unit, for: interval.start)!.start
         while day < (period == .all ? end : interval.end) {
@@ -92,7 +109,31 @@ struct TokenSummary {
 /// Keep an in-flight read when switching tabs. Each harness scans independently on the desktop helper.
 @Observable @MainActor
 final class StatisticsHistory {
-    var records: [DailyTokens] = []
+    var records: [DailyTokens] = [] {
+        didSet { cached = nil }
+    }
+
+    private struct Selection: Equatable {
+        let period: StatisticsPeriod
+        let anchor: Date
+        let today: Date
+        let calendar: Calendar
+    }
+
+    @ObservationIgnored private var cached: (Selection, TokenSummary)?
+
+    /// Chart measurements and expanding the model list can re-evaluate
+    /// the report several times with the same period and daily counts.
+    func summary(period: StatisticsPeriod, anchor: Date?, now: Date, calendar: Calendar = .current) -> TokenSummary {
+        let rows = records // Remain subscribed to changes even on a cache hit.
+        let today = calendar.startOfDay(for: now)
+        let selection = Selection(period: period, anchor: anchor ?? today, today: today, calendar: calendar)
+        if let (last, summary) = cached, last == selection { return summary }
+        let summary = TokenSummary(rows, period: period, anchor: selection.anchor, now: now, calendar: calendar)
+        cached = (selection, summary)
+        return summary
+    }
+
     var loading = false
     var issues: [String] = []
     private(set) var hasLoaded = false
@@ -114,8 +155,10 @@ final class StatisticsHistory {
                         let peer = try await store.connect(.claude) // Shared desktop RPC, also used for the project catalog.
                         let reply = try await peer.request("statistics/read", ["harness": harness.rawValue])
                         let skipped = reply["skippedFiles"] as? Int ?? 0
-                        return (harness, try DailyTokens.decode(reply, harness: harness),
-                                skipped == 0 ? nil : "\(harness.title) · \(skipped) unreadable history files")
+                        let rows = try await Task.detached(priority: .userInitiated) {
+                            try DailyTokens.decode(reply, harness: harness)
+                        }.value
+                        return (harness, rows, skipped == 0 ? nil : "\(harness.title) · \(skipped) unreadable history files")
                     } catch {
                         return (harness, nil, "\(harness.title) · \(error.localizedDescription)")
                     }

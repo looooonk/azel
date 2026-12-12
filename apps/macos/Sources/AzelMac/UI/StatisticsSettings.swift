@@ -26,7 +26,7 @@ struct StatisticsReport: View {
 
     var body: some View {
         let now = Date()
-        let summary = TokenSummary(history.records, period: period, anchor: anchor ?? now, now: now)
+        let summary = history.summary(period: period, anchor: anchor, now: now)
         let initialLoad = history.loading && !history.hasLoaded
         VStack(alignment: .leading, spacing: 0) {
             if initialLoad {

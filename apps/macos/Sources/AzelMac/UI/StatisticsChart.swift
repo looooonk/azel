@@ -90,7 +90,7 @@ struct StatisticsBarTooltip: View {
 }
 
 extension TokenSummary.Bucket {
-    var totalTokens: Int64 { tokens.values.reduce(0, +) }
+    var totalTokens: Int64 { tokens.values.reduce(0, TokenSummary.sum) }
 
     var tokenLabel: String {
         let total = totalTokens

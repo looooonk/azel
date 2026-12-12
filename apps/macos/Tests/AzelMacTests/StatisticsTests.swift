@@ -189,3 +189,48 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension StatisticsTests {
+    @MainActor
+    func testCachedReportFollowsNewDataPeriodMidnightAndCalendar() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        calendar.firstWeekday = 2
+        func day(_ month: Int, _ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+        }
+        let history = StatisticsHistory()
+        history.records = [
+            DailyTokens(day: day(10, 31), harness: .codex, model: "First", tokens: 1),
+            DailyTokens(day: day(11, 1), harness: .claude, model: "Second", tokens: 9)
+        ]
+        func summary(_ period: StatisticsPeriod, _ now: Date, _ anchor: Date? = nil) -> TokenSummary {
+            history.summary(period: period, anchor: anchor, now: now, calendar: calendar)
+        }
+        XCTAssertEqual(summary(.all, day(10, 31)).total, 1)
+        XCTAssertEqual(summary(.all, day(10, 31).addingTimeInterval(60)).total, 1)
+        XCTAssertEqual(summary(.all, day(11, 1)).total, 10)
+        XCTAssertEqual(summary(.month, day(11, 1)).total, 9)
+        XCTAssertEqual(summary(.month, day(11, 1), day(10, 31)).total, 1)
+        XCTAssertEqual(summary(.week, day(11, 1)).total, 10)
+        calendar.firstWeekday = 1
+        XCTAssertEqual(summary(.week, day(11, 1)).total, 9)
+        history.records.removeLast()
+        XCTAssertEqual(summary(.week, day(11, 1)).total, 0)
+    }
+
+    func testTokenCountsAtIntegerBoundaryDoNotWrapOrTrap() {
+        let today = Calendar.current.startOfDay(for: .now)
+        let records = [
+            DailyTokens(day: today, harness: .codex, model: "One", tokens: .max),
+            DailyTokens(day: today, harness: .codex, model: "One", tokens: 1),
+            DailyTokens(day: today, harness: .claude, model: "Two", tokens: 2)
+        ]
+        let report = TokenSummary(records, period: .all, anchor: today, now: today)
+        XCTAssertEqual(report.total, .max)
+        XCTAssertEqual(report.dailyAverage(report.total), .max)
+        XCTAssertEqual(report.harnesses[.codex], .max)
+        XCTAssertEqual(report.buckets.first?.totalTokens, .max)
+        XCTAssertEqual(report.models.first?.value, .max)
+    }
+}
