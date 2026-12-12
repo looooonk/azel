@@ -154,6 +154,45 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(changes.files.map(\.path), ["docs/b.txt", "a.txt"])
     }
 
+    func testDetachedHeadAndLocalUpstream() async throws {
+        try makeFeatureRepository()
+        try git(["branch", "--set-upstream-to=main", "feature"])
+        let tracked = await DesktopRepository.discover([repo.path])
+        let current = try XCTUnwrap(tracked.first)
+        XCTAssertEqual(current.branch, "feature")
+        XCTAssertTrue(current.hasStaged)
+        XCTAssertEqual(current.ahead, 1)
+        XCTAssertFalse(current.canPush)
+        try git(["switch", "--detach", "HEAD"])
+        let refs = try await WorkspaceRefs.load(at: repo.path)
+        XCTAssertNil(refs.current)
+        XCTAssertNotNil(refs.headCommit)
+        let detached = await DesktopRepository.discover([repo.path])
+        XCTAssertEqual(detached.first?.branch, "Detached HEAD")
+        XCTAssertEqual(detached.first?.changedFiles, 3)
+        XCTAssertEqual(detached.first?.canPush, false)
+    }
+
+    func testRepositorySummaryPerformance() async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        try makeFeatureRepository()
+        try git(["branch", "--set-upstream-to=origin/main", "feature"])
+        let nested = repo.appendingPathComponent("docs").path
+        for paths in [[repo.path], [repo.path, repo.path, nested]] {
+            var times = [Double]()
+            for _ in 0..<9 {
+                let start = ContinuousClock.now
+                let repositories = await DesktopRepository.discover(paths)
+                let elapsed = (ContinuousClock.now - start).components
+                times.append(Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15)
+                XCTAssertEqual(repositories.count, 1)
+                XCTAssertEqual(repositories.first?.canPush, true)
+                XCTAssertEqual(repositories.first?.changedFiles, 3)
+            }
+            print(String(format: "PERF repository summary %d roots median %.2f ms", paths.count, times.sorted()[4]))
+        }
+    }
+
     func testDefaultBaseNeverPicksAnotherRemoteImplicitly() {
         let refs = WorkspaceRefs(root: "/repo", current: "main", headCommit: "c0ffee", local: ["main", "feature", "topic"],
                                  remote: ["upstream/main", "origin/feature"], upstreams: ["feature": "origin/feature"])

@@ -16,6 +16,9 @@ struct WorkspaceRefs: Equatable {
     var upstreams: [String: String] = [:]
     /// Branch `origin/HEAD` points at, such as `origin/main`.
     var remoteDefault: String?
+    /// Push destination of the checked-out branch, if configured.
+    var currentRemote: String?
+    var currentMergeRef: String?
 
     /// Name shown for the checked-out head.
     var headLabel: String { current ?? "HEAD" }
@@ -58,34 +61,39 @@ struct WorkspaceRefs: Equatable {
     }
 
     static func read(at path: String) throws -> WorkspaceRefs {
+        try read(root: repositoryRoot(at: path))
+    }
+
+    static func repositoryRoot(at path: String) throws -> String {
         let root = (try? WorkspaceChanges.git(path, ["rev-parse", "--show-toplevel"]))?
             .trimmingCharacters(in: .newlines) ?? ""
         guard !root.isEmpty else { throw DesktopError("This folder is not in a Git repository.") }
+        return root
+    }
+
+    static func read(root: String) throws -> WorkspaceRefs {
         var refs = WorkspaceRefs(root: root)
-        let ((current, headCommit), listing) = try WorkspaceChanges.concurrently({
-            WorkspaceChanges.concurrently({
-                (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "HEAD"]))?.trimmedGitOutput
-            }, {
-                (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
-            })
-        }, {
-            // Most repositories have a handful of branches; the bound only protects against mirrors.
-            try WorkspaceChanges.run(root, ["for-each-ref", "--sort=-committerdate",
-                                            "--format=%(refname)%00%(upstream)%00%(symref)",
-                                            "refs/heads", "refs/remotes"], limit: 1_000_000)
-        })
-        if let current, current.hasPrefix("refs/heads/") {
-            refs.current = String(current.dropFirst("refs/heads/".count))
-        }
-        refs.headCommit = headCommit
+        // Include the commit and destination for the current branch only.
+        // This avoids four separate Git reads without inflating every record
+        // in the bounded listing of a large mirror.
+        let format = "%(refname)%00%(upstream)%00%(symref)"
+            + "%(if)%(HEAD)%(then)%00%(objectname)%00%(upstream:remotename)%00%(upstream:remoteref)%(end)"
+        let args = ["for-each-ref", "--sort=-committerdate", "--format=" + format, "refs/heads", "refs/remotes"]
+        let listing = try WorkspaceChanges.run(root, args, limit: 1_000_000)
         var lines = String(decoding: listing.data, as: UTF8.self).split(separator: "\n")
         if listing.truncated, !lines.isEmpty { lines.removeLast() }
         for line in lines {
             let fields = line.split(separator: "\0", omittingEmptySubsequences: false)
-            guard fields.count == 3 else { continue }
+            guard fields.count == 3 || fields.count == 6 else { continue }
             if fields[0].hasPrefix("refs/heads/") {
                 let name = String(fields[0].dropFirst("refs/heads/".count))
                 refs.local.append(name)
+                if fields.count == 6 {
+                    refs.current = name
+                    refs.headCommit = String(fields[3])
+                    if !fields[4].isEmpty { refs.currentRemote = String(fields[4]) }
+                    if !fields[5].isEmpty { refs.currentMergeRef = String(fields[5]) }
+                }
                 if !fields[1].isEmpty { refs.upstreams[name] = String(fields[1]) }
             } else if fields[0].hasPrefix("refs/remotes/") {
                 let name = String(fields[0].dropFirst("refs/remotes/".count))
@@ -96,7 +104,29 @@ struct WorkspaceRefs: Equatable {
                 }
             }
         }
-        if let current = refs.current, !refs.local.contains(current) { refs.local.insert(current, at: 0) }
+        // A detached HEAD or unborn branch has no current record. The
+        // branch can also fall beyond the byte limit in an old checkout.
+        if refs.current == nil {
+            let (current, commit) = WorkspaceChanges.concurrently({
+                (try? WorkspaceChanges.git(root, ["symbolic-ref", "--quiet", "HEAD"]))?.trimmedGitOutput
+            }, {
+                (try? WorkspaceChanges.git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trimmedGitOutput
+            })
+            refs.headCommit = commit
+            if let current, current.hasPrefix("refs/heads/") {
+                let name = String(current.dropFirst("refs/heads/".count))
+                refs.current = name
+                if !refs.local.contains(name) { refs.local.insert(name, at: 0) }
+                if listing.truncated || listing.status != 0 {
+                    func tracking(_ key: String) -> String? {
+                        let args = ["config", "--get", "branch.\(name).\(key)"]
+                        return (try? WorkspaceChanges.git(root, args))?.trimmedGitOutput
+                    }
+                    refs.currentRemote = tracking("remote")
+                    refs.currentMergeRef = tracking("merge")
+                }
+            }
+        }
         let local = Set(refs.local)
         for (name, upstream) in refs.upstreams {
             if upstream.hasPrefix("refs/remotes/") {

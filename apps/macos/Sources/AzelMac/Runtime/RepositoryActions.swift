@@ -17,30 +17,39 @@ struct DesktopRepository: Identifiable, Equatable {
 
     /// The repositories that contain `paths`, in order, once each.
     static func discover(_ paths: [String]) async -> [Self] {
-        // Each repository takes about a dozen Git launches, so read them all at once.
+        // The active directory often repeats a project root. Nested
+        // folders and symlinks can share a repository too. Read its refs
+        // and changes only after resolving these duplicates.
         var seen = Set<String>()
-        let roots = await concurrentMap(paths) { try? await WorkspaceRefs.load(at: $0) }
-            .compactMap { $0 }.filter { seen.insert($0.root).inserted }
-        return await concurrentMap(roots) { await read($0) }.compactMap { $0 }
+        let paths = paths.filter { seen.insert($0).inserted }
+        let resolved = await concurrentMap(paths) { path in
+            try? await WorkspaceChanges.background { try WorkspaceRefs.repositoryRoot(at: path) }
+        }
+        seen.removeAll(keepingCapacity: true)
+        let roots = resolved.compactMap { $0 }.filter { seen.insert($0).inserted }
+        return await concurrentMap(roots) { root in
+            try? await WorkspaceChanges.background { try read(root) }
+        }.compactMap { $0 }
     }
 
-    private static func read(_ refs: WorkspaceRefs) async -> Self? {
-        guard let stats = try? await WorkspaceChanges.load(refs: refs, scope: .worktree, head: nil, base: nil) else { return nil }
-        let root = refs.root
-        return await Task.detached(priority: .utility) {
-            let ((remote, ref), (count, hasStaged)) = WorkspaceChanges.concurrently({
-                (try? git(root, ["config", "--get", "branch.\(stats.branch).remote"]),
-                 try? git(root, ["config", "--get", "branch.\(stats.branch).merge"]))
-            }, {
-                ((try? git(root, ["rev-list", "--count", "@{upstream}..HEAD"])).flatMap(Int.init) ?? 0,
-                 // Do not enumerate every staged pathname just to enable the commit button.
-                 (try? git(root, ["diff", "--cached", "--quiet", "--exit-code"])) == nil)
-            })
-            return Self(root: root, branch: stats.branch, added: stats.added, removed: stats.removed,
-                        changedFiles: stats.files.count, hasStaged: hasStaged, remote: remote,
-                        remoteBranch: ref?.hasPrefix("refs/heads/") == true ? ref : nil,
-                        ahead: count, branches: refs.local)
-        }.value
+    private static func read(_ root: String) throws -> Self {
+        let refs = try WorkspaceRefs.read(root: root)
+        let stats = try WorkspaceChanges.read(refs: refs, scope: .worktree, head: nil, base: nil)
+        let (ahead, staged) = WorkspaceChanges.concurrently({
+            guard refs.currentRemote != nil else { return 0 }
+            let count = try? WorkspaceChanges.git(root, ["rev-list", "--count", "@{upstream}..HEAD"])
+            return count?.trimmedGitOutput.flatMap(Int.init) ?? 0
+        }, {
+            // Exit 1 indicates differences. Other errors do not mean
+            // there is something staged.
+            let result = try? WorkspaceChanges.run(root, ["diff", "--cached", "--quiet", "--exit-code"], limit: 1024)
+            return result?.status == 1
+        })
+        let ref = refs.currentMergeRef
+        return Self(root: root, branch: stats.branch, added: stats.added, removed: stats.removed,
+                    changedFiles: stats.files.count, hasStaged: staged, remote: refs.currentRemote,
+                    remoteBranch: ref?.hasPrefix("refs/heads/") == true ? ref : nil,
+                    ahead: ahead, branches: refs.local)
     }
 
     /// `transform` of each element, run concurrently, in the elements' order.
