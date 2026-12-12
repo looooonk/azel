@@ -74,6 +74,7 @@ impl ShellState {
             side_parent: None,
             recap: recap::RecapState::default(),
             automatic_recap: automatic_recap::AutomaticRecap::default(),
+            automatic_title: super::automatic_title::AutomaticTitle::new(session.new_for_title),
             ephemeral: session.ephemeral,
             can_accept_direct_input: session.can_accept_direct_input,
             daybreak_enabled: session.daybreak_enabled,
@@ -205,6 +206,7 @@ impl ShellState {
             model_context_window: None,
             thread_usage: None,
         };
+        shell.settings.titles_disabled = shell.title_preference().exists();
         shell.settings.set_harness(shell.harness());
         shell
     }

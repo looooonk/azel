@@ -261,6 +261,9 @@ impl ShellState {
             return Ok(());
         }
         let thread_id = self.thread_id;
+        if matches!(request, WorkspaceRequest::Rename(_)) {
+            self.cancel_title(thread_id);
+        }
         let request = app_server.workspace_request_in_background(thread_id, request);
         self.start_backend_action(
             ActionGroup::Workspace,

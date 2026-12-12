@@ -196,6 +196,7 @@ impl ShellState {
                     None,
                 );
             }
+            SettingsAction::AutomaticTitles => self.toggle_titles(),
             SettingsAction::Tooltips => {
                 let show_tooltips = !self.show_tooltips;
                 self.schedule_settings_update(

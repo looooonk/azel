@@ -17,14 +17,14 @@ expression: rendered
                                                             │  Syntax theme: default ▾
                                                             │  ● Animations
                                                             │  ● Tooltips
+                                                            │  ● Automatic chat titles
                                                             │
                                                             │◆ EXPERIMENTAL
                                                             │  ○ Render LaTeX as images
                                                             │
                                                             │◆ INTEGRATIONS
                                                             │  MCP servers: not loaded ▾
-                                                            │  Plugins: not loaded ▾
-╭──────────────────────────────────────────────────────────╮│
+╭──────────────────────────────────────────────────────────╮│  Plugins: not loaded ▾
 │> Type a message                                          ││
 │                                                          ││
 │                                                          ││

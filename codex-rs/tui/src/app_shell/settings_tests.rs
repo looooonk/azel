@@ -83,3 +83,16 @@ fn enabling_with_a_confirmed_protocol_checks_and_persists_the_setting() {
     assert!(!shell.equation_preference().exists());
     assert!(!shell.graphics.get_mut().enabled());
 }
+
+#[test]
+fn disabling_titles_persists_and_reenabling_restores_the_default() {
+    let mut shell = ShellState::snapshot_fixture();
+    let home = tempfile::tempdir().unwrap();
+    shell.codex_home = home.path().into();
+    shell.toggle_titles();
+    assert!(shell.title_preference().exists());
+    assert!(shell.settings.titles_disabled);
+    shell.toggle_titles();
+    assert!(!shell.title_preference().exists());
+    assert!(!shell.settings.titles_disabled);
+}

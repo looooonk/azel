@@ -18,6 +18,7 @@ impl ShellState {
         self.agent_activity.is_root_thread(thread)
             || self.is_active_agent_thread(thread)
             || self.recap.owns_thread(thread)
+            || self.automatic_title.owns_thread(thread)
     }
 
     /// Returns whether the foreground needs a redraw. Background token deltas update only

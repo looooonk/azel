@@ -21,10 +21,10 @@ expression: "render_shell(&shell, wide)"
                                                             ││ Catppuccin Mocha                     │
                                                             ││ Monochrome                           │
                                                             │╰──────────────────────────────────────╯
+                                                            │
                                                             │◆ INTEGRATIONS
                                                             │  MCP servers: not loaded ▾
                                                             │  Plugins: not loaded ▾
-                                                            │
                                                             │
                                                             │
                                                             │

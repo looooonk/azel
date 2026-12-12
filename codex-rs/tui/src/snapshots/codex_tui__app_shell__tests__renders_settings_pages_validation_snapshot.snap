@@ -19,6 +19,7 @@ expression: "render_shell(&shell, area)"
                                                   │unknown syntax theme `missing-theme`
                                                   │  ● Animations
                                                   │  ● Tooltips
+                                                  │  ● Automatic chat titles
                                                   │
                                                   │◆ EXPERIMENTAL
                                                   │  ○ Render LaTeX as images
@@ -26,7 +27,6 @@ expression: "render_shell(&shell, area)"
                                                   │◆ INTEGRATIONS
                                                   │  MCP servers: not loaded ▾
                                                   │  Plugins: not loaded ▾
-                                                  │
                                                   │
 ╭────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture          ││

@@ -16,7 +16,7 @@ use codex_protocol::protocol::SubAgentSource;
 
 impl ShellState {
     pub(in crate::app_shell) fn handle_notification(&mut self, notification: ServerNotification) {
-        if self.recap.forward(&notification) {
+        if self.recap.forward(&notification) || self.automatic_title.forward(&notification) {
             return;
         }
         self.handle_voice_notification(&notification);
@@ -219,6 +219,7 @@ impl ShellState {
             ServerNotification::ThreadNameUpdated(updated) => {
                 if updated.thread_id == self.thread_id.to_string() {
                     self.mark_thread_revert_hydration_stale();
+                    self.automatic_title.cancel();
                     self.thread_name = updated.thread_name;
                 }
             }

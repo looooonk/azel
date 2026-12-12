@@ -17,12 +17,12 @@ expression: render(&shell)
                                                                       │  Syntax theme: default ▾
                                                                       │  ● Animations
                                                                       │  ● Tooltips
+                                                                      │  ● Automatic chat titles
                                                                       │
                                                                       │◆ EXPERIMENTAL
-                                                                      │  ○ Render LaTeX as images
-╭────────────────────────────────────────────────────────────────────╮│
-│> Summarize the new shell architecture                              ││◆ INTEGRATIONS
+╭────────────────────────────────────────────────────────────────────╮│  ○ Render LaTeX as images
+│> Summarize the new shell architecture                              ││
+│                                                                    ││◆ INTEGRATIONS
 │                                                                    ││  MCP servers: not loaded ▾
-│                                                                    ││  Plugins: not loaded ▾
-│ ⓘ Ask for approval ▾     ▲ Antigravity   gemini-4-hy… ▾   Medium ▾ ││
+│ ⓘ Ask for approval ▾     ▲ Antigravity   gemini-4-hy… ▾   Medium ▾ ││  Plugins: not loaded ▾
 ╰────────────────────────────────────────────────────────────────────╯│

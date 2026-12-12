@@ -17,6 +17,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 36,),)"
                                                             │  Syntax theme: default ▾
                                                             │  ● Animations
                                                             │  ● Tooltips
+                                                            │  ● Automatic chat titles
                                                             │
                                                             │◆ EXPERIMENTAL
                                                             │  ○ Render LaTeX as images
@@ -31,10 +32,9 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 36,),)"
                                                         │> enabled    Calendar (local)                       │
                                                         │  available  Drive (local)                          │
                                                         │                                                    │
-                                                        │Action: press i or Enter to update from the         │
-╭───────────────────────────────────────────────────────│marketplace                                         │
-│> Summarize the new shell architecture                 ╰────────────────────────────────────────────────────╯
-│                                                          ││
+╭───────────────────────────────────────────────────────│Action: press i or Enter to update from the         │
+│> Summarize the new shell architecture                 │marketplace                                         │
+│                                                       ╰────────────────────────────────────────────────────╯
 │                                                          ││
 │ ⓘ Ask for ap… ▾   ◆   gpt-5… ▾   Default ▾   ◷ Default ▾ ││
 ╰──────────────────────────────────────────────────────────╯│

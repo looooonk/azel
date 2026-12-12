@@ -113,6 +113,7 @@ mod turn_activity;
 pub(crate) use keybindings::validate_keymap;
 mod attachments;
 mod automatic_recap;
+mod automatic_title;
 mod bedrock;
 mod diagnostic_commands;
 mod file_mentions;
@@ -456,6 +457,7 @@ struct ShellState {
     side_parent: Option<Box<ShellState>>,
     recap: recap::RecapState,
     automatic_recap: automatic_recap::AutomaticRecap,
+    automatic_title: automatic_title::AutomaticTitle,
     ephemeral: bool,
     can_accept_direct_input: bool,
     daybreak_enabled: bool,

@@ -104,14 +104,16 @@ impl ShellState {
                 }
             }
             AppServerEvent::ServerRequest(request) => {
-                if request_thread_id(&request).is_some_and(|id| self.recap.owns_thread(&id)) {
+                if request_thread_id(&request).is_some_and(|id| {
+                    self.recap.owns_thread(&id) || self.automatic_title.owns_thread(&id)
+                }) {
                     app_server
                         .reject_server_request(
                             request.id().clone(),
                             JSONRPCErrorError {
                                 code: UNSUPPORTED_REQUEST_ERROR,
                                 message:
-                                    "Interactive requests are unavailable while generating a recap"
+                                    "Interactive requests are unavailable during background generation"
                                         .to_string(),
                                 data: None,
                             },

@@ -27,6 +27,7 @@ pub(super) use persistence::persist_settings_update;
 #[derive(Debug, Clone, Default)]
 pub(super) struct SettingsState {
     selected: SettingsAction,
+    pub(super) titles_disabled: bool,
     pub(super) custom_permissions: Option<ConfiguredPermissions>,
     /// The harness of the active session, whose permission modes the
     /// Permissions section lists.
@@ -57,6 +58,7 @@ pub(super) enum SettingsAction {
     Animations,
     GraphicalMath,
     Tooltips,
+    AutomaticTitles,
     McpServers,
     Plugins,
 }
@@ -128,6 +130,7 @@ const SHARED_ROWS: &[SettingRow] = &[
     SettingRow::Action(SettingsAction::Theme),
     SettingRow::Action(SettingsAction::Animations),
     SettingRow::Action(SettingsAction::Tooltips),
+    SettingRow::Action(SettingsAction::AutomaticTitles),
     SettingRow::Spacer,
     SettingRow::Heading("Experimental"),
     SettingRow::Action(SettingsAction::GraphicalMath),
@@ -138,6 +141,28 @@ const SHARED_ROWS: &[SettingRow] = &[
 ];
 
 impl ShellState {
+    pub(super) fn title_preference(&self) -> std::path::PathBuf {
+        self.codex_home
+            .join("azel")
+            .join("disable-automatic-titles")
+    }
+
+    fn toggle_titles(&mut self) {
+        let path = self.title_preference();
+        let result = if self.settings.titles_disabled {
+            std::fs::remove_file(path)
+        } else {
+            std::fs::create_dir_all(self.codex_home.join("azel"))
+                .and_then(|()| std::fs::write(path, []))
+        };
+        match result {
+            Ok(()) => self.settings.titles_disabled = !self.settings.titles_disabled,
+            Err(error) => self
+                .settings
+                .set_error(format!("Could not save title preference: {error}")),
+        }
+    }
+
     pub(super) fn equation_preference(&self) -> std::path::PathBuf {
         self.codex_home.join("azel").join("graphical-math")
     }
@@ -417,6 +442,9 @@ fn setting_row(action: SettingsAction, selected: bool, shell: &ShellState) -> Li
             choice("Render LaTeX as images", shell.graphics.borrow().enabled())
         }
         SettingsAction::Animations => choice("Animations", shell.animations),
+        SettingsAction::AutomaticTitles => {
+            choice("Automatic chat titles", !shell.settings.titles_disabled)
+        }
         SettingsAction::Tooltips => choice("Tooltips", shell.show_tooltips),
         SettingsAction::McpServers => format!("MCP servers: {} ▾", shell.mcp_inventory.label()),
         SettingsAction::Plugins => format!("Plugins: {} ▾", shell.plugin_inventory.label()),

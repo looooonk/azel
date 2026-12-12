@@ -29,6 +29,8 @@ pub(crate) struct MessageHistoryMetadata {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ThreadSessionState {
     pub(crate) thread_id: ThreadId,
+    /// Only thread/start can opt in. Resume, fork and imported histories default to false.
+    pub(crate) new_for_title: bool,
     pub(crate) ephemeral: bool,
     pub(crate) can_accept_direct_input: bool,
     pub(crate) daybreak_enabled: bool,

@@ -249,6 +249,7 @@ impl ShellState {
                     self.session_list.set_error("session name cannot be empty");
                     return Ok(());
                 }
+                self.cancel_title(thread_id);
                 let request = app_server.thread_set_name_in_background(thread_id, name.clone());
                 self.start_backend_action(
                     ActionGroup::SessionRename,
@@ -490,6 +491,7 @@ impl ShellState {
         self.recent_guardian_denials.clear();
         self.recap = super::recap::RecapState::default();
         self.automatic_recap.reset();
+        self.automatic_title = super::automatic_title::AutomaticTitle::new(session.new_for_title);
         self.ephemeral = session.ephemeral;
         self.can_accept_direct_input = session.can_accept_direct_input;
         self.daybreak_enabled = session.daybreak_enabled;

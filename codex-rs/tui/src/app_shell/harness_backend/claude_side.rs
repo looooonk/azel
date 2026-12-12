@@ -100,7 +100,9 @@ impl ClaudeSide {
             let settings = side.host.default_settings();
             let opened = side.host.start_thread(workspace, settings.clone()).await?;
             side.remember(&opened.thread.id);
-            started_thread(config, opened, settings, &side.host).await
+            let mut started = started_thread(config, opened, settings, &side.host).await?;
+            started.session.new_for_title = true;
+            Ok(started)
         }
     }
 

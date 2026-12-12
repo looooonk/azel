@@ -17,6 +17,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 36,),)"
                                                             │  Syntax theme: default ▾
                                                             │  ● Animations
                                                             │  ● Tooltips
+                                                            │  ● Automatic chat titles
                                                             │
                                                             │◆ EXPERIMENTAL
                                                             │  ○ Render LaTeX as images
@@ -31,9 +32,8 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 36,),)"
                                                         │> login        github 2 tools                       │
                                                         │  bearer       linear 1 tools                       │
                                                         │                                                    │
-                                                        │Action: press Enter or l to start oauth login       │
-╭───────────────────────────────────────────────────────╰────────────────────────────────────────────────────╯
-│> Summarize the new shell architecture                    ││
+╭───────────────────────────────────────────────────────│Action: press Enter or l to start oauth login       │
+│> Summarize the new shell architecture                 ╰────────────────────────────────────────────────────╯
 │                                                          ││
 │                                                          ││
 │ ⓘ Ask for ap… ▾   ◆   gpt-5… ▾   Default ▾   ◷ Default ▾ ││

@@ -18203,6 +18203,7 @@ fn started_thread(
 ) -> crate::app_server_session::AppServerStartedThread {
     crate::app_server_session::AppServerStartedThread {
         session: crate::session_state::ThreadSessionState {
+            new_for_title: false,
             ephemeral: false,
             can_accept_direct_input: true,
             daybreak_enabled: false,

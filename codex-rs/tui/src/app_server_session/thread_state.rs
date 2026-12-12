@@ -107,6 +107,11 @@ pub(super) async fn thread_session_state_from_thread_start_response(
     )
     .await
     .map(|mut session| {
+        session.new_for_title = response.thread.forked_from_id.is_none()
+            && response.thread.parent_thread_id.is_none()
+            && response.thread.name.is_none()
+            && response.thread.preview.is_empty()
+            && response.thread.turns.is_empty();
         session.ephemeral = response.thread.ephemeral;
         session.can_accept_direct_input = response.thread.can_accept_direct_input != Some(false);
         session.daybreak_enabled = response
@@ -251,6 +256,7 @@ pub(crate) async fn thread_session_state_from_thread_response(
         codex_message_history::HistoryConfig::new(config.codex_home.clone(), &config.history);
     let (log_id, entry_count) = codex_message_history::history_metadata(&history_config).await;
     Ok(ThreadSessionState {
+        new_for_title: false,
         ephemeral: config.ephemeral,
         can_accept_direct_input: true,
         daybreak_enabled: config.daybreak_enabled,

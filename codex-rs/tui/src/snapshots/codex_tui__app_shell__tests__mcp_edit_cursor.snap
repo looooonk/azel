@@ -12,8 +12,9 @@ expression: "render_shell(&mcp, Rect::new(0, 0, 100, 28,))"
    server turns.                                  │  ○ ⛨ Approve for me
                                                   │  ○ ⚠ Full access
       ▸ Edited files                              │
-                                              ╭────────────────────────────────────────────────────╮
-   The new shell owns the fullscreen surface. │MCP servers                                         │
+                                                  │◆ APPEARANCE
+   The new shell owns the fullscreen surface. ╭────────────────────────────────────────────────────╮
+                                              │MCP servers                                         │
                                               │Add MCP server                                      │
                                               │Format: name {"url":"https://..."} or name          │
                                               │{"command":"cmd","args":[]}                         │
@@ -23,8 +24,7 @@ expression: "render_shell(&mcp, Rect::new(0, 0, 100, 28,))"
                                               │Enter save  Esc cancel                              │
                                               ╰────────────────────────────────────────────────────╯
                                                   │› MCP servers: not loaded ▾
-                                                  │  Plugins: not loaded ▾
-╭────────────────────────────────────────────────╮│
+╭────────────────────────────────────────────────╮│  Plugins: not loaded ▾
 │> Summarize the new shell architecture          ││
 │                                                ││
 │                                                ││

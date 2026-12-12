@@ -17,14 +17,14 @@ expression: "render_shell(&shell, Rect::new(0, 0, 110, 28))"
                                                             │  Syntax theme: default ▾
                                                             │  ● Animations
                                                             │  ● Tooltips
+                                                            │  ● Automatic chat titles
                                                             │
                                                             │◆ EXPERIMENTAL
                                                             │  ○ Render LaTeX as images
                                                             │
                                                             │◆ INTEGRATIONS
                                                             │  MCP servers: not loaded ▾
-                                                            │  Plugins: not loaded ▾
-╭──────────────────────────────────────────────────────────╮│
+╭──────────────────────────────────────────────────────────╮│  Plugins: not loaded ▾
 │> Summarize the new shell architecture                    ││
 │                                                          ││
 │                                                          ││

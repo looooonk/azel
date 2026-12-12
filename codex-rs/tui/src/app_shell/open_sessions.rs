@@ -117,6 +117,7 @@ impl ShellState {
         next.animations = self.animations;
         next.shimmer_enabled = self.shimmer_enabled;
         next.show_tooltips = self.show_tooltips;
+        next.settings.titles_disabled = self.settings.titles_disabled;
         mem::swap(&mut self.keybindings, &mut next.keybindings);
         next.status_surfaces
             .copy_display_preferences(&self.status_surfaces);

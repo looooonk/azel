@@ -62,6 +62,7 @@ impl ShellState {
             side_parent: None,
             recap: recap::RecapState::default(),
             automatic_recap: automatic_recap::AutomaticRecap::default(),
+            automatic_title: Default::default(),
             ephemeral: false,
             can_accept_direct_input: true,
             daybreak_enabled: false,

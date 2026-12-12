@@ -17,6 +17,7 @@ expression: "render_shell(&shell, Rect::new(0, 0, 112, 30))"
                                                               │  Syntax theme: default ▾
                                                               │  ● Animations
                                                               │  ● Tooltips
+                                                              │  ● Automatic chat titles
                                                               │
                                                               │◆ EXPERIMENTAL
                                                               │  ○ Render LaTeX as images
@@ -24,7 +25,6 @@ expression: "render_shell(&shell, Rect::new(0, 0, 112, 30))"
                                                               │◆ INTEGRATIONS
                                                               │  MCP servers: not loaded ▾
                                                               │  Plugins: not loaded ▾
-                                                              │
                                                               │
 ╭────────────────────────────────────────────────────────────╮│
 │> Summarize the new shell architecture                      ││

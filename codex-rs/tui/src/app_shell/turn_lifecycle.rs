@@ -210,6 +210,7 @@ impl ShellState {
                 return;
             }
         };
+        self.start_automatic_title(app_server, &prompt);
         self.scroll_transcript_to_bottom();
         self.upsert_line(
             TranscriptLine::new(TranscriptKind::User, format_user_inputs(&params.items))

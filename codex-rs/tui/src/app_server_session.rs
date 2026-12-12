@@ -1456,6 +1456,16 @@ mod tests {
         .expect("embedded resume response should map");
         assert_eq!(started.session.permission_profile, read_only_profile);
 
+        // A resumed chat with no remaining visible history must never be retitled.
+        let mut empty = response.clone();
+        empty.thread.turns.clear();
+        empty.thread.preview.clear();
+        empty.thread.forked_from_id = None;
+        let resumed = started_thread_from_resume_response(empty, &config, ThreadParamsMode::Remote)
+            .await
+            .expect("empty resume");
+        assert!(!resumed.session.new_for_title);
+
         let mut empty_roots_response = response;
         empty_roots_response.runtime_workspace_roots = Vec::new();
         let started = started_thread_from_resume_response(
