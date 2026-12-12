@@ -39,6 +39,7 @@ impl ShellState {
         loop {
             match app_server
                 .mcp_server_status_list(ListMcpServerStatusParams {
+                    connector_id: None,
                     environment_id: None,
                     server_name: None,
                     cursor: cursor.clone(),

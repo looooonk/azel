@@ -99,6 +99,7 @@ fn forked_agent_thread() -> Thread {
                 ],
             ),
             Turn {
+                client_turn_id: None,
                 root_turn_id: None,
                 id: "agent-turn".to_string(),
                 items: vec![
@@ -196,6 +197,7 @@ fn forked_agent_thread() -> Thread {
 
 fn turn(id: &str, items: Vec<ThreadItem>) -> Turn {
     Turn {
+        client_turn_id: None,
         root_turn_id: None,
         id: id.to_string(),
         items,

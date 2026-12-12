@@ -364,6 +364,7 @@ impl HistoryBuilder {
     fn start_turn(&mut self, id: String, timestamp: Option<i64>) {
         self.replies_before.push(self.last_reply.clone());
         self.turns.push(Turn {
+            client_turn_id: None,
             id,
             root_turn_id: None,
             items: Vec::new(),

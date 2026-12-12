@@ -1336,6 +1336,7 @@ mod tests {
                 git_info: None,
                 name: None,
                 turns: vec![Turn {
+                    client_turn_id: None,
                     id: "turn-1".to_string(),
                     root_turn_id: None,
                     items_view: codex_app_server_protocol::TurnItemsView::Full,

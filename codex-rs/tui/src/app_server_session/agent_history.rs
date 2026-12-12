@@ -388,7 +388,9 @@ async fn load_agent_thread(
                 },
             );
             thread.turns = match timeout(AGENT_THREAD_REQUEST_TIMEOUT, request).await {
-                Ok(Ok(response)) => chronological_turns(response.data),
+                Ok(Ok(response)) => {
+                    chronological_turns(response.data.into_iter().map(|entry| entry.turn).collect())
+                }
                 Ok(Err(err)) => {
                     tracing::warn!(
                         thread_id = %thread.id,

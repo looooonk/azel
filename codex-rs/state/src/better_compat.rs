@@ -5,19 +5,18 @@ use sqlx::SqlitePool;
 use sqlx::migrate::Migrator;
 
 pub(crate) async fn repair_migrations(
-    pool: &SqlitePool,
+    conn: &mut sqlx::SqliteConnection,
     migrator: &Migrator,
-) -> anyhow::Result<()> {
+) -> Result<(), sqlx::Error> {
     if sqlx::query_scalar::<_, i64>(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
     )
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     .is_none()
     {
         return Ok(());
     }
-    let mut tx = pool.begin().await?;
     // Alpha.21 and alpha.22 shipped the thread-listing SQL as 63, now reserved
     // for session_model_ids. The checksum of upstream's 64 identifies that SQL.
     for (old, new) in [(49, 10_001), (50, 10_002), (51, 10_003), (63, 64)] {
@@ -34,7 +33,7 @@ pub(crate) async fn repair_migrations(
         .bind(old)
         .bind(migration.checksum.as_ref())
         .bind(new)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
         sqlx::query(
             "DELETE FROM _sqlx_migrations WHERE version = ? AND checksum = ? AND success
@@ -44,10 +43,9 @@ pub(crate) async fn repair_migrations(
         .bind(migration.checksum.as_ref())
         .bind(new)
         .bind(migration.checksum.as_ref())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     }
-    tx.commit().await?;
     Ok(())
 }
 

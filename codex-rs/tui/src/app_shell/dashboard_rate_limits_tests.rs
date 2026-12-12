@@ -227,6 +227,7 @@ fn quota_details_render_on_a_separate_indented_line() {
         secondary: None,
         credits: None,
         individual_limit: Some(codex_app_server_protocol::SpendControlLimitSnapshot {
+            unit: Default::default(),
             limit: "$100.00".to_string(),
             used: "$25.00".to_string(),
             remaining_percent: 75,

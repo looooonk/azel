@@ -70,7 +70,8 @@ impl WebLinkDisplay {
             return Self::WithDestination;
         }
         match terminal.name {
-            TerminalName::Ghostty
+            TerminalName::Orca
+            | TerminalName::Ghostty
             | TerminalName::Iterm2
             | TerminalName::WezTerm
             | TerminalName::Rex

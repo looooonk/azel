@@ -46,7 +46,10 @@ pub(in crate::app_shell) async fn fill_unindexed_turns(
         if line.ordinal.is_some_and(|n| n < boundary) {
             continue;
         }
-        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(item)) = &line.item
+        if let RolloutItem::EventMsg {
+            event: EventMsg::ItemCompleted(item),
+            ..
+        } = &line.item
             && item.thread_id.to_string() != thread.id
         {
             continue;

@@ -19,6 +19,7 @@ use std::time::Instant;
 fn live_and_saved_separators_exclude_tool_waits_from_reported_output_rate() {
     let home = tempfile::tempdir().unwrap();
     let turn = Turn {
+        client_turn_id: None,
         id: "turn".into(),
         root_turn_id: None,
         items: vec![],

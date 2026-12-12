@@ -331,6 +331,7 @@ impl Translator {
     ) -> Turn {
         let completed = status != TurnStatus::InProgress;
         Turn {
+            client_turn_id: None,
             id: id.to_string(),
             root_turn_id: None,
             items: Vec::new(),

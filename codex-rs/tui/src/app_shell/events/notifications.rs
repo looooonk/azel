@@ -565,7 +565,8 @@ impl ShellState {
                     self.model = rerouted.to_model;
                 }
             }
-            ServerNotification::ModelVerification(_) => {}
+            ServerNotification::ModelVerification(_)
+            | ServerNotification::ThreadSampleTextDelta(_) => {}
             ServerNotification::AccountRateLimitsUpdated(updated) => {
                 self.apply_rate_limit_update(updated.rate_limits);
             }

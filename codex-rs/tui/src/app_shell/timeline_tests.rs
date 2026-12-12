@@ -32,6 +32,7 @@ fn resumed_speech_keeps_canonical_order_without_duplicate_turn_items() {
         },
     };
     let turn = Turn {
+        client_turn_id: None,
         root_turn_id: None,
         id: "turn".to_string(),
         items: vec![reply.clone()],

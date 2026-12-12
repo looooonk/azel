@@ -54,7 +54,7 @@ impl HistoryReader for Reader {
         _: codex_app_server_protocol::ThreadTurnsListParams,
     ) -> Result<codex_app_server_protocol::ThreadTurnsListResponse, TypedRequestError> {
         Ok(codex_app_server_protocol::ThreadTurnsListResponse {
-            data: self.history.clone(),
+            data: self.history.iter().cloned().map(Into::into).collect(),
             next_cursor: None,
             backwards_cursor: None,
         })
@@ -160,6 +160,7 @@ async fn older_server_export_uses_full_turn_history() {
             .into(),
         ),
         history: vec![codex_app_server_protocol::Turn {
+            client_turn_id: None,
             root_turn_id: None,
             id: "turn".to_string(),
             items,

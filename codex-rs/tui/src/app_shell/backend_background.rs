@@ -41,6 +41,7 @@ pub(super) async fn delete_thread(
         .request_typed(ClientRequest::ThreadDelete {
             request_id: app_shell_request_id("app-shell-thread-delete"),
             params: ThreadDeleteParams {
+                saved_side_chat_ids: None,
                 thread_id: thread_id.to_string(),
             },
         })

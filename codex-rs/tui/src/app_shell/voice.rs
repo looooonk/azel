@@ -120,7 +120,6 @@ impl ShellState {
                 self.voice.session = Some(VoiceSession::start(
                     client,
                     self.thread_id.to_string(),
-                    self.cwd.clone(),
                     self.voice.devices.clone(),
                 ));
                 self.voice.connected = false;

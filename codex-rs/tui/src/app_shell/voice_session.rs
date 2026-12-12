@@ -2,10 +2,6 @@ use super::backend::app_shell_request_id;
 use anyhow::Result;
 use codex_app_server_client::AppServerRequestHandle;
 use codex_app_server_protocol::ClientRequest;
-use codex_app_server_protocol::ConfigReadParams;
-use codex_app_server_protocol::ConfigReadResponse;
-use codex_app_server_protocol::ThreadRealtimeListVoicesParams;
-use codex_app_server_protocol::ThreadRealtimeListVoicesResponse;
 use codex_app_server_protocol::ThreadRealtimeStartParams;
 use codex_app_server_protocol::ThreadRealtimeStartResponse;
 use codex_app_server_protocol::ThreadRealtimeStartTransport;
@@ -13,7 +9,6 @@ use codex_app_server_protocol::ThreadRealtimeStopParams;
 use codex_app_server_protocol::ThreadRealtimeStopResponse;
 use codex_protocol::protocol::RealtimeConversationVersion;
 use codex_protocol::protocol::RealtimeOutputModality;
-use codex_protocol::protocol::RealtimeVoice;
 use codex_realtime_webrtc::AudioDeviceSelection;
 use codex_realtime_webrtc::RealtimeWebrtcSession;
 use codex_realtime_webrtc::RealtimeWebrtcSessionHandle;
@@ -52,7 +47,6 @@ impl VoiceSession {
     pub(super) fn start(
         client: AppServerRequestHandle,
         thread_id: String,
-        cwd: String,
         devices: AudioDeviceSelection,
     ) -> Self {
         let (abort, registration) = AbortHandle::new_pair();
@@ -69,7 +63,6 @@ impl VoiceSession {
                 run(
                     &client,
                     &owner_thread,
-                    cwd,
                     devices,
                     native_registration,
                     VoiceSignaling {
@@ -144,40 +137,11 @@ impl Drop for VoiceSession {
 async fn run(
     client: &AppServerRequestHandle,
     thread_id: &str,
-    cwd: String,
     devices: AudioDeviceSelection,
     native_abort: AbortRegistration,
     mut signaling: VoiceSignaling,
     requested: &mut bool,
 ) -> Result<()> {
-    let voice = tokio::time::timeout(REQUEST_TIMEOUT, async {
-        let voices: ThreadRealtimeListVoicesResponse = client
-            .request_typed(ClientRequest::ThreadRealtimeListVoices {
-                request_id: app_shell_request_id("voice-list"),
-                params: ThreadRealtimeListVoicesParams {},
-            })
-            .await?;
-        let config: ConfigReadResponse = client
-            .request_typed(ClientRequest::ConfigRead {
-                request_id: app_shell_request_id("voice-config"),
-                params: ConfigReadParams {
-                    include_layers: false,
-                    cwd: Some(cwd),
-                },
-            })
-            .await?;
-        let preference = config
-            .config
-            .additional
-            .get("realtime")
-            .and_then(|value| value.get("voice"));
-        let voice = match preference {
-            None | Some(serde_json::Value::Null) => Some(voices.voices.default_v1),
-            Some(value) => serde_json::from_value(value.clone()).ok(),
-        };
-        Ok::<_, anyhow::Error>(voice)
-    })
-    .await??;
     let native =
         tokio::task::spawn_blocking(move || RealtimeWebrtcSession::start(native_abort, devices))
             .await??;
@@ -190,7 +154,7 @@ async fn run(
         REQUEST_TIMEOUT,
         client.request_typed::<ThreadRealtimeStartResponse>(ClientRequest::ThreadRealtimeStart {
             request_id: app_shell_request_id("voice-start"),
-            params: start_params(thread_id.to_string(), native.offer_sdp, voice),
+            params: start_params(thread_id.to_string(), native.offer_sdp),
         }),
     )
     .await??;
@@ -209,11 +173,7 @@ async fn run(
     }
 }
 
-fn start_params(
-    thread_id: String,
-    sdp: String,
-    voice: Option<RealtimeVoice>,
-) -> ThreadRealtimeStartParams {
+fn start_params(thread_id: String, sdp: String) -> ThreadRealtimeStartParams {
     ThreadRealtimeStartParams {
         thread_id,
         client_managed_handoffs: Some(false),
@@ -235,7 +195,6 @@ fn start_params(
         voice_session_id: None,
         transport: Some(ThreadRealtimeStartTransport::Webrtc { sdp }),
         version: Some(RealtimeConversationVersion::V3),
-        voice,
     }
 }
 

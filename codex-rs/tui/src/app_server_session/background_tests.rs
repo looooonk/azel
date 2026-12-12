@@ -134,6 +134,7 @@ async fn background_fork_dispatches_boundary_and_hydrates_parent_title() {
     let child_thread_id = ThreadId::new();
     let before_turn_id = "turn-before-branch";
     let turns = vec![Turn {
+        client_turn_id: None,
         id: "turn-kept".to_string(),
         root_turn_id: None,
         items: Vec::new(),

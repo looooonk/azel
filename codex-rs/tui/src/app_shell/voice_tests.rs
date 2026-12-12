@@ -1,17 +1,30 @@
 use super::*;
 use crate::app_shell::render::ShellView;
-use codex_app_server_protocol::ThreadRealtimeListVoicesResponse;
-use codex_protocol::protocol::RealtimeVoice;
-use codex_protocol::protocol::RealtimeVoicesList;
+use codex_app_server_protocol::AccountVoiceOption;
+use codex_app_server_protocol::AccountVoiceSettingsReadResponse;
 use pretty_assertions::assert_eq;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+fn catalog(names: &[&str]) -> AccountVoiceSettingsReadResponse {
+    AccountVoiceSettingsReadResponse {
+        selected: names[0].to_string(),
+        voices: names
+            .iter()
+            .map(|name| AccountVoiceOption {
+                voice: name.to_string(),
+                name: name.to_string(),
+                description: None,
+                accent: None,
+                preview_url: None,
+            })
+            .collect(),
+    }
+}
+
 #[test]
-fn voice_settings_expose_current_v3_voice_catalog() {
-    let response = ThreadRealtimeListVoicesResponse {
-        voices: RealtimeVoicesList::builtin(),
-    };
+fn voice_settings_expose_account_voice_catalog() {
+    let response = catalog(&["aube", "viola"]);
     let summary = voice_settings::settings_summary(&response, &AudioDeviceSelection::default());
     assert!(summary.contains("aube"));
     assert!(summary.contains("viola"));
@@ -28,15 +41,7 @@ async fn completed_settings_update_preferences_and_render_controls() {
         speaker: Some("Headphones".to_string()),
         channel: Some(vec![std::num::NonZeroU16::new(2).unwrap()]),
     };
-    let response = ThreadRealtimeListVoicesResponse {
-        voices: RealtimeVoicesList {
-            v1: vec![RealtimeVoice::Juniper, RealtimeVoice::Sol],
-            v2: vec![],
-            v3: vec![],
-            default_v1: RealtimeVoice::Juniper,
-            default_v2: RealtimeVoice::Cedar,
-        },
-    };
+    let response = catalog(&["Juniper", "Sol"]);
     let message = voice_settings::settings_summary(&response, &devices);
     let result = voice_settings::SettingsResult {
         message,

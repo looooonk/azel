@@ -410,6 +410,7 @@ fn activity(id: &str, thread_id: &str) -> ThreadItem {
 
 fn turn(items: Vec<ThreadItem>) -> Turn {
     Turn {
+        client_turn_id: None,
         id: "turn".to_string(),
         root_turn_id: None,
         items,

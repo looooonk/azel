@@ -357,6 +357,7 @@ fn themed_thread() -> Thread {
         git_info: None,
         name: None,
         turns: vec![Turn {
+            client_turn_id: None,
             root_turn_id: None,
             id: "turn-1".to_string(),
             items: vec![

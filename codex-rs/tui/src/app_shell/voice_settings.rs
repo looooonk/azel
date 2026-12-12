@@ -1,11 +1,11 @@
 use super::backend::app_shell_request_id;
-use crate::config_update::replace_config_value;
-use crate::config_update::write_config_batch;
 use crate::legacy_core::config::edit::ConfigEdit;
 use crate::legacy_core::config::edit::ConfigEditsBuilder;
 use codex_app_server_client::AppServerRequestHandle;
+use codex_app_server_protocol::AccountVoiceSettingsReadResponse;
+use codex_app_server_protocol::AccountVoiceSettingsWriteParams;
+use codex_app_server_protocol::AccountVoiceSettingsWriteResponse;
 use codex_app_server_protocol::ClientRequest;
-use codex_app_server_protocol::ThreadRealtimeListVoicesParams;
 use codex_app_server_protocol::ThreadRealtimeListVoicesResponse;
 use codex_realtime_webrtc::AudioDeviceKind;
 use codex_realtime_webrtc::AudioDeviceSelection;
@@ -31,25 +31,24 @@ pub(super) async fn execute(
         let (key, value) = args.split_once(' ').map_or((args.as_str(), ""), |(key, value)| (key, value.trim()));
         match key {
             "" | "voice" => {
-                let response: ThreadRealtimeListVoicesResponse = client.request_typed(ClientRequest::ThreadRealtimeListVoices {
-                    request_id: app_shell_request_id("voice-list"),
-                    params: ThreadRealtimeListVoicesParams {},
+                let response: AccountVoiceSettingsReadResponse = client.request_typed(ClientRequest::AccountVoiceSettingsRead {
+                    request_id: app_shell_request_id("voice-list"), params: None,
                 }).await?;
                 if key.is_empty() {
                     return Ok::<String, color_eyre::Report>(settings_summary(&response, &devices));
                 }
-                let selected = if value == "default" { serde_json::Value::Null }
-                    else {
-                        let voices = if response.voices.v3.is_empty() { &response.voices.v1 } else { &response.voices.v3 };
-                        let voice = voices.iter().find(|voice| voice.wire_name() == value)
-                            .ok_or_else(|| eyre!("Unknown voice. Use /voice settings to list available voices."))?;
-                        serde_json::json!(voice)
-                    };
-                let saved = write_config_batch(client, vec![replace_config_value("realtime.voice", selected)]).await?;
-                if saved.status == codex_app_server_protocol::WriteStatus::OkOverridden {
-                    return Ok("Voice preference saved, but another configuration layer overrides it.".to_string());
-                }
-                Ok(format!("Voice preference saved: {value}. It applies to your next voice conversation."))
+                let selected = if value == "default" {
+                    let defaults: ThreadRealtimeListVoicesResponse = client.request_typed(ClientRequest::ThreadRealtimeListVoices {
+                        request_id: app_shell_request_id("voice-default"), params: Default::default(),
+                    }).await?;
+                    serde_json::to_value(defaults.voices.default_v1)?.as_str().unwrap_or_default().to_owned()
+                } else { value.to_owned() };
+                let option = response.voices.iter().find(|v| v.voice.eq_ignore_ascii_case(&selected) || v.name.eq_ignore_ascii_case(&selected))
+                    .ok_or_else(|| eyre!("Unknown voice. Use /voice settings to list available voices."))?;
+                client.request_typed::<AccountVoiceSettingsWriteResponse>(ClientRequest::AccountVoiceSettingsWrite {
+                    request_id: app_shell_request_id("voice-write"), params: AccountVoiceSettingsWriteParams {voice: option.voice.clone()},
+                }).await?;
+                Ok(format!("Voice preference saved: {}. It applies to your next voice conversation.", option.name))
             }
             "devices" => {
                 let install = codex_install_context::InstallContext::current();
@@ -103,17 +102,13 @@ pub(super) async fn execute(
 }
 
 pub(super) fn settings_summary(
-    response: &ThreadRealtimeListVoicesResponse,
+    response: &AccountVoiceSettingsReadResponse,
     devices: &AudioDeviceSelection,
 ) -> String {
-    let voices = if response.voices.v3.is_empty() {
-        &response.voices.v1
-    } else {
-        &response.voices.v3
-    };
-    let names = voices
+    let names = response
+        .voices
         .iter()
-        .map(|voice| voice.wire_name())
+        .map(|voice| voice.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
     let microphone = devices.microphone.as_deref().unwrap_or("system default");
@@ -129,8 +124,8 @@ pub(super) fn settings_summary(
         },
     );
     format!(
-        "Voices: {names}\nDefault voice: {}\nMicrophone: {microphone}\nSpeaker: {speaker}\nMicrophone channels: {channels}\n\n/voice settings voice <name|default>\n/voice settings devices\n/voice settings microphone <name|default>\n/voice settings speaker <name|default>\n/voice settings channels <1,2|default>\n/voice [on|off|mute|unmute]",
-        response.voices.default_v1.wire_name()
+        "Voices: {names}\nSelected voice: {}\nMicrophone: {microphone}\nSpeaker: {speaker}\nMicrophone channels: {channels}\n\n/voice settings voice <name|default>\n/voice settings devices\n/voice settings microphone <name|default>\n/voice settings speaker <name|default>\n/voice settings channels <1,2|default>\n/voice [on|off|mute|unmute]",
+        response.selected
     )
 }
 

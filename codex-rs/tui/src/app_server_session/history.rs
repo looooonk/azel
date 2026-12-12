@@ -81,7 +81,9 @@ pub(crate) async fn read_thread_history(
         if response.data.len() > 100 {
             bail!("history page exceeded its requested size");
         }
-        thread.turns.extend(response.data);
+        thread
+            .turns
+            .extend(response.data.into_iter().map(|entry| entry.turn));
         cursor = response.next_cursor;
         let Some(next) = &cursor else {
             return Ok(thread);

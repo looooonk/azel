@@ -205,8 +205,8 @@ async fn repairs_only_matching_legacy_migration_checksums() -> anyhow::Result<()
             .execute(&pool)
             .await?;
     }
-    repair_migrations(&pool, &STATE_MIGRATOR).await?;
-    repair_migrations(&pool, &STATE_MIGRATOR).await?;
+    repair_migrations(&mut *pool.acquire().await?, &STATE_MIGRATOR).await?;
+    repair_migrations(&mut *pool.acquire().await?, &STATE_MIGRATOR).await?;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT version FROM _sqlx_migrations ORDER BY version")
             .fetch_all(&pool)
@@ -216,7 +216,7 @@ async fn repairs_only_matching_legacy_migration_checksums() -> anyhow::Result<()
     sqlx::query("INSERT INTO _sqlx_migrations VALUES (49, 'upstream', X'1234', TRUE)")
         .execute(&pool)
         .await?;
-    repair_migrations(&pool, &STATE_MIGRATOR).await?;
+    repair_migrations(&mut *pool.acquire().await?, &STATE_MIGRATOR).await?;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT version FROM _sqlx_migrations ORDER BY version")
             .fetch_all(&pool)

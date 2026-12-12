@@ -255,6 +255,7 @@ impl ActiveTurn {
         let timed = self.started_at_ms > 0;
         let now = now_ms();
         Turn {
+            client_turn_id: None,
             id: self.id.clone(),
             root_turn_id: None,
             items: Vec::new(),

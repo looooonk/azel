@@ -1862,6 +1862,7 @@ fn renders_rate_limits_snapshot() {
                 balance: Some("62500.000000".to_string()),
             }),
             individual_limit: Some(codex_app_server_protocol::SpendControlLimitSnapshot {
+                unit: Default::default(),
                 limit: "$100.00".to_string(),
                 used: "$25.00".to_string(),
                 remaining_percent: 75,
@@ -6071,6 +6072,7 @@ fn completed_extension_items_render_as_successful_tools() {
     );
     shell.ingest_completed_item(
         ThreadItem::untimed(ThreadItemPayload::ImageGeneration(ImageGenerationItem {
+            image_metadata: Default::default(),
             transparent_background: None,
             failure: None,
             imagegen_request_id: None,
@@ -13769,6 +13771,7 @@ fn mcp_status_fixture<const N: usize>(
     tools: [&str; N],
 ) -> McpServerStatus {
     McpServerStatus {
+        http_url: None,
         environment_id: None,
         tool_list_meta: None,
         http_origin: None,
@@ -18357,6 +18360,7 @@ fn queued_message_texts(shell: &ShellState) -> Vec<String> {
 fn test_turn(id: &str, status: TurnStatus) -> Turn {
     let is_complete = status != TurnStatus::InProgress;
     Turn {
+        client_turn_id: None,
         root_turn_id: None,
         id: id.to_string(),
         items: Vec::new(),

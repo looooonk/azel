@@ -95,6 +95,7 @@ impl AppServerSession {
             .request_typed(ClientRequest::ThreadDelete {
                 request_id,
                 params: ThreadDeleteParams {
+                    saved_side_chat_ids: None,
                     thread_id: thread_id.to_string(),
                 },
             })

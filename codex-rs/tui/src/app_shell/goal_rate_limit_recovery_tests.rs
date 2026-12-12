@@ -30,6 +30,7 @@ fn available_limits() -> RateLimitSnapshot {
             balance: Some("10.00".to_string()),
         }),
         individual_limit: Some(SpendControlLimitSnapshot {
+            unit: Default::default(),
             limit: "$100.00".to_string(),
             used: "$25.00".to_string(),
             remaining_percent: 75,

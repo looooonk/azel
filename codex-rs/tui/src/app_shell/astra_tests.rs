@@ -156,8 +156,8 @@ fn composer_model_button_shows_the_catalog_name_with_a_space_before_the_variant(
 #[test]
 fn astra_catalog_drives_model_reasoning_and_fast_selectors() {
     let mut shell = ShellState::snapshot_fixture();
-    shell.model = "gpt-6.2-astra".to_string();
-    shell.reasoning_effort = Some(ReasoningEffort::Ultra);
+    shell.model = "gpt-6.3-astra".to_string();
+    shell.reasoning_effort = Some(ReasoningEffort::Persistent);
     shell.available_models = codex_models_manager::bundled_models_response()
         .unwrap()
         .models

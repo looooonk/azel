@@ -480,7 +480,13 @@ pub async fn run_main(
                 ));
             }
         };
-        ensure_oss_provider_ready(provider_id, &config).await?;
+        ensure_oss_provider_ready(
+            provider_id,
+            config.model_providers.get(provider_id),
+            config.model.as_deref(),
+            config.http_client_factory(),
+        )
+        .await?;
     }
 
     let otel_logger_layer = otel.as_ref().and_then(|o| o.logger_layer());

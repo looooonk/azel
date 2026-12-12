@@ -37,17 +37,21 @@ impl HistoryReader for Reader {
 
 fn page(id: &str, cursor: Option<&str>) -> ThreadTurnsListResponse {
     ThreadTurnsListResponse {
-        data: vec![Turn {
-            id: id.to_string(),
-            root_turn_id: None,
-            items: vec![],
-            status: TurnStatus::Completed,
-            error: None,
-            started_at: None,
-            completed_at: None,
-            duration_ms: None,
-            items_view: Default::default(),
-        }],
+        data: vec![
+            Turn {
+                client_turn_id: None,
+                id: id.to_string(),
+                root_turn_id: None,
+                items: vec![],
+                status: TurnStatus::Completed,
+                error: None,
+                started_at: None,
+                completed_at: None,
+                duration_ms: None,
+                items_view: Default::default(),
+            }
+            .into(),
+        ],
         next_cursor: cursor.map(str::to_string),
         backwards_cursor: None,
     }
@@ -61,7 +65,7 @@ async fn full_history_reads_all_pages_in_ascending_order() {
         .data
         .iter()
         .chain(&last.data)
-        .cloned()
+        .map(|entry| entry.turn.clone())
         .collect::<Vec<_>>();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let reader = Reader {

@@ -2,6 +2,7 @@ use crate::path_utils::write_atomically;
 use anyhow::Context;
 use codex_config::CONFIG_TOML_FILE;
 use codex_config::is_structured_feature_path;
+use codex_config::structured_feature_toggle_field;
 use codex_config::types::McpServerConfig;
 use codex_config::types::ResumeCwdMode;
 use codex_config::types::SessionPickerViewMode;
@@ -15,6 +16,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
 use tokio::task;
@@ -37,6 +39,8 @@ pub enum ConfigEdit {
         model: Option<String>,
         effort: Option<ReasoningEffort>,
     },
+    /// Set the number of concurrent subagents, excluding the lead.
+    SetSubagentLimit(NonZeroUsize),
     /// Update the service tier preference for future turns.
     SetServiceTier { service_tier: Option<String> },
     /// Toggle the acknowledgement flag under `[notice]`.
@@ -55,10 +59,10 @@ pub enum ConfigEdit {
     SetNoticeExternalConfigMigrationPromptProjectLastPromptedAt(String, i64),
     /// Record that a migration prompt was shown for an old->new model mapping.
     RecordModelMigrationSeen { from: String, to: String },
-    /// Update one server without replacing registrations saved by other clients.
-    SetMcpServer {
+    /// Set or remove one server in the user config.
+    EditMcpServer {
         name: String,
-        config: Option<Box<McpServerConfig>>,
+        entry: Option<TomlTable>,
     },
     /// Replace the entire `[mcp_servers]` table.
     ReplaceMcpServers(BTreeMap<String, McpServerConfig>),
@@ -80,6 +84,8 @@ pub enum ConfigEdit {
     },
     /// Remove the value stored at the exact dotted path.
     ClearPath { segments: Vec<String> },
+    /// Disable the root opt-in without clearing a separate subagent setting.
+    DisableRootAsyncMessages,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,6 +241,32 @@ impl ConfigDocument {
                 );
                 mutated
             }),
+            ConfigEdit::SetSubagentLimit(limit) => {
+                const KEY: &str = "max_concurrent_threads_per_session";
+                // Only an existing v2 override counts the lead. Creating one would
+                // shadow [agents] limits from projects and the command line.
+                let v2 = self
+                    .doc
+                    .get_mut("features")
+                    .and_then(|features| features.as_table_like_mut()?.get_mut("multi_agent_v2"))
+                    .and_then(|feature| feature.as_table_like_mut()?.get_mut(KEY));
+                let (slot, count) = if let Some(slot) = v2 {
+                    (slot, limit.get().saturating_add(1))
+                } else {
+                    let agents = self
+                        .doc
+                        .entry("agents")
+                        .or_insert_with(toml_edit::table)
+                        .as_table_like_mut()
+                        .context("agents must be a table")?;
+                    agents.remove("max_threads");
+                    (agents.entry(KEY).or_insert(TomlItem::None), limit.get())
+                };
+                let mut replacement = value(i64::try_from(count)?);
+                Self::preserve_decor(slot, &mut replacement);
+                *slot = replacement;
+                Ok(true)
+            }
             ConfigEdit::SetServiceTier { service_tier } => Ok(self.write_optional_value(
                 &["service_tier"],
                 service_tier.as_ref().map(|service_tier| {
@@ -309,27 +341,23 @@ impl ConfigDocument {
                 &[NOTICE_TABLE_KEY, "model_migrations", from.as_str()],
                 value(to.clone()),
             )),
-            ConfigEdit::SetMcpServer { name, config } => {
-                if let Some(config) = config {
-                    let Some(table) =
-                        self.descend(&["mcp_servers".to_owned()], TraversalMode::Create)
-                    else {
-                        return Ok(false);
-                    };
-                    document_helpers::write_mcp_server(table, name, config)?;
+            ConfigEdit::EditMcpServer { name, entry } => {
+                let root = self.doc.as_table_mut();
+                if let Some(entry) = entry {
+                    let servers = root
+                        .entry("mcp_servers")
+                        .or_insert_with(|| TomlItem::Table(document_helpers::new_implicit_table()));
+                    let table = servers
+                        .as_table_like_mut()
+                        .context("mcp_servers must be a table")?;
+                    document_helpers::set_mcp_server_entry(table, name, entry.clone());
                     Ok(true)
                 } else {
-                    let removed = self.clear(&["mcp_servers", name]);
-                    if removed
-                        && self
-                            .doc
-                            .get("mcp_servers")
-                            .and_then(TomlItem::as_table)
-                            .is_some_and(TomlTable::is_empty)
-                    {
-                        self.doc.remove("mcp_servers");
-                    }
-                    Ok(removed)
+                    Ok(root
+                        .get_mut("mcp_servers")
+                        .and_then(TomlItem::as_table_like_mut)
+                        .and_then(|table| table.remove(name))
+                        .is_some())
                 }
             }
             ConfigEdit::ReplaceMcpServers(servers) => self.replace_mcp_servers(servers),
@@ -360,13 +388,15 @@ impl ConfigDocument {
             }
             ConfigEdit::SetPath { segments, value } => {
                 let mut path = Cow::Borrowed(segments.as_slice());
-                if is_structured_feature_path(segments) && value.as_bool().is_some() {
+                if value.as_bool().is_some()
+                    && let Some(toggle_field) = structured_feature_toggle_field(segments)
+                {
                     let mut existing = Some(self.doc.as_item());
                     for segment in segments {
                         existing = existing.and_then(|item| item.as_table_like()?.get(segment));
                     }
                     if existing.and_then(TomlItem::as_table_like).is_some() {
-                        path.to_mut().push("enabled".to_string());
+                        path.to_mut().push(toggle_field.to_string());
                     }
                 }
                 anyhow::ensure!(
@@ -375,6 +405,21 @@ impl ConfigDocument {
                     segments.join(".")
                 );
                 Ok(true)
+            }
+            ConfigEdit::DisableRootAsyncMessages => {
+                let key = codex_features::Feature::SendMessageToUserAsync.key();
+                if self
+                    .doc
+                    .get("features")
+                    .and_then(|features| features.get(key))
+                    .and_then(|feature| feature.get("subagents"))
+                    .is_some()
+                {
+                    let toggle_field = codex_features::feature_toggle_field(key);
+                    Ok(self.write_value(&["features", key, toggle_field], value(false)))
+                } else {
+                    Ok(self.clear(&["features", key]))
+                }
             }
             ConfigEdit::ClearPath { segments } => {
                 let preserves_broker_settings = is_structured_feature_path(segments)
@@ -512,7 +557,8 @@ impl ConfigDocument {
         }
 
         for (name, config) in servers {
-            document_helpers::write_mcp_server(table, name, config)?;
+            let entry = document_helpers::serialize_mcp_server_table(config)?;
+            document_helpers::set_mcp_server_entry(table, name, entry);
         }
 
         Ok(true)
@@ -672,11 +718,12 @@ impl ConfigDocument {
                     }
 
                     let item = current.get_mut(segment.as_str())?;
-                    if is_structured_feature_path(&segments[..=index])
-                        && let Some(enabled) = item.as_bool()
+                    if let Some(enabled) = item.as_bool()
+                        && let Some(toggle_field) =
+                            structured_feature_toggle_field(&segments[..=index])
                     {
                         let mut feature = document_helpers::new_implicit_table();
-                        feature.insert("enabled", value(enabled));
+                        feature.insert(toggle_field, value(enabled));
                         *item = TomlItem::Table(feature);
                     }
                     current = document_helpers::ensure_table_for_write(item)?;
@@ -765,16 +812,16 @@ fn write_skill_config_selector(table: &mut TomlTable, selector: &SkillConfigSele
 /// Persist edits using a blocking strategy.
 pub fn apply_blocking(codex_home: &Path, edits: &[ConfigEdit]) -> anyhow::Result<()> {
     let config_path = codex_home.join(CONFIG_TOML_FILE);
-    apply_blocking_to_resolved_file(codex_home, &config_path, edits)
+    apply_blocking_to_resolved_file(codex_home, &config_path, edits).map(drop)
 }
 
 fn apply_blocking_to_resolved_file(
     codex_home: &Path,
     resolved_config_file: &Path,
     edits: &[ConfigEdit],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     if edits.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
 
     let write_paths = UserConfigEdit::open(codex_home, resolved_config_file)?;
@@ -801,7 +848,7 @@ fn apply_blocking_to_resolved_file(
     }
 
     if !mutated {
-        return Ok(());
+        return Ok(false);
     }
 
     write_atomically(&write_paths.write_path, &document.doc.to_string()).with_context(|| {
@@ -811,7 +858,7 @@ fn apply_blocking_to_resolved_file(
         )
     })?;
 
-    Ok(())
+    Ok(true)
 }
 
 /// Fluent builder to batch config edits and apply them atomically.
@@ -890,6 +937,22 @@ impl ConfigEditsBuilder {
         self
     }
 
+    pub fn set_mcp_server(mut self, name: &str, server: &McpServerConfig) -> anyhow::Result<Self> {
+        self.edits.push(ConfigEdit::EditMcpServer {
+            name: name.to_string(),
+            entry: Some(document_helpers::serialize_mcp_server_table(server)?),
+        });
+        Ok(self)
+    }
+
+    pub fn remove_mcp_server(mut self, name: &str) -> Self {
+        self.edits.push(ConfigEdit::EditMcpServer {
+            name: name.to_string(),
+            entry: None,
+        });
+        self
+    }
+
     pub fn replace_mcp_servers(mut self, servers: &BTreeMap<String, McpServerConfig>) -> Self {
         self.edits
             .push(ConfigEdit::ReplaceMcpServers(servers.clone()));
@@ -912,8 +975,8 @@ impl ConfigEditsBuilder {
     ///
     /// Disabling a default-false feature clears the key instead of
     /// persisting `false`, so the config does not pin the feature once it
-    /// graduates to globally enabled. Structured multi-agent v2 settings are
-    /// an exception: its explicit `enabled = false` preserves nested options.
+    /// graduates to globally enabled. Structured features can retain a false
+    /// toggle to preserve their other settings.
     pub fn set_feature_enabled(mut self, key: &str, enabled: bool) -> Self {
         let mut segments = vec!["features".to_string(), key.to_string()];
         if key == "multi_agent_v2" && !enabled {
@@ -933,6 +996,8 @@ impl ConfigEditsBuilder {
                 segments,
                 value: value(enabled),
             });
+        } else if key == codex_features::Feature::SendMessageToUserAsync.key() {
+            self.edits.push(ConfigEdit::DisableRootAsyncMessages);
         } else {
             self.edits.push(ConfigEdit::ClearPath { segments });
         }
@@ -1025,17 +1090,32 @@ impl ConfigEditsBuilder {
             Some(home) => home,
             None => crate::config::find_codex_home()?.to_path_buf(),
         };
-        apply_blocking_to_resolved_file(&codex_home, &self.config_path, &self.edits)
+        apply_blocking_to_resolved_file(&codex_home, &self.config_path, &self.edits).map(drop)
     }
 
     /// Apply edits asynchronously via a blocking offload.
     pub async fn apply(self) -> anyhow::Result<()> {
-        task::spawn_blocking(move || self.apply_blocking())
-            .await
-            .context("config persistence task panicked")?
+        self.apply_and_report_change().await.map(drop)
+    }
+
+    /// Report whether any edit wrote to the config file.
+    pub async fn apply_and_report_change(self) -> anyhow::Result<bool> {
+        task::spawn_blocking(move || {
+            let codex_home = match self.codex_home {
+                Some(home) => home,
+                None => crate::config::find_codex_home()?.to_path_buf(),
+            };
+            apply_blocking_to_resolved_file(&codex_home, &self.config_path, &self.edits)
+        })
+        .await
+        .context("config persistence task panicked")?
     }
 }
 
 #[cfg(test)]
 #[path = "edit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mcp_edit_tests.rs"]
+mod mcp_edit_tests;

@@ -382,6 +382,7 @@ pub(crate) fn merge_settings(current: ThreadSettings, update: ThreadSettings) ->
 
 pub(crate) fn pending_turn(id: &str) -> Turn {
     Turn {
+        client_turn_id: None,
         id: id.to_string(),
         root_turn_id: None,
         items: Vec::new(),

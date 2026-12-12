@@ -602,6 +602,7 @@ fn thread(id: ThreadId, parent_id: ThreadId, session_id: &str, path: &str, turn:
 
 fn turn(id: &str, items: Vec<ThreadItem>, status: TurnStatus, error: Option<&str>) -> Turn {
     Turn {
+        client_turn_id: None,
         root_turn_id: None,
         id: id.to_string(),
         items,
