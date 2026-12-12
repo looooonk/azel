@@ -142,6 +142,30 @@ Both link tests met all 100 deadlines at 32 ms. Forcing a new render every
 increased missed deadlines from 1 to 3 and CPU time from 0.85 to 0.92 s.
 That stress test bypasses the runtime's normal batching.
 
+## Follow-up on the full workspace
+
+Three more paired runs compared the starting revision with `88ecf4382e`.
+Both builds used fresh processes, alternating which went first. These are
+the results of that second comparison, kept separate from the first.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Visible after a pause, p50 / p95 | 51.9 / 54.1 ms | 8.5 / 8.8 ms |
+| Visible during streaming, p50 / p95 | 30.1 / 52.7 ms | 19.4 / 38.3 ms |
+| Paced reply CPU time | 1.74 s | 1.55 s |
+| Paced reply peak / settled footprint | 150.3 / 94.9 MiB | 120.9 / 64.1 MiB |
+| Scroll, p50 / p95 | 2.60 / 24.69 ms | 1.26 / 23.45 ms |
+| Scroll during streaming, p50 / p95 | 3.70 / 27.55 ms | 1.71 / 22.26 ms |
+| CPU time scrolling during streaming | 2.27 s | 1.61 s |
+| Steps over 16.7 ms scrolling during streaming | 28 / 240 | 28 / 240 |
+| Process 30,000 notifications | 576 ms | 95 ms |
+
+The same input driver timed five clicks per trial on a group of 150 tool
+calls. Expanding the group after an idle period took 22.4 ms before and
+29.5 ms after at the median. The p95 was 29.1 vs 29.9 ms. Opening one
+command's output took 26.6 vs 26.1 ms at the median. The animation frames
+after both kinds of clicks stayed under 6 ms at the median of the maxima.
+
 ## Reproducing a run
 
 Run from `apps/macos` after the normal font setup. Use a fresh process for
@@ -151,7 +175,7 @@ and formatted replies. No account or live model is needed.
 
 ```sh
 python3 ../../scripts/macos/prepare_fonts.py
-swift build -c release --build-tests
+swift test -c release --filter TranscriptPlainTextTests
 products=$(swift build -c release --show-bin-path)
 bench=$(mktemp -d)
 python3 Benchmarks/generate_history.py --turns 600 >"$bench/history.json"
@@ -168,6 +192,8 @@ run_desktop_benchmark WorkspacePerformanceTests/testRuntimeDeltasInLongChat
 run_desktop_benchmark WorkspacePerformanceTests/testPacedScrollAndSettledFootprint
 run_desktop_benchmark WorkspacePerformanceTests/testScrollingWhileAReplyStreams
 run_desktop_benchmark WorkspacePerformanceTests/testRuntimeNotificationBurst
+run_desktop_benchmark WorkspacePerformanceTests/testExpandingALongRunOfToolCalls
+run_desktop_benchmark WorkspacePerformanceTests/testShowingOneCallsOutputInALongRunOfToolCalls
 run_desktop_benchmark WorkspacePerformanceTests/testLargeFilePreview
 run_desktop_benchmark FilePreviewTests/testResizingImagePreview
 AZEL_PERF_DOCUMENT=file run_desktop_benchmark FilePreviewTests/testStreamingAfterManyLinks
