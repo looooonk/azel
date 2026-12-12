@@ -184,9 +184,12 @@ extension DocumentTextView {
         return text
     }
 
-    func measured(_ proposal: ProposedViewSize) -> CGSize? {
+    func measured(_ proposal: ProposedViewSize, scale: CGFloat) -> CGSize? {
         guard let storage = textStorage else { return nil }
-        let width = min(1_000_000, max(1, proposal.width ?? 1_000_000))
+        // SwiftUI aligns both edges of the native view to pixels. A fraction
+        // of a point lost there can wrap a whole word onto the next row.
+        let proposed = min(1_000_000, max(1, proposal.width ?? 1_000_000))
+        let width = (proposed * scale).rounded(.down) / scale
         if let size = measurements[width] { return size }
         let rect = storage.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                         options: [.usesLineFragmentOrigin, .usesFontLeading])

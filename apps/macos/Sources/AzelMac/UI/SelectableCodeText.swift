@@ -24,6 +24,6 @@ struct SelectableCodeText: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: DocumentTextView, context: Context) -> CGSize? {
-        nsView.measured(proposal)
+        nsView.measured(proposal, scale: context.environment.displayScale)
     }
 }
