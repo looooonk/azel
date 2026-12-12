@@ -26,6 +26,7 @@ struct FilePreview: View {
     @Environment(\.themeVariant) private var shownVariant
     private var darkSource: Bool { (shownVariant ?? ThemeVariant(scheme)) == .dark }
     @State private var source: PreviewSource?
+    @State private var page: HTMLDocument?
     @State private var diff: PreviewDiff?
     @State private var scope = PreviewDiffScope.unstaged
     @State private var changes = false
@@ -44,7 +45,9 @@ struct FilePreview: View {
     @State private var activation = 0
 
     private var markdown: Bool { ["md", "markdown", "mdown"].contains(file.ext) }
-    private var rendersMarkdown: Bool { markdown && !raw && !changes && !search }
+    private var html: Bool { ["htm", "html"].contains(file.ext) }
+    private var rendering: Bool { (markdown || html) && !raw && !changes && !search }
+    private var rendersHTML: Bool { rendering && html }
     private var isText: Bool { file.kind == .text }
     private var root: URL { URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL }
     private struct SearchKey: Equatable {
@@ -107,7 +110,8 @@ struct FilePreview: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if changes { activation += 1 }
         }
-        .task(id: LoadKey(url: file.url, dark: darkSource, changes: changes, scope: scope, activation: activation)) {
+        .task(id: LoadKey(url: file.url, dark: !rendersHTML && darkSource, html: rendersHTML,
+                          changes: changes, scope: scope, activation: activation)) {
             var urls = [file.url]
             if changes {
                 let path = await Task.detached(priority: .utility) {
@@ -131,10 +135,10 @@ struct FilePreview: View {
             if !Task.isCancelled { results = (key, rows) }
         }
         .onChange(of: PreviewPosition(line: file.line, request: lineRequest), initial: true) { _, position in
-            // A search hit targets source coordinates, even in a Markdown
+            // A search hit targets source coordinates, even in a rendered
             // document or an already-open tab displaying its diff.
             guard let line = position.line, line > 0 else { return }
-            raw = markdown
+            raw = markdown || html
             changes = false
             closeFind()
         }
@@ -169,6 +173,7 @@ struct FilePreview: View {
     private struct LoadKey: Equatable {
         let url: URL
         let dark: Bool
+        let html: Bool
         let changes: Bool
         let scope: PreviewDiffScope
         let activation: Int
@@ -176,6 +181,7 @@ struct FilePreview: View {
 
     private func loadPreview(readable: Bool) async {
         let dark = darkSource, currentScope = scope, showChanges = changes
+        if !rendersHTML || !readable { page = nil }
         if !showChanges && !readable {
             source = nil
             diff = nil
@@ -184,7 +190,17 @@ struct FilePreview: View {
         }
         guard isText else { error = nil; return }
         do {
-            if showChanges {
+            if rendersHTML {
+                // Defer line indexing and syntax highlighting until a source view needs them.
+                let directory = root
+                let document = try await Task.detached(priority: .userInitiated) {
+                    try HTMLDocument(file: file, workspace: directory)
+                }.value
+                guard !Task.isCancelled else { return }
+                page = document
+                source = nil
+                diff = nil
+            } else if showChanges {
                 let document = try await Task.detached(priority: .userInitiated) {
                     try PreviewDiff.load(file: file, scope: currentScope, dark: dark)
                 }.value
@@ -202,6 +218,7 @@ struct FilePreview: View {
         } catch {
             guard !Task.isCancelled else { return }
             source = nil
+            page = nil
             diff = nil
             self.error = error.localizedDescription
         }
@@ -218,15 +235,17 @@ struct FilePreview: View {
             PDFPreview(source: .file(file.url, revision: revision))
         } else if file.kind == .quickLook {
             QuickLookPreview(url: file.url).id(revision)
-        } else if let source {
-            if rendersMarkdown {
+        } else if rendersHTML, let page {
+            HTMLPreview(document: page) { raw = true }
+        } else if let source, !rendersHTML {
+            if rendering {
                 MarkdownPreview(text: source.text, cwd: file.url.deletingLastPathComponent().path)
             } else {
                 PreviewCode(source: source, diff: diff, split: split, target: targetLine,
                             hunk: changes && !search ? hunkIndex : nil, lineRequest: lineRequest)
                     .id(diff == nil ? "source" : (split ? "split" : "unified"))
             }
-        } else if rendersMarkdown {
+        } else if rendering {
             ProseSkeleton(lines: 16).frame(maxWidth: 820, alignment: .leading).padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
         } else {
@@ -272,9 +291,9 @@ struct FilePreview: View {
             }
             if changes {
                 SymbolButton(title: split ? "Unified diff" : "Side-by-side diff", symbol: "rectangle.split.2x1", active: split, side: 23) { split.toggle() }
-            } else if markdown {
-                Button(rendersMarkdown ? "View source" : "Preview") {
-                    raw = rendersMarkdown
+            } else if markdown || html {
+                Button(rendering ? "View source" : "Preview") {
+                    raw = rendering
                     closeFind()
                 }.buttonStyle(HoverButtonStyle()).fixedSize()
             }
