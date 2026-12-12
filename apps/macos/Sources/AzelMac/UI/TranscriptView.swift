@@ -222,6 +222,9 @@ private struct WaveLayers: NSViewRepresentable {
 struct ApprovalCard: View {
     @Environment(DesktopStore.self) private var store
     let prompt: ApprovalPrompt
+    var detailHeight: CGFloat = 190
+    @State private var confirmingRule = false
+
     var body: some View {
         Group {
             if let form = prompt.form {
@@ -233,18 +236,40 @@ struct ApprovalCard: View {
                         ViewThatFits(in: .vertical) {
                             detail.fixedSize(horizontal: false, vertical: true)
                             ScrollView { detail }
-                        }.frame(minHeight: 18, maxHeight: 190, alignment: .topLeading)
+                        }.frame(minHeight: 18, maxHeight: detailHeight, alignment: .topLeading)
                     }
-                    HStack {
-                        Spacer()
-                        ForEach(prompt.choices, id: \.self) { choice in
-                            Button(choiceLabel(choice)) { store.answer(prompt.id, choice: choice) }
-                        }
-                    }
+                    ViewThatFits(in: .horizontal) {
+                        buttons(prompt.choices).fixedSize()
+                        buttons(prompt.choices).controlSize(.small).fixedSize()
+                        VStack(alignment: .trailing, spacing: 5) {
+                            buttons(Array(prompt.choices.prefix(2)))
+                            buttons(Array(prompt.choices.dropFirst(2)))
+                        }.controlSize(.small)
+                    }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }.padding(12).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 13))
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(PanelColor.line) }
+            .confirmationDialog("Allow future requests?", isPresented: $confirmingRule, titleVisibility: .visible) {
+                Button("Allow and apply") { store.answer(prompt.id, choice: "acceptForSession") }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This applies the permission rules suggested by \(prompt.harness.title). They may allow future actions without asking. Choose Allow once to approve only this request.")
+            }
+    }
+
+    private func buttons(_ choices: [String]) -> some View {
+        HStack {
+            ForEach(choices, id: \.self) { choice in
+                Button(choiceLabel(choice)) {
+                    if choice == "acceptForSession" && prompt.harness.bridged {
+                        confirmingRule = true
+                    } else {
+                        store.answer(prompt.id, choice: choice)
+                    }
+                }
+            }
+        }
     }
 
     private var detail: some View {
@@ -254,9 +279,14 @@ struct ApprovalCard: View {
     private func choiceLabel(_ value: String) -> String {
         switch value {
         case "accept": "Allow once"
-        case "acceptForSession": "Allow for session"
+        case "acceptForSession":
+            switch prompt.harness {
+            case .codex: "Allow for session"
+            case .claude: "Apply rules…"
+            case .antigravity: "Always allow…"
+            }
         case "decline": "Decline"
-        case "cancel": "Cancel"
+        case "cancel": "Stop turn"
         default: value.capitalized
         }
     }

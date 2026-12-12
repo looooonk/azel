@@ -198,9 +198,16 @@ extension DesktopStore {
         let permissions = params["permissions"] as? JSONObject ?? [:]
         switch method {
         case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-            title = method.hasPrefix("item/fileChange") ? "Allow file changes?" : "Allow this command?"
-            let available = (params["availableDecisions"] as? [Any])?.compactMap { $0 as? String }
-            choices = ["decline", "accept", "cancel"].filter { available?.contains($0) ?? ($0 != "cancel") }
+            let request = CommandApproval(method: method, params: params, source: source)
+            title = request.title
+            detail = request.detail
+            choices = request.choices
+            guard !choices.isEmpty else {
+                let message = "The runtime offered no supported approval options. No access was granted."
+                try? peers[source]?.write(["id": id, "error": ["code": -32602, "message": message] as JSONObject])
+                notice = message
+                return
+            }
         case "item/permissions/requestApproval":
             title = "Grant permissions for this turn?"
             if let data = try? JSONSerialization.data(withJSONObject: permissions, options: [.prettyPrinted, .sortedKeys]),

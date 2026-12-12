@@ -102,7 +102,8 @@ struct ChatWorkspace: View {
 
                 ConversationContent()
                 if let prompt = store.approval {
-                    ApprovalCard(prompt: prompt).id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
+                    ApprovalCard(prompt: prompt, detailHeight: height < 600 ? 90 : 190)
+                        .id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
                         .layoutPriority(1)
                 }
                 ComposerView(windowHeight: height)

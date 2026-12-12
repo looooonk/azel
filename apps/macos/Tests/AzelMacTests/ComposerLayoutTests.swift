@@ -71,14 +71,16 @@ extension FilePreviewTests {
         store.approval = ApprovalPrompt(id: "wait", source: .server(id: 1, method: "request"), harness: .codex,
                                         threadID: "sample", title: "Allow this command?",
                                         detail: String(repeating: "echo 'building'\n", count: 40),
-                                        choices: ["accept", "decline", "cancel"], form: nil, requestedPermissions: [:])
+                                        choices: ["decline", "accept", "acceptForSession", "cancel"], form: nil, requestedPermissions: [:])
         try await settle(window, 0.5)
         _ = try visibleText(in: window, snapshot: "compact-approval")
         store.queue = (0..<5).compactMap { QueuedMessage(["id": "q\($0)", "input": [["type": "text", "text": "Message \($0)"]]]) }
         store.attachments = [try XCTUnwrap(ComposerAttachment(url: URL(fileURLWithPath: "/tmp/tutorial.mp4")))]
         try await settle(window, 0.5)
         let queue = try visibleText(in: window, snapshot: "compact-queue")
-        XCTAssertTrue(queue.contains { $0.0.contains("Allow once") })
+        for action in ["Allow once", "Allow for session", "Decline", "Stop turn"] {
+            XCTAssertTrue(queue.contains { $0.0.contains(action) }, "Missing \(action) in \(queue)")
+        }
         let host = try XCTUnwrap(window.contentView)
         let editor = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageEditor.Editor }.first)
         let scroll = try XCTUnwrap(editor.enclosingScrollView)
