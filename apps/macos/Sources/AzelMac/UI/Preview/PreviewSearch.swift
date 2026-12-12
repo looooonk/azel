@@ -5,14 +5,26 @@ struct PreviewSearch: View {
     let choose: (PreviewFile) -> Void
     @State private var query = ""
     @State private var results: [WorkspaceSearchHit] = []
-    @State private var searching = false
+    private struct Request: Equatable {
+        let root: String
+        let query: String
+    }
+    @State private var loaded: Request?
+    @State private var submitted: Request?
+    private var request: Request { Request(root: root, query: query) }
     @State private var searchID = UUID()
 
     var body: some View {
+        let current = request
+        let searching = !query.isEmpty && loaded != current
         VStack(alignment: .leading, spacing: 6) {
             TextField("Search in files", text: $query).textFieldStyle(.plain).padding(6)
                 .modifier(PopupKeyboardControl(id: searchID, search: true))
-                .onSubmit { if let first = results.first { choose(PreviewFile(url: first.url, line: first.line)) } }
+                .onSubmit {
+                    guard !query.isEmpty else { return }
+                    if loaded == request { openFirst() }
+                    else { submitted = request }
+                }
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
@@ -24,18 +36,30 @@ struct PreviewSearch: View {
                     if !query.isEmpty && !searching && results.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(8) }
                     ForEach(results) { hit in
                         SelectRow(title: hit.url.lastPathComponent, subtitle: hit.context) {
+                            guard loaded == request else { return }
                             choose(PreviewFile(url: hit.url, line: hit.line))
-                        }
+                        }.disabled(searching)
                     }
                 }
             }
         }.padding(8).frame(width: 340, height: 260)
-        .task(id: query) {
-            guard !query.isEmpty else { results = []; searching = false; return }
-            searching = true
+        .task(id: current) {
+            guard !Task.isCancelled else { return }
+            if submitted != current { submitted = nil }
+            guard !current.query.isEmpty else { results = []; loaded = nil; return }
             do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
-            let hits = await WorkspaceFileSearch.find(query, roots: [root], text: true)
-            if !Task.isCancelled { results = hits; searching = false }
+            let hits = await WorkspaceFileSearch.find(current.query, roots: [current.root], text: true)
+            guard !Task.isCancelled, request == current else { return }
+            results = hits
+            loaded = current
+            if submitted == current {
+                submitted = nil
+                openFirst()
+            }
         }
+    }
+
+    private func openFirst() {
+        if let first = results.first { choose(PreviewFile(url: first.url, line: first.line)) }
     }
 }

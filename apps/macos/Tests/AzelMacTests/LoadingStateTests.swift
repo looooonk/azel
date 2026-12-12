@@ -113,6 +113,10 @@ extension LoadingStateTests {
             send(i, result={"data": [{"id": source + "-model", "isDefault": True}]})
         elif method == "thread/list" and source == "claude":
             delayed = i
+        elif method == "thread/list" and source == "codex" and "searchTerm" in message["params"]:
+            params = message["params"]
+            chat = {"id": "archived" if params.get("archived") else "active", "name": "Title", "preview": params["searchTerm"]}
+            send(i, result={"data": [chat, chat]})
         elif method == "project/list":
             send(i, error={"message": "project store unavailable"})
         elif method == "release" and delayed is not None:
@@ -128,6 +132,30 @@ extension LoadingStateTests {
         DesktopStore { source in
             RuntimePeer(harness: source, executable: URL(fileURLWithPath: "/usr/bin/python3"),
                         arguments: ["-u", "-c", Self.independentLists, source.rawValue])
+        }
+    }
+
+    func testSearchDeliversCurrentChatsBeforeSlowIndexesAndCancelsSupersededReads() async throws {
+        let store = makeStore()
+        defer { store.shutdown() }
+        let peer = try await store.connect(.claude)
+        for archived in [true, false] {
+            var received = [DesktopSession]()
+            var complete = false
+            let search = Task {
+                await store.searchSessions(archived ? "" : "needle", archived: archived) { received += $0 }
+                complete = true
+            }
+            try await waitUntil { !received.isEmpty }
+            XCTAssertFalse(complete)
+            XCTAssertEqual(received.map(\.id), [archived ? "codex/archived" : "codex/active"])
+            if !archived {
+                search.cancel()
+                try await waitUntil { complete }
+            }
+            _ = try await peer.request("release")
+            await search.value
+            XCTAssertEqual(received.map(\.id), archived ? ["codex/archived", "claude/late"] : ["codex/active"])
         }
     }
 

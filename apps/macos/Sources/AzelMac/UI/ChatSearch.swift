@@ -5,6 +5,12 @@ enum SearchCategory: String, CaseIterable {
     case all = "All", actions = "Actions", chats = "Chats", projects = "Projects", files = "Files", text = "Text", archive = "Archive"
 }
 
+private struct SearchRequest: Equatable {
+    let query: String
+    let category: SearchCategory
+    let roots: [String]
+}
+
 private struct SearchEntry: Identifiable {
     let group: String
     let title: String
@@ -26,6 +32,8 @@ struct ChatSearch: View {
     @State private var files: [WorkspaceSearchHit] = []
     @State private var fileProject: String?
     @State private var searching = false
+    @State private var loaded: SearchRequest?
+    @State private var submitted: SearchRequest?
     @State private var selection: String?
     @FocusState private var focused: Bool
 
@@ -46,12 +54,25 @@ struct ChatSearch: View {
         }
     }
 
+    private var request: SearchRequest {
+        SearchRequest(query: query, category: category,
+                      roots: category == .files || category == .text ? fileRoots : [])
+    }
+
     var body: some View {
+        let current = request
         let rows = entries
         VStack(alignment: .leading, spacing: 0) {
             TextField(placeholder, text: $query).textFieldStyle(.plain).focused($focused)
                 .font(DesktopFont.font(size: 15)).padding(.horizontal, 15).frame(height: 44)
-                .onSubmit { (rows.first { $0.id == selection } ?? rows.first)?.action() }
+                .onSubmit {
+                    if (category == .files || category == .text), searching || loaded != request {
+                        submitted = request
+                        return
+                    }
+                    guard current == request else { return }
+                    (rows.first { $0.id == selection } ?? rows.first)?.action()
+                }
                 .onKeyPress(.upArrow) { move(-1, through: rows); return .handled }
                 .onKeyPress(.downArrow) { move(1, through: rows); return .handled }
             Divider()
@@ -110,7 +131,7 @@ struct ChatSearch: View {
         .frame(maxWidth: 720, maxHeight: 452)
         .background(PanelColor.canvas)
         .onAppear { focused = true }
-        .task(id: "\(query)|\(category)|\(fileRoots.joined(separator: "|"))") { await search() }
+        .task(id: current) { await search(current) }
     }
 
     private func move(_ step: Int, through rows: [SearchEntry]) {
@@ -119,29 +140,61 @@ struct ChatSearch: View {
         selection = rows[min(rows.count - 1, max(0, index + step))].id
     }
 
-    private func search() async {
-        matches = []; files = []; archived = []; selection = nil
+    private func search(_ current: SearchRequest) async {
+        guard !Task.isCancelled, current == request else { return }
+        if submitted != current { submitted = nil }
+        matches = []
+        files = []
+        archived = []
+        selection = nil
+        loaded = current
+        searching = false
+        if current.category == .actions || current.category == .projects { return }
+        if current.query.isEmpty && current.category != .archive && current.category != .files { return }
         searching = true
         defer { if !Task.isCancelled { searching = false } }
-        do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-        switch category {
-        case .chats, .all:
-            let found = await store.searchSessions(query)
-            if !Task.isCancelled { matches = found }
-        case .files, .text:
-            let found = await WorkspaceFileSearch.find(query, roots: fileRoots, text: category == .text)
-            if !Task.isCancelled { files = found }
-        case .archive:
-            var found: [DesktopSession] = []
-            for harness in Harness.allCases {
-                do {
-                    let peer = try await store.connect(harness)
-                    let reply = try await peer.request("thread/list", ["archived": true, "limit": 100, "searchTerm": query])
-                    found += (reply["data"] as? [JSONObject] ?? []).compactMap { DesktopSession($0, harness: harness) }
-                } catch { continue }
+        if !current.query.isEmpty {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        }
+        switch current.category {
+        case .chats, .all, .archive:
+            let isArchive = current.category == .archive
+            await store.searchSessions(current.query, archived: isArchive) { results in
+                guard current == request else { return }
+                if isArchive {
+                    archived += results
+                    archived.sort { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+                } else {
+                    matches += results
+                }
             }
-            if !Task.isCancelled { archived = found.sorted { $0.updatedAt > $1.updatedAt } }
+        case .files, .text:
+            let found = await WorkspaceFileSearch.find(current.query, roots: current.roots, text: current.category == .text)
+            guard !Task.isCancelled, current == request else { return }
+            files = found
+            if submitted == current {
+                submitted = nil
+                if let first = found.first { open(first) }
+            }
         case .actions, .projects: break
+        }
+    }
+
+    private func open(_ file: WorkspaceSearchHit) {
+        navigation.sheet = nil
+        navigation.openFile(PreviewFile(url: file.url, line: file.line))
+    }
+
+    private var matchingChats: [DesktopSession] {
+        // The sidebar is already sorted by recency.
+        guard !query.isEmpty else { return store.sessions }
+        let local = store.sessions.filter {
+            $0.title.localizedCaseInsensitiveContains(query) || $0.cwd.localizedCaseInsensitiveContains(query)
+        }
+        guard loaded == request, !matches.isEmpty else { return local }
+        let ids = Set(local.map(\.id))
+        return (local + matches.filter { !ids.contains($0.id) }).sorted {
+            ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id)
         }
     }
 
@@ -175,11 +228,8 @@ struct ChatSearch: View {
             }
         }
         if category == .all || category == .chats {
-            let local = store.sessions.filter { query.isEmpty || ($0.title + $0.cwd).localizedCaseInsensitiveContains(query) }
-            let ids = Set(local.map(\.id))
-            let chats = (local + matches.filter { !ids.contains($0.id) }).sorted { $0.updatedAt > $1.updatedAt }
-            for chat in chats.filter({ store.archivedAt[$0.id] == nil }).prefix(category == .all ? 5 : 100) {
-                let detail = store.projects.first { $0.id == chat.projectID }?.name ?? (chat.cwd.isEmpty ? chat.harness.title : URL(fileURLWithPath: chat.cwd).lastPathComponent)
+            for chat in matchingChats.lazy.filter({ store.archivedAt[$0.id] == nil }).prefix(category == .all ? 5 : 100) {
+                let detail = store.projects.first { $0.id == chat.projectID }?.name ?? (chat.cwd.isEmpty ? chat.harness.title : URL(fileURLWithPath: chat.cwd, isDirectory: true).lastPathComponent)
                 add("Chats", chat.title, "bubble", detail, id: chat.id, matching: false) { navigation.visit(chat, store: store) }
             }
         }
@@ -196,18 +246,17 @@ struct ChatSearch: View {
                 }
             }
         }
-        if category == .files || category == .text {
+        if loaded == request, category == .files || category == .text {
             for file in files {
                 add(category == .text ? "Matching text" : "Recent files", file.url.lastPathComponent, "doc",
                     file.context, id: file.url.path, matching: false) {
-                    navigation.sheet = nil
-                    navigation.openFile(PreviewFile(url: file.url, line: file.line))
+                    open(file)
                 }
             }
         }
-        if category == .archive {
+        if loaded == request, category == .archive {
             for chat in archived {
-                add("Archived chats", chat.title, "archivebox", "Restore · \(chat.harness.title)", id: chat.id) {
+                add("Archived chats", chat.title, "archivebox", "Restore · \(chat.harness.title)", id: chat.id, matching: false) {
                     Task {
                         do {
                             let peer = try await store.connect(chat.harness)

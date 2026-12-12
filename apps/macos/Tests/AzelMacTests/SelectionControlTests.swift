@@ -51,6 +51,26 @@ extension FilePreviewTests {
         XCTAssertTrue(try visibleText(in: window, matching: "answer.txt").isEmpty)
     }
 
+    func testPressingReturnWhileRefiningSearchWaitsForTheNewMatch() async throws {
+        let root = try directory()
+        try "indigo".write(to: root.appendingPathComponent("previous.txt"), atomically: true, encoding: .utf8)
+        let target = root.appendingPathComponent("latest.txt")
+        try "Intro\r\nviolet".write(to: target, atomically: true, encoding: .utf8)
+        var opened: [PreviewFile] = []
+        let view = PreviewSearch(root: root.path) { opened.append($0) }.modifier(PopupKeyboardNavigation())
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        _ = try await renderedCenter("Search in files", in: window)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.insertText("indigo", replacementRange: editor.selectedRange())
+        _ = try await renderedCenter("previous.txt", in: window)
+        editor.insertText("violet", replacementRange: NSRange(location: 0, length: 6))
+        try sendKey(36, "\r", to: window)
+        try await settle(window, 0.45)
+        XCTAssertEqual(opened.map { $0.url.resolvingSymlinksInPath() }, [target.resolvingSymlinksInPath()])
+        XCTAssertEqual(opened.first?.line, 2)
+    }
+
     func testRepositoryContextMenuOpensBranchSelectorAndWaitsForConfirmation() async throws {
         let repo = try directory().appendingPathComponent("selector-work")
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: false)

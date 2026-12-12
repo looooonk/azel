@@ -77,7 +77,24 @@ final class RuntimePeer {
         guard !closed else { throw DesktopError("The runtime is offline.") }
         nextID += 1
         let id = nextID
-        return try await withCheckedThrowingContinuation { continuation in
+        // A new query supersedes this read. Release the waiter immediately
+        // and ignore any late reply without cancelling the shared connection.
+        if method == "thread/list", params["searchTerm"] != nil {
+            return try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                return try await sendRequest(id: id, method: method, params: params)
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.timeouts.removeValue(forKey: id)?.cancel()
+                    self?.pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
+                }
+            }
+        }
+        return try await sendRequest(id: id, method: method, params: params)
+    }
+
+    private func sendRequest(id: Int, method: String, params: JSONObject) async throws -> JSONObject {
+        try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
             // A turn can be accepted while its acknowledgment is delayed.
             // Keep ownership-changing requests pending until the reply or disconnect.
