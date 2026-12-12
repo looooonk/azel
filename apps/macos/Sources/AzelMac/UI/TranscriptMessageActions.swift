@@ -30,7 +30,7 @@ struct TranscriptResponse: View {
             let assets = allOutputs
             if !assets.isEmpty { AssetCards(assets: assets, cwd: cwd).id(message.id) }
             if lastReply && !message.text.isEmpty {
-                MessageActions(message: message)
+                MessageActions(message: message, cwd: cwd)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,6 +77,7 @@ func copyMessageText(_ text: String) {
 
 private struct MessageActions: View {
     let message: ChatMessage
+    let cwd: String
     @StateObject private var speech = ResponseSpeech()
 
     var body: some View {
@@ -100,8 +101,7 @@ private struct MessageActions: View {
     }
 
     private var plainText: String {
-        let parsed = try? AttributedString(markdown: message.text)
-        return parsed.map { String($0.characters) } ?? message.text
+        TranscriptPlainText.render(message.text, cwd: cwd)
     }
 }
 
