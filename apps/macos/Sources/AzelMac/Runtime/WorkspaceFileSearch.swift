@@ -90,7 +90,7 @@ enum WorkspaceFileSearch {
         guard textExtensions.contains(url.pathExtension.lowercased())
             || ["README", "Makefile", "Dockerfile", "justfile"].contains(url.lastPathComponent),
               let size, size < 256_000, let data = try? Data(contentsOf: url),
-              !data.prefix(1024).contains(0), let contents = String(data: data, encoding: .utf8),
+              let contents = WorkspaceText.decode(data),
               let match = contents.range(of: query, options: [.caseInsensitive]) else { return nil }
         let line = contents[..<match.lowerBound].reduce(1) { count, character in character.isNewline ? count + 1 : count }
         let context = String(contents[contents.lineRange(for: match)].prefix(170)).trimmingCharacters(in: .whitespacesAndNewlines)

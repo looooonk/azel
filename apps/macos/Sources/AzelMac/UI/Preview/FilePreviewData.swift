@@ -84,7 +84,7 @@ struct PreviewSource {
         let limit = 4_000_000
         let data = try file.read(upToCount: limit + 1) ?? Data()
         guard data.count <= limit else { throw DesktopError("This file is too large for the text preview.") }
-        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+        guard let text = WorkspaceText.decode(data) else {
             throw DesktopError("This file can be viewed with its default application.")
         }
         return text
@@ -118,6 +118,11 @@ struct PreviewDiff {
             let blob = try WorkspaceChanges.run(directory, ["cat-file", "blob", spec], limit: 4_000_000)
             guard !blob.truncated else { throw DesktopError("This file is too large for the text preview.") }
             guard blob.status == 0 else { return "" }
+            if let text = WorkspaceText.decode(blob.data) { return text }
+            // Retain best-effort display of older text revisions with invalid UTF-8.
+            guard !WorkspaceText.containsNUL(blob.data) else {
+                throw DesktopError("This revision cannot be previewed as text.")
+            }
             return String(decoding: blob.data, as: UTF8.self)
         }
         let args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--unified=0"]
@@ -140,6 +145,11 @@ struct PreviewDiff {
             if coordinates.count > 3, let left = range(coordinates[1]), let right = range(coordinates[2]) {
                 hunks.append(Hunk(before: left, after: right))
             }
+        }
+        // Git can treat a Unicode file with a byte-order mark as binary.
+        // If the contents differ, an empty patch body does not mean a clean file.
+        if hunks.isEmpty, !patch.isEmpty, !old.utf8.elementsEqual(new.utf8) {
+            throw DesktopError("Git did not provide a text diff for this file.")
         }
         let after = PreviewSource(new, ext: file.ext, dark: dark)
         if hunks.isEmpty && old.isEmpty && !new.isEmpty && scope == .unstaged {

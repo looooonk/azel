@@ -229,7 +229,7 @@ struct WorkspaceChanges {
         let cap = min(budget, 4 << 20)
         var lines = 0, read = 0, last: UInt8 = 10
         while read < cap, let chunk = try? handle.read(upToCount: min(64 << 10, cap - read)), !chunk.isEmpty {
-            if read == 0, chunk.prefix(8000).contains(0) {
+            if read == 0, WorkspaceText.containsNUL(chunk.prefix(8000)) {
                 budget -= chunk.count
                 return (0, true)
             }
