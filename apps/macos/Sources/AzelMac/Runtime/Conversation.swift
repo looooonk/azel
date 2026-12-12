@@ -169,6 +169,23 @@ final class ThreadViewState {
 
     private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] { activity.named(agents) }
 
+    /// An inactive transcript will be read again on the next open. Keep
+    /// the draft, queue and settings even when unsubscribe failed.
+    func unloadHistory() {
+        items = []
+        activity = ConversationActivity()
+        pendingIDs = []
+        shownIDs = [:]
+    }
+
+    func disconnect() {
+        turnID = nil
+        resumed = false
+        liveTurnStarted = nil
+        activeLabel = "Working"
+        lastTotalOutput = nil
+    }
+
     /// Shows `history` in place of the messages shown so far.
     /// - Parameter subscribed: Whether the runtime now sends this thread's events, so its running turn continues here.
     func apply(_ history: ThreadHistory, subscribed: Bool = false) {
@@ -307,9 +324,7 @@ extension DesktopStore {
         guard leaving else { return }
         if let thread = selected { releaseIfIdle(thread) }
         if !state.resumed, state.release == nil, state.turnID == nil {
-            // Retain unsent settings and attachments, release the history until the next read.
-            state.items = []
-            state.activity = ConversationActivity()
+            state.unloadHistory()
         }
     }
 
@@ -318,15 +333,15 @@ extension DesktopStore {
               state.release == nil, let peer = peers[thread.harness] else { return }
         state.resumed = false
         state.release = Task {
-            defer { state.release = nil }
+            defer {
+                state.release = nil
+                if selected?.id != thread.id, !state.resumed, state.turnID == nil { state.unloadHistory() }
+            }
             do {
                 let method = thread.harness == .codex ? "thread/unsubscribe" : "thread/release"
                 let reply = try await peer.request(method, ["threadId": thread.threadID])
-                if reply["released"] as? Bool == false {
+                if !peer.closed, reply["released"] as? Bool == false {
                     state.resumed = true
-                } else if selected?.id != thread.id, state.turnID == nil {
-                    state.items = []
-                    state.activity = ConversationActivity()
                 }
             } catch { /* A later resume arbitrates ownership with the runtime. */ }
         }

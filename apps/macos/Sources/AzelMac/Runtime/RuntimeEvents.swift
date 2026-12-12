@@ -76,6 +76,23 @@ extension DesktopStore {
         }
         let turn = params["turn"] as? JSONObject ?? [:]
         let state = threadStates[key]
+        if method == "thread/closed" {
+            if sessionIndex[key]?.active == true {
+                sessionIndex[key]?.active = false
+                rebuildSessions()
+            }
+            state?.disconnect()
+            if key != selected?.id { state?.unloadHistory() }
+            // Synchronous requests cannot be answered after this subscription
+            // closes. An asynchronous question can still be answered later.
+            let count = approvals.count
+            approvals.removeAll { prompt in
+                guard case .server = prompt.source else { return false }
+                return prompt.harness == source && prompt.threadID == threadID
+            }
+            if selected?.id == key || count != approvals.count { updateDisplay() }
+            return
+        }
         if method == "turn/started" || method == "turn/completed" {
             guard let id = turn["id"] as? String else { return }
             let starting = method == "turn/started"
@@ -116,10 +133,6 @@ extension DesktopStore {
                 if key == selected?.id { liveOutputRate = state.outputRate?.live }
             }
             return
-        case "thread/closed":
-            state.turnID = nil
-            state.resumed = false
-            state.liveTurnStarted = nil
         case "turn/started":
             guard let id = turn["id"] as? String else { return }
             state.turnID = id

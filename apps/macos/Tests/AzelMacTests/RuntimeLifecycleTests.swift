@@ -70,3 +70,107 @@ final class RuntimeLifecycleTests: XCTestCase {
         XCTAssertEqual(state.liveTurnStarted, Date(timeIntervalSince1970: 40))
     }
 }
+
+extension RuntimeLifecycleTests {
+    func testClosedThreadStopsBeingActiveAndClearsItsServerRequests() throws {
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "current"], harness: .codex))
+        let state = ThreadViewState()
+        store.sessionIndex[session.id] = session
+        store.threadStates[session.id] = state
+        store.selected = session
+        let params: JSONObject = ["threadId": session.threadID, "turn": ["id": "t"]]
+        store.receive(["method": "turn/started", "params": params], from: .codex)
+        store.handleRequest(id: "question", method: "item/commandExecution/requestApproval", params: params, from: .codex)
+        XCTAssertTrue(store.busy)
+        XCTAssertFalse(store.canArchive(session.id))
+        XCTAssertNotNil(store.approval)
+        store.receive(["method": "thread/closed", "params": params], from: .codex)
+        XCTAssertFalse(store.busy)
+        XCTAssertTrue(store.canArchive(session.id))
+        XCTAssertNil(store.approval)
+        XCTAssertEqual(store.selected?.active, false)
+        XCTAssertNil(state.liveTurnStarted)
+    }
+
+    func testDisconnectKeepsCurrentTranscriptAndDraftButDropsIdleBackgroundData() async throws {
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            request = json.loads(line)
+            if request["method"] == "disconnect":
+                break
+            if "id" in request:
+                print(json.dumps({"id":request["id"],"result":{}}), flush=True)
+        """#
+        let store = DesktopStore { harness in
+            RuntimePeer(harness: harness, executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        let peer = try await store.connect(.codex)
+        let open = try XCTUnwrap(DesktopSession(["id": "open"], harness: .codex))
+        let background = try XCTUnwrap(DesktopSession(["id": "background"], harness: .codex))
+        let unrelated = try XCTUnwrap(DesktopSession(["id": "other"], harness: .claude))
+        let external = try XCTUnwrap(DesktopSession(["id": "external", "status": ["type": "active"]], harness: .codex))
+        store.sessionIndex[external.id] = external
+        store.threadStates[external.id] = ThreadViewState()
+        store.selected = open
+        for session in [open, background, unrelated] {
+            let state = ThreadViewState()
+            state.resumed = true
+            state.draft = "draft"
+            state.items = [ChatMessage(id: "item", role: .assistant, text: "Reply", title: "")]
+            store.sessionIndex[session.id] = session
+            store.threadStates[session.id] = state
+            let params: JSONObject = ["threadId": session.threadID, "turn": ["id": "t"]]
+            store.receive(["method": "turn/started", "params": params], from: session.harness)
+        }
+        do { _ = try await peer.request("disconnect"); XCTFail("Expected disconnect") } catch {}
+        XCTAssertNil(store.peers[.codex])
+        XCTAssertEqual(store.selected?.active, false)
+        XCTAssertTrue(store.canArchive(open.id))
+        XCTAssertFalse(store.busy)
+        XCTAssertEqual(store.messages.first?.text, "Reply")
+        XCTAssertEqual(store.threadStates[background.id]?.draft, "draft")
+        XCTAssertEqual(store.threadStates[background.id]?.items.count, 0)
+        XCTAssertTrue(store.canArchive(background.id))
+        XCTAssertEqual(store.threadStates[unrelated.id]?.turnID, "t")
+        XCTAssertEqual(store.sessionIndex[unrelated.id]?.active, true)
+        XCTAssertEqual(store.sessionIndex[external.id]?.active, true)
+    }
+
+    func testFailedReleaseDropsHistoryUnlessTheRuntimeRetainsOwnership() async throws {
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            request = json.loads(line)
+            if "id" not in request:
+                continue
+            reply = {"id":request["id"],"result":{}}
+            if request["method"] == "thread/release":
+                if request["params"]["threadId"] == "retained":
+                    reply["result"] = {"released":False}
+                else:
+                    reply = {"id":request["id"],"error":{"code":-32000,"message":"Unavailable"}}
+            print(json.dumps(reply), flush=True)
+        """#
+        let store = DesktopStore { harness in
+            RuntimePeer(harness: harness, executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-u", "-c", script])
+        }
+        defer { store.shutdown() }
+        _ = try await store.connect(.claude)
+        for id in ["unavailable", "retained"] {
+            let thread = try XCTUnwrap(DesktopSession(["id": id], harness: .claude))
+            let state = ThreadViewState()
+            state.items = [ChatMessage(id: "reply", role: .assistant, text: "Long reply", title: "")]
+            state.resumed = true
+            state.draft = "Unsent"
+            store.threadStates[thread.id] = state
+            store.releaseIfIdle(thread)
+            await state.release?.value
+            XCTAssertEqual(state.items.isEmpty, id == "unavailable")
+            XCTAssertEqual(state.resumed, id == "retained")
+            XCTAssertEqual(state.draft, "Unsent")
+        }
+    }
+}

@@ -192,13 +192,7 @@ final class DesktopStore {
                 self.peers[harness] = nil
                 self.usage[harness] = nil
                 if harness == .codex { self.loginID = nil }
-                for (id, state) in self.threadStates where id.hasPrefix(harness.rawValue + "/") {
-                    state.turnID = nil
-                    state.liveTurnStarted = nil
-                    state.resumed = false
-                }
-                self.approvals.removeAll { $0.harness == harness }
-                self.updateDisplay()
+                self.runtimeDisconnected(harness)
                 self.notice = "\(harness.title): \(reason)"
             }
             do {
@@ -218,6 +212,24 @@ final class DesktopStore {
         connecting[harness] = task
         defer { connecting[harness] = nil }
         return try await task.value
+    }
+
+    private func runtimeDisconnected(_ harness: Harness) {
+        var changed = false
+        let prefix = harness.rawValue + "/"
+        for (id, state) in threadStates where id.hasPrefix(prefix) {
+            // A read-only snapshot may belong to another Azel window.
+            if state.resumed || state.turnID != nil, sessionIndex[id]?.active == true {
+                sessionIndex[id]?.active = false
+                changed = true
+            }
+            state.disconnect()
+            if selected?.id != id { state.unloadHistory() }
+        }
+        parentThreads = parentThreads.filter { !$0.key.hasPrefix(prefix) }
+        approvals.removeAll { $0.harness == harness }
+        if changed { rebuildSessions() }
+        if selected?.harness == harness || approval?.harness == harness { updateDisplay() }
     }
 
     func setHarness(_ source: Harness) {
