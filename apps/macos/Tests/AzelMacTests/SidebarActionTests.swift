@@ -4,6 +4,30 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testSidebarPreservesElasticOffsetsThroughLayout() async throws {
+        let store = DesktopStore()
+        store.projects = (1...12).compactMap { DesktopProject(["id": "p\($0)", "name": "Project \($0)"]) }
+        store.sessions = (1...26).compactMap { DesktopSession(["id": "c\($0)", "name": "Chat \($0)"], harness: .codex) }
+        let prefs = DesktopPreferences(directory: try directory())
+        let view = ProjectSidebar().environment(store).environment(prefs).environment(DesktopNavigation())
+        let panel = window(view, size: CGSize(width: 238, height: 340))
+        defer { panel.orderOut(nil) }
+        try await settle(panel)
+        let host = try XCTUnwrap(panel.contentView)
+        let scroll = try XCTUnwrap(descendants(of: host).compactMap { $0 as? NSScrollView }.first)
+        let clip = scroll.contentView
+        XCTAssertGreaterThan(clip.documentRect.height, clip.bounds.height)
+        // Replay the clipping bounds of an upward pull and its return. The sidebar
+        // must let AppKit finish each frame even when the project list refreshes.
+        for y: CGFloat in [40, 0, -10, -25, -40, -31, -18, -7, -2, 0] {
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            if y == -40 { store.projects.reverse() }
+            try await settle(panel, 0.025)
+            XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
+        }
+    }
+
     func testBothSidebarNewChatButtonsStartOutsideTheCurrentProject() async throws {
         let store = DesktopStore()
         let navigation = DesktopNavigation()
