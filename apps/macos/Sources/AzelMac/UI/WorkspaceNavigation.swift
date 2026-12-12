@@ -53,6 +53,8 @@ final class DesktopNavigation {
     var filePicker: FileSelection?
     var sidebar = true
     var composerFocus = 0
+    /// A shortcut can arrive in Settings while the chat has no view to observe the request.
+    var revealComposer = false
     var settingsFilter = ""
     private(set) var history: [WorkspaceLocation] = []
     var historyIndex = -1
@@ -135,6 +137,7 @@ final class DesktopNavigation {
         case .sidebar: sidebar.toggle()
         case .composer:
             settings = nil
+            revealComposer = true
             composerFocus += 1
         case .refresh: store.refresh()
         case .settings:

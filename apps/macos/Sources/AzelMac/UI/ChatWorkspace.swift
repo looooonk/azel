@@ -37,9 +37,13 @@ struct ChatWorkspace: View {
                             .transition(.opacity)
                     }
                 }
-                .animation(motion, value: docked)
+                // On close the chat immediately uses this space. Keeping
+                // an outgoing panel over it clips the editor and transcript.
+                .animation(docked ? motion : nil, value: docked)
             }
-            .onChange(of: navigation.composerFocus) {
+            .onChange(of: navigation.revealComposer, initial: true) {
+                guard navigation.revealComposer else { return }
+                navigation.revealComposer = false
                 guard focused else { return }
                 inspector.pages.maximized = false
                 if width < 720 { inspector.pages.visible = false }

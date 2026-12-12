@@ -87,6 +87,7 @@ struct ConversationInspector: View {
                                 .frame(maxWidth: 210)
                                 .background(navigation.pages.selection?.id == tab.id ? PanelColor.strip : .clear,
                                             in: RoundedRectangle(cornerRadius: 7))
+                                .animation(motion, value: navigation.pages.selection?.id == tab.id)
                                 .onHover { inside in if inside { hoveredTab = tab.id } else if hoveredTab == tab.id { hoveredTab = nil } }
                                 .id(tab.id)
                             }
@@ -134,7 +135,6 @@ struct ConversationInspector: View {
         }
         .font(DesktopFont.font(size: 12))
         .background(PanelColor.canvas)
-        .animation(motion, value: navigation.pages.selection)
     }
 
     @ViewBuilder private var agents: some View {

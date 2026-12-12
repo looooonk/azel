@@ -78,7 +78,6 @@ struct WorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .animation(animate, value: navigation.settings)
     }
 
     private var sidebarDivider: some View {
