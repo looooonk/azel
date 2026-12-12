@@ -24,10 +24,19 @@ struct MessageEditor: NSViewRepresentable {
         private var styledFont: NSFont?
         private var styledInk: NSColor?
 
+        /// Comparing AppKit-backed strings in SwiftUI can normalize the
+        /// entire draft on each keypress, even for a one-character append.
+        var draftText: String {
+            var source = string
+            source.makeContiguousUTF8()
+            return source
+        }
+
         func styleDraft(font: NSFont, ink: NSColor) {
-            guard !hasMarkedText(), let storage = textStorage,
-                  styledText != string || styledFont != font || styledInk != ink else { return }
-            styledText = string
+            guard !hasMarkedText(), let storage = textStorage else { return }
+            let source = draftText
+            guard styledText != source || styledFont != font || styledInk != ink else { return }
+            styledText = source
             styledFont = font
             styledInk = ink
             var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink)
@@ -143,7 +152,7 @@ struct MessageEditor: NSViewRepresentable {
         init(_ parent: MessageEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? Editor else { return }
-            parent.text = editor.string
+            parent.text = editor.draftText
             // An edit is not a view update, so the editor grows in the pass that draws the new line. Growing
             // later drew a frame with the draft scrolled up a line to show the caret, then dropped it back.
             measure(editor, deferred: false)
@@ -210,7 +219,7 @@ struct MessageEditor: NSViewRepresentable {
         editor.sendKey = sendKey
         editor.pasteFiles = onPasteFiles
         editor.pasteAttachments = onPasteAttachments
-        if editor.string != text && !editor.hasMarkedText() {
+        if !editor.hasMarkedText(), editor.draftText != text {
             editor.string = text
             editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
             editor.undoManager?.removeAllActions(withTarget: editor)

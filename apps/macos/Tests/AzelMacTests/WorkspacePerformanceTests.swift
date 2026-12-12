@@ -7,14 +7,14 @@ import XCTest
 /// Opt-in timings of whole-workspace updates. Run with `AZEL_PERF=1 swift test --filter WorkspacePerformanceTests`.
 @MainActor
 final class WorkspacePerformanceTests: XCTestCase {
-    private struct Fixture {
+    struct Fixture {
         let store: DesktopStore
         let window: NSWindow
         let host: NSView
     }
 
     /// A fixture with a generated chat of `turns` turns, or `AZEL_PERF_TURNS` of them, eight messages each.
-    private func fixture(turns: Int = Int(ProcessInfo.processInfo.environment["AZEL_PERF_TURNS"] ?? "") ?? 40,
+    func fixture(turns: Int = Int(ProcessInfo.processInfo.environment["AZEL_PERF_TURNS"] ?? "") ?? 40,
                          chats: Int = 150) throws -> Fixture {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         _ = NSApplication.shared
@@ -82,13 +82,13 @@ final class WorkspacePerformanceTests: XCTestCase {
         return items
     }
 
-    private func flush(_ fixture: Fixture) {
+    func flush(_ fixture: Fixture) {
         RunLoop.current.run(until: Date())
         fixture.host.layoutSubtreeIfNeeded()
         fixture.window.displayIfNeeded()
     }
 
-    private func settle(_ fixture: Fixture) async throws {
+    func settle(_ fixture: Fixture) async throws {
         for _ in 0..<10 {
             try await Task.sleep(for: .milliseconds(50))
             flush(fixture)
@@ -325,7 +325,7 @@ extension WorkspacePerformanceTests {
 /// Set `AZEL_PERF_HISTORY` to a saved `thread/read` result. With `AZEL_PERF_LIVE=1`, its last turn runs,
 /// so its work shows unfolded as it does while an agent works, and a reply streams into it.
 extension WorkspacePerformanceTests {
-    private struct Frames {
+    struct Frames {
         var times: [Double] = []
 
         mutating func time(_ step: () -> Void) {
@@ -779,24 +779,6 @@ extension WorkspacePerformanceTests {
         XCTAssertEqual(count, 30_000)
         XCTAssertEqual(state.items.last?.text.utf8.count, 120_000)
         reportFootprint("after burst")
-    }
-
-    func testStylingLargeDraft() throws {
-        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
-        let storage = NSTextStorage()
-        let font = NSFont.systemFont(ofSize: 14)
-        for chunk in ["A paragraph for the next review with some words in it. ", "A **strong** request with `code` and café.\n\n"] {
-            storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: String(repeating: chunk, count: 500))
-            var style = Frames()
-            for _ in 0..<40 {
-                storage.replaceCharacters(in: NSRange(location: storage.length, length: 0), with: "a")
-                style.time {
-                    var markup = ComposerMarkdown(storage: storage, font: font, ink: .labelColor)
-                    markup.apply()
-                }
-            }
-            style.report("style draft of \(storage.length) units")
-        }
     }
 }
 
