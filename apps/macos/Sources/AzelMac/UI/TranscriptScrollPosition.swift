@@ -79,6 +79,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         fileprivate var follows = true
         fileprivate var working = false
         fileprivate var folding: FoldingHold?
+        private var reconciledFold: ContinuousClock.Instant?
         fileprivate(set) var turnWindow: TranscriptWindow?
         fileprivate var reportPosition: ((Bool) -> Void)?
         fileprivate var reportGutter: ((CGFloat) -> Void)?
@@ -149,8 +150,15 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             capture()
         }
 
+        // A busy main queue can outlast the animation. The first viewport
+        // pass after a disclosure must still use the reader's new position.
+        private var holdingFold: Bool {
+            guard let folding else { return false }
+            return folding.active || folding.until != reconciledFold
+        }
+
         /// Whether the view keeps the end of the transcript in view, by the reader's choice or a jump they asked for.
-        private var following: Bool { explicitJump || (follows && pinned && folding?.active != true) }
+        private var following: Bool { explicitJump || (follows && pinned && !holdingFold) }
 
         /// Scrolls the block being read back to where the reader last saw it, if a layout moved it.
         ///
@@ -162,7 +170,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             let clip = scroll.contentView
             defer { capture() }
             // Following the end, jumping to it, and folds the reader asked for place the view themselves.
-            guard !explicitJump, !(follows && pinned), folding?.active != true, let seen = onScreen else { return }
+            guard !explicitJump, !(follows && pinned), !holdingFold, let seen = onScreen else { return }
             // A layout can drop the rows the reader saw along with the shift, so hold the nearest one it still places.
             guard let held = TranscriptReadingPosition.nearest(in: seen.frames.around(seen.viewport), to: seen.viewport,
                                                                 including: { id, _ in frames[id] != nil }),
@@ -403,6 +411,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private func reconcile() {
             scheduled = false
             guard let scroll, !liveScrolling else { return }
+            defer { reconciledFold = folding?.until }
             // The document height changes as opening history lays out and its images load.
             // Reveal the indicator once the initial scroll position and knob size settle.
             settleTask?.cancel()

@@ -3,7 +3,7 @@ import SwiftUI
 /// Lets rows tell their scroll view that the reader is folding or reshaping them, so the view leaves
 /// the content where the reader's change puts it instead of following the end or holding other text.
 @MainActor final class FoldingHold {
-    private var until: ContinuousClock.Instant?
+    private(set) var until: ContinuousClock.Instant?
 
     /// Call just before applying a change the reader asked for. The hold outlasts its animation.
     func hold() { until = .now + .milliseconds(300) }

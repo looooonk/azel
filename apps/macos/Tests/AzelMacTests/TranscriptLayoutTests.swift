@@ -631,6 +631,9 @@ extension FilePreviewTests {
         // The frame drawn right after expanding, before anything the run loop schedules for later.
         content.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
+        // Keep the first viewport reconciliation queued past the fold
+        // animation, as when a synchronous layout stalls the main run loop.
+        usleep(350_000)
         let unfolded = try shownSteps()
         XCTAssertTrue(unfolded.contains(1) && unfolded.contains(15),
                       "Visible steps \(unfolded) in \(clip.bounds) of \(clip.documentRect). First calls laid out \(turnWindow.isLaidOut("t0 calls"))")
