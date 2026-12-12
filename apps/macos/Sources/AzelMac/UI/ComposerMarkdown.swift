@@ -8,17 +8,18 @@ struct ComposerMarkdown: MarkupWalker {
     let font: NSFont
     let ink: NSColor
     private let source: String
+    private let region: NSRange
     private let lineStarts: [Int]
     private let utf16Offsets: [Int]
     private var traits: NSFontTraitMask = []
     private var fonts: [NSFontTraitMask.RawValue: NSFont] = [:]
 
-    init(storage: NSTextStorage, font: NSFont, ink: NSColor) {
+    init(storage: NSTextStorage, font: NSFont, ink: NSColor, startingAt start: Int = 0) {
         self.storage = storage
         self.font = font
         self.ink = ink
-        var source = storage.string
-        source.makeContiguousUTF8()
+        region = NSRange(location: start, length: storage.length - start)
+        let source = storage.draftSource(startingAt: start)
         self.source = source
         // A single line beginning with a letter cannot start a list or
         // indented code. Only emphasis and inline code could change its style.
@@ -41,7 +42,7 @@ struct ComposerMarkdown: MarkupWalker {
             afterReturn = byte == 13
         }
         lineStarts = starts
-        if source.utf8.count == storage.length {
+        if source.utf8.count == region.length {
             utf16Offsets = []
         } else {
             var offsets: [Int] = []
@@ -56,11 +57,52 @@ struct ComposerMarkdown: MarkupWalker {
         }
     }
 
-    mutating func apply() {
+    var plainLine: Bool { lineStarts.isEmpty && region.location == 0 }
+
+    /// Earlier list rows share the last item's marker column. Reuse it
+    /// only if the parser still sees the same final list and marker.
+    struct ListTail {
+        let first: Int
+        let count: Int
+        let marker: NSRange
+        let column: CGFloat
+    }
+
+    private(set) var listTail: ListTail?
+
+    mutating func apply(preservingPlainPrefix prefix: Int = 0, previousList: ListTail? = nil) {
         storage.beginEditing()
-        storage.setAttributes([.font: font, .foregroundColor: ink], range: NSRange(location: 0, length: storage.length))
-        if !lineStarts.isEmpty { visit(Document(parsing: source)) }
-        storage.endEditing()
+        defer { storage.endEditing() }
+        if lineStarts.isEmpty {
+            reset(from: region.location == 0 ? prefix : region.location)
+            return
+        }
+
+        let document = Document(parsing: source)
+        if let previousList, styleLastItem(in: document, reusing: previousList) { return }
+        reset(from: region.location)
+        visit(document)
+    }
+
+    private func reset(from start: Int) {
+        storage.setAttributes([.font: font, .foregroundColor: ink], range: NSRange(location: start, length: storage.length - start))
+    }
+
+    private mutating func styleLastItem(in document: Document, reusing tail: ListTail) -> Bool {
+        guard document.childCount > 0,
+              let list = document.child(at: document.childCount - 1) as? any ListItemContainer,
+              list.childCount == tail.count, range(list)?.location == tail.first,
+              let item = list.child(at: list.childCount - 1) as? ListItem, range(item)?.location == tail.marker.location,
+              let paragraph = item.child(at: 0) as? Paragraph, range(paragraph)?.location == NSMaxRange(tail.marker) else {
+            return false
+        }
+
+        reset(from: tail.marker.location)
+        guard let marker = styleMarker(of: item) else { return false }
+        align(marker, column: tail.column)
+        visit(item)
+        listTail = tail
+        return true
     }
 
     private func range(_ node: any Markup) -> NSRange? {
@@ -68,11 +110,11 @@ struct ComposerMarkdown: MarkupWalker {
         func offset(_ point: SourceLocation) -> Int? {
             guard lineStarts.indices.contains(point.line - 1) else { return nil }
             let byte = lineStarts[point.line - 1] + point.column - 1
-            if utf16Offsets.isEmpty { return (0...storage.length).contains(byte) ? byte : nil }
+            if utf16Offsets.isEmpty { return (0...region.length).contains(byte) ? byte : nil }
             return utf16Offsets.indices.contains(byte) ? utf16Offsets[byte] : nil
         }
         guard let start = offset(range.lowerBound), let end = offset(range.upperBound), end >= start else { return nil }
-        return NSRange(location: start, length: end - start)
+        return NSRange(location: region.location + start, length: end - start)
     }
 
     mutating func visitStrong(_ strong: Strong) { emphasis(strong, trait: .boldFontMask) }
@@ -102,10 +144,12 @@ struct ComposerMarkdown: MarkupWalker {
         if let range = range(inline) { code(range, background: .inlineCodeBackground) }
     }
 
-    private var codeFont: NSFont { .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular) }
+    private static func codeFont(for font: NSFont) -> NSFont {
+        .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular)
+    }
 
     private func code(_ range: NSRange, background: NSAttributedString.Key) {
-        storage.addAttributes([.font: codeFont, background: ink.withAlphaComponent(0.09)], range: range)
+        storage.addAttributes([.font: Self.codeFont(for: font), background: ink.withAlphaComponent(0.09)], range: range)
     }
 
     /// Whether `block`, at `range` of the draft, is a fence the draft never closes. Past its first line, such a
@@ -123,9 +167,14 @@ struct ComposerMarkdown: MarkupWalker {
     /// The attributes of text typed at `location`, in the code font where it continues a code block. The empty
     /// last line of an open block takes its height from them, so the line keeps its height once typed on.
     func typingAttributes(at location: Int) -> [NSAttributedString.Key: Any] {
+        Self.typingAttributes(in: storage, at: location, font: font, ink: ink)
+    }
+
+    static func typingAttributes(in storage: NSTextStorage, at location: Int, font: NSFont, ink: NSColor)
+        -> [NSAttributedString.Key: Any] {
         let inBlock = location > 0 && location <= storage.length
             && storage.attribute(.backgroundColor, at: location - 1, effectiveRange: nil) != nil
-        return [.font: inBlock ? codeFont : font, .foregroundColor: ink]
+        return [.font: inBlock ? codeFont(for: font) : font, .foregroundColor: ink]
     }
 
     mutating func visitOrderedList(_ list: OrderedList) {
@@ -140,17 +189,25 @@ struct ComposerMarkdown: MarkupWalker {
 
     /// Starts the text of each item in `list`, and its wrapped lines, at the column past the widest marker.
     /// Numbers differ in width in most fonts, so kerning pads the space after each narrower marker.
-    private func alignItems(of list: some ListItemContainer) {
-        let markers = list.listItems.compactMap(styleMarker)
+    private mutating func alignItems(of list: some ListItemContainer) {
+        let markers = Array(list.listItems.compactMap(styleMarker))
         guard let widest = markers.map(\.width).max() else { return }
         let column = ceil(widest)
-        for marker in markers {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.headIndent = column
-            storage.addAttribute(.paragraphStyle, value: paragraph, range: marker.lines)
-            storage.addAttribute(.kern, value: column - marker.width,
-                                 range: NSRange(location: NSMaxRange(marker.range) - 1, length: 1))
+        for marker in markers { align(marker, column: column) }
+        if let parent = list.parent as? Document, list.indexInParent == parent.childCount - 1,
+           let first = range(list)?.location, let last = markers.last, last.lines.location == last.range.location,
+           list.childCount == markers.count, let item = list.child(at: list.childCount - 1) as? ListItem,
+           item.child(at: 0) is Paragraph {
+            listTail = ListTail(first: first, count: list.childCount, marker: last.range, column: column)
         }
+    }
+
+    private func align(_ marker: ItemMarker, column: CGFloat) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.headIndent = column
+        storage.addAttribute(.paragraphStyle, value: paragraph, range: marker.lines)
+        storage.addAttribute(.kern, value: column - marker.width,
+                             range: NSRange(location: NSMaxRange(marker.range) - 1, length: 1))
     }
 
     private struct ItemMarker {
@@ -166,7 +223,7 @@ struct ComposerMarkdown: MarkupWalker {
     /// - Returns: Where the marker is, or nil if the item's text does not start on the marker's line.
     private func styleMarker(of item: ListItem) -> ItemMarker? {
         guard let itemRange = range(item) else { return nil }
-        let text = storage.string as NSString
+        let text = storage.mutableString
         // An empty item is only its marker.
         let end = item.child(at: 0).flatMap(range)?.location ?? NSMaxRange(itemRange)
         guard end > itemRange.location else { return nil }

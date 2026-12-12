@@ -16,32 +16,58 @@ struct MessageEditor: NSViewRepresentable {
     var onQueue: (() -> Void)?
     var onSend: () -> Void
 
-    final class Editor: NSTextView {
+    final class Editor: NSTextView, NSTextStorageDelegate {
         var sendKey = "Return"
         var send: (() -> Void)?
         var queue: (() -> Void)?
         private var styledText: String?
         private var styledFont: NSFont?
         private var styledInk: NSColor?
+        private var plainLine = false
+        private var listTail: ComposerMarkdown.ListTail?
+        private var firstChange: Int?
+
+        nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions,
+                                     range edited: NSRange, changeInLength delta: Int) {
+            guard mask.contains(.editedCharacters) else { return }
+            MainActor.assumeIsolated {
+                firstChange = min(firstChange ?? edited.location, edited.location)
+            }
+        }
 
         /// Comparing AppKit-backed strings in SwiftUI can normalize the
         /// entire draft on each keypress, even for a one-character append.
-        var draftText: String {
-            var source = string
-            source.makeContiguousUTF8()
-            return source
-        }
+        var draftText: String { textStorage?.draftSource() ?? string }
 
         func styleDraft(font: NSFont, ink: NSColor) {
             guard !hasMarkedText(), let storage = textStorage else { return }
+            if storage.delegate == nil { storage.delegate = self }
             let source = draftText
-            guard styledText != source || styledFont != font || styledInk != ink else { return }
-            styledText = source
-            styledFont = font
-            styledInk = ink
-            var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink)
-            markdown.apply()
-            typingAttributes = markdown.typingAttributes(at: selectedRange().location)
+            let sameStyle = styledFont == font && styledInk == ink
+            let change = firstChange
+            firstChange = nil
+            guard change != nil || styledText != source || !sameStyle else { return }
+
+            let stable = sameStyle && storage.delegate === self ? min(change ?? 0, storage.length) : 0
+            defer {
+                styledText = source
+                styledFont = font
+                styledInk = ink
+                typingAttributes = ComposerMarkdown.typingAttributes(in: storage, at: selectedRange().location, font: font, ink: ink)
+            }
+            if let styledText, ComposerMarkdown.continueWord(in: storage, from: styledText, to: source, at: stable) {
+                return
+            }
+            let start = styledText.map { ComposerMarkdown.stablePrefix(in: $0, now: source, before: stable) } ?? 0
+            var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink, startingAt: start)
+            if let listTail, stable >= NSMaxRange(listTail.marker),
+               !source.containsBytes("]:"), styledText?.containsBytes("]:") == false {
+                markdown.apply(previousList: listTail)
+            } else {
+                markdown.apply(preservingPlainPrefix: plainLine ? stable : 0)
+            }
+            listTail = markdown.listTail
+            plainLine = markdown.plainLine
         }
 
         /// Styles each edit before the change notification measures the draft. Text typed in a code block
