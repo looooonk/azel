@@ -238,6 +238,7 @@ struct ApprovalCard: View {
                             detail.fixedSize(horizontal: false, vertical: true)
                             ScrollView { detail }
                         }.frame(minHeight: 18, maxHeight: detailHeight, alignment: .topLeading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     ViewThatFits(in: .horizontal) {
                         buttons(prompt.choices).fixedSize()

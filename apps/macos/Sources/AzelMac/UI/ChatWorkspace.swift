@@ -21,7 +21,7 @@ struct ChatWorkspace: View {
             ZStack(alignment: .trailing) {
                 // Keep the same transcript and editor alive behind a full-width inspector.
                 // Resolve the new text width once, outside the panel's transition.
-                conversation(width: chatWidth, height: bounds.size.height)
+                conversation(width: chatWidth, height: bounds.size.height, obscured: focused)
                     .frame(width: chatWidth)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(focused ? 0 : 1)
@@ -71,7 +71,7 @@ struct ChatWorkspace: View {
         }.zIndex(1)
     }
 
-    private func conversation(width: CGFloat, height: CGFloat) -> some View {
+    private func conversation(width: CGFloat, height: CGFloat, obscured: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if let selected = store.selected {
@@ -112,26 +112,31 @@ struct ChatWorkspace: View {
                 }
 
                 ConversationContent()
-                if let prompt = store.approval {
-                    ApprovalCard(prompt: prompt, detailHeight: height < 600 ? 90 : 190)
-                        .id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
-                        .layoutPriority(1)
+                // Fade in the first request only. Keeping an outgoing card
+                // alive can put its instructions over a new set of buttons.
+                VStack(spacing: 0) {
+                    if let prompt = store.approval {
+                        ApprovalCard(prompt: prompt, detailHeight: height < 600 ? 90 : 190)
+                            .id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
+                            .transition(.opacity)
+                    }
                 }
+                .animation(store.approval == nil ? nil : motion, value: store.approval != nil)
+                .layoutPriority(1)
                 ComposerView(windowHeight: height)
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
                     .frame(maxWidth: 776)
             }
             .padding(.trailing, inspector.summaryVisible && width >= 980 && width < 1360 ? 300 : 0)
             .overlay(alignment: .topTrailing) {
-                if inspector.summaryVisible {
+                if inspector.summaryVisible && !obscured {
                     InspectorSummary(navigation: inspector)
-                            .onExitCommand { inspector.summaryVisible = false }
+                        .workspaceEscape { inspector.summaryVisible = false }
                         .panelSurface().padding(.trailing, 7).padding(.top, 6)
                         .transition(.scale(scale: 0.98, anchor: .topTrailing).combined(with: .opacity))
                 }
             }
         }
-        .animation(motion, value: store.approval?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(PanelColor.canvas)
     }
 }
