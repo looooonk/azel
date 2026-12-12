@@ -4,6 +4,7 @@ struct ComposerGoalEditor: View {
     @Environment(DesktopStore.self) private var store
     @State private var objective = ""
     @State private var budget = ""
+    @State private var hadBudget = false
     @State private var error: String?
     @State private var working = false
     @State private var loading = true
@@ -12,12 +13,12 @@ struct ComposerGoalEditor: View {
     let close: () -> Void
 
     private var budgetIsValid: Bool {
-        (budget.isEmpty && store.goal?.tokenBudget == nil) || (Int(budget) ?? 0) > 0
+        budget.isEmpty || (Int(budget) ?? 0) > 0
     }
 
     private var budgetPrompt: String {
         if loading { return "" }
-        return store.goal?.tokenBudget == nil ? "Token budget (optional)" : "Token budget"
+        return "Token budget (optional)"
     }
 
     var body: some View {
@@ -40,8 +41,13 @@ struct ComposerGoalEditor: View {
                     if let goal = store.goal, !loading { Text("\(goal.tokensUsed.formatted()) tokens used").foregroundStyle(.secondary) }
                 }.padding(.horizontal, 8)
             }.disabled(loading || loadFailed)
-            if !budgetIsValid && !loading {
-                Text("Enter a positive token budget.").font(DesktopFont.caption).foregroundStyle(.secondary)
+            if !loading && !loadFailed {
+                if !budgetIsValid {
+                    Text("Enter a positive token budget.").font(DesktopFont.caption).foregroundStyle(.secondary)
+                } else if hadBudget && budget.isEmpty {
+                    Text("Saving or resuming removes the token limit.")
+                        .font(DesktopFont.caption).foregroundStyle(.orange)
+                }
             }
             if let error {
                 HStack {
@@ -49,25 +55,53 @@ struct ComposerGoalEditor: View {
                     if loadFailed { Button("Retry") { Task { await load() } } }
                 }
             }
-            HStack {
-                if let goal = store.goal, !loadFailed, !loading {
-                    Button("Clear goal") { apply(.clear) }
-                    if goal.status == "active" { Button("Pause") { apply(.status("paused")) } }
-                    else if goal.status != "complete" {
-                        Button("Resume") { apply(.set(objective: objective, budget: Int(budget), resume: true)) }
-                            .disabled(!budgetIsValid || objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if let goal = store.goal, !loadFailed, !loading {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        goalActions(goal)
+                        Spacer()
+                        saveActions
+                    }
+                    VStack(spacing: 9) {
+                        HStack { goalActions(goal); Spacer() }
+                        HStack { Spacer(); saveActions }
                     }
                 }
-                Spacer()
-                Button("Cancel", action: close)
-                Button(store.goal == nil ? "Start goal" : "Save goal") { apply(.set(objective: objective, budget: Int(budget))) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(loading || loadFailed || objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !budgetIsValid)
+            } else {
+                HStack { Spacer(); saveActions }
             }
         }
         .disabled(working)
         .padding(12)
         .task { await load() }
+    }
+
+    private var canSave: Bool {
+        !loading && !loadFailed && budgetIsValid && !objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func save(resuming: Bool = false) {
+        guard canSave else { return }
+        apply(.set(objective: objective, budget: Int(budget), resume: resuming, removeBudget: hadBudget && budget.isEmpty))
+    }
+
+    private func goalActions(_ goal: ComposerGoal) -> some View {
+        HStack {
+            Button("Clear goal") { apply(.clear) }
+            if goal.status == "active" { Button("Pause") { apply(.status("paused")) } }
+            else if goal.status != "complete" {
+                Button("Resume") { save(resuming: true) }.disabled(!canSave)
+            }
+        }.fixedSize()
+    }
+
+    private var saveActions: some View {
+        HStack {
+            Button("Cancel", action: close)
+            Button(store.goal == nil ? "Start goal" : "Save goal") { save() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave)
+        }.fixedSize()
     }
 
     private func load() async {
@@ -82,6 +116,7 @@ struct ComposerGoalEditor: View {
             guard !Task.isCancelled else { return }
             objective = store.goal?.objective ?? ""
             budget = store.goal?.tokenBudget.map(String.init) ?? ""
+            hadBudget = !budget.isEmpty
             focused = true
         } catch {
             loadFailed = true
@@ -93,8 +128,10 @@ struct ComposerGoalEditor: View {
         guard !working else { return }
         working = true
         error = nil
+        let generation = store.selectionVersion
         Task {
             defer { working = false }
+            guard generation == store.selectionVersion else { return }
             do { try await store.changeGoal(change); close() }
             catch { self.error = error.localizedDescription }
         }

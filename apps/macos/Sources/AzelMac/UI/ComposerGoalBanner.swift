@@ -40,12 +40,12 @@ struct ComposerGoalBanner: View {
             }.monospacedDigit().foregroundStyle(.secondary).fixedSize()
             SymbolButton(title: "Clear goal", symbol: "trash", side: 22) { change(.clear) }
                 .imageScale(.small).foregroundStyle(.secondary)
-                .disabled(store.sending || store.loading)
+                .disabled(!store.canChangeChat || store.loading)
             if goal.status != "complete" {
                 let active = goal.status == "active"
                 SymbolButton(title: active ? "Pause goal" : "Resume goal", symbol: active ? "pause.circle" : "play.circle", side: 22) {
                     change(.status(active ? "paused" : "active"))
-                }.imageScale(.small).foregroundStyle(.secondary).disabled(store.sending || store.loading)
+                }.imageScale(.small).foregroundStyle(.secondary).disabled(!store.canChangeChat || store.loading)
             }
             SymbolButton(title: "Goal details", symbol: "arrow.up.left.and.arrow.down.right", side: 22, action: showDetails)
                 .imageScale(.small).foregroundStyle(.secondary)
@@ -57,7 +57,9 @@ struct ComposerGoalBanner: View {
     }
 
     private func change(_ change: GoalChange) {
+        let generation = store.selectionVersion
         Task {
+            guard generation == store.selectionVersion else { return }
             do { try await store.changeGoal(change) }
             catch { store.notice = error.localizedDescription }
         }

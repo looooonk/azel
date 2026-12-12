@@ -63,7 +63,7 @@ struct ComposerGoal: Equatable {
 }
 
 enum GoalChange {
-    case set(objective: String, budget: Int?, resume: Bool = false)
+    case set(objective: String, budget: Int?, resume: Bool = false, removeBudget: Bool = false)
     case status(String)
     case clear
 }
@@ -112,20 +112,24 @@ extension DesktopStore {
     }
 
     func changeGoal(_ change: GoalChange) async throws {
-        guard harness == .codex, !sending, !loading else { throw DesktopError("The conversation is still loading.") }
+        guard harness == .codex, canChangeChat, !loading else { throw DesktopError("The conversation is still loading.") }
         let existing = selected
         let choices = composerChoices
         let project = currentProject
         let directory = cwd
         var fields: JSONObject = ["origin": "user"]
         switch change {
-        case .set(let objective, let budget, let resume):
+        case .set(let objective, let budget, let resume, let removeBudget):
             let title = objective.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { throw DesktopError("Enter a goal.") }
             fields["objective"] = title
             if let budget {
                 guard budget > 0 else { throw DesktopError("The token budget must be positive.") }
                 fields["tokenBudget"] = budget
+            } else if removeBudget {
+                // An omitted field preserves the old limit. Only clear a
+                // limit that the user actually saw and removed in the editor.
+                fields["tokenBudget"] = NSNull()
             }
             if resume { fields["status"] = "active" }
         case .status(let status): fields["status"] = status
