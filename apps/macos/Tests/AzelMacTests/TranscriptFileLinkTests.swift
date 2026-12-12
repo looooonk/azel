@@ -56,3 +56,26 @@ extension FilePreviewTests {
                                 PreviewFile(url: folder.appendingPathComponent("Main.swift"), line: 32)])
     }
 }
+
+extension FilePreviewTests {
+    func testSourceInspectorOpensTranscriptLineLinksInANarrowPanel() async throws {
+        let cwd = try directory()
+        var sources = ConversationSources()
+        sources.record(["type": "agentMessage", "text": """
+            See [the parser](Reader.swift#L61) for details.
+            :codex-file-citation{path="Main.swift:32:8" title="Main file"}
+            """], cwd: cwd.path)
+        var opened: [PreviewFile] = []
+        let view = InspectorSources(action: .constant(nil), sources: sources, provider: .constant(nil))
+            .environment(DesktopPreferences(directory: cwd))
+            .environment(\.openTranscriptFile, { opened.append($0) })
+        let window = window(view, size: CGSize(width: 328, height: 390), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        for label in ["the parser", "Main file"] {
+            try click(await renderedCenter(label, in: window, snapshot: "narrow-sources"), in: window)
+            try await settle(window)
+        }
+        XCTAssertEqual(opened, [PreviewFile(url: cwd.appendingPathComponent("Reader.swift"), line: 61),
+                                PreviewFile(url: cwd.appendingPathComponent("Main.swift"), line: 32)])
+    }
+}

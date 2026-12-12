@@ -9,8 +9,15 @@ struct SourceLink: Identifiable, Equatable {
         !title.isEmpty && title != shortAddress && title != url.absoluteString && title != url.path
     }
 
+    private static let home = FileManager.default.homeDirectoryForCurrentUser.path
+
     var shortAddress: String {
-        if url.isFileURL { return (url.path as NSString).abbreviatingWithTildeInPath }
+        if url.isFileURL {
+            let path = url.path
+            if path == Self.home { return "~" }
+            if path.hasPrefix(Self.home + "/") { return "~" + path.dropFirst(Self.home.count) }
+            return path
+        }
         let host = url.host(percentEncoded: false) ?? ""
         let path = url.path(percentEncoded: false)
         return host + (path == "/" ? "" : path)
@@ -30,7 +37,13 @@ struct SourceProvider: Identifiable, Equatable {
     var actions: [String: SourceAction] = [:]
 
     var sortedLinks: [SourceLink] {
-        links.values.sorted { ($0.shortAddress, $0.url.absoluteString) < ($1.shortAddress, $1.url.absoluteString) }
+        // Path abbreviation and URL decoding are expensive inside the sort comparator.
+        links.values.map { (address: $0.shortAddress, link: $0) }
+            .sorted { lhs, rhs in
+                if lhs.address != rhs.address { return lhs.address < rhs.address }
+                return lhs.link.url.absoluteString < rhs.link.url.absoluteString
+            }
+            .map(\.link)
     }
 
     mutating func add(_ url: URL, title: String = "") {
@@ -100,9 +113,10 @@ struct SourceProvider: Identifiable, Equatable {
     }
 
     mutating func scanMarkdown(_ text: String, cwd: String?) {
-        guard text.contains("]") || text.localizedCaseInsensitiveContains("http") else { return }
-        let base = cwd.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
-        guard let document = try? AttributedString(markdown: text, baseURL: base) else { return }
+        let directory = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        let source = directory.map { TranscriptFileCitations.markdown(text, cwd: $0) } ?? text
+        guard source.containsBytes("]") || source.localizedCaseInsensitiveContains("http"),
+              let document = try? AttributedString(markdown: source) else { return }
         for run in document.runs {
             let code = run.inlinePresentationIntent?.contains(.code) == true || run.presentationIntent?.components.contains {
                 if case .codeBlock = $0.kind { return true }
@@ -110,8 +124,19 @@ struct SourceProvider: Identifiable, Equatable {
             } == true
             guard !code else { continue }
             let label = String(document[run.range].characters)
-            if let url = run.link { add(url.absoluteURL, title: label) }
-            else { scanText(label) }
+            if let url = run.link {
+                // Keep the raw spelling until the transcript resolver can disambiguate
+                // filename:line:column from a custom URL scheme and expand ~/.
+                if let directory {
+                    if let destination = TranscriptAsset.linkURL(url.relativeString, cwd: directory) {
+                        add(destination, title: label)
+                    }
+                } else {
+                    add(url.absoluteURL, title: label)
+                }
+            } else {
+                scanText(label)
+            }
         }
     }
 

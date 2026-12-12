@@ -149,3 +149,52 @@ final class InspectorNavigationTests: XCTestCase {
                                "https://docs.example.org", "https://long.example/\(path)end", "https://last.example/z"])
     }
 }
+
+extension InspectorNavigationTests {
+    func testCitedLinksUseTranscriptDestinationsAndSkipLiteralExamples() throws {
+        var sources = ConversationSources()
+        sources.record(["type": "agentMessage", "text": """
+            See [the parser](Reader.swift:37:9), [home](~/file.txt) and [more](module.rs#L25).
+            :codex-file-citation{path="Local notes.md" title="Run notes"}
+            \u{60}:codex-file-citation{path="example.md"}\u{60}
+            [Phone](tel:1234) [Remote](file://host/other)
+            """], cwd: "/workspace")
+        sources.record(["type": "agentMessage", "text": """
+            :codex-file-citation{path="Other.swift:11:3"}
+            """], cwd: "/workspace")
+        let group = try XCTUnwrap(sources.providers["Cited links"])
+        let links = group.sortedLinks
+        XCTAssertEqual(links.map(\.url.path).sorted(), [
+            "/workspace/Local notes.md", "/workspace/Other.swift:11:3", "/workspace/Reader.swift:37:9",
+            "/workspace/module.rs", FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("file.txt").path
+        ].sorted())
+        XCTAssertEqual(links.first { $0.url.lastPathComponent == "Local notes.md" }?.title, "Run notes")
+        XCTAssertEqual(links.first { $0.title == "more" }?.url.fragment, "L25")
+        XCTAssertEqual(links.map { PreviewFile(url: $0.url).line }.compactMap { $0 }.sorted(), [11, 25, 37])
+    }
+
+    func testSourceOrderingRetainsDifferentDestinationsWithTheSameShortAddress() {
+        var source = SourceProvider(name: "Web search")
+        for query in ["xyz", "abc", "aaa", "xyz"] {
+            source.add(URL(string: "https://example.org/path?q=" + query)!)
+        }
+        XCTAssertEqual(source.sortedLinks.map(\.url.query), ["q=aaa", "q=abc", "q=xyz"])
+    }
+}
+
+extension InspectorNavigationTests {
+    func testOpenSourceActionFollowsLiveResultsAndReturnsToLinks() {
+        let selection = SourceSelection(provider: "Tools", actionID: "check")
+        var sources = ConversationSources()
+        var item: JSONObject = ["type": "mcpToolCall", "server": "Tools", "id": "check", "tool": "check"]
+        sources.record(item)
+        XCTAssertEqual(selection.action(in: sources)?.detail, "check")
+        item["result"] = ["text": "Ready"]
+        sources.record(item)
+        XCTAssertEqual(selection.action(in: sources)?.detail, "text: Ready")
+        item["result"] = ["url": "https://example.org/ready"]
+        sources.record(item)
+        XCTAssertNil(selection.action(in: sources))
+        XCTAssertEqual(sources.providers["Tools"]?.links.count, 1)
+    }
+}

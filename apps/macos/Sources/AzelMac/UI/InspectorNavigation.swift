@@ -29,6 +29,16 @@ enum InspectorTab: Hashable, Identifiable {
     }
 }
 
+/// A running tool can acquire a result or turn into a link while its page is open.
+struct SourceSelection: Equatable {
+    let provider: String
+    let actionID: String
+
+    func action(in sources: ConversationSources) -> SourceAction? {
+        sources.providers[provider]?.actions[actionID]
+    }
+}
+
 struct InspectorPages {
     var tabs: [InspectorTab] = []
     var selection: InspectorTab?
@@ -37,7 +47,7 @@ struct InspectorPages {
     var gitRevision = 0
     private(set) var lineRequest = 0
     var provider: String?
-    var sourceAction: SourceAction?
+    var sourceAction: SourceSelection?
     var visible = false
     var maximized = false
 
