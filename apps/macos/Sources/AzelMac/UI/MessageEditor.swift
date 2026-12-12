@@ -84,32 +84,48 @@ struct MessageEditor: NSViewRepresentable {
             let submits = sendKey == "Return" ? flags.isEmpty : flags == .command
             if isReturn, submits, !hasMarkedText() { send?(); return }
             // In a list, Tab nests the item instead.
-            if event.keyCode == 48, flags.isEmpty, let queue, !hasMarkedText(), !lists.selectsItem { queue(); return }
+            if event.keyCode == 48, flags.isEmpty, let queue, isEditable, !hasMarkedText() {
+                if !editTab(nesting: true) { queue() }
+                return
+            }
             super.keyDown(with: event)
         }
 
         override func insertNewline(_ sender: Any?) {
-            if !editList({ $0.newline() }) { super.insertNewline(sender) }
+            if !apply(lists.newline()) { super.insertNewline(sender) }
         }
         override func deleteBackward(_ sender: Any?) {
-            if !editList({ $0.deleteBackward() }) { super.deleteBackward(sender) }
+            // Only a space or tab can immediately follow a list marker.
+            // Avoid scanning all lines for ordinary backspaces.
+            let range = selectedRange()
+            if range.length == 0, range.location > 0, let storage = textStorage, range.location <= storage.length {
+                let previous = storage.mutableString.character(at: range.location - 1)
+                if previous == 32 || previous == 9, apply(lists.deleteBackward()) { return }
+            }
+            super.deleteBackward(sender)
         }
         override func insertTab(_ sender: Any?) {
-            guard !hasMarkedText(), lists.selectsItem else { return super.insertTab(sender) }
-            editList { $0.nest() }
+            if !editTab(nesting: true) { super.insertTab(sender) }
         }
         override func insertBacktab(_ sender: Any?) {
-            guard !hasMarkedText(), lists.selectsItem else { return super.insertBacktab(sender) }
-            editList { $0.unnest() }
+            if !editTab(nesting: false) { super.insertBacktab(sender) }
+        }
+
+        /// A list owns Tab even when the first item cannot move any further.
+        private func editTab(nesting: Bool) -> Bool {
+            guard isEditable, !hasMarkedText() else { return false }
+            let draft = lists
+            guard draft.selectsItem else { return false }
+            apply(nesting ? draft.nest() : draft.unnest())
+            return true
         }
 
         private var lists: ComposerLists { ComposerLists(string, selection: selectedRange()) }
 
-        /// Makes the list edit `change` returns for the selection as one undoable change.
-        /// - Returns: Whether there was an edit to make.
+        /// Apply the edit as one undoable change, leaving IME composition alone.
         @discardableResult
-        private func editList(_ change: (ComposerLists) -> ComposerListEdit?) -> Bool {
-            guard isEditable, !hasMarkedText(), let edit = change(lists) else { return false }
+        private func apply(_ change: @autoclosure () -> ComposerListEdit?) -> Bool {
+            guard isEditable, !hasMarkedText(), let edit = change() else { return false }
             breakUndoCoalescing()
             guard shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return true }
             replaceCharacters(in: edit.range, with: edit.replacement)

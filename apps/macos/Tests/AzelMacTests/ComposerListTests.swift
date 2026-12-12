@@ -17,6 +17,23 @@ final class ComposerListTests: XCTestCase {
         XCTAssertEqual(newline("1. one\n   - sub|\n2. two"), "1. one\n   - sub\n   - |\n2. two")
     }
 
+    func testListEditsKeepTheOriginalLineEndingsAndUTF16Selection() {
+        XCTAssertEqual(newline("1. one|\r\n2. two"), "1. one\r\n2. |\r\n3. two")
+        XCTAssertEqual(newline("- first\r\n- 🙂 last|"), "- first\r\n- 🙂 last\r\n- |")
+        XCTAssertEqual(newline("- first\r- last|"), "- first\r- last\r- |")
+        XCTAssertEqual(newline("- |\r\n- next"), "|\r\n- next")
+        XCTAssertEqual(nest("- one\r\n- [two\r- 🙂 three]\n- four"), "- one\r\n  - [two\r  - 🙂 three]\n- four")
+        XCTAssertEqual(deleteBackward("1. first\r\n2. |\r\n3. later"), "1. first\r\n|\r\n2. later")
+    }
+
+    func testLiteralFenceExamplesDoNotStartOrEndListEditing() {
+        for literal in ["```", "~~~", "````swift"] {
+            let sample = "````text\r\n" + literal + "\r\n- example|\r\n````"
+            XCTAssertNil(newline(sample))
+        }
+        XCTAssertEqual(newline("~~~\n```\n~~~\n- next|"), "~~~\n```\n~~~\n- next\n- |")
+    }
+
     func testReturnAtAnEmptyItemUnnestsItOrEndsTheList() {
         XCTAssertEqual(newline("- one\n- |"), "- one\n|")
         XCTAssertEqual(newline("- one\n  - |"), "- one\n- |")

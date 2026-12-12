@@ -15,10 +15,15 @@ struct ComposerListEdit: Equatable {
 /// lists are renumbered as their items move: a top-level list from its first number, a nested one from 1.
 /// Columns are UTF-16 offsets, as AppKit measures them.
 struct ComposerLists {
-    private let original: [String]
-    private var lines: [String]
-    /// Whether each line is part of a fenced code block, where nothing is a list.
-    private var fenced: [Bool]
+    private struct Line: Equatable {
+        var text: String
+        var ending: String
+        let fenced: Bool
+        var length: Int { text.utf16.count + ending.utf16.count }
+    }
+
+    private let original: [Line]
+    private var lines: [Line]
     private var start: Position
     private var end: Position
 
@@ -31,16 +36,38 @@ struct ComposerLists {
     ///   - text: The draft.
     ///   - selection: The selected UTF-16 range of `text`.
     init(_ text: String, selection: NSRange) {
-        let lines = text.components(separatedBy: "\n")
+        // Keep the original terminator on each line. A CRLF is a single
+        // Character, but occupies two units of the editor's selection.
+        var fence: (marker: Character, length: Int)?
+        var source = text
+        source.makeContiguousUTF8()
+        let bytes = source.utf8
+        var lines: [Line] = []
+        var startOfLine = bytes.startIndex
+        while true {
+            let endOfLine = bytes[startOfLine...].firstIndex { $0 == 10 || $0 == 13 } ?? bytes.endIndex
+            let line = String(source[startOfLine..<endOfLine])
+            let trimmed = line.drop { $0 == " " || $0 == "\t" }
+            let wasOpen = fence != nil
+            if let marker = trimmed.first, marker == "`" || marker == "~" {
+                let run = trimmed.prefix { $0 == marker }
+                let rest = trimmed[run.endIndex...]
+                if let open = fence {
+                    if marker == open.marker, run.count >= open.length, rest.allSatisfy(\.isWhitespace) {
+                        fence = nil
+                    }
+                } else if run.count >= 3, marker != "`" || !rest.contains(marker) {
+                    fence = (marker, run.count)
+                }
+            }
+            let atEnd = endOfLine == source.endIndex
+            let ending = atEnd ? "" : String(source[endOfLine])
+            lines.append(Line(text: line, ending: ending, fenced: wasOpen || fence != nil))
+            if atEnd { break }
+            startOfLine = source.index(after: endOfLine)
+        }
         original = lines
         self.lines = lines
-        var inFence = false
-        fenced = lines.map { line in
-            let trimmed = line.drop { $0 == " " }
-            let fence = trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
-            defer { if fence { inFence.toggle() } }
-            return inFence || fence
-        }
         start = Self.position(of: selection.location, in: lines)
         end = Self.position(of: NSMaxRange(selection), in: lines)
     }
@@ -69,7 +96,7 @@ struct ComposerLists {
 
     private mutating func breakItem() -> Bool {
         guard start == end, let marker = item(start.line), start.column >= marker.length else { return false }
-        let line = lines[start.line] as NSString
+        let line = lines[start.line].text as NSString
         if line.substring(from: marker.length).allSatisfy(\.isWhitespace) {
             if marker.indent > 0 { return shift(nesting: false) }
             splice(start.line, at: 0, removing: line.length, inserting: "")
@@ -78,9 +105,13 @@ struct ComposerLists {
         }
         let symbol = marker.number.map { "\($0 + 1)\(marker.delimiter)" } ?? marker.delimiter
         let prefix = line.substring(to: marker.whitespace) + symbol + marker.spacing
-        lines[start.line] = line.substring(to: start.column)
-        lines.insert(prefix + line.substring(from: start.column), at: start.line + 1)
-        fenced.insert(false, at: start.line + 1)
+        let ending = lines[start.line].ending
+        lines[start.line].text = line.substring(to: start.column)
+        if ending.isEmpty {
+            lines[start.line].ending = start.line > 0 ? lines[start.line - 1].ending : "\n"
+        }
+        let next = Line(text: prefix + line.substring(from: start.column), ending: ending, fenced: false)
+        lines.insert(next, at: start.line + 1)
         start = Position(line: start.line + 1, column: prefix.utf16.count)
         end = start
         renumber(around: start.line)
@@ -117,14 +148,14 @@ struct ComposerLists {
         start.line...(end.line > start.line && end.column == 0 ? end.line - 1 : end.line)
     }
 
-    private func item(_ line: Int) -> Marker? { fenced[line] ? nil : Marker(lines[line]) }
+    private func item(_ line: Int) -> Marker? { lines[line].fenced ? nil : Marker(lines[line].text) }
 
-    private func isBlank(_ line: Int) -> Bool { lines[line].allSatisfy(\.isWhitespace) }
+    private func isBlank(_ line: Int) -> Bool { lines[line].text.allSatisfy(\.isWhitespace) }
 
     /// The item before `line` at `indent` in the same list, past the lines nested in it.
     private func previousSibling(of line: Int, indent: Int) -> Marker? {
         for index in stride(from: line - 1, through: 0, by: -1) where !isBlank(index) {
-            let columns = Marker.indent(of: lines[index])
+            let columns = Marker.indent(of: lines[index].text)
             if columns > indent { continue }
             return columns == indent ? item(index) : nil
         }
@@ -134,7 +165,7 @@ struct ComposerLists {
     /// The nearest item above `line` that is indented less than `indent`, which the line is nested in.
     private func parent(of line: Int, indent: Int) -> Marker? {
         for index in stride(from: line - 1, through: 0, by: -1) where !isBlank(index) {
-            if Marker.indent(of: lines[index]) >= indent { continue }
+            if Marker.indent(of: lines[index].text) >= indent { continue }
             return item(index)
         }
         return nil
@@ -144,7 +175,7 @@ struct ComposerLists {
     private func subtree(_ range: ClosedRange<Int>, below indent: Int) -> ClosedRange<Int> {
         var last = range.upperBound
         for index in (last + 1)..<lines.count where !isBlank(index) {
-            guard Marker.indent(of: lines[index]) > indent else { break }
+            guard Marker.indent(of: lines[index].text) > indent else { break }
             last = index
         }
         return range.lowerBound...last
@@ -152,7 +183,7 @@ struct ComposerLists {
 
     private mutating func reindent(_ line: Int, by shift: Int) {
         guard shift != 0, !isBlank(line) else { return }
-        let text = lines[line]
+        let text = lines[line].text
         let whitespace = text.utf16.count - text.drop { $0 == " " || $0 == "\t" }.utf16.count
         let columns = max(0, Marker.indent(of: text) + shift)
         splice(line, at: 0, removing: whitespace, inserting: String(repeating: " ", count: columns))
@@ -162,7 +193,7 @@ struct ComposerLists {
     /// to the nearest below.
     private mutating func renumber(around line: Int) {
         func inList(_ index: Int) -> Bool {
-            !fenced[index] && (isBlank(index) || Marker.indent(of: lines[index]) > 0 || Marker(lines[index]) != nil)
+            !lines[index].fenced && (isBlank(index) || Marker.indent(of: lines[index].text) > 0 || Marker(lines[index].text) != nil)
         }
         guard lines.indices.contains(line), inList(line) else { return }
         var first = line, last = line
@@ -171,9 +202,9 @@ struct ComposerLists {
         // Each open list, outermost first: its indent, its delimiter or nil if bulleted, and its next number.
         var levels: [(indent: Int, delimiter: String?, next: Int)] = []
         for index in first...last where !isBlank(index) {
-            guard let marker = Marker(lines[index]) else {
+            guard let marker = Marker(lines[index].text) else {
                 // Text in an item ends the lists nested at or past its indent.
-                let columns = Marker.indent(of: lines[index])
+                let columns = Marker.indent(of: lines[index].text)
                 while let level = levels.last, level.indent >= columns { levels.removeLast() }
                 continue
             }
@@ -194,7 +225,7 @@ struct ComposerLists {
 
     /// Replaces UTF-16 `count` units at `column` of `line`, moving the selection with the text after them.
     private mutating func splice(_ line: Int, at column: Int, removing count: Int, inserting text: String) {
-        lines[line] = (lines[line] as NSString).replacingCharacters(in: NSRange(location: column, length: count), with: text)
+        lines[line].text = (lines[line].text as NSString).replacingCharacters(in: NSRange(location: column, length: count), with: text)
         let inserted = text.utf16.count
         for point in [\Self.start, \Self.end] where self[keyPath: point].line == line {
             let old = self[keyPath: point].column
@@ -214,28 +245,31 @@ struct ComposerLists {
         while prefix < shorter, lines[prefix] == original[prefix] { prefix += 1 }
         var suffix = 0
         while prefix + suffix < shorter, lines[lines.count - 1 - suffix] == original[original.count - 1 - suffix] { suffix += 1 }
-        // Whole lines on both sides keep the line breaks at the edges of the replacement out of it.
-        if prefix + suffix == shorter { if suffix > 0 { suffix -= 1 } else { prefix -= 1 } }
-        let location = original[..<prefix].reduce(0) { $0 + $1.utf16.count + 1 }
-        let length = original[prefix..<(original.count - suffix)].joined(separator: "\n").utf16.count
+        let location = original[..<prefix].reduce(0) { $0 + $1.length }
+        let length = original[prefix..<(original.count - suffix)].reduce(0) { $0 + $1.length }
+        var replacement = ""
+        for line in lines[prefix..<(lines.count - suffix)] {
+            replacement += line.text
+            replacement += line.ending
+        }
         let selection = offset(of: start)
-        return ComposerListEdit(range: NSRange(location: location, length: length),
-                                replacement: lines[prefix..<(lines.count - suffix)].joined(separator: "\n"),
+        return ComposerListEdit(range: NSRange(location: location, length: length), replacement: replacement,
                                 selection: NSRange(location: selection, length: offset(of: end) - selection))
     }
 
     private func offset(of position: Position) -> Int {
-        lines[..<position.line].reduce(0) { $0 + $1.utf16.count + 1 } + position.column
+        lines[..<position.line].reduce(0) { $0 + $1.length } + position.column
     }
 
-    private static func position(of offset: Int, in lines: [String]) -> Position {
+    private static func position(of offset: Int, in lines: [Line]) -> Position {
         var remaining = max(0, offset)
         for (index, line) in lines.enumerated() {
-            let length = line.utf16.count
-            if remaining <= length { return Position(line: index, column: remaining) }
-            remaining -= length + 1
+            if remaining < line.length || index == lines.count - 1 {
+                return Position(line: index, column: min(remaining, line.text.utf16.count))
+            }
+            remaining -= line.length
         }
-        return Position(line: lines.count - 1, column: lines[lines.count - 1].utf16.count)
+        return Position(line: 0, column: 0)
     }
 }
 
