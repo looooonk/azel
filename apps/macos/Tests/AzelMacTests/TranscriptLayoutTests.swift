@@ -632,7 +632,8 @@ extension FilePreviewTests {
         content.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         let unfolded = try shownSteps()
-        XCTAssertTrue(unfolded.contains(1) && unfolded.contains(15), "\(unfolded)")
+        XCTAssertTrue(unfolded.contains(1) && unfolded.contains(15),
+                      "Visible steps \(unfolded) in \(clip.bounds) of \(clip.documentRect). First calls laid out \(turnWindow.isLaidOut("t0 calls"))")
         try await settle(window, 0.3)
         XCTAssertFalse(turnWindow.isLaidOut("t190 calls"), "Rows far from the viewport lay out")
 

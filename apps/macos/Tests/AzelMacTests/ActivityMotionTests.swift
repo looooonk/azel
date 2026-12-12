@@ -14,7 +14,12 @@ extension FilePreviewTests {
             defer { window.orderOut(nil) }
             try await settle(window, 0.3)
             let bands = glintBands(in: try XCTUnwrap(window.contentView))
-            XCTAssertEqual(bands.count, 2, "Expected the label's glint and the mark's part of it")
+            let layers = descendants(of: try XCTUnwrap(window.contentView)).compactMap { view -> String? in
+                guard view is LayerMotionView else { return nil }
+                let masks = view.layer?.mask?.sublayers?.count ?? 0
+                return "\(type(of: view)) \(view.frame) with \(masks) mask layers"
+            }
+            XCTAssertEqual(bands.count, 2, "Expected a label and a mark glint in \(layers). Reduce motion is \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
             for (band, _) in bands { band.removeAllAnimations() }
             func image(glintAt x: CGFloat) async throws -> NSBitmapImageRep {
                 CATransaction.begin()

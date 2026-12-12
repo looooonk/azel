@@ -184,8 +184,9 @@ extension FilePreviewTests {
             try click(expand, in: window)
             _ = try await renderedCenter("Model 2", in: window)
             XCTAssertFalse(try XCTUnwrap(scroll.verticalScroller).isHidden)
-            XCTAssertEqual(try center("Total tokens", in: window).x, heading.x, accuracy: 1)
-            XCTAssertEqual(try center("All time", in: window).x, selector.x, accuracy: 1)
+            // Vision's normalized coordinates can round one point to 1.000002.
+            XCTAssertEqual(try center("Total tokens", in: window).x, heading.x, accuracy: 1.001)
+            XCTAssertEqual(try center("All time", in: window).x, selector.x, accuracy: 1.001)
         }
     }
 }

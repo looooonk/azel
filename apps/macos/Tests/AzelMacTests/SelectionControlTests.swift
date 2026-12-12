@@ -45,7 +45,8 @@ extension FilePreviewTests {
         try sendKey(125, "\u{f701}", to: window)
         try await settle(window)
         try sendKey(36, "\r", to: window)
-        try await settle(window)
+        // Allow the popup's fade to finish before reading its last frame.
+        try await settle(window, 0.4)
         XCTAssertEqual(opened?.url.resolvingSymlinksInPath(), target.resolvingSymlinksInPath())
         XCTAssertEqual(opened?.line, 2)
         XCTAssertTrue(try visibleText(in: window, matching: "answer.txt").isEmpty)
