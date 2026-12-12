@@ -575,9 +575,7 @@ extension FilePreviewTests {
         XCTAssertEqual(notes().laidOut, 0)
 
         try click(try await renderedCenter("Worked for", in: window), in: window)
-        // The frame drawn right after unfolding, before anything the run loop schedules for later.
-        content.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
+        drawFrame(window)
         XCTAssertTrue(notes().shown.contains("Note 0 about the step."), "\(notes().shown)")
         try await settle(window, 0.3)
         XCTAssertLessThan(notes().laidOut, 100, "Work far from the viewport lays out")
@@ -628,9 +626,7 @@ extension FilePreviewTests {
         }
 
         try click(try await renderedCenter("Ran commands", in: window), in: window)
-        // The frame drawn right after expanding, before anything the run loop schedules for later.
-        content.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
+        drawFrame(window)
         // Keep the first viewport reconciliation queued past the fold
         // animation, as when a synchronous layout stalls the main run loop.
         usleep(350_000)
@@ -655,7 +651,7 @@ extension FilePreviewTests {
 
         // Calls that stream in after the rows in view lay out as they arrive.
         store.messages = items + calls(200..<205)
-        content.layoutSubtreeIfNeeded()
+        drawFrame(window)
         XCTAssertTrue(turnWindow.isLaidOut("t200 calls"))
     }
 }

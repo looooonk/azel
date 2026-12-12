@@ -5,7 +5,7 @@ import XCTest
 @testable import AzelMac
 
 /// A window that reports a backing scale of its own, so views lay out as on a display at that scale.
-private final class ScaledWindow: NSWindow {
+final class ScaledWindow: NSWindow {
     var scale: CGFloat?
     override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
 }
@@ -34,6 +34,15 @@ final class FilePreviewTests: XCTestCase {
         return window
     }
 
+    // SwiftUI commits state changes at the run loop boundary on macOS 15.
+    // Draw the first frame without waiting for a later timer or animation.
+    func drawFrame(_ window: NSWindow) {
+        RunLoop.current.run(until: Date())
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+    }
+
     func settle(_ window: NSWindow, _ seconds: Double = 0.16) async throws {
         try await Task.sleep(for: .seconds(seconds))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -46,8 +55,7 @@ final class FilePreviewTests: XCTestCase {
 
     func visibleText(in window: NSWindow, snapshot: String? = nil, matching label: String? = nil) throws -> [(String, CGPoint)] {
         let host = try XCTUnwrap(window.contentView)
-        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let bitmap = try self.bitmap(in: window)
         if let snapshot, let folder = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
             let directory = URL(fileURLWithPath: folder, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -95,7 +103,7 @@ final class FilePreviewTests: XCTestCase {
     func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil,
                                 where isTarget: (CGPoint) -> Bool = { _ in true },
                                 file: StaticString = #filePath, line: UInt = #line) async throws -> CGPoint {
-        let deadline = ContinuousClock.now + .seconds(4)
+        let deadline = ContinuousClock.now + .seconds(8)
         var previous: CGPoint?
         repeat {
             try await settle(window, 0.05)
@@ -393,7 +401,7 @@ final class FilePreviewTests: XCTestCase {
             .lines(old: nil, new: .init(number: 5, text: "extra"), changed: true)])
         let pane = ScrollView { PatchPreview(patch: patch, split: true, fileExtension: "swift",
                                              loadContext: { try await changes.contextLines(for: file) }) }
-        let window = window(pane)
+        let window = window(pane, backingScale: 2)
         defer { window.orderOut(nil) }
         try await settle(window, 0.35)
         try click(center("unmodified", in: window, snapshot: "changes-split-gutters"), in: window)

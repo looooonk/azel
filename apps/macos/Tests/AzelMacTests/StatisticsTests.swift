@@ -129,7 +129,7 @@ extension FilePreviewTests {
                 plot.onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("report")).midX } action: { plotCenter = $0 }
             }
             .padding(24).coordinateSpace(name: "report").environment(\.themeSnapshot, theme)
-        let window = window(view, size: CGSize(width: 680, height: 680), acceptsKeys: true)
+        let window = window(view, size: CGSize(width: 680, height: 680), acceptsKeys: true, backingScale: 2)
         defer { window.orderOut(nil) }
         try await settle(window)
         let labels = try visibleText(in: window, snapshot: "statistics-all-time").map(\.0).joined(separator: " ")

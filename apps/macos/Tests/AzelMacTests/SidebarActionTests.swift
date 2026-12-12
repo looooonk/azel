@@ -28,9 +28,8 @@ extension FilePreviewTests {
                 try rightClickTestWindow(window, at: CGPoint(x: 120, y: y))
                 try await settle(window)
                 let label = pinned ? "Pin" : "Unpin"
-                let labels = try visibleText(in: window, snapshot: "sidebar-\(Int(y))-\(label)")
-                let hit = try XCTUnwrap(labels.first { $0.0.hasPrefix(label) })
-                try click(hit.1, in: window)
+                let hit = try center(label, in: window, snapshot: "sidebar-\(Int(y))-\(label)")
+                try click(hit, in: window)
                 try await settle(window)
                 XCTAssertEqual(prefs.isPinned(id), pinned)
             }

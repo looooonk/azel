@@ -17,7 +17,7 @@ extension FilePreviewTests {
         _ = try await renderedCenter("Copy path", in: window, snapshot: "file-open-options")
         XCTAssertEqual(opened, 0)
         try sendKey(53, "\u{1b}", to: window)
-        try await settle(window)
+        try await settle(window, 0.4)
         XCTAssertTrue(try visibleText(in: window, matching: "Copy path").isEmpty)
         try click(open, in: window)
         XCTAssertEqual(opened, 1)

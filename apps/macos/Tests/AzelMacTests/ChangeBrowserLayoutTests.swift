@@ -29,9 +29,15 @@ extension FilePreviewTests {
         let content = try XCTUnwrap(window.contentView)
         let scroll = try XCTUnwrap(descendants(of: content).compactMap { $0 as? NSScrollView }.first)
         let clip = scroll.contentView
+        func scrollTo(_ y: CGFloat) {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        }
         // The diffs above the end have not loaded, so scrolling back up reveals their skeletons.
-        clip.scroll(to: CGPoint(x: 0, y: (scroll.documentView?.frame.height ?? 0) - clip.bounds.height))
-        scroll.reflectScrolledClipView(clip)
+        scrollTo(clip.documentRect.height - clip.bounds.height)
         try await settle(window, 0.8)
 
         func changedLines() -> [String: CGFloat] {
@@ -52,14 +58,13 @@ extension FilePreviewTests {
         for step in 0..<4 {
             let before = changedLines()
             let start = clip.bounds.origin.y
-            clip.scroll(to: CGPoint(x: 0, y: start - 250))
-            scroll.reflectScrolledClipView(clip)
+            scrollTo(start - 250)
             // Window coordinates grow upward, so scrolling up moves the lines down by the same amount.
             let scrolled = clip.bounds.origin.y - start
             try await settle(window, 0.5)
             let after = changedLines()
             let kept = before.keys.filter { after[$0] != nil }
-            XCTAssertFalse(kept.isEmpty, "step \(step): none of \(before.keys.sorted()) stayed in view")
+            XCTAssertFalse(kept.isEmpty, "step \(step) from \(start) by \(scrolled) to \(clip.bounds): \(before) became \(after)")
             for line in kept {
                 XCTAssertEqual(try XCTUnwrap(after[line]) - (before[line] ?? 0), scrolled, accuracy: 1.5, "step \(step): \(line)")
             }

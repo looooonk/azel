@@ -467,8 +467,9 @@ final class WorkspaceChangesTests: XCTestCase {
         let content = ChangeBrowser(cwd: repo.path).environment(DesktopStore())
             .environment(\.colorScheme, .dark).popupHost()
         let host = NSHostingView(rootView: content)
-        let window = NSWindow(contentRect: NSRect(x: -12_000, y: 0, width: width, height: 520),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = ScaledWindow(contentRect: NSRect(x: -12_000, y: 0, width: width, height: 520),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+        window.scale = 2
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         window.alphaValue = 0

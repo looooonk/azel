@@ -17,9 +17,7 @@ extension FilePreviewTests {
             let height = clip.bounds.height
             editor.insertNewline(nil)
             editor.insertText("Line \(line)", replacementRange: NSRange(location: NSNotFound, length: 0))
-            // The frame drawn right after the keystroke, before anything the run loop schedules for later.
-            window.contentView?.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
+            drawFrame(window)
             XCTAssertEqual(clip.bounds.minY, 0, accuracy: 0.5, "line \(line) scrolled the draft")
             XCTAssertGreaterThan(clip.bounds.height, height, "line \(line) did not grow the editor")
             try await settle(window)

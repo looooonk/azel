@@ -122,7 +122,9 @@ extension FilePreviewTests {
         horizontal.reflectScrolledClipView(right)
         try await settle(window)
         let last = try XCTUnwrap(rows().first { $0.string == "Note 350" })
-        XCTAssertTrue(last.convert(last.bounds, to: host).intersects(host.bounds))
+        let frame = last.convert(last.bounds, to: host)
+        XCTAssertTrue(frame.intersects(host.bounds),
+                      "Last cell \(frame) at \(clip.bounds) of \(clip.documentRect), across \(right.bounds) of \(right.documentRect)")
         _ = try visibleText(in: window, snapshot: "long-table-end")
     }
 }

@@ -156,8 +156,6 @@ extension FilePreviewTests {
             .popupHost().environment(DesktopPreferences(directory: root)).environment(\.desktopMotion, nil)
         let window = window(view, size: CGSize(width: 324, height: 516), acceptsKeys: true)
         defer { window.orderOut(nil) }
-        _ = try await renderedCenter("Row 218", in: window)
-        try click(await renderedCenter("Show changes", in: window, snapshot: "narrow-deep-source"), in: window)
         let host = try XCTUnwrap(window.contentView)
         func waitForRow(_ text: String, file: StaticString = #filePath, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(4)
@@ -170,6 +168,8 @@ extension FilePreviewTests {
             XCTFail("Preview did not reveal \(text)", file: file, line: line)
         }
 
+        try await waitForRow("Row 218")
+        try click(await renderedCenter("Show changes", in: window, snapshot: "narrow-deep-source"), in: window)
         try await waitForRow("First revised paragraph")
         _ = try await renderedCenter("development team.txt", in: window, snapshot: "narrow-deep-diff")
         // The 20 pt step buttons flank this counter. The scope picker

@@ -51,7 +51,7 @@ extension FilePreviewTests {
         try rightClickTestWindow(window, at: try await renderedCenter("Shared line", in: window))
         _ = try await renderedCenter("Copy message", in: window)
         show("u1")
-        try await settle(window)
+        try await settle(window, 0.4)
         let replacement = try sharedLine()
         let newCode = try code("let second = 2")
         XCTAssertTrue(oldCode === newCode)

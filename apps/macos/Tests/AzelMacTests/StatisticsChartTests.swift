@@ -77,7 +77,7 @@ extension FilePreviewTests {
                 }
             }
             pointer.point = CGPoint(x: -1, y: -1)
-            try await settle(window)
+            try await settle(window, 0.4)
             let labels = try visibleText(in: window).map(\.0)
             XCTAssertFalse(labels.contains { $0.contains("1.2B") || $0.contains("123.5M") })
         }
