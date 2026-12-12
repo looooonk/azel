@@ -10,22 +10,23 @@ struct PreviewCode: View {
     let hunk: Int?
 
     var body: some View {
+        let rows = diff?.rows(split: split)
         GeometryReader { geometry in
             ScrollViewReader { reader in
                 ScrollView(diff != nil && split ? .vertical : [.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let diff {
+                        if let diff, let rows {
                             if diff.hunks.isEmpty {
                                 Text("No changes").foregroundStyle(.secondary).padding(8)
                             }
-                            let rows = diff.rows(split: split)
                             let before = DocumentSelection.lines(in: rows.indices) { diff.before.lineText(at: rows[$0].before) }
                             let after = DocumentSelection.lines(in: rows.indices) { diff.after.lineText(at: rows[$0].after) }
                             let unified = DocumentSelection.lines(in: rows.indices) { index in
                                 let row = rows[index]
                                 return row.after != nil ? diff.after.lineText(at: row.after) : diff.before.lineText(at: row.before)
                             }
-                            ForEach(rows) { row in
+                            ForEach(rows.indices, id: \.self) { index in
+                                let row = rows[index]
                                 if split {
                                     HStack(spacing: 0) {
                                         cell(row.before, in: diff.before, rows: before, kind: row.kind == .context ? .context : .removed)
@@ -52,15 +53,10 @@ struct PreviewCode: View {
                     }.padding(.vertical, 7).environment(\.documentSelection, leadingSelection)
                 }
                 .task(id: "\(target ?? -1)|\(hunk ?? -1)|\(split)|\(diff?.hunks.count ?? -1)") {
-                    var row = target
-                    if let diff {
-                        let rows = diff.rows(split: split)
-                        if let hunk, diff.hunks.indices.contains(hunk), target == nil {
-                            let change = diff.hunks[hunk]
-                            row = rows.first { $0.kind != .context && ($0.before == change.before.lowerBound || $0.after == change.after.lowerBound) }?.id
-                        } else if let target { row = rows.first { $0.after == target }?.id }
-                    }
-                    if let row { await Task.yield(); reader.scrollTo(row, anchor: .center) }
+                    let row = rows.map { $0.destination(line: target, hunk: hunk) } ?? target
+                    guard let row else { return }
+                    await Task.yield()
+                    if !Task.isCancelled { reader.scrollTo(row, anchor: .center) }
                 }
             }
         }
@@ -68,7 +64,8 @@ struct PreviewCode: View {
 
     private func cell(_ number: Int?, in source: PreviewSource, rows: @escaping DocumentSelection.Rows, kind: PreviewDiff.Row.Kind) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(number.map { String($0 + 1) } ?? "").foregroundStyle(.tertiary).frame(width: 37, alignment: .trailing)
+            Text(number.map { String($0 + 1) } ?? "").foregroundStyle(.tertiary)
+                .lineLimit(1).frame(width: source.lines.count >= 100_000 ? 49 : 37, alignment: .trailing)
             if let number, source.lines.indices.contains(number) {
                 SelectableCodeText(content: source.lines[number], size: 11, rows: rows)
                     .fixedSize(horizontal: !(diff != nil && split), vertical: true)

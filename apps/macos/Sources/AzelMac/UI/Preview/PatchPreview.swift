@@ -59,7 +59,7 @@ struct PatchPreview: View {
             let dark = darkSource
             let result = await Task.detached(priority: .utility) {
                 var seen = Set<String>()
-                let strings = patch.split(separator: "\n").compactMap { line -> String? in
+                let strings = patch.gitLines.compactMap { line -> String? in
                     guard let prefix = line.first, " +-".contains(prefix) else { return nil }
                     let source = String(line.dropFirst())
                     return seen.insert(source).inserted ? source : nil

@@ -52,6 +52,9 @@ struct PreviewSource {
         }
     }
 
+    /// The empty editable line after a final newline is not a line in a Git patch.
+    var lineCount: Int { lines.count - (text.isEmpty || text.last?.isNewline == true ? 1 : 0) }
+
     func lineText(at index: Int?) -> String? {
         guard let index, lines.indices.contains(index) else { return nil }
         return lines.source.substring(with: lines.ranges[index])
@@ -60,10 +63,11 @@ struct PreviewSource {
     func matchingLines(_ query: String) -> [Int] {
         guard !query.isEmpty else { return [] }
         var hits: [Int] = []
+        let locale = Locale.current
         for index in lines.indices {
             if index.isMultiple(of: 256), Task.isCancelled { return [] }
             let range = lines.ranges[index]
-            if lines.source.range(of: query, options: .caseInsensitive, range: range, locale: .current).location != NSNotFound {
+            if lines.source.range(of: query, options: .caseInsensitive, range: range, locale: locale).location != NSNotFound {
                 hits.append(index)
             }
         }
@@ -104,19 +108,23 @@ struct PreviewDiff {
     static func load(file: PreviewFile, scope: PreviewDiffScope, dark: Bool) throws -> Self {
         let directory = file.url.deletingLastPathComponent().path
         let name = file.name
-        _ = try WorkspaceChanges.git(directory, ["rev-parse", "--show-toplevel"])
         func revision(_ ref: String) throws -> String {
             let spec = ref + ":./" + name
             // A newly added or removed file has an empty side.
-            guard (try? WorkspaceChanges.git(directory, ["cat-file", "-e", spec])) != nil else { return "" }
-            return try WorkspaceChanges.git(directory, ["show", spec])
+            let blob = try WorkspaceChanges.run(directory, ["cat-file", "blob", spec], limit: 4_000_000)
+            guard !blob.truncated else { throw DesktopError("This file is too large for the text preview.") }
+            guard blob.status == 0 else { return "" }
+            return String(decoding: blob.data, as: UTF8.self)
         }
-        let old = try revision(scope == .staged ? "HEAD" : "")
-        let new = try scope == .staged ? revision("") : (FileManager.default.fileExists(atPath: file.url.path) ? PreviewSource.read(file.url) : "")
         let args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--unified=0"]
-        let patch = try WorkspaceChanges.git(directory, args + (scope == .staged ? ["--cached"] : []) + ["--", name])
+        let (old, patch) = try WorkspaceChanges.concurrently({
+            try revision(scope == .staged ? "HEAD" : "")
+        }, {
+            try WorkspaceChanges.git(directory, args + (scope == .staged ? ["--cached"] : []) + ["--", name])
+        })
+        let new = try scope == .staged ? revision("") : (FileManager.default.fileExists(atPath: file.url.path) ? PreviewSource.read(file.url) : "")
         var hunks: [Hunk] = []
-        for line in patch.split(separator: "\n") where line.hasPrefix("@@ ") {
+        for line in patch.gitLines where line.hasPrefix("@@ ") {
             let coordinates = line.split(separator: " ")
             func range(_ coordinate: Substring) -> Range<Int>? {
                 let parts = coordinate.dropFirst().split(separator: ",")
@@ -129,46 +137,10 @@ struct PreviewDiff {
                 hunks.append(Hunk(before: left, after: right))
             }
         }
+        let after = PreviewSource(new, ext: file.ext, dark: dark)
         if hunks.isEmpty && old.isEmpty && !new.isEmpty && scope == .unstaged {
-            hunks = [Hunk(before: 0..<0, after: 0..<new.lineCount)]
+            hunks = [Hunk(before: 0..<0, after: 0..<after.lineCount)]
         }
-        return Self(before: PreviewSource(old, ext: file.ext, dark: dark), after: PreviewSource(new, ext: file.ext, dark: dark), hunks: hunks)
-    }
-
-    func rows(split: Bool) -> [Row] {
-        var result: [Row] = [], left = 0, right = 0
-        func append(_ before: Int?, _ after: Int?, _ kind: Row.Kind) {
-            result.append(Row(id: result.count, before: before, after: after, kind: kind))
-        }
-        for hunk in hunks {
-            while left < hunk.before.lowerBound && right < hunk.after.lowerBound {
-                append(left, right, .context); left += 1; right += 1
-            }
-            if split {
-                for offset in 0..<max(hunk.before.count, hunk.after.count) {
-                    append(offset < hunk.before.count ? left + offset : nil,
-                           offset < hunk.after.count ? right + offset : nil, .added)
-                }
-            } else {
-                for number in hunk.before { append(number, nil, .removed) }
-                for number in hunk.after { append(nil, number, .added) }
-            }
-            left = hunk.before.upperBound
-            right = hunk.after.upperBound
-        }
-        let count = after.text.lineCount
-        while right < count {
-            append(left < before.lines.count ? left : nil, right, .context)
-            left += 1; right += 1
-        }
-        return result
-    }
-}
-
-
-private extension String {
-    var lineCount: Int {
-        guard !isEmpty else { return 0 }
-        return utf8.reduce(last?.isNewline == true ? 0 : 1) { $0 + ($1 == 10 ? 1 : 0) }
+        return Self(before: PreviewSource(old, ext: file.ext, dark: dark), after: after, hunks: hunks)
     }
 }

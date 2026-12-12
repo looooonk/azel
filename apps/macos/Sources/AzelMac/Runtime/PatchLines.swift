@@ -1,5 +1,13 @@
 import Foundation
 
+extension String {
+    /// Git separates patch records with LF. Swift treats the CRLF at
+    /// the end of a Windows source line as one character.
+    var gitLines: [Substring] {
+        split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+    }
+}
+
 /// Numbered source lines from a unified Git patch. Coordinates are one-based.
 struct PatchLines {
     struct Line: Equatable {
@@ -46,7 +54,7 @@ struct PatchLines {
             // A zero-length range is anchored after the indicated line.
             return coordinates.count == 2 && coordinates[1] == "0" ? line + 1 : line
         }
-        for raw in patch.split(separator: "\n", omittingEmptySubsequences: false) {
+        for raw in patch.gitLines {
             if raw.hasPrefix("@@ ") {
                 flush()
                 let parts = raw.split(separator: " ")
@@ -84,7 +92,7 @@ extension WorkspaceChanges {
     func contextLines(for file: WorkspaceFile) async throws -> [String] {
         try await Self.background {
             let text = try Self.git(root, ["cat-file", "blob", comparison.oldObject + file.path])
-            return text.components(separatedBy: "\n")
+            return text.gitLines.map(String.init)
         }
     }
 }

@@ -119,6 +119,15 @@ struct FilePreview: View {
             let rows = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
             if !Task.isCancelled { results = (key, rows) }
         }
+        .onChange(of: file.line, initial: true) { _, line in
+            // A search hit targets source coordinates, even in a Markdown
+            // document or an already-open tab displaying its diff.
+            guard let line, line > 0 else { return }
+            raw = markdown
+            changes = false
+            search = false
+            query = ""
+        }
         .onChange(of: changes) { hunkIndex = 0 }
         .onChange(of: scope) { hunkIndex = 0 }
         .background {
@@ -177,7 +186,7 @@ struct FilePreview: View {
                 ScrollView { TranscriptMarkdown(text: source.text, cwd: file.url.deletingLastPathComponent().path)
                     .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
             } else {
-                let target = search ? matches.indices.contains(matchIndex) ? matches[matchIndex] : nil : file.line.map { $0 - 1 }
+                let target = search ? matches.indices.contains(matchIndex) ? matches[matchIndex] : nil : file.line.flatMap { $0 > 0 ? $0 - 1 : nil }
                 PreviewCode(source: source, diff: diff, split: split, target: target,
                             hunk: changes && !search ? hunkIndex : nil)
                     .id(diff == nil ? "source" : (split ? "split" : "unified"))

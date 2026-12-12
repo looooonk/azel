@@ -1,0 +1,66 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AzelMac
+
+extension FilePreviewTests {
+    func testMarkdownLineLinkOpensTheRequestedSourceLineInANarrowPane() async throws {
+        let root = try directory()
+        let file = root.appendingPathComponent("a long file name with spaces.md")
+        let contents = (1...340).map { $0 == 263 ? "Exact destination" : "Other line \($0)" }.joined(separator: "\n")
+        try contents.write(to: file, atomically: true, encoding: .utf8)
+        let view = FilePreview(file: PreviewFile(url: file, line: 263), cwd: root.path)
+            .environment(DesktopPreferences(directory: root)).popupHost().environment(DesktopNavigation())
+        let window = window(view, size: CGSize(width: 324, height: 520))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.8)
+        let host = try XCTUnwrap(window.contentView)
+        let text = try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }
+            .first { $0.string == "Exact destination" })
+        XCTAssertFalse(text.visibleRect.isEmpty)
+        XCTAssertEqual(text.convert(text.bounds, to: host).midY, host.bounds.midY, accuracy: 55)
+        if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+            _ = try visibleText(in: window, snapshot: "narrow-markdown-line")
+        }
+    }
+
+    func testCRLFChangesKeepSeparateHunksAndNumberedRows() throws {
+        let root = try directory()
+        let file = PreviewFile(url: root.appendingPathComponent("crlf.txt"))
+        _ = try WorkspaceChanges.git(root.path, ["init", "-q"])
+        _ = try WorkspaceChanges.git(root.path, ["config", "core.autocrlf", "false"])
+        try "first\r\nkeep\r\nlast\r\n".write(to: file.url, atomically: true, encoding: .utf8)
+        _ = try WorkspaceChanges.git(root.path, ["add", "--", file.name])
+        try "FIRST\r\nkeep\r\nLAST\r\n".write(to: file.url, atomically: true, encoding: .utf8)
+        let diff = try PreviewDiff.load(file: file, scope: .unstaged, dark: false)
+        XCTAssertEqual(diff.hunks.map(\.after), [0..<1, 2..<3])
+        let patch = try WorkspaceChanges.git(root.path, ["diff", "--no-color", "--", file.name])
+        let rows = PatchLines(patch, split: true).rows
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.last, .lines(old: .init(number: 3, text: "last"), new: .init(number: 3, text: "LAST"), changed: true))
+    }
+}
+
+extension FilePreviewTests {
+    func testDiffNavigationHandlesUnevenEditsAndEmptySides() {
+        let source = PreviewSource("one\ntwo\nthree\nfour\nfive\nsix\n", ext: "txt", dark: false)
+        let diff = PreviewDiff(before: source, after: source, hunks: [
+            .init(before: 0..<0, after: 0..<2),
+            .init(before: 1..<3, after: 3..<4),
+            .init(before: 4..<5, after: 5..<5),
+        ])
+        for split in [true, false] {
+            let rows = diff.rows(split: split)
+            XCTAssertEqual(rows.compactMap(\.before), Array(0..<6))
+            XCTAssertEqual(rows.compactMap(\.after), Array(0..<6))
+            XCTAssertEqual(rows.map(\.id), Array(rows.indices))
+            XCTAssertEqual(rows.destination(line: nil, hunk: 0), 0)
+            XCTAssertEqual(rows.destination(line: nil, hunk: 1), 3)
+            XCTAssertEqual(rows.destination(line: nil, hunk: 2), split ? 6 : 7)
+            XCTAssertEqual(rows.destination(line: 3, hunk: nil), split ? 3 : 5)
+            XCTAssertEqual(rows.destination(line: 5, hunk: nil), rows.count - 1)
+            XCTAssertNil(rows.destination(line: 6, hunk: nil))
+            XCTAssertNil(rows.destination(line: nil, hunk: 3))
+        }
+    }
+}
