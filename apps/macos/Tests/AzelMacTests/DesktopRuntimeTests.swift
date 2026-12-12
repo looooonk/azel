@@ -117,3 +117,40 @@ final class DesktopRuntimeTests: XCTestCase {
         XCTAssertEqual(providers["Workspace"]?.sortedLinks.first?.url.path, "/work/notes.txt")
     }
 }
+
+extension DesktopRuntimeTests {
+    func testBatchedDeltasKeepOrderAcrossFragmentsRequestsAndReplies() throws {
+        let delta = #"{"method":"item/agentMessage/delta","params":{"delta":"🙂"}}"# + "\n"
+        let events = String(repeating: delta, count: 129)
+            + #"{"id":7,"method":"approval"}"# + "\n" + delta
+            + #"{"id":1,"result":{}}"# + "\n" + delta
+        let bytes = Array(events.utf8)
+        let split = try XCTUnwrap(bytes.lastIndex(of: 0xF0)) + 1
+        var decoder = RuntimePackets.Decoder()
+        let groups = decoder.read(bytes[..<split]) + decoder.read(bytes[split...])
+        XCTAssertEqual(groups.map(\.count), [64, 64, 1, 1, 1, 1, 1])
+        XCTAssertEqual(groups.flatMap { $0 }.compactMap { $0["id"] as? Int }, [7, 1])
+        let params = try XCTUnwrap(groups.last?.last?["params"] as? JSONObject)
+        XCTAssertEqual(params["delta"] as? String, "🙂")
+    }
+
+    @MainActor func testClosingDuringBurstStopsDeliveryAndFailsPendingRequest() async throws {
+        let script = #"""
+        import sys
+        sys.stdin.readline()
+        sys.stdout.write('{"method":"item/agentMessage/delta"}\n' * 1024)
+        sys.stdout.flush()
+        """#
+        let peer = RuntimePeer(harness: .codex, executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                               arguments: ["-u", "-c", script])
+        var count = 0
+        peer.onMessage = { [weak peer] _, _ in
+            count += 1
+            peer?.shutdown()
+        }
+        try peer.launch()
+        do { _ = try await peer.request("burst"); XCTFail("Should have disconnected") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("closed")) }
+        XCTAssertEqual(count, 1)
+    }
+}

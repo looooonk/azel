@@ -59,46 +59,15 @@ final class RuntimePeer {
     func launch() throws {
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
-        let reader = output.fileHandleForReading
-        let packets = AsyncStream<(JSONObject, TimeInterval)> { stream in
-            DispatchQueue.global(qos: .userInitiated).async {
-                // Read once per available chunk. Foundation may try to fill
-                // the entire requested size before returning a pipe read.
-                var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-                var tail = Data()
-                var oversized = false
-                while true {
-                    let count = Darwin.read(reader.fileDescriptor, &buffer, buffer.count)
-                    if count < 0 && errno == EINTR { continue }
-                    guard count > 0 else { break }
-                    let receivedAt = ProcessInfo.processInfo.systemUptime
-                    var start = 0
-                    for index in 0..<count where buffer[index] == 10 {
-                        if !oversized {
-                            tail.append(contentsOf: buffer[start..<index])
-                            if let message = (try? JSONSerialization.jsonObject(with: tail)) as? JSONObject {
-                                stream.yield((message, receivedAt))
-                            }
-                        }
-                        start = index + 1
-                        tail.removeAll(keepingCapacity: false)
-                        oversized = false
-                    }
-                    if !oversized {
-                        tail.append(contentsOf: buffer[start..<count])
-                        if tail.count > 64 * 1024 * 1024 {
-                            tail.removeAll()
-                            oversized = true
-                        }
-                    }
-                }
-                stream.finish()
-            }
-        }
+        let packets = RuntimePackets(reader: output.fileHandleForReading)
         Task { [weak self] in
-            for await (message, receivedAt) in packets {
-                guard let self, !self.closed else { return }
-                self.receive(message, at: receivedAt)
+            defer { packets.cancel() }
+            for await batch in packets.batches {
+                guard let self else { return }
+                for message in batch.messages {
+                    guard !self.closed else { return }
+                    self.receive(message, at: batch.receivedAt)
+                }
             }
             self?.finish("The runtime disconnected. Refresh to reconnect.")
         }
