@@ -145,3 +145,80 @@ extension FilePreviewTests {
         XCTAssertEqual(try redRange(), original)
     }
 }
+
+extension FilePreviewTests {
+    func testShowingPluginIcons() async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
+        let root = try directory()
+        let icon = try png(.red, width: 1_440, height: 900)
+        let plugins = try (0..<24).map { i in
+            let path = root.appendingPathComponent("plugin-\(i).png")
+            try icon.write(to: path)
+            return try XCTUnwrap(ComposerPlugin(["name": "tool", "id": "tool-\(i)", "installed": true, "enabled": true,
+                                                 "interface": ["displayName": "Tool \(i)", "composerIcon": path.path]]))
+        }
+        let prefs = DesktopPreferences(directory: root)
+        let store = DesktopStore()
+        let navigation = DesktopNavigation()
+        func menu(_ items: [ComposerPlugin]) -> NSWindow {
+            let view = ComposerAddMenu(plugins: items, goalsEnabled: true, showGoal: {}, close: {})
+                .environment(prefs).environment(store).environment(navigation)
+            return window(view, size: CGSize(width: 360, height: 330))
+        }
+        let warm = menu([])
+        try await settle(warm)
+        warm.orderOut(nil)
+        let start = ContinuousClock.now
+        let panel = menu(plugins)
+        defer { panel.orderOut(nil) }
+        var firstDraw: Duration?
+        let deadline = start + .seconds(3)
+        repeat {
+            try await settle(panel, 0.003)
+            let pixels = try bitmap(in: panel)
+            if firstDraw == nil { firstDraw = ContinuousClock.now - start }
+            let x = pixels.pixelsWide * 20 / 360
+            var red = 0
+            for y in 0..<pixels.pixelsHigh {
+                if let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   color.redComponent > 0.75, color.greenComponent < 0.44, color.blueComponent < 0.44 { red += 1 }
+            }
+            if red >= 20 {
+                print("PERF plugin menu first draw \(firstDraw!), icons visible \(ContinuousClock.now - start)")
+                try await settle(panel)
+                return
+            }
+        } while ContinuousClock.now < deadline
+        _ = try visibleText(in: panel, snapshot: "plugin-icons")
+        XCTFail("Plugin icons did not appear")
+    }
+}
+
+extension FilePreviewTests {
+    func testPluginIconsKeepSmallBitmapsAndRefreshReplacedFiles() async throws {
+        let root = try directory()
+        let icons = PluginIcons()
+        let image = root.appendingPathComponent("plugin.png")
+        try png(.red, width: 1_024, height: 768).write(to: image)
+        let loaded = await icons.thumbnail(image.path)
+        let first = try XCTUnwrap(loaded)
+        XCTAssertEqual(first.width, 42)
+        let repeatLoad = await icons.thumbnail(image.path)
+        XCTAssertTrue(first === repeatLoad)
+
+        try png(.blue, width: 50, height: 400).write(to: image, options: .atomic)
+        let changed = await icons.thumbnail(image.path)
+        XCTAssertEqual(changed?.height, 42)
+        XCTAssertLessThan(try XCTUnwrap(changed?.width), first.width)
+        try FileManager.default.removeItem(at: image)
+        let missing = await icons.thumbnail(image.path)
+        XCTAssertNil(missing)
+
+        let pdf = root.appendingPathComponent("plugin.pdf")
+        let page = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+        try page.dataWithPDF(inside: page.bounds).write(to: pdf)
+        let vector = await icons.thumbnail(pdf.path)
+        XCTAssertEqual(vector?.width, 42)
+        XCTAssertEqual(vector?.height, 28)
+    }
+}

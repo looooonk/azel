@@ -10,7 +10,7 @@ struct AssetImage: View {
     var contentMode: ContentMode = .fit
     @State private var loaded: Thumbnail?
 
-    private struct Request: Equatable {
+    struct Request: Equatable {
         let bytes: Data?
         let url: URL?
         let pixels: Int

@@ -94,25 +94,18 @@ struct ComposerAddMenu: View {
 struct ComposerPluginIcon: View {
     let plugin: ComposerPlugin
 
-    private static let images: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 100
-        return cache
-    }()
-
-    private var localIcon: NSImage? {
-        guard let path = plugin.icon else { return nil }
-        if let image = Self.images.object(forKey: path as NSString) { return image }
-        guard let image = NSImage(contentsOfFile: path) else { return nil }
-        Self.images.setObject(image, forKey: path as NSString)
-        return image
-    }
+    @State private var loaded: (path: String, image: CGImage)?
 
     var body: some View {
         Group {
-            if let image = localIcon {
-                Image(nsImage: image).resizable().scaledToFit()
+            if let loaded, loaded.path == plugin.icon {
+                Image(decorative: loaded.image, scale: 1).resizable().scaledToFit()
             } else { Image(systemName: "puzzlepiece.extension") }
         }.frame(width: 14, height: 14).accessibilityHidden(true)
+        .task(id: plugin.icon) {
+            guard let path = plugin.icon else { loaded = nil; return }
+            let bitmap = await PluginIcons.shared.thumbnail(path)
+            if !Task.isCancelled { loaded = bitmap.map { (path, $0) } }
+        }
     }
 }
