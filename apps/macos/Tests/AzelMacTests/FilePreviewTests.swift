@@ -191,6 +191,10 @@ final class FilePreviewTests: XCTestCase {
         try click(CGPoint(x: 60, y: 389), in: window)
         try await waitForImage(\.redComponent)
         try click(CGPoint(x: 696, y: 215), in: window)
+        drawFrame(window)
+        let transition = try color()
+        XCTAssertGreaterThan(max(transition.redComponent, transition.blueComponent) - transition.greenComponent, 0.6,
+                             "Paging must keep either photo visible during the swap.")
         try await waitForImage(\.blueComponent)
         try click(CGPoint(x: 404, y: 33), in: window)
         try await settle(window)

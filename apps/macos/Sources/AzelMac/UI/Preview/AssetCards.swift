@@ -10,27 +10,39 @@ struct AssetImage: View {
     var contentMode: ContentMode = .fit
     @State private var loaded: Thumbnail?
 
+    struct Decoded {
+        let bitmap: CGImage
+        let size: CGSize
+    }
+
     struct Request: Equatable {
         let bytes: Data?
         let url: URL?
         let pixels: Int
         let fill: Bool
 
-        func decode() -> CGImage? {
+        func decode() -> Decoded? {
             guard !Task.isCancelled else { return nil }
             let source: CGImageSource?
             if let bytes { source = CGImageSourceCreateWithData(bytes as CFData, nil) }
             else if let url, url.isFileURL { source = CGImageSourceCreateWithURL(url as CFURL, nil) }
             else { return nil }
             guard let source, CGImageSourceGetType(source) != nil else {
-                return SVGImage(bytes: bytes, url: url)?.bitmap(pixels: CGFloat(pixels), fill: fill)
+                guard let svg = SVGImage(bytes: bytes, url: url),
+                      let bitmap = svg.bitmap(pixels: CGFloat(pixels), fill: fill) else { return nil }
+                return Decoded(bitmap: bitmap, size: svg.size)
             }
             var maxDimension = CGFloat(pixels)
-            if fill, let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            var size: CGSize?
+            if let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                let width = metadata[kCGImagePropertyPixelWidth] as? CGFloat,
                let height = metadata[kCGImagePropertyPixelHeight] as? CGFloat, min(width, height) > 0 {
-                // A square crop of a wide screenshot needs enough pixels on its short side.
-                maxDimension = min(4096, maxDimension * max(width, height) / min(width, height))
+                let rotated = (metadata[kCGImagePropertyOrientation] as? Int).map { (5...8).contains($0) } ?? false
+                size = rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+                if fill {
+                    // A square crop of a wide screenshot needs enough pixels on its short side.
+                    maxDimension = min(4096, maxDimension * max(width, height) / min(width, height))
+                }
             }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -38,7 +50,8 @@ struct AssetImage: View {
                 kCGImageSourceCreateThumbnailWithTransform: true,
             ]
             guard !Task.isCancelled else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            guard let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return Decoded(bitmap: bitmap, size: size ?? CGSize(width: bitmap.width, height: bitmap.height))
         }
 
         func sameSource(as other: Request?) -> Bool {
@@ -75,7 +88,7 @@ struct AssetImage: View {
                 if sameSource, loaded?.bitmap != nil {
                     do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
                 }
-                let worker = Task.detached(priority: .utility) { request.decode() }
+                let worker = Task.detached(priority: .utility) { request.decode()?.bitmap }
                 let bitmap = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
                 if !Task.isCancelled { loaded = Thumbnail(request: request, bitmap: bitmap) }
             }

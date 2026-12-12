@@ -29,7 +29,7 @@ actor PluginIcons {
         let key = path as NSString
         if let hit = icons.object(forKey: key), hit.version == version { return hit.image }
         let image = autoreleasepool {
-            AssetImage.Request(bytes: nil, url: url, pixels: 42, fill: false).decode() ?? nativeThumbnail(url)
+            AssetImage.Request(bytes: nil, url: url, pixels: 42, fill: false).decode()?.bitmap ?? nativeThumbnail(url)
         }
         if let image {
             let cost = image.bytesPerRow * image.height

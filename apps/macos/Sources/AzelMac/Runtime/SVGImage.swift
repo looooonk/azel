@@ -40,8 +40,16 @@ struct SVGImage {
         let limit = min(4096, fill ? pixels * (longest / shortest) : pixels)
         let width = max(1, (size.width / longest * limit).rounded())
         let height = max(1, (size.height / longest * limit).rounded())
-        var bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        return image.cgImage(forProposedRect: &bounds, context: nil, hints: nil)
+        // A nil graphics context can use the screen's backing scale and double
+        // both dimensions. Draw at one pixel per point, including on Retina.
+        guard let bitmap = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        image.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
+        return bitmap.makeImage()
     }
 
     /// Send a PNG to harnesses that do not accept SVG input.

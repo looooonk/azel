@@ -44,7 +44,12 @@ private struct ImageLightbox: View {
     let dismiss: () -> Void
     @State private var index: Int
     @State private var zoom = 1.0
-    @State private var imageSize: CGSize?
+    private struct Page: Equatable {
+        let index: Int
+        let pixels: Int
+    }
+
+    @State private var displayed: (page: Page, image: AssetImage.Decoded?)?
     @State private var error: String?
     @FocusState private var focused: Bool
 
@@ -60,13 +65,25 @@ private struct ImageLightbox: View {
             ZStack {
                 Color.black.opacity(0.85).onTapGesture { dismiss() }
                 let area = CGSize(width: max(1, available.size.width - 96), height: max(1, available.size.height - 90))
-                let natural = imageSize ?? area
+                let url = image.destination(cwd: group.cwd)
+                let pixels = min(4096, max(120, Int(max(area.width, area.height) * 2 * zoom)))
+                let request = Page(index: index, pixels: url?.isFileURL == false ? 4096 : pixels)
+                let natural = displayed?.image?.size ?? area
                 let fit = min(1, area.width / max(1, natural.width), area.height / max(1, natural.height))
                 ScrollView([.horizontal, .vertical]) {
-                    AssetImage(asset: image, cwd: group.cwd, pixels: Int(max(area.width, area.height) * 2 * zoom))
-                        .frame(width: natural.width * fit * zoom, height: natural.height * fit * zoom)
-                        .frame(minWidth: available.size.width, minHeight: available.size.height)
+                    Group {
+                        if let decoded = displayed?.image {
+                            Image(decorative: decoded.bitmap, scale: 1).resizable()
+                                .frame(width: natural.width * fit * zoom, height: natural.height * fit * zoom)
+                        } else if displayed != nil {
+                            Label("Image unavailable", systemImage: "photo.badge.exclamationmark")
+                        } else {
+                            ActivityOrbit()
+                        }
+                    }
+                    .frame(minWidth: available.size.width, minHeight: available.size.height)
                 }.scrollIndicators(.hidden)
+                    .task(id: request) { await load(request, url: url) }
                     .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                         let imageWidth = natural.width * fit * zoom, imageHeight = natural.height * fit * zoom
                         let visible = CGRect(x: (available.size.width - imageWidth) / 2,
@@ -103,22 +120,6 @@ private struct ImageLightbox: View {
             .onKeyPress(.rightArrow) { page(1); return .handled }
             .onKeyPress("+") { adjust(1); return .handled }
             .onKeyPress("-") { adjust(-1); return .handled }
-            .task(id: index) {
-                let image = image
-                let size = await Task.detached(priority: .userInitiated) { () -> CGSize? in
-                    let source: CGImageSource?
-                    if let data = image.bytes { source = CGImageSourceCreateWithData(data as CFData, nil) }
-                    else if let url = image.destination(cwd: group.cwd), url.isFileURL { source = CGImageSourceCreateWithURL(url as CFURL, nil) }
-                    else { return nil }
-                    guard let source, let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                          let width = info[kCGImagePropertyPixelWidth] as? CGFloat, let height = info[kCGImagePropertyPixelHeight] as? CGFloat else {
-                        return SVGImage(bytes: image.bytes, url: image.destination(cwd: group.cwd))?.size
-                    }
-                    let rotated = (info[kCGImagePropertyOrientation] as? Int).map { (5...8).contains($0) } ?? false
-                    return rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
-                }.value
-                if !Task.isCancelled { imageSize = size }
-            }
             .alert("Could not save image", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
@@ -126,11 +127,32 @@ private struct ImageLightbox: View {
         .ignoresSafeArea()
     }
 
+    // Publish the bitmap and its orientation-correct frame together. Keep the last
+    // page on screen during decoding, even when arrow presses outrun the decoder.
+    private func load(_ page: Page, url: URL?) async {
+        guard page != displayed?.page else { return }
+        if displayed?.page.index == page.index {
+            do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
+        }
+        let bytes = group.assets[page.index].bytes
+        let worker = Task.detached(priority: .userInitiated) { () -> AssetImage.Decoded? in
+            var data = bytes
+            if let url, !url.isFileURL {
+                guard let (download, response) = try? await URLSession.shared.data(from: url),
+                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+                data = download
+            }
+            return AssetImage.Request(bytes: data, url: url, pixels: page.pixels, fill: false).decode()
+        }
+        let decoded = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        if !Task.isCancelled { displayed = (page, decoded) }
+    }
+
     private func page(_ direction: Int) {
         let next = index + direction
         guard group.assets.indices.contains(next) else { return }
         index = next
-        imageSize = nil; zoom = 1
+        zoom = 1
     }
 
     private func adjust(_ direction: Int) {
