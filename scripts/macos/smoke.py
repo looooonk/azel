@@ -132,17 +132,22 @@ def main(app, launch):
                 raise ValueError(f"Missing desktop resource: {resource}")
     for binary in [gui, *helpers.iterdir()]:
         linked = subprocess.check_output(["otool", "-L", binary], text=True)
-        for line in linked.splitlines()[1:]:
+        # Universal binaries, which Swift Build emits on Xcode 26, repeat an
+        # unindented header per architecture. Only indented lines name libraries.
+        for line in linked.splitlines():
+            if not line[:1].isspace():
+                continue
             path = line.strip().partition(" (compatibility version")[0]
             if not path.startswith(
                 ("/System/Library/", "/usr/lib/", "@rpath/libswift")
             ):
                 raise ValueError(f"{binary.name} requires external library {path}")
         version = subprocess.check_output(["vtool", "-show-build", binary], text=True)
-        minimum = re.search(r"\bminos (\d+)\.(\d+)", version) or re.search(
+        # Check every architecture of a universal binary, not just the first.
+        minimums = re.findall(r"\bminos (\d+)\.(\d+)", version) or re.findall(
             r"LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\d+)\.(\d+)", version
         )
-        if minimum is None or tuple(map(int, minimum.groups())) > (14, 0):
+        if not minimums or max(tuple(map(int, m)) for m in minimums) > (14, 0):
             raise ValueError(
                 f"{binary.name} has an incompatible macOS deployment target"
             )
