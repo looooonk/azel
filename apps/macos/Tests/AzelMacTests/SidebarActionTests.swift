@@ -49,8 +49,11 @@ extension FilePreviewTests {
         try await settle(panel)
         let host = try XCTUnwrap(panel.contentView)
         let scroll = try XCTUnwrap(descendants(of: host).compactMap { $0 as? NSScrollView }.first)
+        scroll.scrollerStyle = .legacy
+        try await settle(panel)
         let clip = scroll.contentView
         XCTAssertGreaterThan(clip.documentRect.height, clip.bounds.height)
+        XCTAssertEqual(clip.bounds.width, scroll.bounds.width, accuracy: 0.5)
         // Replay the clipping bounds of an upward pull and its return. The sidebar
         // must let AppKit finish each frame even when the project list refreshes.
         for y: CGFloat in [40, 0, -10, -25, -40, -31, -18, -7, -2, 0] {

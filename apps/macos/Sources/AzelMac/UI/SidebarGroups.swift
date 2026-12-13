@@ -92,7 +92,7 @@ struct ProjectSidebar: View {
                     }.padding(.horizontal, 7).padding(.bottom, 12)
                 }
                 .scrollBounceBehavior(.always, axes: .vertical)
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
                 .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in sidebarDate = .now }
                 .task(id: navigation.focusedProjectID) {
                     guard let id = navigation.focusedProjectID else { return }
