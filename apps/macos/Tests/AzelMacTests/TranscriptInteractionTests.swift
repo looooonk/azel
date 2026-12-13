@@ -48,6 +48,46 @@ extension FilePreviewTests {
         XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Result goes here") })
     }
 
+    // Mark the native track even if the knob fades while the test window is idle.
+    private func markTrack(_ scroller: NSScroller) {
+        let marker = NSBox(frame: scroller.bounds)
+        marker.boxType = .custom
+        marker.borderWidth = 0
+        marker.fillColor = .white
+        marker.autoresizingMask = [.width, .height]
+        scroller.addSubview(marker)
+    }
+
+    func testConversationDetailsKeepsTheTranscriptScrollbarAtTheRightEdge() async throws {
+        let store = DesktopStore()
+        store.cwd = try directory().path
+        store.messages = (0..<40).map { ChatMessage(id: "reply-\($0)", role: .assistant, text: "Passage \($0)", title: "") }
+        let navigation = DesktopNavigation()
+        let view = ChatWorkspace(inspector: navigation.inspector).environment(store).environment(navigation)
+            .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, nil)
+        let window = window(view, size: CGSize(width: 1080, height: 600))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let host = try XCTUnwrap(window.contentView)
+        let probe = try XCTUnwrap(descendants(of: host).compactMap { $0 as? TranscriptScrollPosition.Probe }.first)
+        let scroll = try XCTUnwrap(probe.enclosingScrollView)
+        scroll.scrollerStyle = .legacy
+        markTrack(try XCTUnwrap(scroll.verticalScroller))
+        for visible in [false, true, false] {
+            navigation.inspector.summaryVisible = visible
+            try await settle(window)
+            let scroller = try XCTUnwrap(scroll.verticalScroller)
+            XCTAssertFalse(scroller.isHidden)
+            XCTAssertEqual(host.convert(scroller.bounds, from: scroller).maxX, host.bounds.maxX, accuracy: 1)
+            if visible {
+                XCTAssertLessThanOrEqual(host.convert(probe.bounds, from: probe).maxX, host.bounds.maxX - 300)
+                if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+                    _ = try visibleText(in: window, snapshot: "details-transcript-scrollbar")
+                }
+            }
+        }
+    }
+
     func testSwitchingSessionsOnlyRevealsTheSettledTranscriptScrollbar() async throws {
         let store = DesktopStore()
         store.started = true
@@ -88,14 +128,7 @@ extension FilePreviewTests {
             try await settle(window, 0.05)
             let scroll = try transcript()
             scroll.scrollerStyle = .legacy
-            let scroller = try XCTUnwrap(scroll.verticalScroller)
-            // A visible marker makes this check independent of the system knob's idle fade.
-            let marker = NSBox(frame: scroller.bounds)
-            marker.boxType = .custom
-            marker.borderWidth = 0
-            marker.fillColor = .white
-            marker.autoresizingMask = [.width, .height]
-            scroller.addSubview(marker)
+            markTrack(try XCTUnwrap(scroll.verticalScroller))
             try await settle(window, 0.03)
             XCTAssertLessThan(try knobContrast(scroll), 0.02)
             store.messages = history

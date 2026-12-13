@@ -63,7 +63,9 @@ struct ChatWorkspace: View {
     }
 
     private func conversation(width: CGFloat, height: CGFloat, obscured: Bool) -> some View {
-        VStack(spacing: 0) {
+        // Reserve room for the popup in the content, keeping the scroll view full width.
+        let summaryInset: CGFloat = inspector.summaryVisible && width >= 980 && width < 1360 ? 300 : 0
+        return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if let selected = store.selected {
                     if let project = store.currentProject {
@@ -100,9 +102,10 @@ struct ChatWorkspace: View {
                     }
                     .padding(8).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal, 20).frame(maxWidth: 790)
+                    .padding(.trailing, summaryInset)
                 }
 
-                ConversationContent()
+                ConversationContent(summaryInset: summaryInset)
                 // Fade in the first request only. Keeping an outgoing card
                 // alive can put its instructions over a new set of buttons.
                 VStack(spacing: 0) {
@@ -113,12 +116,13 @@ struct ChatWorkspace: View {
                     }
                 }
                 .animation(store.approval == nil ? nil : motion, value: store.approval != nil)
+                .padding(.trailing, summaryInset)
                 .layoutPriority(1)
                 ComposerView(windowHeight: height)
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
                     .frame(maxWidth: 776)
+                    .padding(.trailing, summaryInset)
             }
-            .padding(.trailing, inspector.summaryVisible && width >= 980 && width < 1360 ? 300 : 0)
             .overlay(alignment: .topTrailing) {
                 if inspector.summaryVisible && !obscured {
                     InspectorSummary(navigation: inspector)
@@ -137,6 +141,7 @@ struct ChatWorkspace: View {
 private struct ConversationContent: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopMotion) private var motion
+    let summaryInset: CGFloat
 
     var body: some View {
         if store.turns.isEmpty && !store.busy && !store.loading {
@@ -153,8 +158,9 @@ private struct ConversationContent: View {
                 greeting.padding(.top, store.attachments.isEmpty ? 0 : ComposerImageStrip.side + 7)
                 greeting
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.trailing, summaryInset)
         } else {
-            TranscriptView()
+            TranscriptView(summaryInset: summaryInset)
                 .id(store.selected?.id)
                 .transition(.identity)
         }
