@@ -4,6 +4,40 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testTruncatedChatTitlesStayCenteredBesideHarnessMarks() async throws {
+        let store = DesktopStore()
+        let prefs = DesktopPreferences(directory: try directory())
+        let rows = try Harness.allCases.map { harness in
+            try XCTUnwrap(DesktopSession(["id": "running", "name": "Mac App Session and TPS updates in Azel",
+                                         "status": ["type": "active"]], harness: harness))
+        }
+        store.selected = rows.first
+        let view = VStack(spacing: 0) {
+            ForEach(rows) { row in ChatRow(session: row) }
+        }.environment(store).environment(prefs).environment(DesktopNavigation()).environment(\.desktopMotion, nil)
+        let window = window(view, size: CGSize(width: 224, height: 29 * rows.count), backingScale: 2)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let image = try bitmap(in: window)
+        let height = image.pixelsHigh / rows.count
+
+        // Compare the ink of the icon and title, excluding the spinner and selection background.
+        func centerY(row: Int, columns: Range<Int>) throws -> Int {
+            let ink = (0..<height).filter { y in
+                columns.contains { x in
+                    let color = image.colorAt(x: x, y: row * height + y)?.usingColorSpace(.sRGB)
+                    return (color?.redComponent ?? 0) > 0.35
+                }
+            }
+            return try (XCTUnwrap(ink.first) + XCTUnwrap(ink.last)) / 2
+        }
+        for index in rows.indices {
+            let mark = try centerY(row: index, columns: 18..<42)
+            let title = try centerY(row: index, columns: 54..<300)
+            XCTAssertEqual(mark, title, accuracy: 5, rows[index].harness.title)
+        }
+    }
+
     func testSidebarPreservesElasticOffsetsThroughLayout() async throws {
         let store = DesktopStore()
         store.projects = (1...12).compactMap { DesktopProject(["id": "p\($0)", "name": "Project \($0)"]) }
