@@ -5,7 +5,7 @@ struct ThreadHistory {
     private(set) var items: [ChatMessage] = []
     private(set) var activity = ConversationActivity()
     /// The turn that was still running when the history was read.
-    private(set) var runningTurn: String?
+    private(set) var runningTurn: (id: String, startedAt: Date?)?
 
     /// Reads the thread of a `thread/read` or `thread/resume` result.
     init(_ raw: JSONObject, speeds: [String: TurnSpeedRecord] = [:]) {
@@ -39,7 +39,11 @@ struct ThreadHistory {
             items.append(contentsOf: ChatMessage.turnEnding(turn.turn, speed: matched?.speed, savedDuration: matched?.durationMs))
         }
         if let latest = turns.last?.turn {
-            runningTurn = latest["status"] as? String == "inProgress" ? latest["id"] as? String : nil
+            if latest["status"] as? String == "inProgress", let id = latest["id"] as? String {
+                runningTurn = (id, (latest["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:)))
+            } else {
+                runningTurn = nil
+            }
         }
     }
 

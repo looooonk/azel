@@ -285,7 +285,7 @@ extension EnvironmentValues {
     fileprivate static let rowSpacing: CGFloat = 18
     fileprivate static let calloutLine: CGFloat = 16
     private static let toolRow: CGFloat = 22
-    fileprivate static let separator: CGFloat = 14
+    static let separator: CGFloat = 14
 
     init(_ layout: TranscriptWindow.Layout) {
         self.layout = layout

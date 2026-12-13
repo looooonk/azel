@@ -116,5 +116,5 @@ struct OutputSpeed: Codable, Equatable {
     let value: Double
     let estimated: Bool
 
-    var label: String { (estimated ? "≈" : "") + String(format: "%.1f tok/s", value) }
+    var label: String { (estimated ? "≈" : "") + String(format: "%.0f tok/s", value.rounded()) }
 }

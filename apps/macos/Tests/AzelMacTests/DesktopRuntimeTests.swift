@@ -110,13 +110,16 @@ final class DesktopRuntimeTests: XCTestCase {
 
     func testReadingAnotherWritersSnapshotDoesNotAcquireItsRunningTurn() {
         let state = ThreadViewState()
-        let snapshot: JSONObject = ["turns": [["id": "busy", "status": "inProgress"]]]
+        let snapshot: JSONObject = ["turns": [["id": "busy", "status": "inProgress", "startedAt": 120.0]]]
         state.applyHistory(snapshot)
         XCTAssertNil(state.turnID)
+        XCTAssertNil(state.liveTurnStarted)
         state.applyHistory(snapshot, subscribed: true)
         XCTAssertEqual(state.turnID, "busy")
+        XCTAssertEqual(state.liveTurnStarted, Date(timeIntervalSince1970: 120))
         state.applyHistory(["turns": []], subscribed: true)
         XCTAssertNil(state.turnID)
+        XCTAssertNil(state.liveTurnStarted)
     }
 
     func testActivityAndSourcesRebuildFromArchivedConversation() {

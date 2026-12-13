@@ -4,6 +4,26 @@ import XCTest
 @testable import AzelMac
 
 final class OutputRateTests: XCTestCase {
+    func testCompletedSpeedRoundsHalfUpAndKeepsTheEstimateMark() {
+        XCTAssertEqual(OutputSpeed(value: 118.49, estimated: false).label, "118 tok/s")
+        XCTAssertEqual(OutputSpeed(value: 118.5, estimated: false).label, "119 tok/s")
+        XCTAssertEqual(OutputSpeed(value: 118.9, estimated: true).label, "≈119 tok/s")
+    }
+
+    func testTurnFooterShowsOnlyStatusAndSpeed() {
+        XCTAssertEqual(TranscriptPresentation.turnFooter("Took 44s · 50 tok/s"), "50 tok/s")
+        XCTAssertEqual(TranscriptPresentation.turnFooter("Took 1h 3m 27s"), "")
+        XCTAssertEqual(TranscriptPresentation.turnFooter("Interrupted · Took 1m 05s · ≈53 tok/s"), "Interrupted · ≈53 tok/s")
+        XCTAssertEqual(TranscriptPresentation.turnFooter("Failed · Took 2s"), "Failed")
+    }
+
+    func testLiveDurationShowsAtMostTwoUnits() {
+        for (seconds, label) in [(0, "0s"), (59, "59s"), (60, "1m 0s"), (207, "3m 27s"),
+                                 (3599, "59m 59s"), (3600, "1h 0m"), (9299, "2h 34m")] {
+            XCTAssertEqual(TranscriptPresentation.compactDuration(seconds: seconds), label)
+        }
+    }
+
     func testBufferedPacketsInterleavedReasoningAndSilentPluginGap() throws {
         var stream = StreamOutputRate()
         stream.record(900, at: 0)
@@ -65,7 +85,8 @@ final class OutputRateTests: XCTestCase {
             let turn: JSONObject = ["id": "t", "status": "completed", "durationMs": 44000]
             send("turn/completed", ["turn": turn], at: 44)
             XCTAssertNil(store.liveOutputRate)
-            XCTAssertEqual(store.messages.last?.text, "Took 44s · 50.0 tok/s")
+            XCTAssertNil(store.liveTurnStarted)
+            XCTAssertEqual(store.messages.last?.text, "Took 44s · 50 tok/s")
             let items: [JSONObject] = [["type": "agentMessage", "id": "a", "text": "Buffered first reply"]]
             let replay = turn.merging(["items": items]) { $1 }
             let saved = cache.records(for: session.id)
@@ -82,7 +103,7 @@ final class OutputRateTests: XCTestCase {
                 rate.record("turn/modelActivity", ["activity": ["type": "toolInput", "estimatedTokens": 25] as JSONObject], at: time)
             }
             XCTAssertEqual(rate.live, 50)
-            XCTAssertEqual(rate.summary(at: 20)?.label, witnessed ? "≈50.0 tok/s" : nil)
+            XCTAssertEqual(rate.summary(at: 20)?.label, witnessed ? "≈50 tok/s" : nil)
         }
     }
 
@@ -97,8 +118,9 @@ final class OutputRateTests: XCTestCase {
     @MainActor func testTranscriptShowsLiveAndCompletedSpeed() throws {
         let store = DesktopStore()
         store.messages = [ChatMessage(id: "answer", role: .assistant, text: "The command finished.", title: "Azel"),
-                          ChatMessage(id: "end", role: .separator, text: "Took 44s · 50.0 tok/s", title: "")]
+                          ChatMessage(id: "end", role: .separator, text: "Took 44s · 50 tok/s", title: "")]
         store.activeLabel = "Waiting for tool results"
+        store.liveTurnStarted = Date.now.addingTimeInterval(-207)
         store.liveOutputRate = 40
         store.busy = true
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
@@ -135,7 +157,7 @@ extension OutputRateTests {
             store.selected = session
             let params: JSONObject = ["threadId": session.threadID, "turn": ["id": record.id, "status": "completed"]]
             store.receive(["method": "turn/completed", "params": params], from: .antigravity)
-            XCTAssertEqual(store.messages.last?.text, text == reply.text ? "Took 12s · 50.0 tok/s" : "")
+            XCTAssertEqual(store.messages.last?.text, text == reply.text ? "Took 12s · 50 tok/s" : "")
             store.newChat()
             XCTAssertTrue(state.speeds.isEmpty)
         }

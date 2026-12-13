@@ -212,7 +212,10 @@ final class ThreadViewState {
         shownIDs = [:]
         activity = history.activity
         items = history.items
-        if subscribed { turnID = history.runningTurn }
+        if subscribed {
+            turnID = history.runningTurn?.id
+            liveTurnStarted = history.runningTurn?.startedAt
+        }
     }
 
     func applyHistory(_ raw: JSONObject, subscribed: Bool = false) {

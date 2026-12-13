@@ -1,6 +1,17 @@
 import Foundation
 
 enum TranscriptPresentation {
+    static func compactDuration(seconds: Int) -> String {
+        if seconds >= 3600 { return "\(seconds / 3600)h \(seconds / 60 % 60)m" }
+        if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
+        return "\(seconds)s"
+    }
+
+    /// The duration belongs in the work disclosure above the reply.
+    static func turnFooter(_ summary: String) -> String {
+        summary.components(separatedBy: " · ").filter { !$0.hasPrefix("Took ") }.joined(separator: " · ")
+    }
+
     private struct QuestionReply: Decodable {
         let question: String
         let answer: String

@@ -341,6 +341,8 @@ private struct ToolOutput: View {
 struct ActiveTranscriptLabel: View {
     let title: String
     var rate: Int?
+    var elapsed: String?
+
     var body: some View {
         ActivityShimmer(active: true) {
             HStack(spacing: 6) {
@@ -349,6 +351,10 @@ struct ActiveTranscriptLabel: View {
                 if let rate {
                     Text("·").accessibilityHidden(true)
                     Text("\(rate) tok/s").monospacedDigit()
+                }
+                if let elapsed {
+                    Text("·").accessibilityHidden(true)
+                    Text(elapsed).monospacedDigit()
                 }
             }
         }

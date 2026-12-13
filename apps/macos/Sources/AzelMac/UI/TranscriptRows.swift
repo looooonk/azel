@@ -447,14 +447,17 @@ private struct MessageBubble: View {
             case .assistant:
                 TranscriptResponse(message: message, cwd: cwd, lastReply: lastReply, turnAssets: turnAssets)
             case .separator:
+                let footer = TranscriptPresentation.turnFooter(message.text)
                 HStack(spacing: 10) {
-                    if !message.text.isEmpty {
+                    if !footer.isEmpty {
                         Rectangle().fill(PanelColor.line).frame(width: 24, height: 1)
-                        Text(verbatim: message.text).font(DesktopFont.caption).foregroundStyle(.secondary)
+                        Text(verbatim: footer).font(DesktopFont.caption).foregroundStyle(.secondary)
                             .fixedSize()
                     }
                     Rectangle().fill(PanelColor.line).frame(height: 1)
-                }.accessibilityLabel(message.text.isEmpty ? "End of turn" : message.text)
+                }
+                .frame(minHeight: TranscriptEstimate.separator)
+                .accessibilityLabel(footer.isEmpty ? "End of turn" : footer)
             case .system:
                 Text(verbatim: message.text).font(DesktopFont.callout).foregroundStyle(.secondary).textSelection(.enabled)
             case .tool: EmptyView()

@@ -48,9 +48,7 @@ struct ComposerGoal: Equatable {
                 seconds += min(extra, Int.max - seconds)
             }
         }
-        if seconds >= 3600 { return "\(seconds / 3600)h \(seconds / 60 % 60)m" }
-        if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
-        return "\(seconds)s"
+        return TranscriptPresentation.compactDuration(seconds: seconds)
     }
 
     var statusLabel: String {

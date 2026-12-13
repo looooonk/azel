@@ -91,7 +91,15 @@ private struct LiveTranscriptActivity: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate)
+        if let start = store.liveTurnStarted {
+            TimelineView(.periodic(from: start, by: 1)) { tick in
+                let seconds = Int(exactly: max(0, tick.date.timeIntervalSince(start)).rounded(.down)) ?? 0
+                ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate,
+                                      elapsed: TranscriptPresentation.compactDuration(seconds: seconds))
+            }
+        } else {
+            ActiveTranscriptLabel(title: store.activeLabel, rate: store.liveOutputRate)
+        }
     }
 }
 
