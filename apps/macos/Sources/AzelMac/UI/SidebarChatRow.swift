@@ -104,8 +104,6 @@ private struct ChatRowButton: View {
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopNavigation.self) private var navigation
     @Environment(DesktopPreferences.self) private var prefs
-    private let markSize: CGFloat = 12
-    private let spacing: CGFloat = 6
     @State private var hover = false
     let session: DesktopSession
     let preview: Bool
@@ -113,21 +111,24 @@ private struct ChatRowButton: View {
 
     var body: some View {
         Button { navigation.visit(session, store: store) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: spacing) {
-                    BrandMark.harness(session.harness, size: markSize).foregroundStyle(.secondary)
-                    Text(session.title).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if preview, let project {
-                        Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                BrandMark.harness(session.harness, size: 12)
+                    .foregroundStyle(.secondary)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(session.title).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if preview, let project {
+                            Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        if !hover, session.active { LoadingOrbit(compact: true) }
+                        else if !hover, store.unread.contains(session.id) { UnreadDot() }
+                        else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                     }
-                    if !hover, session.active { LoadingOrbit(compact: true) }
-                    else if !hover, store.unread.contains(session.id) { UnreadDot() }
-                    else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
-                }
-                if preview, !session.preview.isEmpty {
-                    Text(session.preview).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2)
-                        .padding(.leading, markSize + spacing)
+                    if preview, !session.preview.isEmpty {
+                        Text(session.preview).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 9).padding(.trailing, hover ? 48 : 9).frame(minHeight: preview ? 45 : 29)
