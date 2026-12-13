@@ -118,7 +118,7 @@ final class FilePreviewTests: XCTestCase {
         return try XCTUnwrap(nil, "Missing \(label) at the expected position: \(visible)", file: file, line: line)
     }
 
-    private func greenThumbnailCenter(in window: NSWindow) async throws -> CGPoint {
+    func greenThumbnailCenter(in window: NSWindow) async throws -> CGPoint {
         let host = try XCTUnwrap(window.contentView)
         let deadline = ContinuousClock.now + .seconds(4)
         repeat {

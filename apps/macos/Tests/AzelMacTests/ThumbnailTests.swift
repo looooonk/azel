@@ -71,6 +71,40 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
+    func testViewedImageOpensTheDisplayedVersionWhenAToolReusesAPath() async throws {
+        let root = try directory()
+        let path = root.appendingPathComponent("preview.png")
+        try png(.green, width: 180, height: 120).write(to: path)
+        let first = try XCTUnwrap(ChatMessage.fromItem(["type": "imageView", "id": "first", "path": path.path]))
+        let second = try XCTUnwrap(ChatMessage.fromItem(["type": "imageView", "id": "second", "path": path.path]))
+        let store = DesktopStore()
+        store.messages = [first]
+        let view = TranscriptView().environment(store).environment(DesktopPreferences(directory: root))
+            .environment(\.desktopMotion, nil).transcriptImageLightbox()
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        _ = try await greenThumbnailCenter(in: window)
+
+        // A later tool call writes its screenshot over the same temporary file.
+        try png(.blue, width: 180, height: 120).write(to: path)
+        store.messages = [first, ChatMessage(id: "progress", role: .assistant, text: "Checking the change.", title: ""), second]
+        try await settle(window, 0.3)
+        let earlier = try await greenThumbnailCenter(in: window)
+        try click(earlier, in: window)
+        try await waitForColor(\.greenComponent, in: window)
+        try sendKey(53, "\u{1b}", to: window)
+        try await settle(window)
+
+        // Consecutive image calls share a gallery. Each page must keep its own version.
+        store.messages = [first, second]
+        try await settle(window, 0.3)
+        let left = try await greenThumbnailCenter(in: window)
+        try click(CGPoint(x: left.x + 128, y: left.y), in: window)
+        try await waitForColor(\.blueComponent, in: window)
+        try sendKey(123, "\u{f702}", to: window)
+        try await waitForColor(\.greenComponent, in: window)
+    }
+
     func testGalleryOpensTheChosenOccurrenceAndReversesZoomSteps() async throws {
         let images = [
             TranscriptAsset(address: "capture", mime: "image/png", bytes: try png(.red, width: 60, height: 50)),

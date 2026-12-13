@@ -21,8 +21,9 @@ struct ToolGroup: View {
         var ids = Set<String>()
         return calls.flatMap { call in
             call.assets.filter { asset in
-                (call.toolKind == .image || asset.mime.hasPrefix("image/") || call.toolKind == .other) &&
-                    ids.insert(asset.id).inserted
+                // Separate views of the same path can show different screenshots.
+                if call.toolKind == .image { return true }
+                return (asset.mime.hasPrefix("image/") || call.toolKind == .other) && ids.insert(asset.id).inserted
             }
         }
     }

@@ -3,10 +3,25 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct TranscriptImageGroup {
+struct TranscriptImageGroup: Identifiable {
+    let id = UUID()
     var assets: [TranscriptAsset]
     let cwd: String
     var index: Int
+
+    struct Snapshot {
+        let url: URL
+        let data: Data
+    }
+    var snapshots: [Int: Snapshot] = [:]
+
+    func bytes(at index: Int) -> Data? {
+        let asset = assets[index]
+        if let snapshot = snapshots[index], snapshot.url == asset.destination(cwd: cwd) {
+            return snapshot.data
+        }
+        return asset.bytes
+    }
 }
 
 private struct OpenImageGroup: EnvironmentKey {
@@ -33,7 +48,7 @@ private struct ImageLightboxHost: ViewModifier {
                 .accessibilityHidden(group != nil)
             if let group {
                 // The lightbox covers the workspace's hint host, so it hosts its own control tooltips.
-                ImageLightbox(group: group) { self.group = nil }.id(group.assets[group.index].id).hintHost()
+                ImageLightbox(group: group) { self.group = nil }.id(group.id).hintHost()
             }
         }
     }
@@ -132,7 +147,7 @@ private struct ImageLightbox: View {
         if displayed?.page.index == page.index {
             do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
         }
-        let bytes = group.assets[page.index].bytes
+        let bytes = group.bytes(at: page.index)
         let worker = Task.detached(priority: .userInitiated) { () -> AssetImage.Decoded? in
             var data = bytes
             if let url, !url.isFileURL {
@@ -167,6 +182,7 @@ private struct ImageLightbox: View {
 
     private func save() {
         let asset = image, url = image.destination(cwd: group.cwd)
+        let original = group.bytes(at: index)
         let panel = NSSavePanel()
         if let url { panel.nameFieldStringValue = url.lastPathComponent }
         else if let data = asset.bytes, let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -179,7 +195,7 @@ private struct ImageLightbox: View {
         Task {
             do {
                 let data: Data
-                if let bytes = asset.bytes { data = bytes }
+                if let original { data = original }
                 else if let url, url.isFileURL { data = try await Task.detached { try Data(contentsOf: url) }.value }
                 else if let url {
                     let response = try await URLSession.shared.data(from: url)

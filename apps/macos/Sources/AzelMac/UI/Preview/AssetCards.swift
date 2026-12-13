@@ -8,6 +8,7 @@ struct AssetImage: View {
     let cwd: String
     let pixels: Int
     var contentMode: ContentMode = .fit
+    var onSnapshot: ((TranscriptImageGroup.Snapshot?) -> Void)?
     @State private var loaded: Thumbnail?
 
     struct Decoded {
@@ -88,9 +89,24 @@ struct AssetImage: View {
                 if sameSource, loaded?.bitmap != nil {
                     do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
                 }
-                let worker = Task.detached(priority: .utility) { request.decode()?.bitmap }
-                let bitmap = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-                if !Task.isCancelled { loaded = Thumbnail(request: request, bitmap: bitmap) }
+                let capture = onSnapshot != nil
+                let worker = Task.detached(priority: .utility) { () -> (CGImage?, TranscriptImageGroup.Snapshot?) in
+                    // Tools often overwrite a temporary screenshot. Decode the thumbnail from
+                    // the exact bytes the gallery will open, even if the file changes later.
+                    guard capture, let url, url.isFileURL else { return (request.decode()?.bitmap, nil) }
+                    guard !Task.isCancelled,
+                          let info = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]),
+                          info.isRegularFile == true,
+                          let data = try? Data(contentsOf: url),
+                          let image = Request(bytes: data, url: url, pixels: request.pixels, fill: request.fill).decode() else {
+                        return (nil, nil)
+                    }
+                    return (image.bitmap, .init(url: url, data: data))
+                }
+                let (bitmap, snapshot) = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+                guard !Task.isCancelled else { return }
+                onSnapshot?(snapshot)
+                loaded = Thumbnail(request: request, bitmap: bitmap)
             }
         }
     }
@@ -114,6 +130,7 @@ struct AssetCards: View {
     let cwd: String
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.openTranscriptImages) private var openImages
+    @State private var snapshots: [Int: TranscriptImageGroup.Snapshot] = [:]
 
     var body: some View {
         let images = assets.filter { $0.isImage(cwd: cwd) }
@@ -121,13 +138,13 @@ struct AssetCards: View {
             if !images.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        // An address can appear more than once, with different embedded bytes.
+                        // Key by occurrence because even a local path can be reused.
                         ForEach(images.indices, id: \.self) { index in
                             let asset = images[index]
                             Button {
-                                openImages?(TranscriptImageGroup(assets: images, cwd: cwd, index: index))
+                                openImages?(TranscriptImageGroup(assets: images, cwd: cwd, index: index, snapshots: snapshots))
                             } label: {
-                                AssetImage(asset: asset, cwd: cwd, pixels: 270)
+                                AssetImage(asset: asset, cwd: cwd, pixels: 270, onSnapshot: { snapshots[index] = $0 })
                                     .frame(width: 122, height: 82)
                                     .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 7))
                                     .clipShape(RoundedRectangle(cornerRadius: 7))
