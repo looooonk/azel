@@ -80,7 +80,8 @@ extension FilePreviewTests {
         let prefs = DesktopPreferences(directory: try directory())
         let nav = DesktopNavigation()
         let view = WorkspaceView().environment(store).environment(prefs).environment(nav)
-        let window = window(view, size: CGSize(width: 720, height: 480), acceptsKeys: true)
+        // Vision reads Geist's "rn" in "Stop turn" as "m" at 1x, the scale of CI's virtual display.
+        let window = window(view, size: CGSize(width: 720, height: 480), acceptsKeys: true, backingScale: 2)
         defer { window.orderOut(nil) }
         try await settle(window, 0.5)
         let labels = try visibleText(in: window, snapshot: "compact")
