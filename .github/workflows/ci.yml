@@ -59,21 +59,38 @@ jobs:
               sys.exit("The macOS test process stopped reporting progress.")
           PY
 
-  # The desktop release builds with Swift Build in release mode, which supports a different
-  # set of package features than the default build system used for tests above.
+  # Stage the app the way the desktop release's build job does, around the latest published CLI.
+  # The release uses Swift Build and the pinned Xcode's tools, which differ from the test job's.
   macos-app-release:
     name: Native macOS release build
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - run: python3 scripts/macos/prepare_fonts.py
-      - name: Build the app as scripts/build_macos_app.py does
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+      - name: Fetch the latest CLI release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=azel-package-aarch64-apple-darwin.tar.gz
+          gh release download "v$(cat scripts/latest-release)" -R "$GITHUB_REPOSITORY" \
+            -p "$asset" -p "$asset.sha256" -D "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          shasum -a 256 -c "$asset.sha256"
+          tar -xzf "$asset" azel-package/bin azel-package/codex-path azel-package/licenses/ripgrep
+      - name: Build and smoke test the app as the desktop release does
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-        run: swift build --build-system swiftbuild --package-path apps/macos -c release --product AzelMac
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          python3 scripts/build_macos_app.py --app-only \
+            --cli-package "$RUNNER_TEMP/cli/azel-package" --output "$RUNNER_TEMP/stage"
+          python3 scripts/macos/smoke.py "$RUNNER_TEMP/stage/Azel.app"
 
   rust-format:
     name: Rust formatting
