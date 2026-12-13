@@ -135,7 +135,8 @@ def stage_app(app, args, version, arch):
             subprocess.run(["strip", "-S", "-x", dest], check=True)
 
     for binary in [gui / "AzelMac", *helpers.iterdir()]:
-        subprocess.run(["lipo", "-verify_arch", arch, binary], check=True)
+        # Older lipo releases read every argument after -verify_arch as an architecture.
+        subprocess.run(["lipo", binary, "-verify_arch", arch], check=True)
     for name in ("LICENSE", "NOTICE"):
         shutil.copyfile(ROOT / name, resources / "Licenses" / name)
 
