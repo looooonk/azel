@@ -148,8 +148,9 @@ def main(app, launch):
             r"LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\d+)\.(\d+)", version
         )
         if not minimums or max(tuple(map(int, m)) for m in minimums) > (14, 0):
+            found = ", ".join(".".join(m) for m in minimums) or "no version"
             raise ValueError(
-                f"{binary.name} has an incompatible macOS deployment target"
+                f"{binary.name} targets macOS {found}; Azel supports macOS 14.0"
             )
 
     with tempfile.TemporaryDirectory(prefix="azel-app-smoke-") as directory:
