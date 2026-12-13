@@ -116,7 +116,11 @@ final class DesktopUITests: XCTestCase {
         store.models = [try XCTUnwrap(ModelChoice(["model": "example", "displayName": "Example model",
                                                    "supportedReasoningEfforts": [["reasoningEffort": "medium"]]]))]
         let session = try XCTUnwrap(DesktopSession(["id": "example", "name": "Review the greeting"], harness: .codex))
-        store.sessions = [session]
+        store.sessions = [
+            session,
+            try XCTUnwrap(DesktopSession(["id": "copy", "name": "Polish welcome copy"], harness: .claude)),
+            try XCTUnwrap(DesktopSession(["id": "tests", "name": "Check localization"], harness: .antigravity)),
+        ]
         store.selected = session
         store.messages = [
             ChatMessage(id: "question", role: .user, text: "How does the greeting work?", title: ""),

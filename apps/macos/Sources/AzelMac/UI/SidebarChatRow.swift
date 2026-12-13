@@ -29,7 +29,15 @@ struct ChatRow: View {
                         }
                     }
                 }
-                if let project { HStack { ProjectGlyph(project: project); Text(project.name) }.foregroundStyle(.secondary) }
+                HStack(spacing: 5) {
+                    BrandMark.harness(session.harness, size: 12)
+                    Text(session.harness.title).fixedSize()
+                    if let project {
+                        Text("·")
+                        ProjectGlyph(project: project)
+                        Text(project.name).lineLimit(1)
+                    }
+                }.foregroundStyle(.secondary)
                 if !session.cwd.isEmpty { Label(shortPath(session.cwd), systemImage: "folder").foregroundStyle(.secondary).lineLimit(1) }
             }.font(DesktopFont.font(size: 12)).padding(10).frame(width: 300).panelSurface()
         }
@@ -96,6 +104,8 @@ private struct ChatRowButton: View {
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopNavigation.self) private var navigation
     @Environment(DesktopPreferences.self) private var prefs
+    private let markSize: CGFloat = 12
+    private let spacing: CGFloat = 6
     @State private var hover = false
     let session: DesktopSession
     let preview: Bool
@@ -104,7 +114,8 @@ private struct ChatRowButton: View {
     var body: some View {
         Button { navigation.visit(session, store: store) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(spacing: spacing) {
+                    BrandMark.harness(session.harness, size: markSize).foregroundStyle(.secondary)
                     Text(session.title).lineLimit(1)
                     Spacer(minLength: 0)
                     if preview, let project {
@@ -116,11 +127,13 @@ private struct ChatRowButton: View {
                 }
                 if preview, !session.preview.isEmpty {
                     Text(session.preview).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(2)
+                        .padding(.leading, markSize + spacing)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 9).padding(.trailing, hover ? 48 : 9).frame(minHeight: preview ? 45 : 29)
         }
         .buttonStyle(HoverButtonStyle(active: store.selected?.id == session.id))
+        .accessibilityValue(session.harness.title)
         .overlay(alignment: .trailing) {
             if hover {
                 HStack(spacing: 0) {
