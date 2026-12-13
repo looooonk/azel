@@ -101,6 +101,20 @@ def main(app, launch):
             f"{family}/{family}-{style}.ttf"
             for family in ("Geist", "OpenSans", "Satoshi")
             for style in ("Variable", "VariableItalic")
+        ]
+        # The app force-unwraps these images when their views first draw.
+        + [
+            f"{icon}.png"
+            for icon in (
+                "OpenAI",
+                "Claude",
+                "Gemini",
+                "Bolt",
+                "BoltFilled",
+                "AskApproval",
+                "AutoApproval",
+                "FullAccess",
+            )
         ],
         "SwiftMath_SwiftMath": [
             "mathFonts.bundle/latinmodern-math.otf",

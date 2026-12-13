@@ -81,9 +81,9 @@ private struct PermissionIcon: View {
     let mode: String
 
     // The three shared modes follow the approval artwork in the Codex reference.
-    private static let ask = NSImage(data: Data(PackageResources.AskApproval_png))!
-    private static let automatic = NSImage(data: Data(PackageResources.AutoApproval_png))!
-    private static let full = NSImage(data: Data(PackageResources.FullAccess_png))!
+    private static let ask = Bundle.module.image(forResource: "AskApproval")!
+    private static let automatic = Bundle.module.image(forResource: "AutoApproval")!
+    private static let full = Bundle.module.image(forResource: "FullAccess")!
 
     var body: some View {
         Group {

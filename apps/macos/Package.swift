@@ -13,7 +13,7 @@ let package = Package(
             name: "AzelMac",
             dependencies: [.product(name: "MarkdownView", package: "MarkdownView")],
             resources: ["Orbit", "OpenAI", "Claude", "Gemini", "Bolt", "BoltFilled", "AskApproval", "AutoApproval", "FullAccess"]
-                .map { .embedInCode("Resources/\($0).png") }
+                .map { .copy("Resources/\($0).png") }
                 + [.copy("Resources/OpenSans"), .copy("Resources/Satoshi"), .copy("Resources/Geist")]
         ),
         .testTarget(name: "AzelMacTests", dependencies: ["AzelMac"]),
