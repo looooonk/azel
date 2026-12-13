@@ -109,6 +109,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify installed app from the final disk image
+        env:
+          # GitHub's Intel macOS runners expose no usable Metal device, so the window aborts in
+          # AppKit there. Both architectures still exercise the bundled services without it.
+          LAUNCH: ${{ matrix.arch == 'arm64' && '--launch' || '' }}
         run: |
           python3 -m pip install --only-binary=:all: grpcio==1.76.0 grpcio-tools==1.76.0
           image=(dist/*.dmg)
@@ -120,7 +124,7 @@ jobs:
           app="$mount/Azel.app"
           spctl --assess --type execute --verbose "$app"
           xcrun stapler validate "$app"
-          python3 scripts/macos/smoke.py "$app" --launch
+          python3 scripts/macos/smoke.py "$app" ${LAUNCH:+"$LAUNCH"}
           python3 .github/scripts/smoke-code-mode-host.py "$app/Contents/Helpers/codex-code-mode-host" \
             codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto
           cd dist
