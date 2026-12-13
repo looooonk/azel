@@ -4,10 +4,10 @@ import XCTest
 @testable import AzelMac
 
 final class OutputRateTests: XCTestCase {
-    func testCompletedSpeedRoundsHalfUpAndKeepsTheEstimateMark() {
+    func testCompletedSpeedRoundsMeasuredAndEstimatedRatesHalfUp() {
         XCTAssertEqual(OutputSpeed(value: 118.49, estimated: false).label, "118 tok/s")
         XCTAssertEqual(OutputSpeed(value: 118.5, estimated: false).label, "119 tok/s")
-        XCTAssertEqual(OutputSpeed(value: 118.9, estimated: true).label, "≈119 tok/s")
+        XCTAssertEqual(OutputSpeed(value: 118.5, estimated: true).label, "119 tok/s")
     }
 
     func testLiveDurationShowsAtMostTwoUnits() {
@@ -96,7 +96,7 @@ final class OutputRateTests: XCTestCase {
                 rate.record("turn/modelActivity", ["activity": ["type": "toolInput", "estimatedTokens": 25] as JSONObject], at: time)
             }
             XCTAssertEqual(rate.live, 50)
-            XCTAssertEqual(rate.summary(at: 20)?.label, witnessed ? "≈50 tok/s" : nil)
+            XCTAssertEqual(rate.summary(at: 20), witnessed ? OutputSpeed(value: 50, estimated: true) : nil)
         }
     }
 
@@ -110,8 +110,10 @@ final class OutputRateTests: XCTestCase {
 
     @MainActor func testTranscriptShowsLiveAndCompletedSpeed() throws {
         let store = DesktopStore()
-        store.messages = [ChatMessage(id: "answer", role: .assistant, text: "The command finished.", title: "Azel"),
-                          ChatMessage(id: "end", role: .separator, text: "Took 44s · 50 tok/s", title: "")]
+        let ending = ChatMessage.turnEnding(["id": "turn", "status": "completed", "durationMs": 44000],
+                                            speed: OutputSpeed(value: 49.8, estimated: true))
+        XCTAssertEqual(ending.last?.text, "Took 44s · 50 tok/s")
+        store.messages = [ChatMessage(id: "answer", role: .assistant, text: "The command finished.", title: "Azel")] + ending
         store.activeLabel = "Waiting for tool results"
         store.liveTurnStarted = Date.now.addingTimeInterval(-207)
         store.liveOutputRate = 40

@@ -84,7 +84,7 @@ final class TurnOutputRate {
     }
 
     /// Times and counts must cover the same requests. Without a complete provider count, use
-    /// matched streamed tokens and intervals, marked approximate. Attaching mid-turn is live-only.
+    /// matched streamed tokens and intervals for the estimate. Attaching mid-turn is live-only.
     func summary(at now: TimeInterval) -> OutputSpeed? {
         guard witnessedStart else { return nil }
         let measuredTokens = closedTokens + Double(requestTokens ?? 0)
@@ -116,5 +116,5 @@ struct OutputSpeed: Codable, Equatable {
     let value: Double
     let estimated: Bool
 
-    var label: String { (estimated ? "≈" : "") + String(format: "%.0f tok/s", value.rounded()) }
+    var label: String { String(format: "%.0f tok/s", value.rounded()) }
 }
