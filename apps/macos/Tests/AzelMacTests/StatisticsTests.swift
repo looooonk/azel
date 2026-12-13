@@ -160,7 +160,10 @@ extension FilePreviewTests {
         try click(try await renderedCenter("Month", in: narrow), in: narrow)
         let narrowTitle = try await renderedCenter(title, in: narrow, snapshot: "statistics-month-narrow")
         XCTAssertEqual(narrowTitle.x, plotCenter, accuracy: 3)
-        XCTAssertGreaterThan(narrowTitle.y, try center("Month", in: narrow).y + 20)
+        // The title appears in place, while the buttons whose selection
+        // changed animate down to the selector's new row with it.
+        let narrowMonth = try await renderedCenter("Month", in: narrow)
+        XCTAssertGreaterThan(narrowTitle.y, narrowMonth.y + 20)
     }
 
     func testExpandingModelsKeepsStatisticsInPlaceWithALegacyScroller() async throws {

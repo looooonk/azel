@@ -157,15 +157,19 @@ extension FilePreviewTests {
         let window = window(view, size: CGSize(width: 324, height: 516), acceptsKeys: true)
         defer { window.orderOut(nil) }
         let host = try XCTUnwrap(window.contentView)
-        func waitForRow(_ text: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        /// Waits for `text` to be visible outside `excluded`, and returns the row showing it.
+        @discardableResult
+        func waitForRow(_ text: String, outside excluded: NSScrollView? = nil,
+                        file: StaticString = #filePath, line: UInt = #line) async throws -> NSView? {
             let deadline = ContinuousClock.now + .seconds(4)
             repeat {
                 try await settle(window, 0.05)
-                if descendants(of: host).contains(where: {
-                    ($0 as? DocumentTextView)?.string == text && !$0.visibleRect.isEmpty
-                }) { return }
+                if let row = descendants(of: host).first(where: {
+                    ($0 as? DocumentTextView)?.string == text && !$0.visibleRect.isEmpty && $0.enclosingScrollView !== excluded
+                }) { return row }
             } while ContinuousClock.now < deadline
             XCTFail("Preview did not reveal \(text)", file: file, line: line)
+            return nil
         }
 
         try await waitForRow("Row 218")
@@ -184,13 +188,15 @@ extension FilePreviewTests {
         _ = try await renderedCenter("2/2", in: window, snapshot: "narrow-deep-split")
         try await waitForRow("Second revised paragraph")
         try click(CGPoint(x: counter.x - 20, y: counter.y), in: window)
-        try await waitForRow("First revised paragraph")
+        let diff = try await waitForRow("First revised paragraph")?.enclosingScrollView
 
         navigation.open(link)
         _ = try await renderedCenter("Show changes", in: window)
-        try await waitForRow("Row 218")
-        let row = try XCTUnwrap(descendants(of: host).first { ($0 as? DocumentTextView)?.string == "Row 218" })
-        let scroll = try XCTUnwrap(row.enclosingScrollView)
+        // The diff can reveal the line too, and it stays on screen until
+        // the file's source loads to replace it. Scroll the source's view,
+        // which reveals the line again when it appears.
+        let source = try await waitForRow("Row 218", outside: try XCTUnwrap(diff))
+        let scroll = try XCTUnwrap(source?.enclosingScrollView)
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
         try await waitForRow("Row 1")

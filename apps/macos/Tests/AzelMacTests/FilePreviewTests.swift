@@ -365,7 +365,9 @@ final class FilePreviewTests: XCTestCase {
         try click(await renderedCenter("Sources", in: window), in: window)
         // Loading the expanded directory inserts its children between Sources and notes.md.
         // An arrow sent before the listing arrives would legitimately select the sibling instead.
-        _ = try await renderedCenter("feature.swift", in: window)
+        // Wait for the menu to settle around them, with notes.md moved below.
+        let feature = try await renderedCenter("feature.swift", in: window)
+        _ = try await renderedCenter("notes.md", in: window, where: { $0.y < feature.y })
         for (code, characters) in [(UInt16(125), "\u{f701}"), (36, "\r")] {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
