@@ -10,13 +10,6 @@ final class OutputRateTests: XCTestCase {
         XCTAssertEqual(OutputSpeed(value: 118.9, estimated: true).label, "≈119 tok/s")
     }
 
-    func testTurnFooterShowsOnlyStatusAndSpeed() {
-        XCTAssertEqual(TranscriptPresentation.turnFooter("Took 44s · 50 tok/s"), "50 tok/s")
-        XCTAssertEqual(TranscriptPresentation.turnFooter("Took 1h 3m 27s"), "")
-        XCTAssertEqual(TranscriptPresentation.turnFooter("Interrupted · Took 1m 05s · ≈53 tok/s"), "Interrupted · ≈53 tok/s")
-        XCTAssertEqual(TranscriptPresentation.turnFooter("Failed · Took 2s"), "Failed")
-    }
-
     func testLiveDurationShowsAtMostTwoUnits() {
         for (seconds, label) in [(0, "0s"), (59, "59s"), (60, "1m 0s"), (207, "3m 27s"),
                                  (3599, "59m 59s"), (3600, "1h 0m"), (9299, "2h 34m")] {

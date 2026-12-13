@@ -7,11 +7,6 @@ enum TranscriptPresentation {
         return "\(seconds)s"
     }
 
-    /// The duration belongs in the work disclosure above the reply.
-    static func turnFooter(_ summary: String) -> String {
-        summary.components(separatedBy: " · ").filter { !$0.hasPrefix("Took ") }.joined(separator: " · ")
-    }
-
     private struct QuestionReply: Decodable {
         let question: String
         let answer: String
