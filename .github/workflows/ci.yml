@@ -59,6 +59,22 @@ jobs:
               sys.exit("The macOS test process stopped reporting progress.")
           PY
 
+  # The desktop release builds with Swift Build in release mode, which supports a different
+  # set of package features than the default build system used for tests above.
+  macos-app-release:
+    name: Native macOS release build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: python3 scripts/macos/prepare_fonts.py
+      - name: Build the app as scripts/build_macos_app.py does
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: swift build --build-system swiftbuild --package-path apps/macos -c release --product AzelMac
+
   rust-format:
     name: Rust formatting
     runs-on: ubuntu-24.04
