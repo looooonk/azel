@@ -70,7 +70,10 @@ def stage_app(app, args, version, arch):
         directory.mkdir(parents=True)
 
     prepare_fonts()
+    info = plistlib.loads((MAC / "Distribution/Info.plist").read_bytes())
     # Swift Build resolves Bundle.module from Contents/Resources in a standalone app.
+    # An explicit triple keeps the GUI single-architecture at the app's minimum macOS;
+    # without one, Xcode 26's Swift Build links universal at the build host's version.
     swift = [
         "swift",
         "build",
@@ -80,6 +83,8 @@ def stage_app(app, args, version, arch):
         str(MAC),
         "-c",
         "release",
+        "--triple",
+        f"{arch}-apple-macosx{info['LSMinimumSystemVersion']}",
     ]
     subprocess.run([*swift, "--product", "AzelMac"], check=True)
     swift_output = Path(
@@ -141,7 +146,6 @@ def stage_app(app, args, version, arch):
         shutil.copyfile(ROOT / name, resources / "Licenses" / name)
 
     shutil.copyfile(MAC / "Distribution/Azel.icns", resources / "Azel.icns")
-    info = plistlib.loads((MAC / "Distribution/Info.plist").read_bytes())
     info["CFBundleShortVersionString"] = version.split("-")[0].split("+")[0]
     info["CFBundleVersion"] = str(args.build_number)
     info["AzelReleaseVersion"] = version
