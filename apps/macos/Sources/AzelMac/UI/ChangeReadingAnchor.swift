@@ -38,6 +38,8 @@ struct ChangeReadingAnchor: NSViewRepresentable {
         /// Diff frames, keyed by path.
         private var frames: [String: CGRect] = [:]
         private var targetTop: CGFloat?
+        /// When to give up on a target the document has been too short to reach.
+        private var retryUntil: ContinuousClock.Instant?
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
@@ -52,10 +54,14 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             var next: [String: CGRect] = [:]
             for (row, frame) in laidOut where !row.isHeader { next[row.path] = frame }
             defer { frames = next }
-            guard !holding, let scroll = enclosingScrollView else { targetTop = nil; return }
+            guard !holding, let scroll = enclosingScrollView else {
+                targetTop = nil
+                retryUntil = nil
+                return
+            }
             var viewport = convert(scroll.contentView.bounds, from: scroll.contentView)
             // Several diffs can finish before AppKit places the stack.
-            if let targetTop { viewport.origin.y = targetTop }
+            if let targetTop { viewport.origin.y = targetTop } else { retryUntil = nil }
             guard let delta = shift(to: next, viewport: viewport), abs(delta) > 0.5 else { return }
             targetTop = viewport.minY + delta
             needsLayout = true
@@ -65,7 +71,10 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             super.layout()
             guard let top = targetTop else { return }
             targetTop = nil
-            guard let scroll = enclosingScrollView, model?.folding.active != true else { return }
+            let retrying = retryUntil
+            retryUntil = nil
+            guard let scroll = enclosingScrollView, model?.folding.active != true,
+                  retrying.map({ .now < $0 }) ?? true else { return }
             // During the preference update the old document may still
             // clamp a large shift. Wait for placement, then compensate
             // only for the part SwiftUI hasn't already scrolled.
@@ -74,8 +83,22 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             guard abs(delta) > 0.5 else { return }
             var target = clip.bounds
             target.origin.y += clip.isFlipped ? delta : -delta
-            clip.scroll(to: clip.constrainBoundsRect(target).origin)
+            let reached = clip.constrainBoundsRect(target).origin
+            clip.scroll(to: reached)
             scroll.reflectScrolledClipView(clip)
+            // AppKit can also place the stack before SwiftUI grows the
+            // document, which stops the scroll at the old end. Finish it
+            // when the stack grows, unless that takes longer than a
+            // single update would.
+            if abs(reached.y - target.origin.y) > 0.5 {
+                targetTop = top
+                retryUntil = retrying ?? .now + .milliseconds(300)
+            }
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            if targetTop != nil { needsLayout = true }
         }
 
         /// How far the next layout moves the diff being read down the list.

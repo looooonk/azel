@@ -27,6 +27,29 @@ extension FilePreviewTests {
         XCTAssertEqual(clip.bounds.minY, 1_000, accuracy: 0.5)
     }
 
+    func testDiffGrowthHoldsTheReaderWhenTheStackIsPlacedBeforeTheDocumentGrows() {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let stack = ChangeReadingAnchor.Probe(frame: NSRect(x: 0, y: 0, width: 400, height: 1_050))
+        scroll.documentView = stack
+        let clip = scroll.contentView
+        let loading = ChangeRow(path: "loading", isHeader: false)
+        let reading = ChangeRow(path: "reading", isHeader: false)
+        func frames(above height: CGFloat) -> [ChangeRow: CGRect] {
+            [loading: CGRect(x: 0, y: 0, width: 400, height: height),
+             reading: CGRect(x: 0, y: height + 20, width: 400, height: 900)]
+        }
+        stack.update(frames(above: 130), holding: false)
+        stack.layoutSubtreeIfNeeded()
+        clip.scroll(to: CGPoint(x: 0, y: 350))
+        // AppKit places the stack while the document is still its old
+        // size, which stops the compensating scroll at the old end.
+        stack.update(frames(above: 780), holding: false)
+        stack.layoutSubtreeIfNeeded()
+        stack.setFrameSize(CGSize(width: 400, height: 1_700))
+        stack.layoutSubtreeIfNeeded()
+        XCTAssertEqual(clip.bounds.minY, 1_000, accuracy: 0.5)
+    }
+
     func testReflowWithRowsBelowTheViewportDoesNotJumpToTheEnd() {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let stack = LazyStackProbe(frame: NSRect(x: 0, y: 0, width: 400, height: 3_000))
