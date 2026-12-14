@@ -60,7 +60,33 @@ extension FilePreviewTests {
         prefs.sidebarOptions.assignment[ids[1]] = "Research"
         prefs.sidebarOptions.assignment[ids[3]] = "Research"
         prefs.togglePin(ids[3])
-        await store.moveProject(ids[0], relativeTo: ids[3], placement: .after, prefs: prefs)
+
+        // Send a real pasteboard payload through SwiftUI's AppKit drop destination.
+        let root = ProjectSidebar().environment(prefs).environment(store).environment(DesktopNavigation())
+        let window = window(root, size: CGSize(width: 260, height: 415))
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        let info = ProjectDropInfo()
+        defer { info.draggingPasteboard.releaseGlobally() }
+        info.draggingDestinationWindow = window
+        let center = try await renderedCenter("Graphs", in: window)
+        info.draggingLocation = CGPoint(x: center.x, y: center.y - 7)
+        info.draggingPasteboard.setData(Data(ids[0].utf8), forType: .init(ProjectDrag.type.identifier))
+        let destination = try XCTUnwrap(descendants(of: host).first {
+            !$0.registeredDraggedTypes.isEmpty && $0.convert($0.bounds, to: nil).contains(info.draggingLocation)
+        })
+        XCTAssertEqual(destination.draggingEntered(info), .move)
+        XCTAssertEqual(destination.draggingUpdated(info), .move)
+        try await settle(window)
+        _ = try visibleText(in: window, snapshot: "drag-target")
+        XCTAssertTrue(destination.prepareForDragOperation(info))
+        XCTAssertTrue(destination.performDragOperation(info))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while store.projects.first?.id == ids[0], store.notice == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try await settle(window)
+        _ = try visibleText(in: window, snapshot: "drag-after")
         XCTAssertNil(store.notice)
         XCTAssertEqual(store.projects.map(\.name), ["Archive", "Graphs", "Notes", "Lab"])
         XCTAssertEqual(prefs.projectGroups(store.projects).flatMap(\.projects), store.projects)
@@ -72,5 +98,31 @@ extension FilePreviewTests {
         XCTAssertFalse(prefs.isPinned(ids[0]))
         XCTAssertNil(prefs.sidebarOptions.assignment[ids[0]])
         XCTAssertEqual(store.projects.first?.color, "#037abc")
+    }
+}
+
+@MainActor
+private final class ProjectDropInfo: NSObject, NSDraggingInfo {
+    var draggingDestinationWindow: NSWindow?
+    var draggingSourceOperationMask: NSDragOperation = .move
+    var draggingLocation = NSPoint.zero
+    var draggedImageLocation = NSPoint.zero
+    var draggingPasteboard = NSPasteboard.withUniqueName()
+    var draggingSource: Any? { draggingDestinationWindow?.contentView }
+    var draggingSequenceNumber = 1
+    var draggingFormation = NSDraggingFormation.default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight = NSSpringLoadingHighlight.none
+    nonisolated var draggedImage: NSImage? { nil }
+    func resetSpringLoading() {}
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?,
+                                classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        var stop: ObjCBool = false
+        for item in draggingPasteboard.pasteboardItems ?? [] {
+            block(NSDraggingItem(pasteboardWriter: item), 0, &stop)
+        }
     }
 }

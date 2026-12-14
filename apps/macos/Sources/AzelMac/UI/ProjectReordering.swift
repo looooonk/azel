@@ -49,7 +49,8 @@ struct ProjectDrag: ViewModifier {
     @State private var placement: SidebarOptions.Placement?
     let id: String
 
-    fileprivate static let type = UTType(exportedAs: "io.github.looooonk.azel.project")
+    // A MIME tag round-trips through the pasteboard even in an unbundled development build.
+    static let type = UTType(mimeType: "application/x-azel-project")!
 
     func body(content: Content) -> some View {
         content
