@@ -131,6 +131,22 @@ async fn both_harnesses_share_the_tui_catalog_across_reassignment() {
         rpc("project/list", json!({}))["result"]["data"][0]["icon"],
         json!("emoji:🌿")
     );
+    rpc("project/update", json!({"projectId":id,"color":"#047ABC"}));
+    assert_eq!(
+        rpc(
+            "project/reorder",
+            json!({"expected":[id,second],"ordered":[second,id]})
+        ),
+        json!({"id":5,"result":{}})
+    );
+    let reordered = catalog.projects().await.unwrap();
+    assert_eq!(reordered[0].id.0, second);
+    assert_eq!(reordered[1].id, project_id);
+    assert_eq!(reordered[1].metadata["appearance.color"], "#047ABC");
+    assert_eq!(
+        rpc("project/list", json!({}))["result"]["data"][1]["members"],
+        members
+    );
     rpc("project/delete", json!({"projectId":id}));
     assert_eq!(catalog.membership(&codex_key, thread).await.unwrap(), None);
 

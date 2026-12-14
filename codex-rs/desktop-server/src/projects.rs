@@ -159,6 +159,12 @@ impl Projects {
                     }
                 }
             }
+            "project/reorder" => {
+                let expected: Vec<String> = serde_json::from_value(params["expected"].clone())?;
+                let ordered: Vec<String> = serde_json::from_value(params["ordered"].clone())?;
+                catalog.reorder(&expected, &ordered).await?;
+                Ok(json!({}))
+            }
             "project/assign" => {
                 let assign: Assignment = serde_json::from_value(params)?;
                 let key = match assign.harness {

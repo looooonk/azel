@@ -266,6 +266,34 @@ impl Catalog {
         Ok(())
     }
 
+    /// Save the whole visible order, including any desktop grouping. Refuse to
+    /// overwrite a move, creation or deletion made since the list was loaded.
+    pub async fn reorder(&self, expected: &[String], ordered: &[String]) -> Result<()> {
+        let mut tx = self.pool.begin_immediate().await?;
+        let current: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM projects ORDER BY position,id")
+                .fetch_all(&mut *tx)
+                .await?;
+        ensure!(
+            current == expected,
+            "Projects changed in another window. Try moving the project again."
+        );
+        let mut remaining: std::collections::HashSet<_> = current.iter().collect();
+        ensure!(
+            ordered.len() == current.len() && ordered.iter().all(|id| remaining.remove(id)),
+            "invalid project order"
+        );
+        for (index, id) in ordered.iter().enumerate() {
+            sqlx::query("UPDATE projects SET position=? WHERE id=?")
+                .bind(i64::try_from(index)? + 1)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn shift(&self, id: &ProjectId, change: OrderChange) -> Result<()> {
         let mut tx = self.pool.begin_immediate().await?;
         let rows: Vec<(String, i64)> =

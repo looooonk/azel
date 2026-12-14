@@ -142,3 +142,24 @@ async fn changing_a_directory_preserves_other_windows_edits_and_detects_a_stale_
     assert_eq!(roots["local"], vec![renamed.to_owned(), second.to_owned()]);
     assert_eq!(roots["remote:work"], vec![first.to_owned()]);
 }
+
+#[tokio::test]
+async fn desktop_order_rejects_stale_or_invalid_moves_and_preserves_tui_shifts() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let db = Catalog::open(home.path()).await?;
+    let a = db.create("A", None).await?;
+    let b = db.create("B", None).await?;
+    let c = db.create("C", None).await?;
+    let original = [a.0.clone(), b.0.clone(), c.0.clone()];
+    let moved = [c.0.clone(), a.0.clone(), b.0.clone()];
+    assert!(db.reorder(&original, &moved[..2]).await.is_err());
+    let duplicate = [a.0.clone(), a.0.clone(), c.0.clone()];
+    assert!(db.reorder(&original, &duplicate).await.is_err());
+    db.reorder(&original, &moved).await?;
+    let tui = Catalog::open(home.path()).await?;
+    tui.shift(&a, OrderChange::Later).await?;
+    assert!(db.reorder(&moved, &original).await.is_err());
+    let ids: Vec<_> = db.projects().await?.into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, [c, b, a]);
+    Ok(())
+}
