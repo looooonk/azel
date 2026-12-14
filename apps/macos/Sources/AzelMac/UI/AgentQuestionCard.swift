@@ -5,7 +5,7 @@ struct AgentQuestionCard: View {
     let prompt: ApprovalPrompt
     @Bindable var form: QuestionForm
     @State private var fieldsHeight: CGFloat = 240
-    @State private var viewport: CGFloat = 240
+    let answerLines: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -22,7 +22,6 @@ struct AgentQuestionCard: View {
                 ScrollView {
                     fields.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldsHeight = ceil($0) }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
                 .onChange(of: form.note) { _, note in
                     if !note.isEmpty { scroll.scrollTo(form.current.id, anchor: .bottom) }
                 }
@@ -41,12 +40,6 @@ struct AgentQuestionCard: View {
                 .disabled(form.answers(for: form.current).isEmpty)
             }.buttonStyle(QuestionActionStyle())
         }.disabled(waitingForDelivery)
-    }
-
-    // Allow growth until the workspace constrains the scroll view.
-    private var answerLines: Int {
-        if viewport >= fieldsHeight { return 4 }
-        return max(1, min(4, Int((viewport - 40) / 17)))
     }
 
     private var waitingForDelivery: Bool {

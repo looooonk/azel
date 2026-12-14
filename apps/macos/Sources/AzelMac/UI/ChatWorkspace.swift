@@ -110,7 +110,7 @@ struct ChatWorkspace: View {
                 // alive can put its instructions over a new set of buttons.
                 VStack(spacing: 0) {
                     if let prompt = store.approval {
-                        ApprovalCard(prompt: prompt, detailHeight: height < 600 ? 90 : 190)
+                        ApprovalCard(prompt: prompt, compact: height < 600)
                             .id(prompt.id).padding(.horizontal, 20).frame(maxWidth: 776)
                             .transition(.opacity)
                     }

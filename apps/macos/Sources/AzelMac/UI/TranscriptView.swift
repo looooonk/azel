@@ -234,13 +234,15 @@ private struct WaveLayers: NSViewRepresentable {
 struct ApprovalCard: View {
     @Environment(DesktopStore.self) private var store
     let prompt: ApprovalPrompt
-    var detailHeight: CGFloat = 190
+    var compact = false
     @State private var confirmingRule = false
 
     var body: some View {
         Group {
             if let form = prompt.form {
-                AgentQuestionCard(prompt: prompt, form: form).id(form.index)
+                // Keep the question above the caret in short windows. Deriving this cap
+                // from the field's own measured height can make it oscillate as it grows.
+                AgentQuestionCard(prompt: prompt, form: form, answerLines: compact ? 2 : 4).id(form.index)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(prompt.title, systemImage: "hand.raised").font(DesktopFont.headline)
@@ -248,7 +250,7 @@ struct ApprovalCard: View {
                         ViewThatFits(in: .vertical) {
                             detail.fixedSize(horizontal: false, vertical: true)
                             ScrollView { detail }
-                        }.frame(minHeight: 18, maxHeight: detailHeight, alignment: .topLeading)
+                        }.frame(minHeight: 18, maxHeight: compact ? 90 : 190, alignment: .topLeading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ViewThatFits(in: .horizontal) {
