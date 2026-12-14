@@ -197,7 +197,18 @@ final class ThreadViewState {
         shownIDs = [:]
     }
 
+    /// Interrupted turns can omit the final item packets, even in the turn replay.
+    func finishPendingTools(status: String) {
+        for index in items.indices.reversed() {
+            if items[index].role == .separator { break }
+            if items[index].toolStatus == "inProgress" {
+                edit(from: index) { $0[index].toolStatus = status }
+            }
+        }
+    }
+
     func disconnect() {
+        finishPendingTools(status: "disconnected")
         turnID = nil
         resumed = false
         liveTurnStarted = nil

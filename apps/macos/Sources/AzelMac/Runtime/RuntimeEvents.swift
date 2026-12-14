@@ -175,6 +175,7 @@ extension DesktopStore {
             state.recordFinish(id)
             let isCurrent = state.turnID == id
             applyItems(prepared, method: method, params: params, thread: threadID, state: state, source: source)
+            state.finishPendingTools(status: turn["status"] as? String == "completed" ? "finished" : "interrupted")
             let speed = isCurrent ? state.outputRate?.summary(at: receivedAt) : nil
             let record = turnSpeedHistory.finish(turn, id: id, speed: speed, state: state, chat: key)
             for message in ChatMessage.turnEnding(turn, observedStart: isCurrent ? state.liveTurnStarted : nil,
@@ -192,7 +193,8 @@ extension DesktopStore {
                 state.appendDelta(delta, at: index)
             } else {
                 let role: MessageRole = method.contains("outputDelta") ? .tool : .assistant
-                state.put(ChatMessage(id: id, role: role, text: delta, title: role == .assistant ? "Azel" : "Output"))
+                state.put(ChatMessage(id: id, role: role, text: delta, title: role == .assistant ? "Azel" : "Output",
+                                      toolStatus: role == .tool ? "inProgress" : nil))
             }
             if key == selected?.id { scheduleRender() }
             return

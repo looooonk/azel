@@ -44,11 +44,27 @@ struct ToolGroup: View {
     private var isExpanded: Bool {
         disclosure.isOpen(.tools(calls[0].id), fallback: gallery || prefs.expandedTools)
     }
-    private var title: String {
+    private func title(_ summary: ToolSummary) -> String {
+        if let counts = summary.counts { return counts }
+        if summary.progress == .running {
+            switch calls[0].toolKind {
+            case .command: return "Running a command"
+            case .read: return "Reading a file"
+            case .search: return "Searching files"
+            case .list: return "Listing files"
+            case .edit: return "Editing files"
+            case .web: return "Searching the web"
+            case .image: return "Working with an image"
+            case .wait: return "Waiting"
+            case .agent: return "Agent tool running"
+            case .other: return calls[0].title.isEmpty ? "Running a tool" : "Running " + calls[0].title
+            }
+        }
         if let agentAction { return agents.map(\.displayName).formatted(.list(type: .and)) + " " + agentAction }
         if calls.count == 1 {
             let call = calls[0]
             if call.toolStatus == "declined" { return "Tool call declined" }
+            if call.progress == .stopped { return "Tool call stopped" }
             if call.toolStatus == "failed" {
                 switch call.toolKind {
                 case .read: return "File read failed"
@@ -75,17 +91,20 @@ struct ToolGroup: View {
     }
 
     var body: some View {
+        let summary = ToolSummary(calls)
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 folding?.hold()
                 withAnimation(motion) { disclosure.set(.tools(calls[0].id), open: !isExpanded) }
             } label: {
-                ActivityShimmer(active: calls.contains { $0.toolStatus == "inProgress" }) {
-                    HStack(spacing: 8) {
-                        if agentAction != nil {
-                            HStack(spacing: 3) { ForEach(agents.prefix(5)) { agent in AgentMark(agent: agent, size: 10.5) } }
-                        } else { ToolIcon(kind: calls[0].toolKind) }
-                        Text(verbatim: title).lineLimit(1).truncationMode(.tail)
+                HStack(spacing: 8) {
+                    if agentAction != nil && summary.progress == .finished {
+                        HStack(spacing: 3) { ForEach(agents.prefix(5)) { agent in AgentMark(agent: agent, size: 10.5) } }
+                    } else {
+                        ToolIcon(kind: summary.kind, progress: summary.progress)
+                    }
+                    ActivityShimmer(active: summary.progress == .running) {
+                        Text(verbatim: title(summary)).lineLimit(1).truncationMode(.tail)
                     }
                 }
                 .contentShape(Rectangle())
@@ -93,7 +112,7 @@ struct ToolGroup: View {
             .buttonStyle(ClickButtonStyle())
             .foregroundStyle(hovering ? .primary : .secondary)
             .onHover { hovering = $0 }
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityValue("\(summary.progress.rawValue), \(isExpanded ? "Expanded" : "Collapsed")")
             .accessibilityHint("\(calls.count) tool calls")
 
             // Collapsing rows fade inside the shrinking slot instead of over the rows that follow.
@@ -101,7 +120,7 @@ struct ToolGroup: View {
                 if isExpanded {
                     VStack(alignment: .leading, spacing: Self.callSpacing) {
                         if !gallery {
-                            if let agentAction {
+                            if let agentAction, summary.progress == .finished {
                                 ForEach(agents) { agent in
                                     Button { openAgent(agent.id) } label: {
                                         HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
@@ -187,6 +206,7 @@ private struct CallRun: View {
 
 private struct ToolIcon: View {
     let kind: ToolKind
+    let progress: ToolProgress
     @Environment(DesktopPreferences.self) private var prefs
 
     var body: some View {
@@ -209,7 +229,10 @@ private struct ToolIcon: View {
             } else {
                 Image(systemName: kind.symbol).font(.system(size: side))
             }
-        }.frame(width: 14).accessibilityHidden(true)
+        }.frame(width: 14)
+            .overlay { ToolIndicator(progress: progress, side: side) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(progress.rawValue)
     }
 }
 
@@ -230,13 +253,17 @@ private struct ToolDetailRow: View {
             if call.toolKind == .agent && !call.agents.isEmpty {
                 ForEach(call.agents) { agent in
                     Button { openAgent(agent.id) } label: {
-                        HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " · " + call.title) }
+                        HStack(spacing: 8) {
+                            AgentMark(agent: agent, size: 10.5)
+                                .overlay { ToolIndicator(progress: call.progress, side: 10.5) }
+                            Text(agent.displayName + " · " + call.title)
+                        }
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }
-            } else if call.toolKind == .read, call.toolStatus != "failed", call.toolStatus != "declined",
+            } else if call.toolKind == .read, call.progress == .finished,
                       let url = call.assets.first?.destination(cwd: cwd), url.isFileURL {
                 HStack(spacing: 8) {
-                    ToolIcon(kind: call.toolKind)
+                    ToolIcon(kind: call.toolKind, progress: call.progress)
                     HStack(spacing: 3) {
                         Text("Read")
                         Button(url.lastPathComponent) { openFile(PreviewFile(url: url)) }
@@ -251,7 +278,7 @@ private struct ToolDetailRow: View {
                     withAnimation(motion) { disclosure.set(.output(call.id), open: !details) }
                 } label: {
                     HStack(spacing: 8) {
-                        ToolIcon(kind: call.toolKind)
+                        ToolIcon(kind: call.toolKind, progress: call.progress)
                         Text(verbatim: title.split(whereSeparator: \.isNewline).joined(separator: " "))
                             .lineLimit(1).truncationMode(.tail)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

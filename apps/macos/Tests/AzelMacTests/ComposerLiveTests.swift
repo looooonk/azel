@@ -50,6 +50,10 @@ final class ComposerLiveTests: XCTestCase {
         store.send()
         try await until("turn starts") { store.selected.flatMap { store.threadStates[$0.id]?.turnID } != nil && !store.sending }
         let session = try XCTUnwrap(store.selected)
+        try await until("command running") {
+            store.messages.contains { $0.role == .tool && $0.progress == .running } || !store.busy
+        }
+        XCTAssertTrue(store.messages.contains { $0.role == .tool && $0.progress == .running })
         store.newChat()
         XCTAssertTrue(store.unread.isEmpty)
         try await until("background turn finishes") { store.threadStates[session.id]?.turnID == nil }
@@ -59,6 +63,8 @@ final class ComposerLiveTests: XCTestCase {
         XCTAssertTrue(store.unread.isEmpty, "Opening the chat reads its finished turn.")
         try await until("history reads") { !store.loading }
         XCTAssertTrue(store.messages.contains { $0.role == .assistant && $0.text.localizedCaseInsensitiveContains("cobalt") })
+        XCTAssertTrue(store.messages.contains { $0.role == .tool && $0.progress == .finished })
+        XCTAssertFalse(store.messages.contains { $0.progress == .running })
         if harness == .claude { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": session.threadID])
         print("Live unread passed \(harness.title), \(model.name).")

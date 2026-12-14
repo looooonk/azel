@@ -27,9 +27,13 @@ struct ThreadHistory {
         }
         for turn in turns {
             let start = (turn.turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
+            let status = turn.turn["status"] as? String
             let entries = turn.items.compactMap(ChatMessage.fromItem).map { parsed in
                 var item = parsed
                 item.agents = activity.named(item.agents)
+                if item.toolStatus == "inProgress", status != "inProgress" {
+                    item.toolStatus = status == "completed" ? "finished" : "interrupted"
+                }
                 if item.role == .user && item.sentAt == nil { item.sentAt = start }
                 return item
             }
