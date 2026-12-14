@@ -16,6 +16,7 @@ struct ProjectSidebar: View {
     @State private var organizedSubmenu: String?
     @State private var hoveringHeader = false
     @State private var hoveredProject: String?
+    @State private var projectDrag = ProjectDrag()
 
     private var chats: [DesktopSession] {
         let list = filter.map { source in store.sessions.filter { $0.harness == source } } ?? store.sessions
@@ -128,7 +129,8 @@ struct ProjectSidebar: View {
             ForEach(prefs.projectGroups(store.projects), id: \.section) { section, group in
                 if !section.isEmpty { Text(section).font(DesktopFont.caption).foregroundStyle(.secondary).padding(.leading, 9).padding(.top, 7) }
                 ForEach(group) { project in
-                    ProjectRow(project: project, sessions: grouped[project.id] ?? [], hoveredProject: $hoveredProject).id(project.id)
+                    ProjectRow(project: project, sessions: grouped[project.id] ?? [],
+                               hoveredProject: $hoveredProject, drag: projectDrag).id(project.id)
                 }
             }
             if store.projects.isEmpty {

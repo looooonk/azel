@@ -13,7 +13,8 @@ struct ProjectRow: View {
     private var expanded: Bool { navigation.expandedProjects.contains(project.id) }
     @State private var showAll = false
     @Binding var hoveredProject: String?
-    private var hover: Bool { hoveredProject == project.id }
+    let drag: ProjectDrag
+    private var hover: Bool { hoveredProject == project.id && drag.source == nil }
     @State private var menu = false
     @State private var panel = Panel.actions
     @State private var sectionName = ""
@@ -22,12 +23,7 @@ struct ProjectRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 0) {
-                Button {
-                    withAnimation(motion) {
-                        if expanded { navigation.expandedProjects.remove(project.id) }
-                        else { navigation.expandedProjects.insert(project.id) }
-                    }
-                } label: {
+                Button(action: toggle) {
                     HStack(spacing: 7) {
                         ProjectGlyph(project: project)
                         Text(project.name).lineLimit(1)
@@ -40,6 +36,11 @@ struct ProjectRow: View {
                     }.padding(.leading, 8).padding(.trailing, hover || menu ? 47 : 8)
                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("\(project.name), \(project.members.count) chats").accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            }
+            .overlay {
+                ProjectHeaderInput(id: project.id, drag: drag, toggle: toggle) { target in
+                    Task { await store.moveProject(project.id, relativeTo: target.id, placement: target.placement, prefs: prefs) }
+                }.accessibilityHidden(true)
             }
             .overlay(alignment: .trailing) {
                 if hover || menu {
@@ -58,9 +59,8 @@ struct ProjectRow: View {
                 if inside { hoveredProject = project.id }
                 else if hoveredProject == project.id { hoveredProject = nil }
             }
-            .modifier(ProjectDrag(id: project.id))
             .onSecondaryClick { panel = .context; sectionsShown = false; menu = true }
-            .azelHoverPanel(edge: .beside, interactive: true, popup: menu) { details.panelSurface() }
+            .azelHoverPanel(edge: .beside, interactive: true, popup: menu || drag.source != nil) { details.panelSurface() }
             .accessibilityAction(named: "Project actions") { panel = .actions; sectionsShown = false; menu = true }
             .accessibilityAction(named: "Edit project", edit)
             .accessibilityAction(named: "New chat in project") { navigation.newChat(project, store: store, prefs: prefs) }
@@ -76,6 +76,19 @@ struct ProjectRow: View {
                         .buttonStyle(HoverButtonStyle()).foregroundStyle(.secondary).padding(.leading, 31).frame(height: 27)
                 }
             }
+        }
+        .opacity(drag.source == project.id ? 0.45 : 1)
+        .overlay(alignment: drag.target?.placement == .before ? .top : .bottom) {
+            if drag.target?.id == project.id {
+                Capsule().fill(prefs.accent).frame(height: 2).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func toggle() {
+        withAnimation(motion) {
+            if expanded { navigation.expandedProjects.remove(project.id) }
+            else { navigation.expandedProjects.insert(project.id) }
         }
     }
 

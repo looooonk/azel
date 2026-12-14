@@ -98,7 +98,7 @@ final class SidebarTests: XCTestCase {
         }
         let chatRow = ChatRow(session: try XCTUnwrap(store.sessionIndex[background.id]))
         let projectRow = ProjectRow(project: project, sessions: store.sessions.filter { $0.projectID == project.id },
-                                    hoveredProject: .constant(nil))
+                                    hoveredProject: .constant(nil), drag: ProjectDrag())
         try await assertAccent(trailingMark(chatRow, padding: 9), true, "chat row")
         try await assertAccent(trailingMark(projectRow, padding: 8), true, "project row")
 
@@ -338,7 +338,7 @@ final class SidebarTests: XCTestCase {
         let size = CGSize(width: 600, height: 480)
         var rowHeight: CGFloat = 0
         let root = VStack(alignment: .leading, spacing: 0) {
-            ProjectRow(project: project, sessions: [chat], hoveredProject: .constant(project.id)).frame(width: 240)
+            ProjectRow(project: project, sessions: [chat], hoveredProject: .constant(project.id), drag: ProjectDrag()).frame(width: 240)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
             Spacer(minLength: 0)
         }.frame(width: size.width, height: size.height, alignment: .topLeading)

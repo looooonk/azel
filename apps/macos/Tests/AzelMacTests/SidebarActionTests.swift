@@ -99,7 +99,7 @@ extension FilePreviewTests {
         store.sessionIndex[chat.id] = chat
         let prefs = DesktopPreferences(directory: try directory())
         let view = VStack(spacing: 0) {
-            ProjectRow(project: project, sessions: [], hoveredProject: .constant(nil))
+            ProjectRow(project: project, sessions: [], hoveredProject: .constant(nil), drag: ProjectDrag())
             ChatRow(session: chat)
         }
         .frame(width: 240)
@@ -131,7 +131,7 @@ extension FilePreviewTests {
         let prefs = DesktopPreferences(directory: try directory())
         prefs.sidebarOptions.sections = (1...35).map { "Project group \($0)" }
         prefs.sidebarOptions.assignment[project.id] = "Project group 35"
-        let view = ProjectRow(project: project, sessions: [], hoveredProject: .constant(nil))
+        let view = ProjectRow(project: project, sessions: [], hoveredProject: .constant(nil), drag: ProjectDrag())
             .frame(width: 240)
             .frame(width: 720, height: 480, alignment: .topLeading)
             .popupHost().environment(store).environment(prefs).environment(DesktopNavigation())

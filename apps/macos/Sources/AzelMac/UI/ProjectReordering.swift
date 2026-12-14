@@ -1,5 +1,5 @@
+import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 extension DesktopPreferences {
     /// Flatten the same sections and pins the sidebar displays for the shared catalog.
@@ -43,55 +43,110 @@ extension DesktopStore {
     }
 }
 
-struct ProjectDrag: ViewModifier {
-    @Environment(DesktopStore.self) private var store
-    @Environment(DesktopPreferences.self) private var prefs
-    @State private var placement: SidebarOptions.Placement?
-    let id: String
-
-    // A MIME tag round-trips through the pasteboard even in an unbundled development build.
-    static let type = UTType(mimeType: "application/x-azel-project")!
-
-    func body(content: Content) -> some View {
-        content
-            .onDrag {
-                let provider = NSItemProvider()
-                provider.registerDataRepresentation(for: Self.type, visibility: .ownProcess) { complete in
-                    complete(Data(id.utf8), nil)
-                    return nil
-                }
-                return provider
-            }
-            .onDrop(of: [Self.type], delegate: ProjectDrop(placement: $placement) { source, edge in
-                await store.moveProject(source, relativeTo: id, placement: edge, prefs: prefs)
-            })
-            .overlay(alignment: placement == .before ? .top : .bottom) {
-                if placement != nil {
-                    Capsule().fill(prefs.accent).frame(height: 2).allowsHitTesting(false)
-                }
-            }
+/// Each sidebar tracks its own headers, including those in other sections.
+@Observable
+final class ProjectDrag {
+    struct Target: Equatable {
+        let id: String
+        let placement: SidebarOptions.Placement
     }
+
+    var source: String?
+    var target: Target?
+    fileprivate let headers = NSHashTable<ProjectHeaderInput.Surface>.weakObjects()
 }
 
-private struct ProjectDrop: DropDelegate {
-    @Binding var placement: SidebarOptions.Placement?
-    let move: @MainActor (String, SidebarOptions.Placement) async -> Void
+/// Handle the press and the drag together so the disclosure button can't consume
+/// the start of a reorder. The action buttons sit above this surface.
+struct ProjectHeaderInput: NSViewRepresentable {
+    let id: String
+    let drag: ProjectDrag
+    let toggle: () -> Void
+    let move: (ProjectDrag.Target) -> Void
 
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        placement = info.location.y < 15 ? .before : .after
-        return DropProposal(operation: .move)
+    func makeNSView(context: Context) -> Surface {
+        let view = Surface(input: self)
+        drag.headers.add(view)
+        return view
     }
 
-    func dropExited(info: DropInfo) { placement = nil }
+    func updateNSView(_ view: Surface, context: Context) { view.input = self }
 
-    func performDrop(info: DropInfo) -> Bool {
-        placement = nil
-        guard let provider = info.itemProviders(for: [ProjectDrag.type]).first else { return false }
-        let edge: SidebarOptions.Placement = info.location.y < 15 ? .before : .after
-        _ = provider.loadDataRepresentation(for: ProjectDrag.type) { data, _ in
-            guard let data, let source = String(data: data, encoding: .utf8) else { return }
-            Task { await move(source, edge) }
+    final class Surface: NSView {
+        var input: ProjectHeaderInput
+        private var press: CGPoint?
+        private var escapeMonitor: Any?
+
+        init(input: ProjectHeaderInput) {
+            self.input = input
+            super.init(frame: .zero)
         }
-        return true
+
+        required init?(coder: NSCoder) { nil }
+
+        override var isFlipped: Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            press = event.locationInWindow
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let press else { return }
+            let point = event.locationInWindow
+            let drag = input.drag
+            if drag.source == nil {
+                guard hypot(point.x - press.x, point.y - press.y) >= 4 else { return }
+                drag.source = input.id
+                NSCursor.closedHand.push()
+                escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] key in
+                    guard key.keyCode == 53, let self, key.window === self.window else { return key }
+                    self.cancel()
+                    return nil
+                }
+            }
+            autoscroll(with: event)
+            let target = destination(at: point)
+            if drag.target != target { drag.target = target }
+        }
+
+        private func destination(at point: CGPoint) -> ProjectDrag.Target? {
+            for header in input.drag.headers.allObjects where header !== self && header.window === window {
+                let local = header.convert(point, from: nil)
+                // SwiftUI's hosting view can expose the entire scroll viewport as visibleRect.
+                // Include half of the one-point gap between adjacent rows.
+                guard header.bounds.insetBy(dx: 0, dy: -0.5).contains(local),
+                      header.visibleRect.contains(local) else { continue }
+                return ProjectDrag.Target(id: header.input.id, placement: local.y < header.bounds.midY ? .before : .after)
+            }
+            return nil
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard press != nil else { return }
+            defer { cancel() }
+            let point = event.locationInWindow
+            if input.drag.source == input.id {
+                if let target = destination(at: point) { input.move(target) }
+            } else if bounds.contains(convert(point, from: nil)) {
+                input.toggle()
+            }
+        }
+
+        private func cancel() {
+            press = nil
+            guard input.drag.source == input.id else { return }
+            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+            self.escapeMonitor = nil
+            NSCursor.pop()
+            input.drag.source = nil
+            input.drag.target = nil
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            cancel()
+            super.viewWillMove(toWindow: newWindow)
+        }
     }
 }
