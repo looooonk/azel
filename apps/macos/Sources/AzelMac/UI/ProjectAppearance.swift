@@ -118,6 +118,7 @@ enum ProjectPalette {
     ]
 
     static func color(_ name: String) -> Color {
+        if name.hasPrefix("#"), let custom = RGB(hex: name) { return custom.color }
         let aliases = ["violet": "purple", "lavender": "purple", "grey": "gray", "coral": "red"]
         let key = name.lowercased()
         let rgb = swatches.first { $0.name == (aliases[key] ?? key) }?.rgb ?? 0x9DA5DB
@@ -134,24 +135,47 @@ struct ProjectAppearancePicker: View {
     @Binding var icon: String
     @Binding var color: String
 
-    @State private var emojis = false
+    private enum Tab { case emoji, icons, color }
+    @State private var selection = Tab.icons
+    // Re-seed the plane on typed changes only. A drag to gray must retain its hue.
+    @State private var typedColor = ""
     @State private var query = ""
     @Environment(\.desktopMotion) private var motion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 3) {
-                tab("Emoji", selected: emojis) { emojis = true; query = "" }
-                tab("Icons", selected: !emojis) { emojis = false; query = "" }
+                tab("Emoji", selected: selection == .emoji) { selection = .emoji; query = "" }
+                tab("Icons", selected: selection == .icons) { selection = .icons; query = "" }
+                tab("Color", selected: selection == .color) { selection = .color }
                 Spacer()
-                tab("Clear", selected: false) { icon = "folder"; color = "gray"; query = "" }
+                tab("Clear", selected: false) { icon = "folder"; color = "gray"; selection = .icons; query = "" }
             }
-            TextField(emojis ? "Search emojis" : "Search icons", text: $query).textFieldStyle(.plain)
-                .padding(.horizontal, 8).frame(height: 25)
-                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(PanelColor.line).allowsHitTesting(false) }
-            if emojis {
+            let hex = RGB(NSColor(ProjectPalette.color(color))).hex
+            HStack(spacing: 7) {
+                if selection == .color {
+                    ProjectIconMark(icon: icon).foregroundStyle(ProjectPalette.color(color))
+                    Text("Custom color")
+                    Spacer()
+                } else {
+                    TextField(selection == .emoji ? "Search emojis" : "Search icons", text: $query).textFieldStyle(.plain)
+                        .padding(.horizontal, 8).frame(height: 28)
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(PanelColor.line).allowsHitTesting(false) }
+                }
+                if selection != .emoji {
+                    HexColorField(showPicker: { selection = .color }, label: "Project color", hex: hex) {
+                        color = $0
+                        typedColor = $0
+                    }.font(DesktopFont.font(size: 12))
+                }
+            }
+            switch selection {
+            case .emoji:
                 ProjectEmojiPicker(icon: $icon, query: query)
-            } else {
+            case .color:
+                ColorPlane(hex: hex) { color = $0 }.id(typedColor)
+                    .frame(maxWidth: .infinity)
+            case .icons:
                 HStack(spacing: 0) {
                     ForEach(["gray", "red", "orange", "yellow", "green", "blue", "purple", "pink"], id: \.self) { swatch in
                         Button { color = swatch } label: {
@@ -176,8 +200,9 @@ struct ProjectAppearancePicker: View {
                 }
                 if choices.isEmpty { Text("No matching icons").font(DesktopFont.caption).foregroundStyle(.secondary).padding(6) }
             }
-        }.padding(9).frame(width: 314).animation(motion, value: emojis)
-            .onAppear { emojis = icon.hasPrefix("emoji:") }
+        }.padding(9).frame(width: 314)
+            .animation(motion, value: selection)
+            .onAppear { selection = icon.hasPrefix("emoji:") ? .emoji : .icons }
     }
 
     private func tab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {

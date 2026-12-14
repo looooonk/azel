@@ -124,17 +124,14 @@ struct ProjectSidebar: View {
         case .project where store.pendingLists.contains(.projects):
             SidebarSkeleton(rows: 3, kind: .project)
         case .project:
-            let options = prefs.sidebarOptions
             let grouped = Dictionary(grouping: chats, by: \.projectID)
-            let ordered = store.projects.filter { prefs.isPinned($0.id) } + store.projects.filter { !prefs.isPinned($0.id) }
-            ForEach([""] + options.sections, id: \.self) { section in
-                let group = ordered.filter { (options.assignment[$0.id] ?? "") == section }
-                if !section.isEmpty && !group.isEmpty { Text(section).font(DesktopFont.caption).foregroundStyle(.secondary).padding(.leading, 9).padding(.top, 7) }
+            ForEach(prefs.projectGroups(store.projects), id: \.section) { section, group in
+                if !section.isEmpty { Text(section).font(DesktopFont.caption).foregroundStyle(.secondary).padding(.leading, 9).padding(.top, 7) }
                 ForEach(group) { project in
                     ProjectRow(project: project, sessions: grouped[project.id] ?? [], hoveredProject: $hoveredProject).id(project.id)
                 }
             }
-            if ordered.isEmpty {
+            if store.projects.isEmpty {
                 SelectRow(title: "Add project", symbol: "folder.badge.plus") { navigation.sheet = .createProject }
             }
         case .connection:

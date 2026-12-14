@@ -208,6 +208,7 @@ struct InterfaceFontMenu: View {
 /// Typing commits as soon as six hex digits are entered; anything incomplete reverts when the
 /// field loses focus or Return is pressed.
 struct HexColorField: View {
+    var showPicker: (() -> Void)?
     let label: String
     let hex: String
     let commit: (String) -> Void
@@ -219,7 +220,9 @@ struct HexColorField: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Button { picking.toggle() } label: { Swatch(hex: hex) }
+            Button {
+                if let showPicker { showPicker() } else { picking.toggle() }
+            } label: { Swatch(hex: hex) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Choose \(label)")
                 .azelPopup(isPresented: $picking, trailing: true) {

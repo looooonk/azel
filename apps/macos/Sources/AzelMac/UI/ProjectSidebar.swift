@@ -58,6 +58,7 @@ struct ProjectRow: View {
                 if inside { hoveredProject = project.id }
                 else if hoveredProject == project.id { hoveredProject = nil }
             }
+            .modifier(ProjectDrag(id: project.id))
             .onSecondaryClick { panel = .context; sectionsShown = false; menu = true }
             .azelHoverPanel(edge: .beside, interactive: true, popup: menu) { details.panelSurface() }
             .accessibilityAction(named: "Project actions") { panel = .actions; sectionsShown = false; menu = true }
