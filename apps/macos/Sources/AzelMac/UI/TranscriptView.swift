@@ -240,7 +240,7 @@ struct ApprovalCard: View {
     var body: some View {
         Group {
             if let form = prompt.form {
-                AgentQuestionCard(prompt: prompt, form: form)
+                AgentQuestionCard(prompt: prompt, form: form).id(form.index)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(prompt.title, systemImage: "hand.raised").font(DesktopFont.headline)

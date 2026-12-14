@@ -4,6 +4,7 @@ struct AgentQuestionCard: View {
     @Environment(DesktopStore.self) private var store
     let prompt: ApprovalPrompt
     @Bindable var form: QuestionForm
+    @State private var fieldsHeight: CGFloat = 240
     @State private var viewport: CGFloat = 240
 
     var body: some View {
@@ -18,15 +19,16 @@ struct AgentQuestionCard: View {
             // Keep one editor alive when wrapping pushes its fields past the viewport.
             // A ViewThatFits fallback replaces the focused field at that boundary.
             ScrollViewReader { scroll in
-                ScrollView { fields }
-                    .id(form.index)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-                    .onChange(of: form.note) { _, note in
-                        if !note.isEmpty { scroll.scrollTo(form.current.id, anchor: .bottom) }
-                    }
+                ScrollView {
+                    fields.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldsHeight = ceil($0) }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+                .onChange(of: form.note) { _, note in
+                    if !note.isEmpty { scroll.scrollTo(form.current.id, anchor: .bottom) }
+                }
             }
-            // Leave room for the field to grow to four lines when space permits.
-            .frame(minHeight: 38, maxHeight: form.current.options.isEmpty ? 120 : 240, alignment: .topLeading)
+            // Fit short questions while retaining scrolling for long ones and small windows.
+            .frame(minHeight: 38, maxHeight: min(fieldsHeight, form.current.options.isEmpty ? 120 : 240), alignment: .topLeading)
             HStack(spacing: 6) {
                 Button("Dismiss") { store.answer(prompt.id, choice: "decline") }
                 Spacer()
@@ -41,8 +43,11 @@ struct AgentQuestionCard: View {
         }.disabled(waitingForDelivery)
     }
 
-    // Keep at least one line of the question above the caret in a crowded workspace.
-    private var answerLines: Int { max(1, min(4, Int((viewport - 40) / 17))) }
+    // Allow growth until the workspace constrains the scroll view.
+    private var answerLines: Int {
+        if viewport >= fieldsHeight { return 4 }
+        return max(1, min(4, Int((viewport - 40) / 17)))
+    }
 
     private var waitingForDelivery: Bool {
         if case .assistant = prompt.source { return store.sending || store.submitting || store.loading }
@@ -73,8 +78,7 @@ struct AgentQuestionCard: View {
             }
             if form.current.allowsText {
                 QuestionAnswerField(placeholder: form.current.options.isEmpty ? "Your answer" : "Write another answer",
-                                    isSecret: form.current.isSecret, text: $form.note,
-                                    lines: answerLines)
+                                    isSecret: form.current.isSecret, text: $form.note, lines: answerLines)
                     .padding(.top, 3).id(form.current.id)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
