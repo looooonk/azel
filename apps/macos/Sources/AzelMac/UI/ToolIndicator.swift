@@ -53,25 +53,25 @@ struct ToolIndicator: View {
     let side: CGFloat
 
     var body: some View {
-        if progress == .running {
-            if motion == nil {
-                Circle().trim(from: 0.1, to: 0.9).stroke(PanelColor.accent, lineWidth: 1.5)
-                    .frame(width: side + 6, height: side + 6)
-            } else {
-                ToolSpinner().frame(width: side + 8, height: side + 8)
+        Group {
+            switch progress {
+            case .running:
+                if motion == nil {
+                    Circle().inset(by: 1).trim(from: 0, to: 0.7)
+                        .stroke(PanelColor.secondaryInk, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                } else {
+                    ToolSpinner()
+                }
+            case .finished: Image(systemName: "checkmark")
+            case .failed: Image(systemName: "xmark")
+            case .stopped: Image(systemName: "minus")
             }
-        } else {
-            let symbol = switch progress {
-            case .finished: "checkmark"
-            case .failed: "xmark"
-            default: "minus"
-            }
-            Image(systemName: symbol).font(.system(size: 7, weight: .bold))
-                .foregroundStyle(progress == .failed ? Color.red : PanelColor.secondaryInk)
-                .frame(width: 9, height: 9)
-                .background(PanelColor.canvas, in: Circle())
-                .offset(x: side * 0.5, y: side * 0.38)
         }
+        .font(.system(size: 7, weight: .bold))
+        .foregroundStyle(progress == .failed ? Color.red : PanelColor.secondaryInk)
+        .frame(width: 9, height: 9)
+        .background(PanelColor.canvas, in: Circle())
+        .offset(x: side * 0.5, y: side * 0.38)
     }
 }
 
@@ -94,7 +94,7 @@ private struct ToolSpinner: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Ring, context: Context) {
-        view.ring.strokeColor = PanelColor.accent.resolve(in: context.environment).cgColor
+        view.ring.strokeColor = PanelColor.secondaryInk.resolve(in: context.environment).cgColor
     }
 
     final class Ring: NSView {

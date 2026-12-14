@@ -48,7 +48,12 @@ extension FilePreviewTests {
             let layers = descendants(of: try XCTUnwrap(window.contentView)).flatMap { $0.layer?.sublayers ?? [] }
             let rings = layers.filter { $0.animation(forKey: "toolRotation") != nil }
             XCTAssertEqual(rings.count, motion == nil ? 0 : 2)
-            XCTAssertTrue(rings.allSatisfy { !$0.bounds.isEmpty })
+            var environment = EnvironmentValues()
+            environment.colorScheme = .dark
+            for ring in rings {
+                XCTAssertEqual(ring.bounds.size, CGSize(width: 9, height: 9))
+                XCTAssertEqual((ring as? CAShapeLayer)?.strokeColor, PanelColor.secondaryInk.resolve(in: environment).cgColor)
+            }
             _ = try visibleText(in: window, snapshot: motion == nil ? "tool-status-static" : "tool-status")
         }
     }
