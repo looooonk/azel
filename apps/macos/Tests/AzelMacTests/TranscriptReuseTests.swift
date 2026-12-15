@@ -8,8 +8,10 @@ extension FilePreviewTests {
         let root = try directory()
         let region = TranscriptWindow()
         let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        // Repeated identical lines can make Vision merge the disclosure into the body text.
+        let details = (1...20).map { "Detail number \($0)\n" }.joined()
         let turns = TranscriptTurn.partition([
-            ChatMessage(id: "u0", role: .user, text: "First request\n" + String(repeating: "details\n", count: 20), title: ""),
+            ChatMessage(id: "u0", role: .user, text: "First request\n" + details, title: ""),
             ChatMessage(id: "a0", role: .assistant, text: "First [guide](Report.pdf).\n\nShared line\n\n```swift\nlet first = 1\n```", title: ""),
             ChatMessage(id: "e0", role: .separator, text: "Took 3s", title: ""),
             ChatMessage(id: "u1", role: .user, text: "Second request", title: ""),
@@ -69,7 +71,7 @@ extension FilePreviewTests {
         XCTAssertEqual(opened, [PreviewFile(url: root.appendingPathComponent("Changed.swift"), line: 5)])
 
         show("u0")
-        _ = try await renderedCenter("Show less", in: window)
+        _ = try await renderedCenter("Show less", in: window, snapshot: "reuse-expanded")
         _ = try await renderedCenter("Report.pdf", in: window)
         XCTAssertEqual(try sharedLine().selectedRange().length, 0)
 
