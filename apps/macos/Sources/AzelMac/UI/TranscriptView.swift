@@ -9,12 +9,12 @@ struct TranscriptView: View {
     @State private var gutter = TranscriptColumn.systemGutter
     @State private var folding = FoldingHold()
     @State private var turnWindow = TranscriptWindow()
-    var summaryInset: CGFloat = 0
+    var lane = SummaryLane(width: 0, visible: false)
 
     var body: some View {
         GeometryReader { viewport in
-            let width = viewport.size.width - summaryInset
-            let column = TranscriptColumn(viewport: width, gutter: max(0, gutter - summaryInset))
+            let width = viewport.size.width - lane.inset
+            let column = TranscriptColumn(viewport: width, gutter: max(0, gutter - lane.inset))
             transcript(column, height: viewport.size.height)
         }
     }
@@ -40,7 +40,9 @@ struct TranscriptView: View {
                                              width: geometry.size.width, frames: TranscriptReadingAnchors.frames(anchors, in: geometry))
                 }
             }
-            .padding(.leading, column.leading)
+            // Move only the document, keeping the native scroller at the window edge.
+            .frame(width: column.width + column.leading + lane.slide, alignment: .trailing)
+            .modifier(SummarySlide(distance: lane.slide))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .mask {
@@ -52,7 +54,7 @@ struct TranscriptView: View {
             // In particular, the macOS Always preference can override scrollIndicators(.hidden).
             .padding(.trailing, indicatorReady ? 0 : NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
         }
-        .overlay(alignment: .bottom) { JumpToLatestButton(end: end).padding(.trailing, summaryInset) }
+        .overlay(alignment: .bottom) { JumpToLatestButton(end: end).modifier(lane) }
         .onChange(of: store.loading) { _, loading in if !loading && end.atBottom { end.jump() } }
         .onChange(of: store.sentCount) { end.jump() }
     }

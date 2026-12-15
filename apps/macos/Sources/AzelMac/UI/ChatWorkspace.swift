@@ -64,7 +64,7 @@ struct ChatWorkspace: View {
 
     private func conversation(width: CGFloat, height: CGFloat, obscured: Bool) -> some View {
         // Reserve room for the popup in the content, keeping the scroll view full width.
-        let summaryInset: CGFloat = inspector.summaryVisible && width >= 980 && width < 1360 ? 300 : 0
+        let lane = SummaryLane(width: width, visible: inspector.summaryVisible)
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if let selected = store.selected {
@@ -102,10 +102,10 @@ struct ChatWorkspace: View {
                     }
                     .padding(8).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal, 20).frame(maxWidth: 790)
-                    .padding(.trailing, summaryInset)
+                    .modifier(lane)
                 }
 
-                ConversationContent(summaryInset: summaryInset)
+                ConversationContent(lane: lane)
                 // Fade in the first request only. Keeping an outgoing card
                 // alive can put its instructions over a new set of buttons.
                 VStack(spacing: 0) {
@@ -116,23 +116,66 @@ struct ChatWorkspace: View {
                     }
                 }
                 .animation(store.approval == nil ? nil : motion, value: store.approval != nil)
-                .padding(.trailing, summaryInset)
+                .modifier(lane)
                 .layoutPriority(1)
                 ComposerView(windowHeight: height)
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
                     .frame(maxWidth: 776)
-                    .padding(.trailing, summaryInset)
+                    .modifier(lane)
             }
             .overlay(alignment: .topTrailing) {
-                if inspector.summaryVisible && !obscured {
-                    InspectorSummary(navigation: inspector)
-                        .workspaceEscape { inspector.summaryVisible = false }
-                        .panelSurface().padding(.trailing, 7).padding(.top, 6)
-                        .transition(.scale(scale: 0.98, anchor: .topTrailing).combined(with: .opacity))
+                ZStack(alignment: .topTrailing) {
+                    if inspector.summaryVisible && !obscured {
+                        InspectorSummary(navigation: inspector)
+                            .workspaceEscape { inspector.summaryVisible = false }
+                            .panelSurface().padding(.trailing, 7).padding(.top, 6)
+                            .transition(.offset(x: 18).combined(with: .opacity))
+                    }
                 }
+                .animation(motion, value: inspector.summaryVisible)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(PanelColor.canvas)
+    }
+}
+
+/// Resolve wrapping once at the destination width. Only the horizontal translation
+/// animates, leaving the editor, scrolling and the content's own animations alone.
+struct SummaryLane: ViewModifier {
+    let inset: CGFloat
+    let slide: CGFloat
+
+    init(width: CGFloat, visible: Bool) {
+        inset = visible && width >= 980 && width < 1360 ? 300 : 0
+        // Where the column also shrinks, move by the available leading margin.
+        // Otherwise the wider text would briefly run off the left edge on close.
+        slide = min(inset / 2, TranscriptColumn(viewport: width, gutter: 0).leading)
+    }
+
+    func body(content: Content) -> some View {
+        content.padding(EdgeInsets(top: 0, leading: slide, bottom: 0, trailing: inset - slide))
+            .modifier(SummarySlide(distance: slide))
+    }
+}
+
+struct SummarySlide: ViewModifier {
+    @Environment(\.desktopMotion) private var motion
+    let distance: CGFloat
+
+    func body(content: Content) -> some View {
+        content.animation(motion) { $0.modifier(Translation(x: -distance)) }
+    }
+
+    // Interpolate the position explicitly so embedded AppKit views track the
+    // SwiftUI content throughout the slide instead of jumping to the endpoint.
+    private struct Translation: ViewModifier, Animatable {
+        var x: CGFloat
+        var animatableData: CGFloat {
+            get { x }
+            set { x = newValue }
+        }
+
+        func body(content: Content) -> some View { content.offset(x: x) }
     }
 }
 
@@ -141,7 +184,7 @@ struct ChatWorkspace: View {
 private struct ConversationContent: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopMotion) private var motion
-    let summaryInset: CGFloat
+    let lane: SummaryLane
 
     var body: some View {
         if store.turns.isEmpty && !store.busy && !store.loading {
@@ -158,9 +201,9 @@ private struct ConversationContent: View {
                 greeting.padding(.top, store.attachments.isEmpty ? 0 : ComposerImageStrip.side + 7)
                 greeting
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.trailing, summaryInset)
+                .modifier(lane)
         } else {
-            TranscriptView(summaryInset: summaryInset)
+            TranscriptView(lane: lane)
                 .id(store.selected?.id)
                 .transition(.identity)
         }

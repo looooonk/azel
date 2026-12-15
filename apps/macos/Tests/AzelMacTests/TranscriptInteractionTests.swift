@@ -141,3 +141,45 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testConversationDetailsSlidesWithTheLiveTranscriptAndEditor() async throws {
+        let store = DesktopStore()
+        store.cwd = try directory().path
+        store.selected = DesktopSession(["id": "motion", "name": "Review changes"], harness: .codex)
+        store.messages = [ChatMessage(id: "reply", role: .assistant, text: "Inspect the changes", title: "")]
+        store.busy = true
+        store.draft = "Keep this draft"
+        let navigation = DesktopNavigation()
+        let view = ChatWorkspace(inspector: navigation.inspector).environment(store).environment(navigation)
+            .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, .linear(duration: 0.8))
+        let window = window(view, size: CGSize(width: 980, height: 520), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.3)
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).first { $0 is MessageEditor.Editor })
+        let transcript = try XCTUnwrap(descendants(of: host).first { $0 is TranscriptScrollPosition.Probe })
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        func x(_ view: NSView) -> CGFloat { host.convert(view.bounds, from: view).midX }
+        let initial = [editor, transcript].map(x)
+        XCTAssertEqual(initial[0], initial[1], accuracy: 1)
+        for visible in [true, false] {
+            navigation.inspector.summaryVisible = visible
+            try await settle(window, 0.35)
+            let positions = [editor, transcript].map(x)
+            let slide = initial[0] - positions[0]
+            XCTAssertGreaterThan(slide, 10)
+            XCTAssertLessThan(slide, 140)
+            XCTAssertEqual(initial[1] - positions[1], slide, accuracy: 6)
+            if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+                _ = try visibleText(in: window, snapshot: "details-sliding-\(visible)")
+            }
+            try await settle(window, 0.6)
+            for (original, view) in zip(initial, [editor, transcript]) {
+                XCTAssertEqual(x(view), original - (visible ? 150 : 0), accuracy: 1)
+            }
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertEqual(store.draft, "Keep this draft")
+        }
+    }
+}
