@@ -72,7 +72,8 @@ extension FilePreviewTests {
                 XCTAssertEqual(ring.bounds.size, CGSize(width: 9, height: 9))
                 XCTAssertEqual((ring as? CAShapeLayer)?.strokeColor, PanelColor.secondaryInk.resolve(in: environment).cgColor)
             }
-            _ = try visibleText(in: window, snapshot: motion == nil ? "tool-status-static" : "tool-status")
+            let labels = try visibleText(in: window, snapshot: motion == nil ? "tool-status-static" : "tool-status")
+            XCTAssertTrue(labels.contains { $0.0.contains("Running commands") })
         }
     }
 }

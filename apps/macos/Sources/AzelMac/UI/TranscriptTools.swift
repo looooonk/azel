@@ -47,8 +47,8 @@ struct ToolGroup: View {
     private func title(_ summary: ToolSummary) -> String {
         if let counts = summary.counts { return counts }
         if summary.progress == .running {
-            switch calls[0].toolKind {
-            case .command: return "Running a command"
+            switch summary.kind {
+            case .command: return calls.count == 1 ? "Running a command" : "Running commands"
             case .read: return "Reading a file"
             case .search: return "Searching files"
             case .list: return "Listing files"
