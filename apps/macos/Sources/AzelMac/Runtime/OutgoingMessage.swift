@@ -108,6 +108,8 @@ extension DesktopStore {
                 if !steering && cancelStartingTurn { return }
                 let (thread, state) = try await prepareThread(target, peer: peer, choices: choices, directory: directory,
                                                               project: project, title: title)
+                // Steers don't start a new turn, and some runtimes omit the user-item echo.
+                defer { if delivered { state.recordPrompt(at: request.sentAt) } }
                 if holder == nil {
                     state.hold(request)
                     holder = state

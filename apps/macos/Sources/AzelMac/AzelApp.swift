@@ -27,6 +27,8 @@ struct AzelApp: App {
                     .keyboardShortcut("t", modifiers: .command)
                     .disabled(navigation.settings != nil || navigation.sheet != nil || navigation.filePicker != nil)
                 command(.search)
+                command(.previousUnreadOrActive)
+                command(.nextUnreadOrActive)
                 command(.composer)
                 command(.sidebar)
                 Divider()
@@ -41,7 +43,7 @@ struct AzelApp: App {
         return Button(action.title) { navigation.perform(action, store: store, prefs: prefs) }
             .keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
             .disabled(navigation.sheet != nil || navigation.filePicker != nil
-                || ((action == .newChat || action == .openFolder) && !store.canChangeChat))
+                || (action.changesChat && !store.canChangeChat))
     }
 }
 

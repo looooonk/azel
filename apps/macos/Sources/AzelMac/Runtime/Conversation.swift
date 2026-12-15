@@ -40,6 +40,8 @@ final class ThreadViewState {
     var lastTotalOutput: Int?
     private var finishedTurns: [String] = []
     var liveTurnStarted: Date?
+    /// Keep prompt order even after an idle chat releases its transcript.
+    private(set) var lastPromptAt: Date?
     var activeLabel = "Working"
     var resumed = false
     var usesHistoryPages = false
@@ -91,6 +93,11 @@ final class ThreadViewState {
         guard acceptsEvent(for: id) else { return false }
         turnID = id
         return true
+    }
+
+    func recordPrompt(at date: Date?) {
+        guard let date, date > (lastPromptAt ?? .distantPast) else { return }
+        lastPromptAt = date
     }
 
     func hold(_ request: ChatMessage) {
@@ -183,6 +190,7 @@ final class ThreadViewState {
             if item.role == .user && item.sentAt == nil { item.sentAt = liveTurnStarted }
             edit(from: items.count) { $0.append(item) }
         }
+        if item.role == .user { recordPrompt(at: item.sentAt) }
     }
 
     private func namedAgents(_ agents: [DesktopAgent]) -> [DesktopAgent] { activity.named(agents) }
@@ -223,6 +231,7 @@ final class ThreadViewState {
         shownIDs = [:]
         activity = history.activity
         items = history.items
+        recordPrompt(at: items.last(where: { $0.role == .user })?.sentAt)
         if subscribed {
             turnID = history.runningTurn?.id
             liveTurnStarted = history.runningTurn?.startedAt

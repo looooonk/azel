@@ -40,7 +40,7 @@ struct ShortcutSettings: View {
             KeyCapture { event in
                 if event.keyCode == 53 { self.recording = nil; issue = nil; return }
                 guard let shortcut = Shortcut(event: event) else {
-                    issue = "Use Command, Control, or Option with a letter, number, or punctuation key."
+                    issue = "Use Command, Control, or Option with a letter, number, punctuation key, ↑, or ↓."
                     return
                 }
                 issue = prefs.setShortcut(shortcut, for: recording)

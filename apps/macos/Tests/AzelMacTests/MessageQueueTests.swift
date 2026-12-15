@@ -99,11 +99,14 @@ final class MessageQueueTests: XCTestCase {
         XCTAssertEqual(store.messages.map(\.text), ["steer this"])
         XCTAssertTrue(store.draft.isEmpty)
         XCTAssertEqual(state.turnID, "running")
+        let steerDate = try XCTUnwrap(store.messages.last?.sentAt)
+        XCTAssertEqual(state.lastPromptAt, steerDate)
 
         store.draft = "refuse"
         store.deliver(.now)
         store.draft = "new draft"
         try await until(!store.submitting, "rejected steer")
+        XCTAssertEqual(state.lastPromptAt, steerDate)
         XCTAssertEqual(store.messages.map(\.text), ["steer this"])
         XCTAssertEqual(store.draft, "refuse\n\nnew draft")
 
@@ -126,6 +129,7 @@ final class MessageQueueTests: XCTestCase {
         try await until(!store.submitting && !store.sending, "fallback")
         XCTAssertEqual(store.messages.last?.id, fallbackID)
         XCTAssertEqual(store.messages.last?.text, "too late")
+        XCTAssertEqual(state.lastPromptAt, try XCTUnwrap(store.messages.last?.sentAt))
         XCTAssertNil(store.notice)
         XCTAssertEqual(state.turnID, "next")
         XCTAssertEqual(store.draft, "still editing")

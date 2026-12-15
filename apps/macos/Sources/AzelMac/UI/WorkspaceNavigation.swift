@@ -73,6 +73,29 @@ final class DesktopNavigation {
         sheet = nil
     }
 
+    private func cycleChats(_ action: DesktopAction, store: DesktopStore) {
+        guard store.canChangeChat, sheet == nil, filePicker == nil else { return }
+        func order(_ chat: DesktopSession) -> (Date, String) {
+            let live = store.threadStates[chat.id]?.lastPromptAt
+            return (max(live ?? .distantPast, chat.listedPromptAt ?? .distantPast), chat.id)
+        }
+
+        // Visiting clears the unread dot. Use the open chat's prompt as the cursor
+        // even when the chat itself no longer qualifies.
+        let next = action == .nextUnreadOrActive
+        let selected = store.selected
+        let current = selected.map(order)
+        let unread = store.unread
+        let chats = store.sessions.filter {
+            $0.id != selected?.id && ($0.active || unread.contains($0.id))
+        }.sorted { next ? order($0) > order($1) : order($0) < order($1) }
+        let adjacent = chats.first { chat in
+            guard let current else { return true }
+            return next ? order(chat) < current : order(chat) > current
+        }
+        if let destination = adjacent ?? chats.first { visit(destination, store: store) }
+    }
+
     func navigateHistory(_ delta: Int, store: DesktopStore) {
         guard let index = historyDestination(delta, store: store) else { return }
         remember(store)
@@ -134,6 +157,7 @@ final class DesktopNavigation {
                 store.cwd = folder.path
             }
         case .search: sheet = .search
+        case .previousUnreadOrActive, .nextUnreadOrActive: cycleChats(action, store: store)
         case .sidebar: sidebar.toggle()
         case .composer:
             settings = nil

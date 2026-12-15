@@ -2,14 +2,23 @@ import AppKit
 import SwiftUI
 
 enum DesktopAction: String, CaseIterable, Identifiable {
-    case newChat, openFolder, search, sidebar, composer, refresh, settings
+    case newChat, openFolder, search, previousUnreadOrActive, nextUnreadOrActive, sidebar, composer, refresh, settings
     var id: Self { self }
+
+    var changesChat: Bool {
+        switch self {
+        case .newChat, .openFolder, .previousUnreadOrActive, .nextUnreadOrActive: true
+        default: false
+        }
+    }
 
     var title: String {
         switch self {
         case .newChat: "New chat"
         case .openFolder: "Open folder"
         case .search: "Search chats"
+        case .previousUnreadOrActive: "Previous unread or active chat"
+        case .nextUnreadOrActive: "Next unread or active chat"
         case .sidebar: "Toggle sidebar"
         case .composer: "Focus message"
         case .refresh: "Refresh chats"
@@ -22,6 +31,8 @@ enum DesktopAction: String, CaseIterable, Identifiable {
         case .newChat: "cmd+n"
         case .openFolder: "cmd+o"
         case .search: "cmd+k"
+        case .previousUnreadOrActive: "cmd+shift+↑"
+        case .nextUnreadOrActive: "cmd+shift+↓"
         case .sidebar: "cmd+shift+s"
         case .composer: "cmd+l"
         case .refresh: "cmd+r"
@@ -33,7 +44,11 @@ enum DesktopAction: String, CaseIterable, Identifiable {
 struct Shortcut: Equatable {
     let value: String
     var parts: [String] { value.components(separatedBy: "+") }
-    var key: KeyEquivalent { KeyEquivalent(Character(parts.last ?? " ")) }
+    private static let arrows: [String: KeyEquivalent] = ["↑": .upArrow, "↓": .downArrow]
+    var key: KeyEquivalent {
+        let name = parts.last ?? " "
+        return Self.arrows[name] ?? KeyEquivalent(Character(name))
+    }
     var modifiers: EventModifiers {
         var flags: EventModifiers = []
         if parts.contains("cmd") { flags.insert(.command) }
@@ -54,9 +69,15 @@ struct Shortcut: Equatable {
     init?(event: NSEvent) {
         let flags = event.modifierFlags
         guard flags.contains(.command) || flags.contains(.control) || flags.contains(.option),
-              let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1,
-              let scalar = key.unicodeScalars.first, scalar.isASCII,
-              scalar.value >= 33, scalar.value < 127, key != "+" else { return nil }
+              let input = event.charactersIgnoringModifiers?.lowercased(), input.count == 1,
+              let character = input.first else { return nil }
+        let key: String
+        if let arrow = Self.arrows.first(where: { $0.value.character == character }) {
+            key = arrow.key
+        } else {
+            guard let ascii = character.asciiValue, (33..<127).contains(ascii), input != "+" else { return nil }
+            key = input
+        }
         var parts: [String] = []
         if flags.contains(.control) { parts.append("ctrl") }
         if flags.contains(.option) { parts.append("opt") }

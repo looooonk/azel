@@ -45,6 +45,7 @@ struct DesktopSession: Identifiable, Equatable {
     var active: Bool
     let cwd: String
     let harness: Harness
+    let listedPromptAt: Date?
     var updatedAt: Date
     var projectID: String?
 
@@ -57,7 +58,10 @@ struct DesktopSession: Identifiable, Equatable {
         preview = data["preview"] as? String ?? ""
         active = (data["status"] as? JSONObject)?["type"] as? String == "active"
         title = Self.firstLine(data["name"] as? String) ?? Self.firstLine(preview) ?? "New chat"
-        let time = (data["recencyAt"] as? NSNumber) ?? (data["updatedAt"] as? NSNumber)
+        let recency = data["recencyAt"] as? NSNumber
+        // Antigravity reports general activity as recency. Only its messages can date a prompt.
+        listedPromptAt = harness == .antigravity ? nil : recency.map { Date(timeIntervalSince1970: $0.doubleValue) }
+        let time = recency ?? (data["updatedAt"] as? NSNumber)
         updatedAt = Date(timeIntervalSince1970: time?.doubleValue ?? 0)
     }
 
