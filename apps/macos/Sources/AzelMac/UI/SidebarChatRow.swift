@@ -49,7 +49,7 @@ struct ChatRow: View {
             VStack(spacing: 1) {
                 if moving {
                     SelectRow(title: "No project", selected: session.projectID == nil) { store.assign(session, to: nil); actions = false }
-                    ScrollView {
+                    PopupScrollView(limit: 250) {
                         VStack(spacing: 1) {
                             ForEach(store.projects) { project in
                                 SelectRow(title: project.name, selected: session.projectID == project.id) {
@@ -57,7 +57,7 @@ struct ChatRow: View {
                                 }
                             }
                         }
-                    }.scrollIndicators(.hidden).frame(height: min(CGFloat(store.projects.count) * 28, 250))
+                    }.scrollIndicators(.hidden)
                 } else {
                     SelectRow(title: prefs.isPinned(session.id) ? "Unpin" : "Pin", symbol: "pin") { prefs.togglePin(session.id); actions = false }
                     SelectRow(title: "Move to project", symbol: "folder") { moving = true }

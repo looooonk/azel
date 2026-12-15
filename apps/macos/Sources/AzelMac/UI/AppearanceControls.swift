@@ -38,26 +38,20 @@ struct ThemePresetMenu: View {
     }
 
     private func menu(_ current: ThemePreset) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            if submenu {
-                presets(current)
-                Rectangle().fill(PanelColor.line).frame(width: 1)
-            }
-            VStack(spacing: 2) {
-                MenuChoiceRow(title: ThemePreset.chatGPT.title, selected: current == .chatGPT) {
-                    ThemeBadge(colors: ThemePreset.chatGPT.colors(variant))
-                } action: { choose(.chatGPT) }
-                .onHover { if $0 { submenu = false } }
-                MenuChoiceRow(title: "Codex themes", selected: false, active: submenu, submenu: true) {
-                    ThemeBadge(colors: nil)
-                } action: { submenu.toggle() }
-                .onHover { if $0 { submenu = true } }
-                .accessibilityValue(submenu ? "Expanded" : "Collapsed")
-            }
-            .padding(5)
-            .frame(width: Self.columnWidth)
+        VStack(spacing: 2) {
+            MenuChoiceRow(title: ThemePreset.chatGPT.title, selected: current == .chatGPT) {
+                ThemeBadge(colors: ThemePreset.chatGPT.colors(variant))
+            } action: { choose(.chatGPT) }
+            .onHover { if $0 { submenu = false } }
+            MenuChoiceRow(title: "Codex themes", selected: false, active: submenu, submenu: true) {
+                ThemeBadge(colors: nil)
+            } action: { submenu.toggle() }
+            .onHover { if $0 { submenu = true } }
+            .accessibilityValue(submenu ? "Expanded" : "Collapsed")
+            .azelPopup(isPresented: $submenu, edge: .beside, trailing: true) { presets(current) }
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .padding(5)
+        .frame(width: Self.columnWidth)
     }
 
     private func presets(_ current: ThemePreset) -> some View {

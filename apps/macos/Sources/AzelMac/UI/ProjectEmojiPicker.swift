@@ -73,7 +73,7 @@ struct ProjectEmojiPicker: View {
                         }.buttonStyle(HoverButtonStyle()).accessibilityLabel(group.title)
                     }
                 }
-                ScrollView {
+                PopupScrollView(limit: 200) {
                     LazyVStack(alignment: .leading, spacing: 7) {
                         if query.isEmpty { grid("Suggested", items: suggested) }
                         ForEach(matches, id: \.0.id) { group, items in
@@ -81,10 +81,10 @@ struct ProjectEmojiPicker: View {
                         }
                         if matches.isEmpty {
                             Text("No matching emoji").foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, minHeight: 80)
+                                .frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
                     }
-                }.scrollIndicators(.hidden).frame(height: 200)
+                }.scrollIndicators(.hidden)
             }
         }
     }

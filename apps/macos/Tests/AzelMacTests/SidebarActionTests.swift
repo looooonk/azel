@@ -155,3 +155,28 @@ extension FilePreviewTests {
         XCTAssertTrue(fields.contains { $0.placeholderString == "Section name" })
     }
 }
+
+extension FilePreviewTests {
+    func testSingleSectionChoiceFitsItsOwnSurface() async throws {
+        let project = try XCTUnwrap(DesktopProject(["id": "lab", "name": "Research", "roots": ["/tmp"]]))
+        let store = DesktopStore()
+        store.projects = [project]
+        let size = CGSize(width: 720, height: 480)
+        let view = ProjectRow(project: project, sessions: [], hoveredProject: .constant(project.id), drag: ProjectDrag())
+            .frame(width: 240).frame(width: size.width, height: size.height, alignment: .topLeading)
+            .popupHost().environment(store).environment(DesktopPreferences(directory: try directory()))
+            .environment(DesktopNavigation()).environment(\.desktopMotion, nil)
+        let window = window(view, size: size)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        try click(CGPoint(x: 205, y: 465), in: window)
+        let section = try await renderedCenter("Section", in: window)
+        try click(section, in: window)
+        let choice = try await renderedCenter("New section", in: window, snapshot: "project-single-section")
+        XCTAssertEqual(choice.y, section.y, accuracy: 5)
+        // A click below the single choice should land on the dismiss backdrop.
+        try click(CGPoint(x: choice.x, y: choice.y - 46), in: window)
+        try await settle(window)
+        XCTAssertTrue(try visibleText(in: window, matching: "Remove local project").isEmpty)
+    }
+}

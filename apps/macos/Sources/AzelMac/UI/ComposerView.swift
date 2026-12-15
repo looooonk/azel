@@ -291,8 +291,12 @@ private struct ProjectPicker: View {
                     }
             }.padding(8)
             Divider()
-            ScrollView(.vertical, showsIndicators: false) {
+            PopupScrollView(limit: 190) {
                 VStack(spacing: 1) {
+                    if matches.isEmpty && !showsNoProject {
+                        Text(query.isEmpty ? "No projects" : "No matching projects")
+                            .foregroundStyle(.secondary).padding(7)
+                    }
                     if showsNoProject {
                         SelectRow(title: "No project", symbol: "laptopcomputer") { choose(nil) }
                     }
@@ -309,7 +313,7 @@ private struct ProjectPicker: View {
                         }.buttonStyle(HoverButtonStyle())
                     }
                 }
-            }.frame(height: min(190, CGFloat(max(1, store.projects.count + 1)) * 31))
+            }.scrollIndicators(.hidden)
             Divider()
             if store.currentProject == nil {
                 SelectRow(title: "Choose working folder…", symbol: "folder", subtitle: shortPath(store.cwd)) {

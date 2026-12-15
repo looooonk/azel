@@ -25,24 +25,26 @@ struct PreviewSearch: View {
                     if loaded == request { openFirst() }
                     else { submitted = request }
                 }
-            Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    if searching {
-                        // Results from the previous query stay visible while it is refined.
-                        if results.isEmpty { SearchSkeleton(rows: 4, context: true) }
-                        else { LoadingOrbit().padding(8) }
-                    }
-                    if !query.isEmpty && !searching && results.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(8) }
-                    ForEach(results) { hit in
-                        SelectRow(title: hit.url.lastPathComponent, subtitle: hit.context) {
-                            guard loaded == request else { return }
-                            choose(PreviewFile(url: hit.url, line: hit.line))
-                        }.disabled(searching)
+            if !query.isEmpty {
+                Divider()
+                PopupScrollView(limit: 205) {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        if searching {
+                            // Results from the previous query stay visible while it is refined.
+                            if results.isEmpty { SearchSkeleton(rows: 4, context: true) }
+                            else { LoadingOrbit().padding(8) }
+                        }
+                        if !searching && results.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(8) }
+                        ForEach(results) { hit in
+                            SelectRow(title: hit.url.lastPathComponent, subtitle: hit.context) {
+                                guard loaded == request else { return }
+                                choose(PreviewFile(url: hit.url, line: hit.line))
+                            }.disabled(searching)
+                        }
                     }
                 }
             }
-        }.padding(8).frame(width: 340, height: 260)
+        }.padding(8).frame(width: 340)
         .task(id: current) {
             guard !Task.isCancelled else { return }
             if submitted != current { submitted = nil }

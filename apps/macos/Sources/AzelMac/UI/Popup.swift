@@ -19,7 +19,9 @@ struct PopupPlacement {
         case .above: if above >= gap || below + panel.height > window.height - gap { y = above }
         case .below: if below + panel.height > window.height - gap && above >= gap { y = above }
         case .beside:
-            x = right + panel.width <= window.width - gap ? right : anchor.minX - gap - panel.width
+            let left = anchor.minX - gap - panel.width
+            let preferLeft = trailing && left >= gap
+            x = preferLeft || right + panel.width > window.width - gap ? left : right
             y = anchor.minY
         }
         return CGPoint(x: max(gap, min(x, window.width - gap - panel.width)),
@@ -123,14 +125,25 @@ private struct PopupHost: ViewModifier {
                         Color.clear.contentShape(backdrop, eoFill: true).onTapGesture { popup.dismiss() }
                         ZStack {
                             PanelLayout(placement: PopupPlacement(anchor: proxy[popup.anchor], edge: popup.edge, trailing: popup.trailing)) {
-                                popup.panel
-                                    .font(DesktopFont.font(size: 13))
-                                    .modifier(PopupKeyboardNavigation())
-                                    .panelSurface()
+                                popup.panel.panelSurface()
                                     .workspaceEscape(popup.dismiss)
                                     .onExitCommand(perform: popup.dismiss)
                                     .background { Button("Close menu", action: popup.dismiss).keyboardShortcut(.cancelAction).hidden() }
                             }
+                            // A nested menu has its own bounds and surface. Keep the parent
+                            // anchored while sharing keyboard navigation and dismissal.
+                            .overlayPreferenceValue(PopupKey.self) { children in
+                                if let submenu = children.last {
+                                    GeometryReader { window in
+                                        let row = window[submenu.anchor].insetBy(dx: 0, dy: -5)
+                                        PanelLayout(placement: PopupPlacement(anchor: row, edge: submenu.edge, trailing: submenu.trailing)) {
+                                            submenu.panel.panelSurface()
+                                        }
+                                    }
+                                }
+                            }
+                            .font(DesktopFont.font(size: 13))
+                            .modifier(PopupKeyboardNavigation())
                             .id(popup.id)
                             .transition(.opacity)
                         }
@@ -182,6 +195,22 @@ struct PopupButton<Label: View, Rows: View>: View {
     }
 }
 
+/// Follow the rendered rows as a search narrows, keeping a scrollable viewport
+/// for longer lists. Changing the height preserves focus and row identity.
+struct PopupScrollView<Rows: View>: View {
+    let limit: CGFloat
+    @ViewBuilder let rows: () -> Rows
+    @State private var height: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            rows().onGeometryChange(for: CGFloat.self) { min(limit, ceil($0.size.height)) } action: { height = $0 }
+        }
+        .frame(height: height ?? limit)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
 struct ChoiceMenu: View {
     @Binding var value: String
     let choices: [String]
@@ -196,13 +225,13 @@ struct ChoiceMenu: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
             }.padding(.horizontal, 8).frame(minHeight: 25)
         } rows: { dismiss in
-            ScrollView {
+            PopupScrollView(limit: 300) {
                 VStack(spacing: 1) {
                     ForEach(choices, id: \.self) { choice in
                         SelectRow(title: title(choice), harness: harness(choice), selected: value == choice) { value = choice; dismiss() }
                     }
                 }
-            }.frame(height: min(300, CGFloat(choices.count) * 28))
+            }
         }
     }
 }

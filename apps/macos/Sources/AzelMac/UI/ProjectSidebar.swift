@@ -120,16 +120,6 @@ struct ProjectRow: View {
     }
 
     private var actions: some View {
-        HStack(alignment: .top, spacing: 0) {
-            mainMenu
-            if sectionsShown && (panel == .actions || panel == .context) {
-                Divider()
-                sectionChoices.padding(5).frame(width: 200)
-            }
-        }.fixedSize()
-    }
-
-    private var mainMenu: some View {
         VStack(alignment: .leading, spacing: 1) {
             switch panel {
             case .actions, .context:
@@ -138,6 +128,9 @@ struct ProjectRow: View {
                 Divider()
                 SelectRow(title: "Section", symbol: "list.bullet", selected: sectionsShown) { sectionsShown = true }
                     .onHover { if $0 { sectionsShown = true } }
+                    .azelPopup(isPresented: $sectionsShown, edge: .beside) {
+                        sectionChoices.padding(5).frame(width: 200)
+                    }
                 if panel == .actions, let path = project.roots.first {
                     SelectRow(title: "Reveal in Finder", symbol: "folder") { menu = false; reveal(path) }
                 }

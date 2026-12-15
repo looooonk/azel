@@ -42,10 +42,9 @@ final class AppearanceInteractionTests: XCTestCase {
         try await window.click(button.midX, button.midY)
         try await window.click(menu + column / 2, chatGPTRow.y + row + 2)
 
-        // The submenu opens toward the leading side, and a short window moves the menu up
-        // rather than letting the list run past the bottom edge.
+        // Align the first choice to its parent row. Only the submenu shifts up in a short window.
         let listHeight = min(330, CGFloat(ThemePreset.codexThemes(.dark).count) * (row + 2) + 8)
-        let expandedTop = min(menuTop, size.height - 6 - listHeight)
+        let expandedTop = min(menuTop + row + 2, size.height - 6 - listHeight)
         let submenu = menu - 1 - column
         XCTAssertGreaterThanOrEqual(submenu, 6, "\(size)")
         XCTAssertLessThanOrEqual(expandedTop + listHeight, size.height - 6, "\(size)")
