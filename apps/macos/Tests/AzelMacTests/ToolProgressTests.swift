@@ -32,6 +32,24 @@ extension RuntimeLifecycleTests {
 }
 
 extension FilePreviewTests {
+    func testMixedCommandResultsKeepTheFailureIconAndUsualTitle() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let calls = [
+            ChatMessage(id: "1", role: .tool, text: "", title: "pwd", toolKind: .command, toolStatus: "completed"),
+            ChatMessage(id: "2", role: .tool, text: "", title: "ls missing", toolKind: .command, toolStatus: "failed"),
+        ]
+        let summary = ToolSummary(calls)
+        XCTAssertEqual(summary.kind, .command)
+        XCTAssertEqual(summary.progress, .failed)
+
+        let root = ToolGroup(calls: calls, cwd: "/tmp").padding().environment(prefs)
+        let window = window(root, size: CGSize(width: 320, height: 120))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let labels = try visibleText(in: window, snapshot: "mixed-command-results")
+        XCTAssertTrue(labels.contains { $0.0.contains("Ran commands") })
+    }
+
     func testOnlyRunningToolIconsAnimateInAnExpandedGroup() async throws {
         let prefs = DesktopPreferences(directory: try directory())
         prefs.expandedTools = true

@@ -37,7 +37,8 @@ struct ToolSummary {
         let leading = priority.first { first[$0] != nil } ?? .finished
         progress = leading
         kind = first[leading] ?? .other
-        if leading != .finished && calls.count > 1 {
+        let mixedResults = Set(totals.keys) == [.failed, .finished]
+        if leading != .finished && calls.count > 1 && !mixedResults {
             counts = priority.compactMap { status in
                 totals[status].map { "\($0) \(status.rawValue.lowercased())" }
             }.joined(separator: " · ")
