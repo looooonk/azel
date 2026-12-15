@@ -390,17 +390,25 @@ struct ActiveTranscriptLabel: View {
     }
 }
 
-/// The timing and color of an active label's glint, which the orbit mark beside it follows.
-private enum ActivityGlint {
-    static let period: TimeInterval = 2.5
-    /// How long the glint takes to cross the label. It rests past the end for the rest of the period.
-    static let sweep: TimeInterval = 0.78
-    static let color = Color.primary.opacity(0.75)
+/// Titles share a slower sweep with each other. Working labels and their
+/// orbit marks stay on their own clock.
+enum ActivityGlint {
+    case working, sessionTitle
 
-    /// A mask band that sweeps across `label`, a frame in the coordinates of the view that shows it, in step with
-    /// every other glint. A view inside the label passes the label's frame to show its own part of the sweep.
-    static func band(across label: CGRect, height: CGFloat, on host: CALayer) -> CAGradientLayer {
-        let width = max(18, label.width * 0.34)
+    var period: TimeInterval { self == .sessionTitle ? 3.6 : 2.5 }
+    private var sweep: TimeInterval { self == .sessionTitle ? 1.85 : 0.78 }
+
+    var color: Color {
+        switch self {
+        case .working: Color.primary.opacity(0.75)
+        // Fade toward the canvas inside the glyphs, including on light themes.
+        case .sessionTitle: PanelColor.canvas.opacity(0.46)
+        }
+    }
+
+    /// A view inside the label passes the label's frame to show its own part of the sweep.
+    func band(across label: CGRect, height: CGFloat, on host: CALayer) -> CAGradientLayer {
+        let width = max(18, label.width * (self == .sessionTitle ? 0.58 : 0.34))
         let band = LayerMotion.band(width: width, height: height)
         let rest = label.maxX + width / 2
         band.position = CGPoint(x: rest, y: height / 2)
@@ -425,7 +433,7 @@ struct ActivityOrbit: View {
         Group {
             // The mark shows its own part of the glint, so the label's glint passes over empty space here.
             if glintMask { Color.clear } else {
-                OrbitLayers(mark: Self.mark, period: ActivityGlint.period, moving: motion != nil,
+                OrbitLayers(mark: Self.mark, period: ActivityGlint.working.period, moving: motion != nil,
                             glint: glintLabel)
             }
         }
@@ -492,19 +500,24 @@ private struct ActivityShimmer<Label: View>: View {
 /// The glint, moved by Core Animation. It shows through the label's own shape and opacity.
 struct GlintLayers<Label: View>: NSViewRepresentable {
     let label: Label
-    var color = ActivityGlint.color
+    var glint: ActivityGlint = .working
 
     func makeNSView(context: Context) -> GlintView { GlintView() }
 
     func updateNSView(_ view: GlintView, context: Context) {
-        view.fill(Rectangle().fill(color).mask { label.environment(\.activityGlintMask, true) },
+        view.glint = glint
+        view.fill(Rectangle().fill(glint.color).mask { label.environment(\.activityGlintMask, true) },
                   in: context.environment)
     }
 
     final class GlintView: LayerMotionView {
+        var glint: ActivityGlint = .working {
+            didSet { if glint != oldValue { needsLayout = true } }
+        }
+
         override func layoutMotion(in bounds: CGRect, on host: CALayer) -> Motion {
             let outer = CALayer()
-            outer.addSublayer(ActivityGlint.band(across: bounds, height: bounds.height, on: host))
+            outer.addSublayer(glint.band(across: bounds, height: bounds.height, on: host))
             return Motion(outer: outer)
         }
     }
@@ -529,7 +542,7 @@ struct OrbitLayers: NSViewRepresentable {
     func updateNSView(_ view: OrbitView, context: Context) {
         view.fill(Rectangle().fill(.foreground), in: context.environment)
         view.show(OrbitView.Shown(mark: mark, period: period, moving: moving, epoch: epoch, glint: glint,
-                                  glintColor: ActivityGlint.color.resolve(in: context.environment).cgColor))
+                                  glintColor: ActivityGlint.working.color.resolve(in: context.environment).cgColor))
     }
 
     final class OrbitView: LayerMotionView {
@@ -560,7 +573,7 @@ struct OrbitLayers: NSViewRepresentable {
             guard let label = shown.glint else { return Motion(outer: mask) }
             let glint = CALayer()
             glint.backgroundColor = shown.glintColor
-            glint.mask = ActivityGlint.band(across: label, height: bounds.height, on: host)
+            glint.mask = ActivityGlint.working.band(across: label, height: bounds.height, on: host)
             return Motion(outer: mask, overlay: glint)
         }
     }

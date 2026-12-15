@@ -102,7 +102,7 @@ struct SelectRow: View {
     }
 }
 
-/// Sweep the same glint as “Working” over just the title, leaving the
+/// Sweep a glint over just the title, leaving the
 /// harness mark, activity spinner and hover buttons outside its bounds.
 struct SessionTitle: View {
     @Environment(\.desktopMotion) private var motion
@@ -114,9 +114,7 @@ struct SessionTitle: View {
         let title = Text(session.title).lineLimit(1).foregroundStyle(white ? Color.white : PanelColor.ink)
         title.overlay {
             if session.active && motion != nil {
-                // White on white needs a soft edge to catch the light. Only
-                // the moving mask gets a glow, so the text stays full strength.
-                GlintLayers(label: title.shadow(color: .white, radius: 1.5), color: white ? .white : PanelColor.ink.opacity(0.7))
+                GlintLayers(label: title, glint: .sessionTitle)
                     .accessibilityHidden(true).allowsHitTesting(false)
             }
         }

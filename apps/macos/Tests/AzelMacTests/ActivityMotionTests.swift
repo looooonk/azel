@@ -171,7 +171,13 @@ extension FilePreviewTests {
         XCTAssertEqual(bands.count, 2)
         let spinner = try XCTUnwrap(descendants(of: host).first { $0 is OrbitLayers.OrbitView })
         XCTAssertTrue(glintBands(in: spinner).isEmpty)
-        for (band, _) in bands { band.removeAllAnimations() }
+        for (band, _) in bands {
+            let sweep = try XCTUnwrap(band.animation(forKey: "sweep") as? CAKeyframeAnimation)
+            let crossing = try XCTUnwrap(sweep.keyTimes?[1]).doubleValue * sweep.duration
+            XCTAssertGreaterThan(crossing, 1.5)
+            XCTAssertGreaterThan(band.bounds.width, try XCTUnwrap(band.superlayer).bounds.width / 2)
+            band.removeAllAnimations()
+        }
 
         func frame(at fraction: CGFloat) async throws -> NSBitmapImageRep {
             CATransaction.begin()
@@ -184,23 +190,23 @@ extension FilePreviewTests {
             return try bitmap(in: window)
         }
         let resting = try await frame(at: -1)
-        let lit = try await frame(at: 0.5)
+        let dimmed = try await frame(at: 0.5)
         if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
             _ = try visibleText(in: window, snapshot: "session-title-glint")
         }
-        let scale = CGFloat(lit.pixelsWide) / host.bounds.width
+        let scale = CGFloat(dimmed.pixelsWide) / host.bounds.width
         for region in [30..<190, 235..<490] {
-            var white = 0, brighter = 0
+            var darker = 0, brighter = 0
             for y in 0..<Int(36 * scale) {
                 for x in Int(CGFloat(region.lowerBound) * scale)..<Int(CGFloat(region.upperBound) * scale) {
                     let before = resting.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0
-                    let after = lit.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0
-                    if before > 0.95 { white += 1 }
+                    let after = dimmed.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0
+                    if before > 0.95 && after < before - 0.1 { darker += 1 }
                     if after > before + 0.06 { brighter += 1 }
                 }
             }
-            XCTAssertGreaterThan(white, 10)
-            XCTAssertGreaterThan(brighter, 10)
+            XCTAssertGreaterThan(darker, 10)
+            XCTAssertEqual(brighter, 0, "The sweep should never lighten the text or glow around it.")
         }
         store.selected?.active = false
         try await settle(window)
