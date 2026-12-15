@@ -136,3 +136,74 @@ private struct ActivityTitleLabel: View {
     let title: ActivityTitle
     var body: some View { ActiveTranscriptLabel(title: title.value) }
 }
+
+private struct SessionTitleWorkspace: View {
+    let store: DesktopStore
+    let navigation: DesktopNavigation
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            if let session = store.selected {
+                ChatRow(session: session).frame(width: 225).padding(.top, 6)
+            }
+            ChatWorkspace(inspector: navigation.inspector)
+        }
+        .font(DesktopFont.font(size: 13)).foregroundStyle(PanelColor.ink)
+        .environment(store).environment(navigation)
+    }
+}
+
+extension FilePreviewTests {
+    func testRunningSessionGlintsOnlyOnSidebarAndHeaderText() async throws {
+        let store = DesktopStore()
+        store.selected = DesktopSession(["id": "active", "name": "Review project changes and run tests"], harness: .codex)
+        store.messages = [ChatMessage(id: "reply", role: .assistant, text: "Sample reply", title: "")]
+        let view = SessionTitleWorkspace(store: store, navigation: DesktopNavigation())
+            .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, .default)
+        let window = window(view, size: CGSize(width: 920, height: 310))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let host = try XCTUnwrap(window.contentView)
+        XCTAssertTrue(glintBands(in: host).isEmpty)
+        store.selected?.active = true
+        try await settle(window)
+        let bands = glintBands(in: host)
+        XCTAssertEqual(bands.count, 2)
+        let spinner = try XCTUnwrap(descendants(of: host).first { $0 is OrbitLayers.OrbitView })
+        XCTAssertTrue(glintBands(in: spinner).isEmpty)
+        for (band, _) in bands { band.removeAllAnimations() }
+
+        func frame(at fraction: CGFloat) async throws -> NSBitmapImageRep {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (band, _) in bands {
+                band.position.x = (band.superlayer?.bounds.width ?? 0) * fraction
+            }
+            CATransaction.commit()
+            try await settle(window, 0.06)
+            return try bitmap(in: window)
+        }
+        let resting = try await frame(at: -1)
+        let lit = try await frame(at: 0.5)
+        if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+            _ = try visibleText(in: window, snapshot: "session-title-glint")
+        }
+        let scale = CGFloat(lit.pixelsWide) / host.bounds.width
+        for region in [30..<190, 235..<490] {
+            var white = 0, brighter = 0
+            for y in 0..<Int(36 * scale) {
+                for x in Int(CGFloat(region.lowerBound) * scale)..<Int(CGFloat(region.upperBound) * scale) {
+                    let before = resting.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0
+                    let after = lit.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0
+                    if before > 0.95 { white += 1 }
+                    if after > before + 0.06 { brighter += 1 }
+                }
+            }
+            XCTAssertGreaterThan(white, 10)
+            XCTAssertGreaterThan(brighter, 10)
+        }
+        store.selected?.active = false
+        try await settle(window)
+        XCTAssertTrue(glintBands(in: host).isEmpty)
+    }
+}

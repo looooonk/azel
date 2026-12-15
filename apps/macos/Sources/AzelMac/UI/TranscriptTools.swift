@@ -490,13 +490,14 @@ private struct ActivityShimmer<Label: View>: View {
 }
 
 /// The glint, moved by Core Animation. It shows through the label's own shape and opacity.
-private struct GlintLayers<Label: View>: NSViewRepresentable {
+struct GlintLayers<Label: View>: NSViewRepresentable {
     let label: Label
+    var color = ActivityGlint.color
 
     func makeNSView(context: Context) -> GlintView { GlintView() }
 
     func updateNSView(_ view: GlintView, context: Context) {
-        view.fill(Rectangle().fill(ActivityGlint.color).mask { label.environment(\.activityGlintMask, true) },
+        view.fill(Rectangle().fill(color).mask { label.environment(\.activityGlintMask, true) },
                   in: context.environment)
     }
 

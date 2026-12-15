@@ -71,7 +71,7 @@ struct ChatWorkspace: View {
                     if let project = store.currentProject {
                         ProjectGlyph(project: project).azelHelp(project.name).accessibilityLabel(project.name)
                     }
-                    Text(selected.title).lineLimit(1).font(DesktopFont.font(size: 13, weight: .medium))
+                    SessionTitle(session: selected).font(DesktopFont.font(size: 13, weight: .medium))
                         .azelHelp(selected.title)
                 }
                 Spacer()

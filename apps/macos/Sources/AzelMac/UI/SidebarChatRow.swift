@@ -116,7 +116,7 @@ private struct ChatRowButton: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: spacing) {
                     BrandMark.harness(session.harness, size: markSize).foregroundStyle(.secondary)
-                    Text(session.title).lineLimit(1)
+                    SessionTitle(session: session)
                     Spacer(minLength: 0)
                     if preview, let project {
                         Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
