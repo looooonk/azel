@@ -139,13 +139,14 @@ private struct TranscriptSegment: View, Equatable {
         let plain = parser.plainDocument(source)
         MarkdownReader(plain == nil ? source : "") { result in
             let document = plain ?? result.document
-            let node = collapsedRequest && source.utf8.count >= 128 && source.utf8.contains(10)
-                ? RequestPreview.trim(document, font: prefs.conversationTypeface.appKitFont(size: prefs.textSize))
-                : document
-            TranscriptBlocks(result: result, node: node,
+            let lastVisibleLine = collapsedRequest && source.utf8.count >= 128 && source.utf8.contains(10)
+                ? RequestPreview.throughLine(document, font: prefs.conversationTypeface.appKitFont(size: prefs.textSize))
+                : nil
+            TranscriptBlocks(result: result, node: document,
                              prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
                                                    blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks),
-                                                   collapsedRequest: collapsedRequest, fromStart: preserveLineBreaks),
+                                                   collapsedRequest: collapsedRequest, fromStart: preserveLineBreaks,
+                                                   lastVisibleLine: lastVisibleLine),
                              segment: index)
                 .font(prefs.conversationTypeface.font(size: prefs.textSize))
         }

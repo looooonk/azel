@@ -49,14 +49,21 @@ struct TranscriptLinkedText: NSViewRepresentable {
             if url.isFileURL { openFile(PreviewFile(url: url)) }
             else { openURL(url) }
         }
-        let palette = context.environment.themePalette
-        let style = Style(spans: spans, font: prefs.conversationTypeface.appKitFont(size: size),
-                          ink: palette.ink.nsColor, accent: palette.accent.nsColor, alignment: alignment, leading: leading)
+        let style = style(face: prefs.conversationTypeface, palette: context.environment.themePalette)
         guard context.coordinator.lastStyle != style else { return }
         if context.coordinator.lastStyle?.accent != style.accent {
             text.linkTextAttributes = [.foregroundColor: style.accent, .underlineStyle: NSUnderlineStyle.single.rawValue]
         }
         context.coordinator.lastStyle = style
+        text.textStorage?.setAttributedString(content(style))
+    }
+
+    func style(face: ConversationTypeface, palette: ThemePalette) -> Style {
+        Style(spans: spans, font: face.appKitFont(size: size),
+              ink: palette.ink.nsColor, accent: palette.accent.nsColor, alignment: alignment, leading: leading)
+    }
+
+    func content(_ style: Style) -> NSAttributedString {
         let content = NSMutableAttributedString()
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
@@ -84,7 +91,7 @@ struct TranscriptLinkedText: NSViewRepresentable {
                 content.append(NSAttributedString(string: span.text, attributes: attributes))
             }
         }
-        text.textStorage?.setAttributedString(content)
+        return content
     }
 
     private func attachment(_ image: NSImage, size: CGSize, descent: CGFloat, color: NSColor,

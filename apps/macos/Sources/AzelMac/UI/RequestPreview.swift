@@ -1,56 +1,87 @@
 import AppKit
 import Markdown
+import SwiftUI
 
-/// The 220-point preview only needs the beginning of a long request.
-/// Capping each list separately can still create hundreds of hidden text
-/// views. Count visible paragraphs across nested lists and quotes, after
-/// parsing the whole request so later link definitions still resolve.
+/// Keep the width of the whole preview. A paragraph hidden below the
+/// fold can set the bubble width even when the first paragraph wraps.
+/// Beyond the visible lines, only measure the text. We do not need to
+/// instantiate an editor and selection handlers for each hidden item.
 struct RequestPreview {
-    private let font: NSFont
-    private var fillsBubble = false
     private var remaining: Int
 
-    static func trim(_ document: Document, font: NSFont) -> any Markup {
-        // Each counted paragraph occupies at least one line. Allow just
-        // one em per line and keep an extra line beyond the clipped edge.
-        let limit = Int(TranscriptMarkdown.requestHeight / max(1, font.pointSize)) + 2
-        var preview = Self(font: font, remaining: min(limit, TranscriptProse.previewRows))
-        let clipped = preview.prefix(document)
-        // A wider line below the fold can still determine the bubble's
-        // width. Keep the original layout unless the prefix fills it.
-        return preview.fillsBubble ? clipped : document
+    static func throughLine(_ document: Markdown.Document, font: NSFont) -> Int? {
+        // Count explicit lines only. Allow two extra for rounding and
+        // inline code, which uses a slightly smaller font.
+        let pitch = TranscriptBlocks.linePitch(font)
+        let limit = Int(ceil(TranscriptMarkdown.requestHeight / max(1, pitch))) + 2
+        var preview = Self(remaining: min(limit, TranscriptProse.previewRows))
+        return preview.end(in: document)
     }
 
-    private mutating func prefix(_ node: any Markup) -> any Markup {
+    private mutating func end(in node: any Markup) -> Int? {
         if node is Paragraph || node is Heading {
-            // Images and invisible tags may have no height on first layout.
-            if node.children.contains(where: { $0 is Markdown.Text || $0 is InlineCode }) {
-                remaining -= 1
-            }
-            if !fillsBubble, node is Paragraph {
-                for child in node.children {
-                    if child is LineBreak { break }
-                    guard let text = child as? Markdown.Text, text.string.utf8.count >= 64 else { continue }
-                    let sample = String(text.string.prefix(200))
-                    if !sample.contains("markdownview-math("),
-                       (sample as NSString).size(withAttributes: [.font: font]).width >= TranscriptMarkdown.requestWidth {
-                        fillsBubble = true
-                        break
-                    }
+            guard node.children.contains(where: { $0 is Markdown.Text || $0 is InlineCode }) else { return nil }
+            remaining -= 1
+            if remaining > 0 {
+                for child in node.children where child is LineBreak {
+                    remaining -= 1
+                    if remaining == 0 { break }
                 }
             }
-            return node
+            return remaining <= 0 ? node.range?.upperBound.line : nil
         }
-        guard node is Document || node is ListItem || node is ListItemContainer || node is BlockQuote else {
-            return node
+        guard node is Markdown.Document || node is ListItem || node is ListItemContainer || node is BlockQuote else {
+            return nil
         }
-        var children: [any Markup] = []
         for child in node.children.prefix(TranscriptProse.previewRows) {
-            guard remaining > 0 else { break }
-            children.append(prefix(child))
+            if let last = end(in: child) { return last }
         }
-        if remaining > 0 && children.count == node.childCount { return node }
-        // Each retained node has the same type as the original child.
-        return node.withUncheckedChildren(children)
+        return nil
+    }
+}
+
+struct HiddenRequestParagraph: View {
+    let text: TranscriptLinkedText
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(\.themePalette) private var palette
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let style = text.style(face: prefs.conversationTypeface, palette: palette)
+        Measurement(scale: scale) {
+            Color.clear.layoutValue(key: ContentKey.self, value: text.content(style))
+        }
+    }
+
+    private enum ContentKey: LayoutValueKey {
+        static let defaultValue = NSAttributedString()
+    }
+
+    private struct Measurement: Layout {
+        let scale: CGFloat
+
+        struct Cache {
+            var text: NSAttributedString?
+            var sizes: [CGFloat: CGSize] = [:]
+        }
+
+        func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+            // Nested lists repeatedly propose the same widths. Keep the
+            // same small per-paragraph cache as the visible text views.
+            let width = DocumentTextView.columnWidth(proposal, scale: scale)
+            let text = subviews[0][ContentKey.self]
+            if cache.text !== text { cache = Cache(text: text) }
+            if let size = cache.sizes[width] { return size }
+            let size = DocumentTextView.textSize(text, width: width)
+            if cache.sizes.count >= 4 { cache.sizes.removeAll(keepingCapacity: true) }
+            cache.sizes[width] = size
+            return size
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        }
     }
 }

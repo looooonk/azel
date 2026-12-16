@@ -15,7 +15,11 @@ struct TranscriptBlocks: View, Equatable {
     /// last block. Compare the parsed values, including link destinations
     /// and formatting, because later reference definitions can change them.
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.segment == rhs.segment && lhs.prose == rhs.prose && lhs.node.hasSameStructure(as: rhs.node)
+        guard lhs.segment == rhs.segment, lhs.prose == rhs.prose else { return false }
+        // A preview also depends on source lines. Identical Markdown
+        // structures can have different line numbers after a blank line.
+        if lhs.prose.lastVisibleLine != nil { return lhs.node.isIdentical(to: rhs.node) }
+        return lhs.node.hasSameStructure(as: rhs.node)
     }
 
     private func visible<Rows: Sequence>(_ rows: Rows) -> [(offset: Int, element: Rows.Element)] {
@@ -119,7 +123,7 @@ struct TranscriptBlocks: View, Equatable {
     }
 
     /// The baseline-to-baseline distance of conversation text.
-    private static func linePitch(_ font: NSFont) -> CGFloat { font.pointSize * 23 / 15 }
+    static func linePitch(_ font: NSFont) -> CGFloat { font.pointSize * 23 / 15 }
 
     @Environment(\.openTranscriptFile) private var openFile
     @Environment(\.openURL) private var openURL

@@ -12,6 +12,7 @@ struct TranscriptProse: Equatable {
     let blockSpacing: CGFloat
     var collapsedRequest = false
     var fromStart = false
+    var lastVisibleLine: Int?
 
     // Even at the smallest text size, 32 list markers, table rows or the
     // gaps between 32 blocks extend past the 220-point collapsed bubble.
@@ -32,8 +33,12 @@ struct TranscriptProse: Equatable {
                            alignment: NSTextAlignment = .left, leading: CGFloat, ascent: CGFloat) -> some View {
         let size = override ?? self.size
         let spans = spans(node, style: Span(text: "", traits: bold ? .boldFontMask : []), size: size)
-        TranscriptLinkedText(spans: spans, size: size, alignment: alignment, leading: leading)
-            .alignmentGuide(.firstTextBaseline) { _ in ascent }
+        let text = TranscriptLinkedText(spans: spans, size: size, alignment: alignment, leading: leading)
+        if let lastVisibleLine, let first = node.range?.lowerBound.line, first > lastVisibleLine {
+            HiddenRequestParagraph(text: text).alignmentGuide(.firstTextBaseline) { _ in ascent }
+        } else {
+            text.alignmentGuide(.firstTextBaseline) { _ in ascent }
+        }
     }
 
     private func spans(_ node: any Markup, style: Span, size: CGFloat) -> [Span] {

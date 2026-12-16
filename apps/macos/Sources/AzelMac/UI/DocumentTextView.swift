@@ -187,23 +187,31 @@ extension DocumentTextView {
 
     func measured(_ proposal: ProposedViewSize, scale: CGFloat, plainCode: Bool = false) -> CGSize? {
         guard let storage = textStorage else { return nil }
-        // SwiftUI aligns both edges of the native view to pixels. A fraction
-        // of a point lost there can wrap a whole word onto the next row.
-        let proposed = min(1_000_000, max(1, proposal.width ?? 1_000_000))
-        let width = (proposed * scale).rounded(.down) / scale
+        let width = Self.columnWidth(proposal, scale: scale)
         if let size = measurements[width] { return size }
         let size: CGSize
         if plainCode, let unwrapped = Self.codeSize(storage), unwrapped.width <= width {
             size = unwrapped
         } else {
-            let rect = storage.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                            options: [.usesLineFragmentOrigin, .usesFontLeading])
-            size = CGSize(width: min(width, max(1, ceil(rect.width))), height: max(1, ceil(rect.height)))
+            size = Self.textSize(storage, width: width)
         }
         // A resizing window proposes a new width on every frame; keep only the latest few.
         if measurements.count >= 4 { measurements.removeAll(keepingCapacity: true) }
         measurements[width] = size
         return size
+    }
+
+    nonisolated static func columnWidth(_ proposal: ProposedViewSize, scale: CGFloat) -> CGFloat {
+        // SwiftUI aligns both edges of the native view to pixels. A fraction
+        // of a point lost there can wrap a whole word onto the next row.
+        let proposed = min(1_000_000, max(1, proposal.width ?? 1_000_000))
+        return (proposed * scale).rounded(.down) / scale
+    }
+
+    nonisolated static func textSize(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+        let rect = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                     options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return CGSize(width: min(width, max(1, ceil(rect.width))), height: max(1, ceil(rect.height)))
     }
 
     /// Monospaced printable ASCII fits a uniform grid. When the whole block

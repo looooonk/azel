@@ -1,5 +1,4 @@
 import AppKit
-import Markdown
 import SwiftUI
 import XCTest
 @testable import AzelMac
@@ -61,14 +60,37 @@ extension FilePreviewTests {
         XCTAssertTrue(try visibleText(in: window, matching: "Show more").isEmpty)
     }
 
-    func testNarrowPreviewKeepsTheLineThatSetsTheWidthBelowTheFold() {
+    func testNarrowPreviewKeepsTheLineThatSetsTheWidthBelowTheFold() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        prefs.conversationTypeface = .system
+        prefs.textSize = 15
         let items = (1...24).map { n in
             "- Section \(n)\n  - Small\n  - Narrow"
         }.joined(separator: "\n")
-        let source = items + "\n- " + String(repeating: "A longer line. ", count: 10)
-        let document = Document(parsing: source)
-        let preview = RequestPreview.trim(document, font: NSFont.systemFont(ofSize: 15))
-        XCTAssertTrue(preview.hasSameStructure(as: document))
+        let list = items + "\n- " + String(repeating: "A longer line. ", count: 10)
+        let wrapped = "A very long line " + String(repeating: "B", count: 92)
+
+        func measure(_ source: String, collapsed: Bool) async throws -> (width: CGFloat, count: Int) {
+            var width: CGFloat = 0
+            let view = ScrollView {
+                TranscriptMarkdown(text: source, cwd: "/tmp", preserveLineBreaks: true, collapsedRequest: collapsed)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            }
+            .padding(10).environment(prefs)
+            let window = window(view, size: CGSize(width: 430, height: 370))
+            defer { window.orderOut(nil) }
+            try await settle(window)
+            let host = try XCTUnwrap(window.contentView)
+            return (width, descendants(of: host).filter { $0 is DocumentTextView }.count)
+        }
+
+        for source in [list, wrapped + "\n\n" + list] {
+            let entire = try await measure(source, collapsed: false)
+            let preview = try await measure(source, collapsed: true)
+            XCTAssertGreaterThan(entire.width, 0)
+            XCTAssertEqual(preview.width, entire.width)
+            XCTAssertLessThan(preview.count, entire.count)
+        }
     }
 
     func testCollapsedRequestSharesThePreviewLimitAcrossNestedLists() async throws {
