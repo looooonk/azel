@@ -9,6 +9,7 @@ struct TranscriptMarkup: MarkupWalker {
     let preserveLineBreaks: Bool
     private(set) var assets: [TranscriptAsset] = []
     private(set) var equations: [String: String] = [:]
+    private let byteOffset: Int
     private var checkEquations = false
     private var equationPrefix = "azel-math-"
     private var edits: [(Range<Int>, String)] = []
@@ -19,7 +20,8 @@ struct TranscriptMarkup: MarkupWalker {
     private var original: [UInt8] = []
     private(set) var source: String
 
-    init(source: String, cwd: String, preserveLineBreaks: Bool = false) {
+    init(source: String, cwd: String, preserveLineBreaks: Bool = false, byteOffset: Int = 0) {
+        self.byteOffset = byteOffset
         self.source = source
         self.cwd = cwd
         self.preserveLineBreaks = preserveLineBreaks
@@ -110,9 +112,19 @@ struct TranscriptMarkup: MarkupWalker {
     /// and each lookup compared against the whole cache.
     private final class Key: NSObject {
         let request: Request
-        init(_ request: Request) { self.request = request }
-        override var hash: Int { request.hashValue }
-        override func isEqual(_ object: Any?) -> Bool { (object as? Key)?.request == request }
+        private let fingerprint: Int
+
+        init(_ request: Request) {
+            self.request = request
+            fingerprint = request.hashValue
+        }
+        override var hash: Int { fingerprint }
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? Key else { return false }
+            return request.cwd == other.request.cwd && request.preserveLineBreaks == other.request.preserveLineBreaks
+                && request.rendersFileCitations == other.request.rendersFileCitations
+                && request.text.hasSameUTF8(as: other.request.text)
+        }
     }
 
     private static let cache: NSCache<Key, Cached> = {
@@ -123,12 +135,39 @@ struct TranscriptMarkup: MarkupWalker {
     }()
 
     static func cached(_ text: String, cwd: String, preserveLineBreaks: Bool, rendersFileCitations: Bool) -> Self {
-        let key = Key(Request(text: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks,
-                              rendersFileCitations: rendersFileCitations))
+        let request = Request(text: text, cwd: cwd, preserveLineBreaks: preserveLineBreaks,
+                              rendersFileCitations: rendersFileCitations)
+        return cached(request) {
+            let source = rendersFileCitations ? TranscriptFileCitations.markdown(text, cwd: cwd) : text
+            guard !preserveLineBreaks, source.utf8.count > TranscriptSegments.minimumLength,
+                  source.utf8.count <= 256 * 1024, needsParsing(source), !source.containsBytes("azel-math-"),
+                  let tail = TranscriptSegments.split(source, minimumLength: 440, syntax: .commonMark).last,
+                  tail.startIndex != tail.base.startIndex else {
+                return Self(source: source, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
+            }
+
+            // Reuse the range walk for complete paragraphs. Keep the exact
+            // intervening newlines and the original source offsets in the
+            // equation keys, then let MarkdownView parse the assembled text.
+            let head = String(tail.base[..<tail.startIndex])
+            let prefix = Request(text: head, cwd: cwd, preserveLineBreaks: false, rendersFileCitations: false)
+            var result = cached(prefix) { Self(source: head, cwd: cwd) }
+            let end = Self(source: String(tail), cwd: cwd, byteOffset: head.utf8.count)
+            result.source += end.source
+            result.equations.merge(end.equations) { _, latest in latest }
+            if !end.assets.isEmpty {
+                var ids = Set(result.assets.map(\.id))
+                result.assets += end.assets.filter { ids.insert($0.id).inserted }
+            }
+            return result
+        }
+    }
+
+    private static func cached(_ request: Request, create: () -> Self) -> Self {
+        let key = Key(request)
         if let hit = cache.object(forKey: key) { return hit.markup }
-        let source = rendersFileCitations ? TranscriptFileCitations.markdown(text, cwd: cwd) : text
-        let parsed = Self(source: source, cwd: cwd, preserveLineBreaks: preserveLineBreaks)
-        cache.setObject(Cached(parsed), forKey: key, cost: text.utf8.count)
+        let parsed = create()
+        cache.setObject(Cached(parsed), forKey: key, cost: request.text.utf8.count)
         return parsed
     }
 
@@ -180,7 +219,7 @@ struct TranscriptMarkup: MarkupWalker {
         // A fenced placeholder preserves enclosing Markdown and reference definitions.
         // Appending to the answer must not invalidate every earlier block.
         // The renderer reads the equation's current value from the style.
-        let key = equationPrefix + String(bounds.lowerBound)
+        let key = equationPrefix + String(byteOffset + bounds.lowerBound)
         equations[key] = body
         edits.append((bounds, "```" + key + "\n\n```"))
     }

@@ -49,6 +49,27 @@ final class TranscriptMarkupTests: XCTestCase {
         XCTAssertEqual(output.equations.values.first, "![inside](cover.png)")
     }
 
+    func testStreamingImagesAndDisplayEquationsUseOriginalOffsetsAcrossEdits() {
+        for separator in ["\n", "\r\n"] {
+            let gap = separator + separator
+            let example = ["~~~markdown", "", "$$literal$$", "![literal](ignored.png)", "~~~"].joined(separator: separator)
+            let prose = String(repeating: "A long paragraph with **text**, [the report](report.pdf), and café." + gap, count: 26)
+            let first = ["$$x_1$$", "![first](one.png)", prose, example, "\\[x_2\\]", "![second](two.png)", prose]
+                .joined(separator: gap)
+            let end = ["More words", "$$x_3$$", "![duplicate](one.png)", "![third](three.png)", "![later][plot]"]
+                .joined(separator: gap)
+            for source in [first + end, first + end + " more", first + end + gap + "[plot]: late.png",
+                           first.replacingOccurrences(of: "x_1", with: "y") + end, (first + end).decomposedStringWithCanonicalMapping,
+                           first + "$$a" + gap + "b$$" + gap + end] {
+                let complete = TranscriptMarkup(source: source, cwd: "/tmp")
+                let cached = TranscriptMarkup.cached(source, cwd: "/tmp", preserveLineBreaks: false, rendersFileCitations: true)
+                XCTAssertTrue(cached.source.utf8.elementsEqual(complete.source.utf8))
+                XCTAssertEqual(cached.equations, complete.equations)
+                XCTAssertEqual(cached.assets, complete.assets)
+            }
+        }
+    }
+
     func testIncrementalCitationsAgreeWithParsingCompleteReplies() {
         let reference = #":codex-file-citation{path="Docs/one.md" title="notes"}"#
         for separator in ["\n", "\r\n"] {

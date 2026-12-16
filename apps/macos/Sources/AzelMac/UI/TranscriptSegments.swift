@@ -11,13 +11,17 @@ enum TranscriptSegments {
     /// Runs shorter than this many UTF-8 bytes keep collecting blocks, so short messages stay one run.
     static let minimumLength = 1_500
 
+    /// Link extraction and the source-range walk use plain CommonMark.
+    /// Only the display parser interprets math across blank lines.
+    enum Syntax { case display, commonMark }
+
     /// The runs of `source` in order. Joined with blank lines, they parse to the same top-level blocks.
-    static func split(_ source: String, minimumLength: Int = Self.minimumLength) -> [Substring] {
+    static func split(_ source: String, minimumLength: Int = Self.minimumLength, syntax: Syntax = .display) -> [Substring] {
         guard source.utf8.count > minimumLength else { return [source[...]] }
         var text = source
         // Byte offsets map back to string indices in constant time only in native UTF-8 storage.
         text.makeContiguousUTF8()
-        let runs = text.utf8.withContiguousStorageIfAvailable { Self.runs(in: $0, minimumLength: minimumLength) } ?? []
+        let runs = text.utf8.withContiguousStorageIfAvailable { Self.runs(in: $0, minimumLength: minimumLength, syntax: syntax) } ?? []
         guard runs.count > 1 else { return [source[...]] }
         let utf8 = text.utf8
         return runs.map { run in
@@ -36,8 +40,8 @@ enum TranscriptSegments {
 
     /// Byte ranges of each run. Every boundary falls at a line start or before a line break, which are
     /// always `Character` boundaries.
-    private static func runs(in bytes: Bytes, minimumLength: Int) -> [Range<Int>] {
-        guard !spansBlankLines(bytes) else { return [] }
+    private static func runs(in bytes: Bytes, minimumLength: Int, syntax: Syntax) -> [Range<Int>] {
+        guard !spansBlankLines(bytes, syntax: syntax) else { return [] }
         var runs: [Range<Int>] = []
         var start = 0
         var fence: Fence?
@@ -72,7 +76,7 @@ enum TranscriptSegments {
 
     /// Whether the text may contain a construct whose meaning depends on text across a blank line:
     /// display math, a reference or footnote definition, or an HTML block that blank lines don't end.
-    private static func spansBlankLines(_ bytes: Bytes) -> Bool {
+    private static func spansBlankLines(_ bytes: Bytes, syntax: Syntax) -> Bool {
         // Parenthesized TeX can cross paragraphs. Keep single-line math
         // and Swift string interpolation eligible for ordinary splits.
         var parenthesisOpen = false
@@ -80,9 +84,9 @@ enum TranscriptSegments {
         for index in bytes.indices {
             let rest = bytes[(index + 1)...]
             switch bytes[index] {
-            case UInt8(ascii: "$"): if rest.first == UInt8(ascii: "$") { return true }
+            case UInt8(ascii: "$") where syntax == .display: if rest.first == UInt8(ascii: "$") { return true }
             case UInt8(ascii: "]"): if rest.first == UInt8(ascii: ":") { return true }
-            case UInt8(ascii: "\\"):
+            case UInt8(ascii: "\\") where syntax == .display:
                 if rest.first == UInt8(ascii: "[") || hasPrefix(rest, "begin") { return true }
                 if rest.first == UInt8(ascii: "(") { parenthesisOpen = true }
                 if rest.first == UInt8(ascii: ")") {

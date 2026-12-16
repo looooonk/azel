@@ -13,6 +13,23 @@ extension String {
     }
 }
 
+extension StringProtocol {
+    /// Canonically equivalent Unicode can have different source offsets.
+    /// Cache entries tied to positions must compare the actual bytes.
+    func hasSameUTF8(as other: Self) -> Bool {
+        guard utf8.count == other.utf8.count else { return false }
+        if isEmpty { return true }
+        let comparison = utf8.withContiguousStorageIfAvailable { left in
+            other.utf8.withContiguousStorageIfAvailable { right in
+                guard let a = left.baseAddress, let b = right.baseAddress else { return false }
+                return a == b || memcmp(a, b, left.count) == 0
+            }
+        }
+        if let comparison, let equal = comparison { return equal }
+        return utf8.elementsEqual(other.utf8)
+    }
+}
+
 /// Case-insensitive byte search for plain ASCII. Use Foundation whenever
 /// byte and UTF-16 offsets differ, or locale-specific casing can matter.
 struct ASCIISearch {

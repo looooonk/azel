@@ -111,6 +111,9 @@ extension OutputLinkTests {
         let head = "[Earlier](First.pdf) and [Later].\n\n" + paragraph + "\n\n"
         let tail = "[Second](Second.pdf) and [Duplicate](./First.pdf).\n\n"
         for (text, cwd) in [
+            ("$$x_1$$\n\n" + head + tail, "/tmp"),
+            ("$$x_1$$\n\n" + head + tail + "\n\n[PDF](Final.pdf)", "/tmp"),
+            ("$$x_1$$\n\n" + head + tail + "\n\n[Later]: Guide.pdf", "/tmp"),
             (head + tail, "/tmp"),
             (head + tail + "[Third](Third.pdf)", "/tmp"),
             (head + tail + "[Absolute](file:///tmp/First.pdf)", "/elsewhere"),

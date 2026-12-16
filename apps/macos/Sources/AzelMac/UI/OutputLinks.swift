@@ -30,14 +30,14 @@ struct OutputLinks: Equatable {
         func collect(_ request: OutputLinks) -> [TranscriptAsset] {
             guard !Task.isCancelled else { return [] }
             guard request.text.utf8.count <= 256 * 1024,
-                  let tail = TranscriptSegments.split(request.text).last, tail.startIndex != tail.base.startIndex else {
+                  let tail = TranscriptSegments.split(request.text, syntax: .commonMark).last, tail.startIndex != tail.base.startIndex else {
                 prefix = nil
                 links = nil
                 return request.collect()
             }
             let head = tail.base[..<tail.startIndex]
             var collector: Collector
-            if let prefix, let links, links.cwd == request.cwd, prefix.utf8.elementsEqual(head.utf8) {
+            if let prefix, let links, links.cwd == request.cwd, prefix.hasSameUTF8(as: head) {
                 collector = links
             } else {
                 collector = Collector(cwd: request.cwd)
