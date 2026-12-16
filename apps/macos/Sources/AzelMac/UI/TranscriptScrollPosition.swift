@@ -227,9 +227,15 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                     top = frame.minY
                 }
             }
-            for space in frames.spaces.values where space.frame.minY > top {
-                newest = space.spacer.slots.last?.id
-                top = space.frame.minY
+            for (id, space) in frames.spaces {
+                if id.segment != 0 {
+                    // Markdown runs use placement to distinguish a fresh
+                    // document from groups the reader has scrolled past.
+                    placed.formUnion(space.spacer.slots.lazy.map(\.id))
+                } else if space.frame.minY > top {
+                    newest = space.spacer.slots.last?.id
+                    top = space.frame.minY
+                }
             }
         }
 
@@ -277,12 +283,12 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                     } else { near.insert(id) }
                 }
             }
-            for space in frames.spaces.values where within(reach, space.frame) {
+            for (id, space) in frames.spaces where within(reach, space.frame) {
                 let lower = viewport.minY - reach - space.frame.minY
                 let upper = viewport.maxY + reach - space.frame.minY
                 for slot in space.spacer.overlapping(lower...upper) {
                     near.insert(slot.id)
-                    arrivals += 1
+                    if id.segment == 0 { arrivals += 1 }
                 }
             }
             // When a new turn arrives, retire the furthest eligible row

@@ -153,7 +153,7 @@ struct TranscriptBlocks: View, Equatable {
     @ViewBuilder private func blockStack<Content: View>(count: Int, spacing: CGFloat,
                                                         @ViewBuilder rows: @escaping (Range<Int>) -> Content) -> some View {
         if count >= 100 {
-            MarkdownWindow(count: count, groupSize: 12, spacing: spacing,
+            MarkdownWindow(count: count, groupSize: 6, spacing: spacing,
                            estimatedRowHeight: prose.size * 23 / 15, fromStart: prose.fromStart, rows: rows)
         } else {
             VStack(alignment: .leading, spacing: spacing) { rows(0..<count) }
@@ -185,7 +185,7 @@ struct TranscriptBlocks: View, Equatable {
             TranscriptTableWidth(minimum: minimum) { limit in
                 let widths = columns.widths(fitting: limit)
                 let gaps = CGFloat(widths.count - 1) * TranscriptTableLayout.spacing
-                MarkdownWindow(count: rows.count + 1, groupSize: 8, spacing: 0,
+                MarkdownWindow(count: rows.count + 1, groupSize: 4, spacing: 0,
                                estimatedRowHeight: prose.size * 23 / 15 + 17, fromStart: prose.fromStart) { range in
                     grid(table, rows: rows, range: range, widths: widths)
                 }

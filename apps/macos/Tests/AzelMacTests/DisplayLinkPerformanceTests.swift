@@ -16,6 +16,18 @@ extension WorkspacePerformanceTests {
         try await readOnDisplay(longTaskFixture(), streaming: true)
     }
 
+    func testDisplayLinkedArticle() async throws {
+        let fixture = try fixture(turns: 0)
+        let store = fixture.store
+        let chat = try XCTUnwrap(store.selected)
+        let state = try XCTUnwrap(store.threadStates[chat.id])
+        let format = ProcessInfo.processInfo.environment["AZEL_PERF_BODY"] ?? "list"
+        let text = FilePreviewTests.markdownRows(count: 4_000, format: format)
+        state.items = [ChatMessage(id: "article", role: .assistant, text: text, title: "Azel")]
+        store.updateDisplay()
+        try await readOnDisplay(fixture, streaming: false)
+    }
+
     func testDisplayLinkedTypingWhileStreaming() async throws {
         let fixture = try fixture(turns: 600)
         let store = fixture.store

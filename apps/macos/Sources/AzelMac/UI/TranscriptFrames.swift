@@ -47,10 +47,10 @@ struct TranscriptFrames: Equatable {
     /// Rows for reading and reflow, including a jump into unmeasured history.
     func around(_ viewport: CGRect) -> [TranscriptReadingID: CGRect] {
         var frames = rows
-        for space in spaces.values where space.frame.intersects(viewport) {
+        for (id, space) in spaces where space.frame.intersects(viewport) {
             let top = viewport.minY - space.frame.minY
             for slot in space.spacer.overlapping(top...(top + viewport.height)) {
-                frames[.slot(slot.id)] = space.rect(slot)
+                frames[TranscriptReadingID(message: slot.id, segment: id.segment, block: id.block)] = space.rect(slot)
             }
         }
         return frames
@@ -59,8 +59,8 @@ struct TranscriptFrames: Equatable {
     subscript(id: TranscriptReadingID) -> CGRect? {
         if let frame = rows[id] { return frame }
         // A bookmark may have moved offscreen when the window changed size.
-        guard id == .slot(id.message) else { return nil }
-        for space in spaces.values {
+        guard id.isSlot else { return nil }
+        for (key, space) in spaces where key.segment == id.segment {
             if let slot = space.spacer.slots.first(where: { $0.id == id.message }) { return space.rect(slot) }
         }
         return nil

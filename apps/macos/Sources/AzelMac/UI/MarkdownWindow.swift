@@ -21,32 +21,58 @@ struct MarkdownWindow<Content: View>: View {
         VStack(alignment: .leading, spacing: spacing) {
             if let window, let layout, let message {
                 let prefix = "\u{0}markdown:\(message):" + path.map(String.init).joined(separator: ".") + ":"
-                ForEach(Array(stride(from: 0, to: count, by: groupSize)), id: \.self) { index in
-                    let range = index..<min(index + groupSize, count)
-                    let leading = fromStart || window.opensAtTop
-                    let before = CGFloat(index) * (estimatedRowHeight + spacing)
-                    let after = CGFloat(count - range.upperBound) * (estimatedRowHeight + spacing)
-                    let estimated = (estimatedRowHeight + spacing) * CGFloat(range.count) - spacing
-                    let selected = selection?.intersects(path: path, rows: range) == true
-                    let id = prefix + String(index)
+                ForEach(groups(in: window, layout: layout, prefix: prefix)) { group in
                     Group {
-                        if let height = window.standIn(forMarkdown: id, offset: leading ? before : after,
-                                                       opposite: leading ? after : before, estimated: estimated,
-                                                       count: range.count, selected: selected, in: layout) {
-                            Color.clear.frame(height: height)
+                        if let spacer = group.spacer {
+                            Color.clear.frame(height: spacer.height)
                         } else {
-                            VStack(alignment: .leading, spacing: spacing) { rows(range) }
-                                .recordHeight(of: id, rowCount: range.count, layout: layout, in: window)
+                            VStack(alignment: .leading, spacing: spacing) { rows(group.range) }
+                                .recordHeight(of: group.key, rowCount: group.range.count, layout: layout, in: window)
                         }
                     }
                     .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, bounds in
-                        anchors[.work(id)] = .init(bounds: bounds)
+                        anchors[.work(group.key)] = .init(bounds: bounds, spacer: group.spacer)
                     }
                 }
             } else {
                 rows(0..<count)
             }
         }
+    }
+
+    /// Hundreds of groups can lie between the reader and the opposite end
+    /// of a long document. A single spacer reserves their total height,
+    /// with each group's position retained for jumps and selection.
+    private struct RowGroup: Identifiable {
+        let range: Range<Int>
+        let key: String
+        var id: Int { range.lowerBound }
+        var spacer: TranscriptSpacer?
+    }
+
+    private func groups(in window: TranscriptWindow, layout: TranscriptWindow.Layout, prefix: String) -> [RowGroup] {
+        let leading = fromStart || window.opensAtTop
+        let strideHeight = estimatedRowHeight + spacing
+        var groups: [RowGroup] = []
+        for index in stride(from: 0, to: count, by: groupSize) {
+            let range = index..<min(index + groupSize, count)
+            let before = CGFloat(index) * strideHeight
+            let after = CGFloat(count - range.upperBound) * strideHeight
+            let estimated = strideHeight * CGFloat(range.count) - spacing
+            let selected = selection?.intersects(path: path, rows: range) == true
+            let id = prefix + String(index)
+            if let height = window.standIn(forMarkdown: id, offset: leading ? before : after,
+                                           opposite: leading ? after : before, estimated: estimated,
+                                           count: range.count, selected: selected, in: layout) {
+                if groups.last?.spacer == nil {
+                    groups.append(RowGroup(range: range, key: id, spacer: TranscriptSpacer()))
+                }
+                groups[groups.count - 1].spacer?.append(id, height: height, spacing: spacing)
+            } else {
+                groups.append(RowGroup(range: range, key: id))
+            }
+        }
+        return groups
     }
 }
 

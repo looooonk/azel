@@ -116,6 +116,23 @@ extension FilePreviewTests {
         XCTAssertEqual(spacer.overlapping(599_999...601_000).count, 0)
     }
 
+    func testJumpIntoMarkdownSpacerKeepsNestedAnchorDuringReflow() throws {
+        var spacer = TranscriptSpacer()
+        spacer.append("start", height: 290, spacing: 10)
+        spacer.append("middle", height: 330, spacing: 10)
+        spacer.append("end", height: 300, spacing: 10)
+        let box = CGRect(x: 0, y: 80, width: 510, height: spacer.height)
+        let frames = TranscriptFrames(rows: [.slot("turn"): box], spaces: [.work("start"): .init(frame: box, spacer: spacer)])
+        let viewport = CGRect(x: 0, y: 450, width: 510, height: 200)
+        let reading = try XCTUnwrap(TranscriptReadingPosition(frames: frames, viewport: viewport))
+        XCTAssertEqual(reading.id, .work("middle"))
+        XCTAssertNil(frames[.slot("middle")])
+        XCTAssertEqual(reading.delta(frames: frames, viewport: viewport), 0)
+        let shifted = try XCTUnwrap(frames[reading.id]).offsetBy(dx: 0, dy: 26)
+        let measured = TranscriptFrames(rows: [.work("middle"): shifted])
+        XCTAssertEqual(reading.delta(frames: measured, viewport: viewport), 26)
+    }
+
     func testStreamingWindowRechecksOlderEditsNewMeasurementsAndMoves() throws {
         let region = TranscriptWindow()
         var layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
