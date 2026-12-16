@@ -368,3 +368,51 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testScrollingBetweenNewMarkdownMeasurementsAndPlacementPreservesTheStep() async {
+        _ = NSApplication.shared
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 320))
+        let probe = TranscriptScrollPosition.Probe(frame: CGRect(x: 0, y: 0, width: 400, height: 2_400))
+        scroll.documentView = probe
+        // Let the probe attach its scroll observers.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        func measure(top: CGFloat, below: CGFloat) {
+            let frames = TranscriptFrames(rows: [
+                .work("reading"): CGRect(x: 0, y: top, width: 400, height: 1_400),
+                .work("below"): CGRect(x: 0, y: top + 1_400, width: 400, height: below),
+            ])
+            probe.updateLayout(width: 400, frames: frames, turnEnded: false)
+        }
+        let clip = scroll.contentView
+        func move(to y: CGFloat) {
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+        }
+        measure(top: 200, below: 800)
+        probe.layoutSubtreeIfNeeded()
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        defer { center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll) }
+        move(to: 800)
+        center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+
+        // AppKit gets the next input while SwiftUI is still placing the rows.
+        measure(top: 200, below: 880)
+        move(to: 690)
+        probe.layoutSubtreeIfNeeded()
+        XCTAssertEqual(clip.bounds.minY, 690, accuracy: 0.5)
+
+        // Preserve both the reader's motion and the growth above it, even
+        // if the scroll view already compensated for part of that growth.
+        move(to: 800)
+        measure(top: 290, below: 790)
+        move(to: 910)
+        probe.setFrameSize(CGSize(width: 400, height: 2_490))
+        move(to: 940)
+        probe.layoutSubtreeIfNeeded()
+        XCTAssertEqual(clip.bounds.minY, 1_000, accuracy: 0.5)
+    }
+}

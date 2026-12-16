@@ -111,13 +111,13 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var reading: TranscriptReadingPosition?
         private var restoring = false
         /// The blocks the reader last saw placed, and the viewport they saw them in.
-        private var onScreen: (frames: TranscriptFrames, viewport: CGRect)?
-        /// Set while a new layout's frames wait for SwiftUI to place it. Scrolling until then is the layout's.
+        private var onScreen: (frames: TranscriptFrames, viewport: CGRect, document: CGRect)?
+        /// Set while a new layout's measurements wait for SwiftUI to place them.
         private var placing = false
         private let rows = LazyStackRecovery()
         override var isFlipped: Bool { true }
 
-        fileprivate func updateLayout(width: CGFloat, frames: TranscriptFrames, turnEnded: Bool) {
+        func updateLayout(width: CGFloat, frames: TranscriptFrames, turnEnded: Bool) {
             let before = self.frames
             if let previous = layoutWidth, abs(previous - width) > 0.5 {
                 restoring = !pinned && reading != nil
@@ -331,7 +331,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 
         private func capture() {
             guard let clip = scroll?.contentView else { onScreen = nil; return }
-            onScreen = (frames, convert(clip.bounds, from: clip))
+            onScreen = (frames, convert(clip.bounds, from: clip), clip.documentRect)
         }
 
         override func viewDidMoveToWindow() {
@@ -400,7 +400,14 @@ struct TranscriptScrollPosition: NSViewRepresentable {
 
         @objc private func viewportChanged() {
             // The reader scrolled, or the view was scrolled for them: what they see now is what to hold.
-            if !placing { capture() }
+            if !placing {
+                capture()
+            } else if liveScrolling, let clip = scroll?.contentView, onScreen?.document == clip.documentRect {
+                // Input can arrive after measurement, while the old rows are
+                // still on screen. Keep their frames but follow the reader.
+                // Once the document resizes, SwiftUI may scroll to compensate.
+                onScreen?.viewport = convert(clip.bounds, from: clip)
+            }
             scheduleTurns()
             let event = NSApp.currentEvent
             let navigationKey = event?.type == .keyDown && [115, 116, 119, 121, 125, 126].contains(event?.keyCode)
