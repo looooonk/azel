@@ -57,21 +57,20 @@ enum WorkspaceFileSearch {
                     guard resource.isRegularFile == true, resource.isSymbolicLink != true else { return }
                     let modified = resource.contentModificationDate ?? .distantPast
                     if let oldest, modified <= oldest { return }
+                    let result: (context: String, line: Int)?
+                    if let search {
+                        result = match(in: url, size: resource.fileSize, search: search)
+                        guard result != nil else { return }
+                    } else {
+                        result = nil
+                    }
                     // The enumerator can report /private/var for a /var root.
                     let relative = url.pathComponents.suffix(files.level).joined(separator: "/")
-                    let detail: String
-                    var line: Int?
-                    if let search {
-                        guard let match = match(in: url, size: resource.fileSize, search: search) else { return }
-                        detail = match.context
-                        line = match.line
-                    } else {
-                        detail = relative
-                        if !query.isEmpty && !detail.localizedCaseInsensitiveContains(query) { return }
-                    }
+                    if result == nil && !query.isEmpty && !relative.localizedCaseInsensitiveContains(query) { return }
                     let destination = base.appendingPathComponent(relative, isDirectory: false)
                     guard seen.insert(destination).inserted else { return }
-                    hits.append(WorkspaceSearchHit(url: destination, context: detail, line: line, modified: modified))
+                    hits.append(WorkspaceSearchHit(url: destination, context: result?.context ?? relative,
+                                                   line: result?.line, modified: modified))
                 }
                 if query.isEmpty, hits.count >= 200 {
                     // Keep a bounded candidate set for Recent files. A newer
@@ -93,14 +92,10 @@ enum WorkspaceFileSearch {
               let size, size < 256_000, let data = try? Data(contentsOf: url),
               let contents = WorkspaceText.decode(data),
               let match = search.firstRange(in: contents) else { return nil }
-        // Match the preview's line boundaries, including CRLF. Counting
-        // graphemes here also counted form feeds and vertical tabs.
-        let source = contents as NSString
         let start = match.lowerBound.utf16Offset(in: contents)
-        var line = 1, offset = 0
-        while offset < start {
-            source.getLineStart(nil, end: &offset, contentsEnd: nil, for: NSRange(location: offset, length: 0))
-            if offset <= start { line += 1 }
+        var line = 1
+        WorkspaceText.forEachLine(in: contents, startingBefore: start) { _, next in
+            if next <= start { line += 1 }
         }
         let context = String(contents[contents.lineRange(for: match)].prefix(170)).trimmingCharacters(in: .whitespacesAndNewlines)
         return (context, line)

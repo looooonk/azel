@@ -27,15 +27,13 @@ struct PreviewSource {
         self.text = text
         let source = text as NSString
         var ranges: [NSRange] = []
-        var offset = 0, end = 0
-        while offset < source.length {
-            var next = 0
-            source.getLineStart(nil, end: &next, contentsEnd: &end, for: NSRange(location: offset, length: 0))
-            ranges.append(NSRange(location: offset, length: end - offset))
-            offset = next
+        var trailingNewline = false
+        WorkspaceText.forEachLine(in: text) { range, next in
+            ranges.append(range)
+            trailingNewline = NSMaxRange(range) < next
         }
         lineCount = ranges.count
-        if text.isEmpty || end < offset { ranges.append(NSRange(location: offset, length: 0)) }
+        if text.isEmpty || trailingNewline { ranges.append(NSRange(location: source.length, length: 0)) }
         let styled = PreviewHighlighter.shared.highlight(text, ext: ext, dark: dark)
         lines = Lines(source: source, ranges: ranges, styled: styled)
     }

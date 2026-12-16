@@ -92,6 +92,33 @@ extension FilePreviewTests {
         }
     }
 
+    func testPreviewAndSearchAgreeWithFoundationOnLineTerminators() {
+        let controls = String((1...31).compactMap { UnicodeScalar($0).map(Character.init) })
+        for text in ["", "one", "\r\n\n\r\r\n", "one\rtwo\nthree\r\n", controls,
+                     "a\u{85}e\u{301}\u{2028}😊\u{2029}end", "東京\r\n"] {
+            let source = text as NSString
+            var ranges: [NSRange] = []
+            var starts: [Int] = []
+            var start = 0
+            while start < source.length {
+                var end = 0, next = 0
+                source.getLineStart(nil, end: &next, contentsEnd: &end, for: NSRange(location: start, length: 0))
+                starts.append(start)
+                ranges.append(NSRange(location: start, length: end - start))
+                start = next
+            }
+            let preview = PreviewSource(text, ext: "txt", dark: true)
+            XCTAssertEqual(preview.lineCount, ranges.count)
+            if ranges.last.map(NSMaxRange) != source.length { ranges.append(NSRange(location: source.length, length: 0)) }
+            XCTAssertEqual(preview.lines.ranges, ranges)
+            for offset in 0...source.length {
+                var visited: [Int] = []
+                WorkspaceText.forEachLine(in: text, startingBefore: offset) { range, _ in visited.append(range.location) }
+                XCTAssertEqual(visited, starts.filter { $0 < offset })
+            }
+        }
+    }
+
     func testFileSearchUsesThePreviewLineBoundaries() async throws {
         let root = try directory()
         for (index, prefix) in ["", "🍂\u{2028}"].enumerated() {
