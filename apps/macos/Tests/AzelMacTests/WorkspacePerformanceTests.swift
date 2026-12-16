@@ -384,7 +384,7 @@ extension WorkspacePerformanceTests {
         timing.report(label)
     }
 
-    private func loadHistory(into fixture: Fixture) throws -> ThreadViewState {
+    func loadHistory(into fixture: Fixture) throws -> ThreadViewState {
         let path = try XCTUnwrap(ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"])
         let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? JSONObject)
         let raw = try XCTUnwrap(reply["thread"] as? JSONObject)

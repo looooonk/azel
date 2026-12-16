@@ -24,6 +24,15 @@ extension WorkspacePerformanceTests {
         try await readOnDisplay(fixture(turns: 600), streaming: true, roundTrip: true)
     }
 
+    /// Use a thread/read result with at least 12,480 points of history.
+    /// AZEL_PERF_LIVE also exposes the final turn's work while scrolling.
+    func testDisplayLinkedSavedHistory() async throws {
+        guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
+        let fixture = try fixture(turns: 0)
+        _ = try loadHistory(into: fixture)
+        try await readOnDisplay(fixture, streaming: true)
+    }
+
     func testDisplayLinkedLongTask() async throws {
         try await readOnDisplay(longTaskFixture(), streaming: true)
     }
