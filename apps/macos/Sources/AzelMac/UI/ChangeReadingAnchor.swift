@@ -62,7 +62,7 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             var viewport = convert(scroll.contentView.bounds, from: scroll.contentView)
             // Several diffs can finish before AppKit places the stack.
             if let targetTop { viewport.origin.y = targetTop } else { retryUntil = nil }
-            guard let delta = shift(to: next, viewport: viewport), abs(delta) > 0.5 else { return }
+            guard let delta = shift(to: &next, viewport: viewport), abs(delta) > 0.5 else { return }
             targetTop = viewport.minY + delta
             needsLayout = true
         }
@@ -102,12 +102,21 @@ struct ChangeReadingAnchor: NSViewRepresentable {
         }
 
         /// How far the next layout moves the diff being read down the list.
-        private func shift(to next: [String: CGRect], viewport: CGRect) -> CGFloat? {
+        private func shift(to next: inout [String: CGRect], viewport: CGRect) -> CGFloat? {
             guard let id = anchor(in: frames, viewport: viewport), let old = frames[id] else { return nil }
             if let new = next[id] { return new.minY - old.minY }
             // A diff pushed out of view is no longer laid out. It moved with the end of the nearest diff above.
             let above = frames.filter { $0.value.maxY <= old.minY && next[$0.key] != nil }.max { $0.value.maxY < $1.value.maxY }
-            return above.flatMap { key, rect in next[key].map { $0.maxY - rect.maxY } }
+            guard let (key, rect) = above, let moved = next[key] else { return nil }
+            let delta = moved.maxY - rect.maxY
+            // The stack can omit this file for several measurements while
+            // the diff above grows. Carry its position through the gap,
+            // or a second adjustment would hold the loading file instead.
+            let expected = old.offsetBy(dx: 0, dy: delta)
+            if !next.values.contains(where: { $0.intersects(expected) }) {
+                next[id] = expected
+            }
+            return delta
         }
 
         /// The diff at the middle of the viewport, which the reader is most likely reading. At the start of

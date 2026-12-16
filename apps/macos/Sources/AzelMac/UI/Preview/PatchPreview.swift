@@ -24,6 +24,10 @@ struct PatchPreview: View {
 
     private let gutter: CGFloat = 36
 
+    // Keep a single height from requesting the diff through parsing it.
+    // Counting the patch's lines here also walks a large file on the UI thread.
+    static var placeholder: some View { CodeSkeleton(lines: 6) }
+
     var body: some View {
         // Give expanded context the same row order for layout, dragging, and copying.
         let visible = (rows ?? []).flatMap { row -> [PatchLines.Row] in
@@ -37,7 +41,7 @@ struct PatchPreview: View {
         }
         Group {
             if rows == nil {
-                CodeSkeleton(lines: min(12, patch.utf8.count { $0 == UInt8(ascii: "\n") } + 1))
+                Self.placeholder
             } else {
                 HStack(alignment: .top, spacing: 0) {
                     column(visible, side: split ? .old : .unified)

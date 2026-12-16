@@ -50,6 +50,33 @@ extension FilePreviewTests {
         XCTAssertEqual(clip.bounds.minY, 1_000, accuracy: 0.5)
     }
 
+    func testDiffGrowthInStagesKeepsTheAnchorWhenTheLazyStackDropsIt() {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 680, height: 656))
+        let stack = ChangeReadingAnchor.Probe(frame: NSRect(x: 0, y: 0, width: 680, height: 4_000))
+        scroll.documentView = stack
+        let clip = scroll.contentView
+        let loading = ChangeRow(path: "above", isHeader: false)
+        let reading = ChangeRow(path: "current", isHeader: false)
+        func place(above height: CGFloat, includesCurrent: Bool) {
+            var frames = [loading: CGRect(x: 0, y: 800, width: 680, height: height)]
+            if includesCurrent {
+                frames[reading] = CGRect(x: 0, y: 800 + height + 32, width: 680, height: 752)
+            }
+            stack.update(frames, holding: false)
+            stack.layoutSubtreeIfNeeded()
+        }
+        place(above: 136, includesCurrent: true)
+        clip.scroll(to: CGPoint(x: 0, y: 820))
+        // The first measurement can push the current file out of the
+        // lazy stack's preferences before the last measurement arrives.
+        place(above: 244, includesCurrent: false)
+        XCTAssertEqual(clip.bounds.minY, 928, accuracy: 0.5)
+        place(above: 752, includesCurrent: false)
+        XCTAssertEqual(clip.bounds.minY, 1_436, accuracy: 0.5)
+        place(above: 752, includesCurrent: true)
+        XCTAssertEqual(clip.bounds.minY, 1_436, accuracy: 0.5)
+    }
+
     func testReflowWithRowsBelowTheViewportDoesNotJumpToTheEnd() {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let stack = LazyStackProbe(frame: NSRect(x: 0, y: 0, width: 400, height: 3_000))

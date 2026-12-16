@@ -23,7 +23,7 @@ struct ChangeFileBody: View {
         case .note(let text)?:
             Text(text).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 6)
         case nil:
-            CodeSkeleton(lines: 6)
+            PatchPreview.placeholder
         }
     }
 }
