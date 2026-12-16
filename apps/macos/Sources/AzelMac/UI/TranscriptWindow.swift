@@ -398,16 +398,25 @@ extension TranscriptEstimate {
             spacing = TranscriptWindow.workSpacing
         }
 
+        private static func request(_ message: ChatMessage) -> Row {
+            .request(message.text.isEmpty ? nil : Markdown(message.text, preservingLineBreaks: true),
+                     images: message.assets.contains { $0.mime.hasPrefix("image/") },
+                     files: message.assets.contains { !$0.mime.hasPrefix("image/") })
+        }
+
         private static func rows(_ messages: ArraySlice<ChatMessage>, finalReply: String?) -> [Row] {
-            TranscriptRow.group(Array(messages)).map { row in
+            guard !messages.isEmpty else { return [] }
+            // Most folded turns have just the request above the work
+            // summary. It cannot join a tool run.
+            if messages.count == 1, let request = messages.first, request.role == .user {
+                return [Self.request(request)]
+            }
+            return TranscriptRow.group(Array(messages)).map { row in
                 switch row {
                 case .activity(let calls): return .calls(calls.count, images: calls.allSatisfy(\.hasImageOutput))
                 case .message(let message):
                     switch message.role {
-                    case .user:
-                        return .request(message.text.isEmpty ? nil : Markdown(message.text, preservingLineBreaks: true),
-                                        images: message.assets.contains { $0.mime.hasPrefix("image/") },
-                                        files: message.assets.contains { !$0.mime.hasPrefix("image/") })
+                    case .user: return Self.request(message)
                     case .assistant:
                         return .reply(Markdown(message.text), around: Row.signature(below: message, last: message.id == finalReply))
                     case .separator: return .fixed(separator)
@@ -464,17 +473,28 @@ extension TranscriptEstimate {
                 paragraph = 0
             }
             for (line, _) in MarkdownLines(text) {
-                let content = line.drop { $0 == " " || $0 == "\t" }
-                if content.hasPrefix("```") || content.hasPrefix("~~~") {
+                // Most lines are unindented prose. Check the first byte
+                // before asking Swift to compare whole graphemes.
+                let indented = line.utf8.first == UInt8(ascii: " ") || line.utf8.first == UInt8(ascii: "\t")
+                let content = indented ? line.drop { $0 == " " || $0 == "\t" } : line
+                let first = content.utf8.first
+                if (first == UInt8(ascii: "`") && content.hasPrefix("```")) ||
+                    (first == UInt8(ascii: "~") && content.hasPrefix("~~~")) {
                     close()
                     previous = nil
                     if let lines = code { codeBlocks.append(lines); code = nil } else { blocks += 1; code = 0 }
                     continue
                 }
                 if let lines = code { code = lines + 1; continue }
-                guard !content.isEmpty else { close(); previous = nil; continue }
-                let kind: Line = content.hasPrefix("#") ? .heading : content.hasPrefix("|") ? .table
-                    : Self.isListItem(content) ? .item : .text
+                guard let first else { close(); previous = nil; continue }
+                let kind: Line
+                switch first {
+                case UInt8(ascii: "#"): kind = content.hasPrefix("#") ? .heading : .text
+                case UInt8(ascii: "|"): kind = content.hasPrefix("|") ? .table : .text
+                case UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "*"), UInt8(ascii: "0")...UInt8(ascii: "9"):
+                    kind = Self.isListItem(content) ? .item : .text
+                default: kind = .text
+                }
                 // The lines of a paragraph or list item join, unless the text keeps its line breaks.
                 if kind == .text, !preservingLineBreaks, previous == .text || previous == .item {
                     paragraph += content.count + 1
