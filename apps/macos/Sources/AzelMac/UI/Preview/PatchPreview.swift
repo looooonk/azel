@@ -15,7 +15,7 @@ struct PatchPreview: View {
     @State private var context: [String]?
     @State private var loading: PatchLines.Gap?
     @State private var error: String?
-    @State private var highlighting: [String: AttributedString] = [:]
+    @State private var highlighting = PatchSyntax()
     @State private var requestID: UUID?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.themeVariant) private var shownVariant
@@ -28,10 +28,12 @@ struct PatchPreview: View {
     // Counting the patch's lines here also walks a large file on the UI thread.
     static var placeholder: some View { CodeSkeleton(lines: 6) }
 
-    var body: some View {
-        // Give expanded context the same row order for layout, dragging, and copying.
-        let visible = (rows ?? []).flatMap { row -> [PatchLines.Row] in
-            guard case .gap(let gap) = row, expanded.contains(gap), let context else { return [row] }
+    /// Layout, dragging and copying use the same expanded row order.
+    private var visibleRows: [PatchLines.Row] {
+        guard let rows else { return [] }
+        guard !expanded.isEmpty, let context else { return rows }
+        return rows.flatMap { row -> [PatchLines.Row] in
+            guard case .gap(let gap) = row, expanded.contains(gap) else { return [row] }
             return [row] + gap.old.compactMap { index in
                 guard context.indices.contains(index - 1) else { return nil }
                 let text = context[index - 1]
@@ -39,6 +41,10 @@ struct PatchPreview: View {
                               new: .init(number: gap.newStart + index - gap.old.lowerBound, text: text), changed: false)
             }
         }
+    }
+
+    var body: some View {
+        let visible = visibleRows
         Group {
             if rows == nil {
                 Self.placeholder
@@ -59,18 +65,10 @@ struct PatchPreview: View {
             if !Task.isCancelled { rows = parsed }
         }
         .task(id: HighlightKey(patch: patch, ext: fileExtension, dark: darkSource)) {
-            guard !fileExtension.isEmpty, patch.utf8.count < 300_000 else { highlighting = [:]; return }
+            guard !fileExtension.isEmpty, patch.utf8.count < 300_000 else { highlighting = PatchSyntax(); return }
             let dark = darkSource
             let result = await Task.detached(priority: .utility) {
-                var seen = Set<String>()
-                let strings = patch.gitLines.compactMap { line -> String? in
-                    guard let prefix = line.first, " +-".contains(prefix) else { return nil }
-                    let source = String(line.dropFirst())
-                    return seen.insert(source).inserted ? source : nil
-                }
-                let formatted = PreviewSource(strings.joined(separator: "\n"), ext: fileExtension, dark: dark)
-                let lines = formatted.lines.lazy.map { AttributedString($0) }
-                return Dictionary(uniqueKeysWithValues: zip(strings, lines))
+                PatchSyntax(patch: patch, ext: fileExtension, dark: dark)
             }.value
             if !Task.isCancelled { highlighting = result }
         }
@@ -92,7 +90,7 @@ struct PatchPreview: View {
         var texts: [Int: String] = [:]
         for segment in segments {
             if case .lines(let row, let lines) = segment.kind {
-                texts[row] = lines.map { String($0.text.characters) }.joined(separator: "\n")
+                texts[row] = lines.map(\.text).joined(separator: "\n")
             }
         }
         let source = DocumentSelection.lines(in: rows.indices) { texts[$0] }
@@ -135,55 +133,46 @@ struct PatchPreview: View {
     /// Groups one side's rows into gaps, runs of rows without a line on this side, and blocks of lines.
     private func segments(_ rows: [PatchLines.Row], side: Side) -> [Segment] {
         var segments: [Segment] = []
+        // Appending through the last segment's enum payload copies its
+        // array on every row. Keep the current block mutable until full.
+        var pending: [PatchBlock.Line] = []
+        func flush(before index: Int) {
+            guard !pending.isEmpty else { return }
+            let row = index - pending.count
+            segments.append(Segment(id: row, kind: .lines(row: row, pending)))
+            pending = []
+        }
         func add(_ line: PatchBlock.Line?, at index: Int) {
-            switch (line, segments.last?.kind) {
-            case (let line?, .lines(let row, var lines)?) where lines.count < PatchBlock.maximumRows:
-                lines.append(line)
-                segments[segments.count - 1].kind = .lines(row: row, lines)
-            case (nil, .hatch(let count)?) where count < PatchBlock.maximumRows:
+            if let line {
+                pending.append(line)
+                if pending.count == PatchBlock.maximumRows { flush(before: index + 1) }
+                return
+            }
+            flush(before: index)
+            if case .hatch(let count)? = segments.last?.kind, count < PatchBlock.maximumRows {
                 segments[segments.count - 1].kind = .hatch(count + 1)
-            case (let line?, _):
-                segments.append(Segment(id: index, kind: .lines(row: index, [line])))
-            case (nil, _):
+            } else {
                 segments.append(Segment(id: index, kind: .hatch(1)))
             }
         }
         for (index, row) in rows.enumerated() {
             switch row {
             case .gap(let gap):
+                flush(before: index)
                 segments.append(Segment(id: index, kind: .gap(gap)))
             case let .lines(old, new, changed):
                 guard let item = side == .old ? old : side == .new ? new : new ?? old else { add(nil, at: index); continue }
                 let change: PatchBlock.Change? = changed ? (side == .old || (side == .unified && new == nil) ? .removed : .added) : nil
                 let other = changed && old != nil && new != nil ? (side == .old ? new?.text : old?.text) : nil
+                let emphasis = other.flatMap { PatchSyntax.changedRange(in: item.text, comparedTo: $0) }
                 add(PatchBlock.Line(first: side == .new ? new?.number : old?.number, second: side == .unified ? new?.number : nil,
-                                    change: change, text: styled(item.text, comparedTo: other, change: change)), at: index)
+                                    change: change, text: item.text, syntax: highlighting[item.text], emphasis: emphasis), at: index)
             case let .note(old, new, text):
-                add(side == .unified || (side == .old ? old : new) ? PatchBlock.Line(text: AttributedString(text)) : nil, at: index)
+                add(side == .unified || (side == .old ? old : new) ? PatchBlock.Line(text: text) : nil, at: index)
             }
         }
+        flush(before: rows.count)
         return segments
-    }
-
-    private func styled(_ text: String, comparedTo other: String?, change: PatchBlock.Change?) -> AttributedString {
-        var result = code(text)
-        guard let other, let change, !text.isEmpty, text != other else { return result }
-        let prefix = zip(text, other).prefix { $0 == $1 }.count
-        let suffix = zip(text.dropFirst(prefix).reversed(), other.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
-        let start = result.characters.index(result.startIndex, offsetBy: prefix)
-        let end = result.characters.index(result.endIndex, offsetBy: -suffix)
-        if start < end {
-            result[start..<end].appKit.backgroundColor = (change == .removed ? NSColor.systemRed : .systemGreen).withAlphaComponent(0.24)
-        }
-        return result
-    }
-
-    /// The highlighted line when it has exactly the line's characters, which selection and copying count.
-    private func code(_ text: String) -> AttributedString {
-        guard var styled = highlighting[text] else { return AttributedString(text) }
-        // Highlighting drops the carriage return of a Windows line ending.
-        if text.last == "\r" { styled.append(AttributedString("\r")) }
-        return styled.characters.elementsEqual(text) ? styled : AttributedString(text)
     }
 
     @ViewBuilder private func gapRow(_ gap: PatchLines.Gap, side: Side) -> some View {

@@ -220,11 +220,38 @@ extension FilePreviewTests {
         }
     }
 
+    func testChangedRangesKeepEmojiAndCombiningMarksTogether() {
+        let old = "cafe\u{301} 👩🏽‍💻 test"
+        let new = "café 👨🏽‍💻 test"
+        XCTAssertEqual(PatchSyntax.changedRange(in: old, comparedTo: new), (old as NSString).range(of: "👩🏽‍💻"))
+        XCTAssertEqual(PatchSyntax.changedRange(in: new, comparedTo: old), (new as NSString).range(of: "👨🏽‍💻"))
+        XCTAssertNil(PatchSyntax.changedRange(in: "ab", comparedTo: "aab"))
+        XCTAssertEqual(PatchSyntax.changedRange(in: "aab", comparedTo: "ab"), NSRange(location: 1, length: 1))
+    }
+
+    func testPatchSyntaxUsesTheOffsetsOfTheOriginalCode() throws {
+        let comment = "// 東京"
+        let code = "let city = \"🗼\" // café"
+        let syntax = PatchSyntax(patch: "@@ -1,2 +1,2 @@\n \(comment)\n-\(code)\n+\(code)", ext: "swift", dark: true)
+        let lines = [comment, code].map { PatchBlock.Line(text: $0, syntax: syntax[$0]) }
+        let block = PatchBlockView()
+        block.update(.lines(lines), numberColumns: 1, minWidth: 0, palette: .init(EnvironmentValues()))
+        let storage = try XCTUnwrap(block.text?.textStorage)
+        XCTAssertEqual(storage.string, comment + "\n" + code)
+        func color(of token: String) throws -> NSColor {
+            let location = (storage.string as NSString).range(of: token).location
+            return try XCTUnwrap(storage.attribute(.foregroundColor, at: location, effectiveRange: nil) as? NSColor)
+        }
+        XCTAssertEqual(try color(of: "東京"), try color(of: "café"))
+        XCTAssertNotEqual(try color(of: "let"), try color(of: "café"))
+        XCTAssertNotEqual(try color(of: "🗼"), try color(of: "café"))
+    }
+
     func testDiffBlocksMeasureTheirLinesAsTextKitLaysThemOut() throws {
         let palette = PatchBlockView.Palette(EnvironmentValues())
         for longest in ["    let value = compute(1, scale: 2) // a longer ASCII line", "    // 日本語のコメントと説明文を含む行", "    let emoji = \"🙂🙂🙂 → done\""] {
             let lines = ["func load() {", longest, "    return value", "}", ""].enumerated().map { index, text in
-                PatchBlock.Line(first: index + 1, text: AttributedString(text))
+                PatchBlock.Line(first: index + 1, text: text)
             }
             let view = PatchBlockView()
             view.update(.lines(lines), numberColumns: 1, minWidth: 0, palette: palette)

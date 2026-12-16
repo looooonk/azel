@@ -16,8 +16,10 @@ struct PatchBlock: NSViewRepresentable {
         var first: Int?
         var second: Int?
         var change: Change?
-        /// Highlighted code. Its characters match the line's text, which selection and copying index.
-        var text: AttributedString
+        /// Syntax and change emphasis both index this exact source text.
+        var text: String
+        var syntax: [PatchSyntax.Run] = []
+        var emphasis: NSRange?
     }
 
     enum Content: Equatable {
@@ -142,7 +144,7 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
             longestLine = 0
             return
         }
-        let texts = lines.map { Self.withoutBreaks(String($0.text.characters)) }
+        let texts = lines.map { Self.withoutBreaks($0.text) }
         let view = text ?? makeTextView()
         view.textStorage?.setAttributedString(Self.code(lines, texts: texts, ink: ink))
         // Only the blocks on screen need TextKit's layout, which draws them. Laying out every block to measure it
@@ -152,22 +154,21 @@ final class PatchBlockView: NSView, NSLayoutManagerDelegate {
     }
 
     /// The lines' code as one AppKit string, in the block's font, with `ink` wherever highlighting gives no color.
-    ///
-    /// It is built from each line's runs. Converting the lines with Foundation took most of the time to show a
-    /// diff, and it kept SwiftUI colors in attributes that AppKit ignores.
     /// - Parameter texts: The lines' characters, with the same UTF-16 offsets.
     private static func code(_ lines: [PatchBlock.Line], texts: [String], ink: NSColor) -> NSMutableAttributedString {
         let styled = NSMutableAttributedString(string: texts.joined(separator: "\n"), attributes: [.font: font, .foregroundColor: ink])
         styled.beginEditing()
         var start = 0
         for (line, text) in zip(lines, texts) {
-            for run in line.text.runs {
-                let foreground = run.appKit.foregroundColor, background = run.appKit.backgroundColor
-                guard foreground != nil || background != nil else { continue }
-                var range = NSRange(run.range, in: line.text)
+            for run in line.syntax {
+                var range = run.range
                 range.location += start
-                if let foreground { styled.addAttribute(.foregroundColor, value: foreground, range: range) }
-                if let background { styled.addAttribute(.backgroundColor, value: background, range: range) }
+                styled.addAttribute(.foregroundColor, value: run.color, range: range)
+            }
+            if var range = line.emphasis, let change = line.change {
+                range.location += start
+                let color = (change == .removed ? NSColor.systemRed : .systemGreen).withAlphaComponent(0.24)
+                styled.addAttribute(.backgroundColor, value: color, range: range)
             }
             start += text.utf16.count + 1
         }
