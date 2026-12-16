@@ -185,20 +185,52 @@ extension DocumentTextView {
         return text
     }
 
-    func measured(_ proposal: ProposedViewSize, scale: CGFloat) -> CGSize? {
+    func measured(_ proposal: ProposedViewSize, scale: CGFloat, plainCode: Bool = false) -> CGSize? {
         guard let storage = textStorage else { return nil }
         // SwiftUI aligns both edges of the native view to pixels. A fraction
         // of a point lost there can wrap a whole word onto the next row.
         let proposed = min(1_000_000, max(1, proposal.width ?? 1_000_000))
         let width = (proposed * scale).rounded(.down) / scale
         if let size = measurements[width] { return size }
-        let rect = storage.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                        options: [.usesLineFragmentOrigin, .usesFontLeading])
-        let size = CGSize(width: min(width, max(1, ceil(rect.width))), height: max(1, ceil(rect.height)))
+        let size: CGSize
+        if plainCode, let unwrapped = Self.codeSize(storage), unwrapped.width <= width {
+            size = unwrapped
+        } else {
+            let rect = storage.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                            options: [.usesLineFragmentOrigin, .usesFontLeading])
+            size = CGSize(width: min(width, max(1, ceil(rect.width))), height: max(1, ceil(rect.height)))
+        }
         // A resizing window proposes a new width on every frame; keep only the latest few.
         if measurements.count >= 4 { measurements.removeAll(keepingCapacity: true) }
         measurements[width] = size
         return size
+    }
+
+    /// Monospaced printable ASCII fits a uniform grid. When the whole block
+    /// fits the column we can measure a single glyph and keep TextKit's
+    /// full layout for drawing, selection and any narrower proposal.
+    static func codeSize(_ text: NSAttributedString) -> CGSize? {
+        guard text.length >= 2_048, let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
+        var source = text.string
+        source.makeContiguousUTF8()
+        let bytes = source.utf8
+        // Trailing whitespace on the last line has special layout rules.
+        guard let last = bytes.last, last > 0x20 else { return nil }
+        var columns = 0, longest = 0, lines = 1
+        for byte in bytes {
+            if byte == UInt8(ascii: "\n") {
+                longest = max(columns, longest)
+                columns = 0
+                lines += 1
+            } else {
+                guard byte >= 0x20, byte < 0x7f else { return nil }
+                columns += 1
+            }
+        }
+        let cell = NSAttributedString(string: "M", attributes: [.font: font])
+            .boundingRect(with: CGSize(width: 1_000, height: CGFloat.greatestFiniteMagnitude),
+                          options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return CGSize(width: ceil(cell.width * CGFloat(max(columns, longest))), height: ceil(cell.height * CGFloat(lines)))
     }
 
     nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
