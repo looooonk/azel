@@ -31,4 +31,24 @@ final class NativeTextTests: XCTestCase {
             XCTAssertEqual(links.map(\.url.host), ["example.org"])
         }
     }
+
+    func testCitationsKeepNativeRangesInTablesAndNestedCode() throws {
+        var provider = SourceProvider(name: "Cited links")
+        provider.scanMarkdown("""
+        | Guide | Reference |
+        | --- | --- |
+        | 🧰 [café](https://example.org/guide)\u{301} | [東京][docs] |
+
+        > ~~~sh
+        > https://ignored.example/command
+        > ~~~
+
+        `https://ignored.example/inline`
+
+        [docs]: https://example.org/docs
+        """, cwd: "/workspace")
+        let links = provider.sortedLinks
+        XCTAssertEqual(links.map(\.url.absoluteString), ["https://example.org/docs", "https://example.org/guide"])
+        XCTAssertEqual(links.map(\.title), ["東京", "café"])
+    }
 }

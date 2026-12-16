@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct SourceLink: Identifiable, Equatable {
     var id: URL { url }
@@ -51,12 +51,13 @@ struct SourceProvider: Identifiable, Equatable {
         if links[url] == nil || links[url]?.title.isEmpty == true { links[url] = SourceLink(url: url, title: title) }
     }
 
+    private static let http = TextQuery("http")
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     /// Text longer than this many UTF-16 units is scanned in pieces of about this size at once.
     private static let scanPiece = 8_192
 
     mutating func scanText(_ text: String, title: String = "") {
-        guard text.localizedCaseInsensitiveContains("http") || text.contains("www.") else { return }
+        guard Self.http.firstRange(in: text) != nil || text.contains("www.") else { return }
         for url in Self.links(in: text) where !url.isFileURL { add(url, title: title) }
     }
 
@@ -125,8 +126,6 @@ struct SourceProvider: Identifiable, Equatable {
         return ranges
     }
 
-    private static let http = TextQuery("http")
-
     mutating func scanMarkdown(_ text: String, cwd: String?) {
         // A bridged JSON string otherwise falls back to a Foundation search
         // for each of the citation and link markers.
@@ -134,15 +133,20 @@ struct SourceProvider: Identifiable, Equatable {
         let directory = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
         let source = directory.map { TranscriptFileCitations.markdown(text, cwd: $0) } ?? text
         guard source.containsBytes("]") || Self.http.firstRange(in: source) != nil,
-              let document = try? AttributedString(markdown: source) else { return }
-        for run in document.runs {
-            let code = run.inlinePresentationIntent?.contains(.code) == true || run.presentationIntent?.components.contains {
-                if case .codeBlock = $0.kind { return true }
-                return false
-            } == true
-            guard !code else { continue }
-            let label = String(document[run.range].characters)
-            if let url = run.link {
+              let document = try? NSAttributedString(markdown: source) else { return }
+        // Keep the parser's native ranges. Turning every run in a large
+        // table into a Swift AttributedString dominates history decoding.
+        let plain = document.string as NSString
+        document.enumerateAttributes(in: NSRange(location: 0, length: document.length)) { attributes, range, _ in
+            if let flags = attributes[.inlinePresentationIntent] as? UInt,
+               InlinePresentationIntent(rawValue: flags).contains(.code) { return }
+            if let block = attributes[.presentationIntentAttributeName] as? PresentationIntent {
+                for component in block.components {
+                    if case .codeBlock = component.kind { return }
+                }
+            }
+            let label = plain.substring(with: range)
+            if let url = attributes[.link] as? URL {
                 // Keep the raw spelling until the transcript resolver can disambiguate
                 // filename:line:column from a custom URL scheme and expand ~/.
                 if let directory {
@@ -153,7 +157,7 @@ struct SourceProvider: Identifiable, Equatable {
                     add(url.absoluteURL, title: label)
                 }
             } else {
-                scanText(label)
+                scanText(label.nativeUTF8)
             }
         }
     }
