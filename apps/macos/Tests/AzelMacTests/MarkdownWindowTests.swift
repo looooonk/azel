@@ -164,14 +164,17 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
-    func testRecycledListAndTableRowsKeepTheirOwnLinksAndSelectionPaths() async throws {
+    func testRecycledMarkdownRowsKeepTheirOwnLinksAndSelectionPaths() async throws {
         let prefs = DesktopPreferences(directory: try directory())
-        for table in [false, true] {
+        for format in ["list", "table", "paragraphs"] {
+            let table = format == "table"
+            let paragraphs = format == "paragraphs"
             let rows = (1...420).map { n in
                 let link = "[Entry \(n)](https://example.com/row-\(n))"
+                if paragraphs { return link }
                 return table ? "| \(link) | Value \(n) |" : "- \(link)"
             }
-            let text = (table ? "| Label | Value |\n| --- | --- |\n" : "") + rows.joined(separator: "\n")
+            let text = (table ? "| Label | Value |\n| --- | --- |\n" : "") + rows.joined(separator: paragraphs ? "\n\n" : "\n")
             let window = window(MarkdownPreview(text: text, cwd: "/tmp").environment(prefs),
                                 size: CGSize(width: 650, height: 420))
             defer { window.orderOut(nil) }
@@ -197,12 +200,19 @@ extension FilePreviewTests {
                 guard let old = original[ObjectIdentifier(view)] else { return false }
                 return old != view.string
             }
-            XCTAssertFalse(recycled.isEmpty, "table \(table)")
+            XCTAssertFalse(recycled.isEmpty, format)
+            let paths = SegmentParser.segments(text).enumerated().flatMap { segment, source in
+                source.components(separatedBy: "\n\n").indices.map { IndexPath(indexes: [segment, $0]) }
+            }
             for view in recycled {
                 let n = try XCTUnwrap(Int(view.string.dropFirst(6)))
                 let target = try XCTUnwrap(view.textStorage?.attribute(.link, at: 0, effectiveRange: nil) as? URL)
                 XCTAssertEqual(target.absoluteString, "https://example.com/row-\(n)")
-                XCTAssertEqual(view.path.dropLast().last, table ? n : n - 1)
+                if paragraphs {
+                    XCTAssertEqual(view.path, paths[n - 1])
+                } else {
+                    XCTAssertEqual(view.path.dropLast().last, table ? n : n - 1)
+                }
                 XCTAssertEqual(view.selectedRange().length, 0)
             }
         }

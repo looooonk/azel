@@ -28,7 +28,8 @@ struct TranscriptBlocks: View, Equatable {
         case is Markdown.Document:
             let children = visible(node.children)
             blockStack(count: children.count, spacing: prose.blockSpacing) { range in
-                ForEach(children[range], id: \.offset) { index, child in
+                ForEach(0..<range.count, id: \.self) { local in
+                    let (index, child) = children[range.lowerBound + local]
                     block(child).selectionPart(index)
                         .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
                             guard let messageID else { return }
@@ -55,7 +56,7 @@ struct TranscriptBlocks: View, Equatable {
                 }
             }
         case let table as Markdown.Table:
-            tableView(table).id(messageID)
+            tableView(table).id(blockID)
         case let p as Paragraph:
             formatted(p)
         case let h as Heading:
@@ -67,6 +68,16 @@ struct TranscriptBlocks: View, Equatable {
             if let child = node as? any BlockMarkup { standardBlock(child) }
         }
     }
+
+    // Horizontally scrolled tables and interactive galleries keep their own
+    // state. Reset it when a recycled row moves within the same message.
+    private struct BlockID: Hashable {
+        let message: String?
+        let path: IndexPath
+    }
+
+    @Environment(\.selectionPath) private var path
+    private var blockID: BlockID { .init(message: messageID, path: path) }
 
     @Environment(DesktopPreferences.self) private var prefs
 
@@ -118,7 +129,7 @@ struct TranscriptBlocks: View, Equatable {
         parsed.document = Markdown.Document([child])
         // Code binds to the message's selection group like native prose.
         // Other renderers (e.g. image galleries) keep message-local state.
-        return MarkdownView(parsed).id(child is CodeBlock ? nil : messageID)
+        return MarkdownView(parsed).id(child is CodeBlock ? nil : blockID)
             .environment(\.openURL, OpenURLAction { url in
                 if url.isFileURL { openFile(PreviewFile(url: url)) }
                 else { openURL(url) }
@@ -150,18 +161,18 @@ struct TranscriptBlocks: View, Equatable {
         return 0.4 * max(0, Self.linePitch(font) - font.capHeight)
     }
 
-    @ViewBuilder private func blockStack<Content: View>(count: Int, spacing: CGFloat, reuse: Bool = false,
+    @ViewBuilder private func blockStack<Content: View>(count: Int, spacing: CGFloat, groupSize: Int = 6,
                                                         @ViewBuilder rows: @escaping (Range<Int>) -> Content) -> some View {
         if count >= 100 {
-            MarkdownWindow(count: count, groupSize: reuse ? 5 : 6, spacing: spacing,
-                           estimatedRowHeight: prose.size * 23 / 15, fromStart: prose.fromStart, reuseRows: reuse, rows: rows)
+            MarkdownWindow(count: count, groupSize: groupSize, spacing: spacing,
+                           estimatedRowHeight: prose.size * 23 / 15, fromStart: prose.fromStart, rows: rows)
         } else {
             VStack(alignment: .leading, spacing: spacing) { rows(0..<count) }
         }
     }
 
     private func listRows(_ items: [(offset: Int, element: ListItem)], start: Int?) -> some View {
-        blockStack(count: items.count, spacing: listGap, reuse: true) { range in
+        blockStack(count: items.count, spacing: listGap, groupSize: 5) { range in
             ForEach(0..<range.count, id: \.self) { index in
                 let (offset, item) = items[range.lowerBound + index]
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -187,7 +198,7 @@ struct TranscriptBlocks: View, Equatable {
                 let widths = columns.widths(fitting: limit)
                 let gaps = CGFloat(widths.count - 1) * TranscriptTableLayout.spacing
                 MarkdownWindow(count: rows.count + 1, groupSize: 4, spacing: 0,
-                               estimatedRowHeight: prose.size * 23 / 15 + 17, fromStart: prose.fromStart, reuseRows: true) { range in
+                               estimatedRowHeight: prose.size * 23 / 15 + 17, fromStart: prose.fromStart) { range in
                     grid(table, rows: rows, range: range, widths: widths)
                 }
                 .frame(width: widths.reduce(gaps, +))

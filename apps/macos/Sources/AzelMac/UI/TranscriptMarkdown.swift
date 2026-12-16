@@ -78,7 +78,8 @@ struct TranscriptMarkdown: View {
     }
 
     private func segmentRows(_ segments: [Substring], range: Range<Int>) -> some View {
-        ForEach(range, id: \.self) { index in
+        ForEach(0..<range.count, id: \.self) { offset in
+            let index = range.lowerBound + offset
             TranscriptSegment(source: String(segments[index]), index: index, cwd: cwd,
                               preserveLineBreaks: preserveLineBreaks, collapsedRequest: collapsedRequest)
                 .equatable()

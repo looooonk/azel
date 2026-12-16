@@ -9,7 +9,6 @@ struct MarkdownWindow<Content: View>: View {
     let spacing: CGFloat
     let estimatedRowHeight: CGFloat
     var fromStart = false
-    var reuseRows = false
     @State private var pool = RowPool()
     @ViewBuilder let rows: (Range<Int>) -> Content
 
@@ -33,8 +32,7 @@ struct MarkdownWindow<Content: View>: View {
                         }
                     }
                     .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, bounds in
-                        let key: TranscriptReadingID = reuseRows ? .markdownRows(group.key) : .work(group.key)
-                        anchors[key] = .init(bounds: bounds, spacer: group.spacer)
+                        anchors[.markdownRows(group.key)] = .init(bounds: bounds, spacer: group.spacer)
                     }
                 }
             } else {
@@ -78,7 +76,7 @@ struct MarkdownWindow<Content: View>: View {
                 groups.append(RowGroup(range: range, key: id))
             }
         }
-        if reuseRows { pool.assign(&groups) }
+        pool.assign(&groups)
         return groups
     }
 
