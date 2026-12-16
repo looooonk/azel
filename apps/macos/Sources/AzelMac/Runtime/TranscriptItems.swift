@@ -30,20 +30,20 @@ extension ChatMessage {
         switch type {
         case "userMessage":
             role = .user; title = "You"
-            let input = native((raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
+            let input = (raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
                 if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
                 if let url = ComposerAttachment.videoURL(block) { return "[Video: \(url.lastPathComponent)]" }
                 if block["type"] as? String == "audio" { return "[Audio]" }
                 if block["type"] as? String == "localAudio", let path = block["path"] as? String { return "[Audio: \(URL(fileURLWithPath: path).lastPathComponent)]" }
                 if let text = block["text"] as? String { return TranscriptPresentation.userText(text) }
                 return (block["path"] as? String) ?? (block["name"] as? String)
-            }.joined(separator: "\n"))
+            }.joined(separator: "\n").nativeUTF8
             if let prompt = TranscriptAttachmentPrompt(input) {
                 text = prompt.request
                 assets = prompt.attachments(including: assets)
             } else { text = input }
         case "agentMessage":
-            role = .assistant; title = "Azel"; text = native(raw["text"] as? String ?? "")
+            role = .assistant; title = "Azel"; text = (raw["text"] as? String ?? "").nativeUTF8
         case "reasoning":
             return nil
         case "fileChange":
@@ -64,7 +64,7 @@ extension ChatMessage {
             }
             text = [raw["agentPath"], raw["kind"], raw["tool"], raw["prompt"]].compactMap { $0 as? String }.joined(separator: " · ")
         case "plan":
-            role = .assistant; title = "Plan"; text = native(raw["text"] as? String ?? "")
+            role = .assistant; title = "Plan"; text = (raw["text"] as? String ?? "").nativeUTF8
         case "mcpToolCall", "dynamicToolCall":
             role = .tool; title = [raw["server"], raw["namespace"], raw["tool"]].compactMap { $0 as? String }.joined(separator: " · ")
             if let input = raw["arguments"] as? String {
@@ -109,14 +109,6 @@ extension ChatMessage {
                            assets: assets, toolStatus: role == .tool ? status : nil,
                            rawCommand: raw["command"] as? String, toolArguments: arguments, agents: agents, sentAt: role == .user ? sentAt : nil,
                            isAgentUpdate: type == "subAgentActivity", clientID: role == .user ? raw["clientId"] as? String : nil)
-    }
-
-    /// `text` in native UTF-8 storage. Text bridged from JSON reads each character through Core Foundation, and the
-    /// transcript reads a reply's text again each time it estimates, splits or parses it.
-    private static func native(_ text: String) -> String {
-        var text = text
-        text.makeContiguousUTF8()
-        return text
     }
 
     /// The request `input` as the transcript shows it once the runtime reports it, under the client's `id`.

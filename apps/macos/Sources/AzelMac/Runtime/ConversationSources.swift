@@ -125,14 +125,15 @@ struct SourceProvider: Identifiable, Equatable {
         return ranges
     }
 
+    private static let http = TextQuery("http")
+
     mutating func scanMarkdown(_ text: String, cwd: String?) {
         // A bridged JSON string otherwise falls back to a Foundation search
         // for each of the citation and link markers.
-        var text = text
-        text.makeContiguousUTF8()
+        let text = text.nativeUTF8
         let directory = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
         let source = directory.map { TranscriptFileCitations.markdown(text, cwd: $0) } ?? text
-        guard source.containsBytes("]") || source.localizedCaseInsensitiveContains("http"),
+        guard source.containsBytes("]") || Self.http.firstRange(in: source) != nil,
               let document = try? AttributedString(markdown: source) else { return }
         for run in document.runs {
             let code = run.inlinePresentationIntent?.contains(.code) == true || run.presentationIntent?.components.contains {

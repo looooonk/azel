@@ -18,9 +18,8 @@ enum TranscriptSegments {
     /// The runs of `source` in order. Joined with blank lines, they parse to the same top-level blocks.
     static func split(_ source: String, minimumLength: Int = Self.minimumLength, syntax: Syntax = .display) -> [Substring] {
         guard source.utf8.count > minimumLength else { return [source[...]] }
-        var text = source
         // Byte offsets map back to string indices in constant time only in native UTF-8 storage.
-        text.makeContiguousUTF8()
+        let text = source.nativeUTF8
         let runs = text.utf8.withContiguousStorageIfAvailable { Self.runs(in: $0, minimumLength: minimumLength, syntax: syntax) } ?? []
         guard runs.count > 1 else { return [source[...]] }
         let utf8 = text.utf8

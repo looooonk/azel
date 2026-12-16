@@ -15,8 +15,7 @@ enum TranscriptFileCitations {
 
     static func markdown(_ source: String, cwd: String) -> String {
         guard source.containsBytes(":codex-file-citation{") else { return source }
-        var text = source
-        text.makeContiguousUTF8()
+        let text = source.nativeUTF8
         let parts = TranscriptSegments.split(text)
         guard parts.count > 1 else { return replace(in: text, cwd: cwd) }
 

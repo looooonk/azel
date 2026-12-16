@@ -211,9 +211,7 @@ extension DocumentTextView {
     /// full layout for drawing, selection and any narrower proposal.
     static func codeSize(_ text: NSAttributedString) -> CGSize? {
         guard text.length >= 2_048, let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont else { return nil }
-        var source = text.string
-        source.makeContiguousUTF8()
-        let bytes = source.utf8
+        let bytes = text.string.nativeUTF8.utf8
         // Trailing whitespace on the last line has special layout rules.
         guard let last = bytes.last, last > 0x20 else { return nil }
         var columns = 0, longest = 0, lines = 1

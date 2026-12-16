@@ -21,8 +21,7 @@ final class SegmentParser {
         guard original.count == 1, text.utf8.count >= 12_000, text.containsBytes("]:"),
               (text.containsBytes("\\(") && text.containsBytes("\\)")) ||
                  mayHaveDollarPair(text, allowSpaceBeforeClose: false) else { return original }
-        var text = text
-        text.makeContiguousUTF8()
+        let text = text.nativeUTF8
         var start = text.startIndex
         for line in MarkdownLines(text) where line.text.isEmpty {
             start = line.ending.endIndex

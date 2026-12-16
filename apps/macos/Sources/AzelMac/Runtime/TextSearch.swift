@@ -2,6 +2,16 @@ import Darwin
 import Foundation
 
 extension String {
+    /// JSON and TextKit can return strings backed by NSString. Transcode
+    /// them in one pass before repeated byte searches and indexing.
+    var nativeUTF8: String {
+        if isContiguousUTF8 { return self }
+        if let bytes = data(using: .utf8) { return String(decoding: bytes, as: UTF8.self) }
+        var copy = self
+        copy.makeContiguousUTF8()
+        return copy
+    }
+
     /// Whether the UTF-8 bytes of `pattern` occur in the string.
     ///
     /// `contains(_:)` compares `Character`s, which runs grapheme breaking over the whole text. Transcript

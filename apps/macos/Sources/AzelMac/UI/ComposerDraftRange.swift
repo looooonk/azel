@@ -6,9 +6,7 @@ extension NSTextStorage {
     func draftSource(startingAt start: Int = 0) -> String {
         let count = length - start
         if count < TranscriptSegments.minimumLength {
-            var source = start == 0 ? string : mutableString.substring(from: start)
-            source.makeContiguousUTF8()
-            return source
+            return (start == 0 ? string : mutableString.substring(from: start)).nativeUTF8
         }
         var units = [UInt16](repeating: 0, count: count)
         mutableString.getCharacters(&units, range: NSRange(location: start, length: count))

@@ -5,9 +5,7 @@ struct MarkdownLines: Sequence, IteratorProtocol {
     private var remaining: Substring?
 
     init(_ text: String) {
-        var source = text
-        source.makeContiguousUTF8()
-        remaining = source[...]
+        remaining = text.nativeUTF8[...]
     }
 
     mutating func next() -> (text: Substring, ending: Substring)? {
