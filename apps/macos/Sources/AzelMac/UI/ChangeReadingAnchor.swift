@@ -23,6 +23,7 @@ struct ChangeRowAnchors: PreferenceKey {
 struct ChangeReadingAnchor: NSViewRepresentable {
     /// Header and diff frames in the list's coordinate space, which is the scroll view's document.
     let frames: [ChangeRow: CGRect]
+    let files: [WorkspaceFile]
     let model: ChangeBrowserModel
 
     func makeNSView(context: Context) -> Probe { Probe() }
@@ -30,7 +31,7 @@ struct ChangeReadingAnchor: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {
         view.model = model
         // Folds, filters, and layout changes the reader asks for stay where they land.
-        view.update(frames, holding: model.folding.active)
+        view.update(frames, holding: model.folding.active, files: files)
     }
 
     final class Probe: LazyStackProbe {
@@ -49,7 +50,7 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             if let top { model?.anchor = top.key }
         }
 
-        func update(_ laidOut: [ChangeRow: CGRect], holding: Bool) {
+        func update(_ laidOut: [ChangeRow: CGRect], holding: Bool, files: [WorkspaceFile] = []) {
             record(laidOut.values)
             var next: [String: CGRect] = [:]
             for (row, frame) in laidOut where !row.isHeader { next[row.path] = frame }
@@ -62,7 +63,7 @@ struct ChangeReadingAnchor: NSViewRepresentable {
             var viewport = convert(scroll.contentView.bounds, from: scroll.contentView)
             // Several diffs can finish before AppKit places the stack.
             if let targetTop { viewport.origin.y = targetTop } else { retryUntil = nil }
-            guard let delta = shift(to: &next, viewport: viewport), abs(delta) > 0.5 else { return }
+            guard let delta = shift(to: &next, viewport: viewport, files: files), abs(delta) > 0.5 else { return }
             targetTop = viewport.minY + delta
             needsLayout = true
         }
@@ -102,18 +103,31 @@ struct ChangeReadingAnchor: NSViewRepresentable {
         }
 
         /// How far the next layout moves the diff being read down the list.
-        private func shift(to next: inout [String: CGRect], viewport: CGRect) -> CGFloat? {
+        private func shift(to next: inout [String: CGRect], viewport: CGRect, files: [WorkspaceFile]) -> CGFloat? {
             guard let id = anchor(in: frames, viewport: viewport), let old = frames[id] else { return nil }
-            if let new = next[id] { return new.minY - old.minY }
-            // A diff pushed out of view is no longer laid out. It moved with the end of the nearest diff above.
-            let above = frames.filter { $0.value.maxY <= old.minY && next[$0.key] != nil }.max { $0.value.maxY < $1.value.maxY }
-            guard let (key, rect) = above, let moved = next[key] else { return nil }
-            let delta = moved.maxY - rect.maxY
+            if let new = next[id], !next.contains(where: { $0.key != id && $0.value.intersects(new) }) {
+                return new.minY - old.minY
+            }
+
+            // A lazy stack can drop the current row before reporting the
+            // previous file's first size, or return an overlapping old
+            // frame. Adjacent diffs are separated by exactly one header.
+            let delta: CGFloat
+            if let index = files.firstIndex(where: { $0.path == id }), index > 0,
+               let previous = next[files[index - 1].path] {
+                delta = previous.maxY + ChangeFileHeader.height - old.minY
+            } else {
+                // Through folded sections, follow the nearest shared row
+                // above. A header-only update gives no evidence of a move.
+                let above = frames.filter { $0.value.maxY <= old.minY && next[$0.key] != nil }
+                    .max { $0.value.maxY < $1.value.maxY }
+                delta = above.flatMap { key, rect in next[key].map { $0.maxY - rect.maxY } } ?? 0
+            }
             // The stack can omit this file for several measurements while
             // the diff above grows. Carry its position through the gap,
             // or a second adjustment would hold the loading file instead.
             let expected = old.offsetBy(dx: 0, dy: delta)
-            if !next.values.contains(where: { $0.intersects(expected) }) {
+            if !next.contains(where: { $0.key != id && $0.value.intersects(expected) }) {
                 next[id] = expected
             }
             return delta

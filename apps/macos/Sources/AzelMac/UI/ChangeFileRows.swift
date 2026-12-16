@@ -30,6 +30,8 @@ struct ChangeFileBody: View {
 
 /// Pinned title row of one file: path, fold chevron, line counts, viewed box, and file actions.
 struct ChangeFileHeader: View {
+    static let height: CGFloat = 32
+
     let file: WorkspaceFile
     let url: URL
     let folded: Bool
@@ -83,7 +85,7 @@ struct ChangeFileHeader: View {
                 }.disabled(!exists)
             }
         }
-        .padding(.leading, 10).padding(.trailing, 6).frame(height: 32)
+        .padding(.leading, 10).padding(.trailing, 6).frame(height: Self.height)
         .contentShape(Rectangle())
         .onTapGesture(perform: toggleFold)
         .background(PanelColor.canvas)

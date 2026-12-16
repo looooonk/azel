@@ -77,6 +77,33 @@ extension FilePreviewTests {
         XCTAssertEqual(clip.bounds.minY, 1_436, accuracy: 0.5)
     }
 
+    func testDiffGrowthAcrossPartialMeasurementsKeepsTheNextFileInPlace() {
+        let before = ChangeRow(path: "first", isHeader: false)
+        let reading = ChangeRow(path: "second", isHeader: false)
+        let files = [before, reading].map { WorkspaceFile(path: $0.path, added: 10, removed: 10, untracked: false) }
+        let old = CGRect(x: 0, y: 968, width: 680, height: 752)
+        let expanded = CGRect(x: 0, y: 800, width: 680, height: 752)
+        let skeleton = CGRect(x: 0, y: 800, width: 680, height: 136)
+        // The lazy list can publish a header by itself, omit the outgoing
+        // file, or publish the incoming size before moving the old row.
+        for partial in [[:], [before: skeleton], [reading: old], [before: expanded, reading: old]] {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 680, height: 656))
+            let stack = ChangeReadingAnchor.Probe(frame: NSRect(x: 0, y: 0, width: 680, height: 4_000))
+            scroll.documentView = stack
+            func place(_ frames: [ChangeRow: CGRect]) {
+                stack.update(frames, holding: false, files: files)
+                stack.layoutSubtreeIfNeeded()
+            }
+            place([reading: old])
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: 820))
+            place(partial)
+            place([before: expanded])
+            XCTAssertEqual(scroll.contentView.bounds.minY, 1_436, accuracy: 0.5, "partial rows \(partial)")
+            place([before: expanded, reading: old.offsetBy(dx: 0, dy: 616)])
+            XCTAssertEqual(scroll.contentView.bounds.minY, 1_436, accuracy: 0.5)
+        }
+    }
+
     func testReflowWithRowsBelowTheViewportDoesNotJumpToTheEnd() {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let stack = LazyStackProbe(frame: NSRect(x: 0, y: 0, width: 400, height: 3_000))

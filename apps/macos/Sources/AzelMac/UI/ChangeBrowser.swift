@@ -166,7 +166,7 @@ private struct ChangePane: View {
                         }
                         .backgroundPreferenceValue(ChangeRowAnchors.self) { anchors in
                             GeometryReader { geometry in
-                                ChangeReadingAnchor(frames: anchors.mapValues { geometry[$0] }, model: model)
+                                ChangeReadingAnchor(frames: anchors.mapValues { geometry[$0] }, files: files, model: model)
                             }
                         }
                     }
