@@ -338,6 +338,9 @@ extension DesktopStore {
                 }
                 guard selectionVersion == generation else { return }
                 state.apply(history)
+                // Make the history readable while folder permissions load.
+                // Sending still waits for the full restore to finish.
+                updateDisplay()
                 if session.harness == .codex {
                     Task { try? await readGoal(session, peer: peer) }
                 }
@@ -362,7 +365,6 @@ extension DesktopStore {
                     if let tier = reply["serviceTier"] as? String { fastMode = ["priority", "fast"].contains(tier) }
                     applyCatalog()
                 }
-                updateDisplay()
             } catch {
                 if selectionVersion == generation { notice = error.localizedDescription }
             }

@@ -10,23 +10,38 @@ final class ChatSettingsTests: XCTestCase {
     private static let fixture = #"""
     import json, sys
     harness = sys.argv[1]
+    waiting = False
+    pending = []
     for line in sys.stdin:
         message = json.loads(line)
         if "id" not in message:
             continue
         method, params, result = message.get("method"), message.get("params", {}), {}
-        if method == "thread/start":
+        if method == "test/continue":
+            waiting = False
+            for reply in pending:
+                print(json.dumps(reply), flush=True)
+            pending.clear()
+        elif method == "thread/start":
             result = {"thread": {"id": "new", "cwd": params["cwd"]}}
         elif method == "turn/start":
             result = {"turn": {"id": "running"}}
         elif method == "thread/read":
             result = {"thread": {"id": params["threadId"], "cwd": "/tmp", "turns": [], "model": "runtime-model"},
                       "effort": "low"}
+            if params["threadId"] == "slow-settings":
+                waiting = True
+                answer = {"type": "agentMessage", "id": "answer", "text": "Ready to read"}
+                result["thread"]["turns"] = [{"id": "t", "status": "completed", "items": [answer]}]
             if harness == "claude":
                 result["permissionMode"] = "default"
         elif method == "config/read" and params["cwd"] == "/tmp":
             result = {"config": {"sandbox_mode": "read-only", "approval_policy": "never"}, "layers": []}
-        print(json.dumps({"id": message["id"], "result": result}), flush=True)
+        reply = {"id": message["id"], "result": result}
+        if waiting and method != "thread/read":
+            pending.append(reply)
+        else:
+            print(json.dumps(reply), flush=True)
     """#
 
     private func settingsFile() -> URL {
@@ -114,6 +129,30 @@ final class ChatSettingsTests: XCTestCase {
         try await open("moved", on: .codex, cwd: "/", in: store)
         XCTAssertEqual(store.permission, "Ask for approval")
         XCTAssertNil(store.selectedPermissions)
+    }
+
+    func testHistoryIsReadableWhileFolderSettingsArePending() async throws {
+        let file = settingsFile()
+        let saved = ChatSettingsStore(file: file)
+        let configured = ComposerChoices(harness: .codex, permission: ConfiguredPermissions.title, model: "sol",
+                                         effort: "high", fastTier: nil)
+        let chat = try XCTUnwrap(DesktopSession(["id": "slow-settings", "cwd": "/tmp"], harness: .codex))
+        try await saved.save(ChatSettings(configured), for: chat.id)
+
+        let store = try launch(file)
+        store.sessionIndex[chat.id] = chat
+        store.open(chat)
+        try await waitUntil { store.threadStates[chat.id]?.items.first?.text == "Ready to read" }
+        XCTAssertEqual(store.messages.first?.text, "Ready to read")
+        XCTAssertTrue(store.loading)
+        store.draft = "Wait for settings"
+        store.send()
+        XCTAssertEqual(store.draft, "Wait for settings")
+
+        let peer = try XCTUnwrap(store.peers[.codex])
+        _ = try await peer.request("test/continue")
+        try await waitUntil { !store.loading }
+        XCTAssertEqual(store.composerChoices.threadParameters["sandbox"] as? String, "read-only")
     }
 
     func testRestoringPermissionsUsesModesTheHarnessSupports() {
