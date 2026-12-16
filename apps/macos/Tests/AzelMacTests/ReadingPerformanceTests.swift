@@ -31,15 +31,15 @@ extension WorkspacePerformanceTests {
         try await pacedScroll(longTaskFixture(), streaming: true, label: "scroll during long task")
     }
 
-    func longTaskFixture() throws -> Fixture {
+    func longTaskFixture(notesPerTurn: [Int] = [100, 100, 100, 100]) throws -> Fixture {
         let fixture = try fixture(turns: 0)
         let store = fixture.store
         let chat = try XCTUnwrap(store.selected)
         let state = try XCTUnwrap(store.threadStates[chat.id])
         var items: [ChatMessage] = []
-        for turn in 0..<4 {
+        for (turn, notes) in notesPerTurn.enumerated() {
             items.append(ChatMessage(id: "u\(turn)", role: .user, text: "Review the project.", title: "You"))
-            for step in 0..<100 {
+            for step in 0..<notes {
                 let key = "\(turn)-\(step)"
                 for call in 0..<14 {
                     items.append(ChatMessage(id: "c\(key)-\(call)", role: .tool, text: "Done", title: "Check \(call)",
@@ -48,7 +48,7 @@ extension WorkspacePerformanceTests {
                 let report = "The tests in `Module\(step)` pass. I’ll check the next set of changes. "
                 items.append(ChatMessage(id: "a\(key)", role: .assistant, text: String(repeating: report, count: 4), title: "Azel"))
             }
-            if turn < 3 {
+            if turn + 1 < notesPerTurn.count {
                 items.append(ChatMessage(id: "s\(turn)", role: .separator, text: "Took 1h", title: ""))
             }
         }

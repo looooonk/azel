@@ -24,6 +24,19 @@ extension WorkspacePerformanceTests {
         try await readOnDisplay(fixture(turns: 600), streaming: true, roundTrip: true)
     }
 
+    /// Run the same 4,800 callbacks at a reading pace in both a deep
+    /// conversation and a single task with thousands of live tool calls.
+    func testDisplayLinkedRoundTripAtReadingSpeed() async throws {
+        try await readOnDisplay(fixture(turns: 600), streaming: true, roundTrip: true, step: 12)
+    }
+
+    func testDisplayLinkedLongTaskRoundTrip() async throws {
+        // Only the running turn shows every progress note. Concentrate
+        // more of the same 5,600 calls there to leave room for both legs.
+        let fixture = try longTaskFixture(notesPerTurn: [50, 50, 50, 250])
+        try await readOnDisplay(fixture, streaming: true, roundTrip: true, step: 12)
+    }
+
     /// Use a thread/read result with at least 12,480 points of history.
     /// AZEL_PERF_LIVE also exposes the final turn's work while scrolling.
     func testDisplayLinkedSavedHistory() async throws {
@@ -102,11 +115,12 @@ extension WorkspacePerformanceTests {
         }
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(fixture)
+        let distance = step * CGFloat(roundTrip ? steps / 2 : steps)
         if roundTrip {
-            XCTAssertGreaterThan(abs(start - middle), 90_000)
-            XCTAssertGreaterThan(abs(middle - clip.bounds.minY), 90_000)
+            XCTAssertGreaterThan(abs(start - middle), distance * 0.75)
+            XCTAssertGreaterThan(abs(middle - clip.bounds.minY), distance * 0.75)
         } else {
-            XCTAssertGreaterThan(abs(start - clip.bounds.minY), step * CGFloat(steps) * 0.75)
+            XCTAssertGreaterThan(abs(start - clip.bounds.minY), distance * 0.75)
         }
         if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word\(steps - 4)") == true) }
         reportFootprint("after display-linked reading")
