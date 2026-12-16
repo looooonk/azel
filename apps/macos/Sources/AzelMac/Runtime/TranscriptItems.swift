@@ -13,8 +13,9 @@ extension ChatMessage {
             let command = raw["command"] as? String
             let status = raw["status"] as? String
             let title = kind.commandTitle(command ?? "Command", status: status, actions: actions)
+            let assets = actions.isEmpty ? [] : TranscriptAsset.extract(from: raw, commandActions: actions)
             return ChatMessage(id: id, role: .tool, text: raw["aggregatedOutput"] as? String ?? "",
-                               title: title, toolKind: kind, assets: actions.isEmpty ? [] : TranscriptAsset.extract(from: raw),
+                               title: title, toolKind: kind, assets: assets,
                                toolStatus: status, rawCommand: command)
         }
 

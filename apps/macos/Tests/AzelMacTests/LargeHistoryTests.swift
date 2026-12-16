@@ -164,3 +164,27 @@ extension LargeHistoryTests {
         XCTAssertEqual(history.runningTurn?.id, "next")
     }
 }
+
+extension LargeHistoryTests {
+    func testMixedCommandReadsKeepLiteralPathsAndShareDuplicateAssets() throws {
+        let relative = "Sources/../Sources/runner #2 (50%)?.swift"
+        let absolute = "/tmp/Other/結果.md"
+        let actions: [JSONObject] = [
+            ["type": "read", "path": relative],
+            ["type": "search", "query": "results"],
+            ["type": "read", "path": absolute],
+            ["type": "read", "path": relative]
+        ]
+        let command: JSONObject = ["id": "reads", "type": "commandExecution", "commandActions": actions,
+                                   "cwd": "/tmp/Example", "command": "Check sources"]
+        let history = ThreadHistory(["turns": [["items": [command]]]])
+        let message = try XCTUnwrap(history.items.first)
+        XCTAssertEqual(message.toolKind, .command)
+        XCTAssertEqual(message.title, "Check sources")
+        let paths = ["/tmp/Example/Sources/runner #2 (50%)?.swift", absolute]
+        XCTAssertEqual(message.assets.compactMap { $0.destination(cwd: "/elsewhere")?.path }, paths)
+        let sources = try XCTUnwrap(history.activity.sources.providers["Workspace"])
+        XCTAssertEqual(Set(sources.links.keys.map(\.path)), Set(paths))
+        XCTAssertEqual(message.assets, TranscriptAsset.extract(from: command))
+    }
+}

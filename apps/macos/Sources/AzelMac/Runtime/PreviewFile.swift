@@ -130,20 +130,26 @@ struct TranscriptAsset: Identifiable, Equatable {
     var generatedImage = false
     var id: String { address }
 
+    private static let literalPathCharacters = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%:"))
+
     /// Runtime path fields are literal filenames. A hash or question mark in a tool
     /// result must not become a URL fragment or query when the same file is opened.
     static func path(_ raw: String, mime: String = "") -> Self {
         if raw.hasPrefix("~/") {
             return Self(address: URL(fileURLWithPath: (raw as NSString).expandingTildeInPath).absoluteString, mime: mime)
         }
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "#?%:"))
-        return Self(address: raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? raw, mime: mime)
+        return Self(address: raw.addingPercentEncoding(withAllowedCharacters: literalPathCharacters) ?? raw, mime: mime)
     }
 
     /// A bare filename followed by a line number can be a valid URL scheme.
     /// Only disambiguate filename-like schemes with numeric coordinates so
     /// links such as tel:, mailto: and custom app URLs keep their meaning.
     static func linkURL(_ address: String, cwd: String) -> URL? {
+        // Absolute links need neither a workspace base nor a scan for
+        // filename coordinates. A streamed reply can contain hundreds.
+        if address.hasPrefix("https://") || address.hasPrefix("http://") || address.hasPrefix("file://") {
+            return URL(string: address)
+        }
         if address.hasPrefix("~/") {
             let home = FileManager.default.homeDirectoryForCurrentUser
             return URL(string: "./" + address.dropFirst(2), relativeTo: home)?.absoluteURL
@@ -195,7 +201,7 @@ struct TranscriptAsset: Identifiable, Equatable {
             ["/presentation/", "/document/", "/spreadsheets/"].contains { url.path.hasPrefix($0) }
     }
 
-    static func extract(from item: JSONObject) -> [Self] {
+    static func extract(from item: JSONObject, commandActions: [JSONObject]? = nil) -> [Self] {
         let identity = item["id"] as? String ?? ""
         var assets: [Self] = []
         func insert(_ asset: Self) {
@@ -239,11 +245,17 @@ struct TranscriptAsset: Identifiable, Equatable {
                 if let path = change["path"] as? String { insert(Self.path(path)) }
             }
         case "commandExecution":
-            for action in item["commandActions"] as? [JSONObject] ?? [] where action["type"] as? String == "read" {
-                if let path = action["path"] as? String {
-                    let cwd = item["cwd"] as? String
-                    let resolved = cwd.map { URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: $0, isDirectory: true)).standardizedFileURL }
-                    insert(resolved.map { Self(address: $0.absoluteString) } ?? Self.path(path))
+            let actions = commandActions ?? (item["commandActions"] as? [JSONObject]) ?? []
+            for action in actions where action["type"] as? String == "read" {
+                guard let path = action["path"] as? String else { continue }
+                if let cwd = item["cwd"] as? String {
+                    let base = URL(fileURLWithPath: cwd, isDirectory: true)
+                    // Replaying a read must not ask the current filesystem
+                    // whether its target is a directory.
+                    let url = URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"), relativeTo: base)
+                    insert(Self(address: url.standardizedFileURL.absoluteString))
+                } else {
+                    insert(Self.path(path))
                 }
             }
         default: break

@@ -5,7 +5,7 @@ import json
 import sys
 
 
-def turn(index, overlap):
+def turn(index, overlap, file_reads=False):
     request_id = f"u{index}" if overlap or index != 0 else "other-u0"
     request = {
         "type": "userMessage",
@@ -22,6 +22,15 @@ def turn(index, overlap):
         }
         for call in range(6)
     ]
+    if file_reads:
+        for call, command in enumerate(commands):
+            name = f"Part{call}.swift"
+            path = f"Sources/Module{index}/{name}"
+            command.update(
+                cwd="/tmp",
+                command=f"cat {path}",
+                commandActions=[{"type": "read", "name": name, "path": path}],
+            )
     reply = {
         "id": f"a{index}",
         "type": "agentMessage",
@@ -46,10 +55,13 @@ def main():
     parser.add_argument(
         "--overlap", action="store_true", help="Reuse the initial test chat's first request ID"
     )
+    parser.add_argument(
+        "--file-reads", action="store_true", help="Include a structured file read and source link for every command"
+    )
     args = parser.parse_args()
     if args.turns < 1:
         parser.error("A history must contain at least one turn.")
-    turns = [turn(index, args.overlap) for index in range(args.turns)]
+    turns = [turn(index, args.overlap, args.file_reads) for index in range(args.turns)]
     json.dump({"thread": {"id": "long", "cwd": "/tmp", "turns": turns}}, sys.stdout)
 
 
