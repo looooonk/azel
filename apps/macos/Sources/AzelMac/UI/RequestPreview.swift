@@ -8,10 +8,13 @@ import Markdown
 struct RequestPreview {
     private let font: NSFont
     private var fillsBubble = false
-    private var remaining = TranscriptProse.previewRows
+    private var remaining: Int
 
     static func trim(_ document: Document, font: NSFont) -> any Markup {
-        var preview = Self(font: font)
+        // Each counted paragraph occupies at least one line. Allow just
+        // one em per line and keep an extra line beyond the clipped edge.
+        let limit = Int(TranscriptMarkdown.requestHeight / max(1, font.pointSize)) + 2
+        var preview = Self(font: font, remaining: min(limit, TranscriptProse.previewRows))
         let clipped = preview.prefix(document)
         // A wider line below the fold can still determine the bubble's
         // width. Keep the original layout unless the prefix fills it.

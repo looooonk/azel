@@ -89,7 +89,7 @@ extension FilePreviewTests {
         }
         let button = try await renderedCenter("Show more", in: window)
         let preview = rows()
-        XCTAssertLessThanOrEqual(preview.count, TranscriptProse.previewRows)
+        XCTAssertLessThanOrEqual(preview.count, 20) // 220 points at 12 pt, including a spare line.
         XCTAssertTrue(preview.contains { $0.string == "Section 1" })
         XCTAssertTrue(preview.contains { $0.string == "Third 2" })
         try click(button, in: window)
