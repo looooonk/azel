@@ -58,10 +58,23 @@ def main():
     parser.add_argument(
         "--file-reads", action="store_true", help="Include a structured file read and source link for every command"
     )
+    parser.add_argument(
+        "--code-lines", type=int, default=0, help="Include a large fenced code block in the last reply"
+    )
     args = parser.parse_args()
     if args.turns < 1:
         parser.error("A history must contain at least one turn.")
+    if args.code_lines < 0:
+        parser.error("The number of code lines cannot be negative.")
     turns = [turn(index, args.overlap, args.file_reads) for index in range(args.turns)]
+    if args.code_lines:
+        code = "\n".join(
+            f"    let item_{i} = await lookup(tools: tools, key: {i})" if i % 17 else ""
+            for i in range(args.code_lines)
+        )
+        turns[-1]["items"][-1]["text"] = (
+            "Try this implementation.\n\n```swift\n" + code + "\n```\n\nThis completes the lookup."
+        )
     json.dump({"thread": {"id": "long", "cwd": "/tmp", "turns": turns}}, sys.stdout)
 
 
