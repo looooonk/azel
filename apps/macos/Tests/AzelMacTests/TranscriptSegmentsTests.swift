@@ -227,10 +227,15 @@ final class TranscriptSegmentsTests: XCTestCase {
             items.append(ChatMessage(id: "a\(step)", role: .assistant, text: "Step \(step) is done.", title: "Azel"))
         }
         let parts = TranscriptTurn.partition(items, splittingAtRequests: true)
-        XCTAssertGreaterThan(parts.count, 4)
+        XCTAssertEqual(parts.count, 40)
         XCTAssertEqual(parts.flatMap(\.messages).map(\.id), items.map(\.id))
-        // A run of tool calls shares one row, so it never straddles two parts.
-        for part in parts.dropFirst() { XCTAssertNotEqual(part.messages[0].role, .tool) }
+        // The tool row stays intact and enters the viewport with its own
+        // progress note. Only the first group also holds the request.
+        for (step, part) in parts.enumerated() {
+            let tools = (0..<3).map { "t\(step)-\($0)" }
+            let request = step == 0 ? ["u"] : []
+            XCTAssertEqual(part.messages.map(\.id), request + tools + ["a\(step)"])
+        }
         XCTAssertNil(parts.last?.ending)
 
         // The reply streaming at the end grows its own part and leaves the others as they were.
