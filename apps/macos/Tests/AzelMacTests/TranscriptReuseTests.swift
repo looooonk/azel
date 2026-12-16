@@ -212,3 +212,47 @@ extension FilePreviewTests {
         _ = try await renderedCenter("Build library", in: panel)
     }
 }
+
+extension FilePreviewTests {
+    func testReusedMessageClosesItsMoreMenuAndCanReopenIt() async throws {
+        struct Row: View {
+            let store: DesktopStore
+            var body: some View {
+                TranscriptResponse(message: store.messages[0], cwd: "/tmp", lastReply: true)
+            }
+        }
+        let root = try directory()
+        let store = DesktopStore()
+        let first = ChatMessage(id: "first", role: .assistant, text: "First response", title: "")
+        let second = ChatMessage(id: "second", role: .assistant, text: "Second response", title: "")
+        store.messages = [first]
+        let view = Row(store: store)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .environment(DesktopPreferences(directory: root))
+            .environment(\.desktopMotion, nil)
+            .popupHost()
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+
+        func openMenu(for message: ChatMessage) async throws {
+            let host = try XCTUnwrap(window.contentView)
+            let text = try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }
+                .first { $0.string == message.text })
+            let frame = text.convert(text.bounds, to: nil)
+            // The third 23-point button below the reply, after Copy and Read aloud.
+            try click(CGPoint(x: frame.minX + 62, y: frame.minY - 22), in: window)
+            _ = try await renderedCenter("Copy Markdown", in: window)
+        }
+
+        try await settle(window)
+        try await openMenu(for: first)
+        for message in [second, first, second] {
+            store.messages = [message]
+            try await settle(window)
+            let labels = try visibleText(in: window).map(\.0).joined(separator: " ")
+            XCTAssertTrue(labels.contains(message.text), labels)
+            XCTAssertFalse(labels.contains("Copy Markdown"), labels)
+        }
+        try await openMenu(for: second)
+    }
+}

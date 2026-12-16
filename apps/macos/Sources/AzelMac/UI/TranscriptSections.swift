@@ -47,6 +47,8 @@ struct TranscriptSections {
     /// Match departing rows with arrivals of the same shape. Keep a live row's
     /// original identity until it leaves, including when a new tool starts.
     mutating func update(_ turns: ArraySlice<TranscriptTurn>, standIns: [CGFloat?], visible: Set<String>) -> [Entry] {
+        // When caching a prefix, the owner adds the live turn separately.
+        let liveID = turns.count == standIns.count ? turns.last?.id : nil
         var spare = finished.leaving(visible), notes = progress.leaving(visible)
         var current: [String: Int] = [:], currentNotes: [String: Int] = [:]
         var entries: [Entry] = []
@@ -64,7 +66,7 @@ struct TranscriptSections {
                 let key = finished.assign(turn.id, spare: &spare)
                 current[turn.id] = key
                 entries.append(.turn(.finished(key), turn))
-            } else if turn.id != turns.last?.id || turns.count < standIns.count,
+            } else if turn.id != liveID,
                       !previous.contains(turn.id) || progress.keys[turn.id] != nil,
                       turn.isProgress {
                 let key = progress.assign(turn.id, spare: &notes)

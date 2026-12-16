@@ -48,11 +48,11 @@ private struct TurnSlot: View {
                 TurnRows(turn: turn, cwd: cwd, layout: layout)
             }
         }
-            .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
-                anchors[.slot(turn.id)] = .init(bounds: anchor)
-            }
+        .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
+            anchors[.slot(turn.id)] = .init(bounds: anchor)
+        }
     }
 }
 
@@ -453,7 +453,7 @@ private struct MessageBubble: View {
                                 if let date = message.sentAt {
                                     Text(Self.timestamp(date)).font(DesktopFont.caption)
                                 }
-                                if !message.text.isEmpty { CopyMessageButton(text: message.text) }
+                                if !message.text.isEmpty { CopyMessageButton(text: message.text, messageID: message.id) }
                             }
                             .foregroundStyle(.secondary)
                             .padding(.trailing, 5)
@@ -484,7 +484,6 @@ private struct MessageBubble: View {
             case .tool: EmptyView()
             }
         }
-        .environment(\.transcriptMessageID, message.id)
         .onChange(of: message.id) { copyMenu = nil }
         .onSecondaryClick { copyMenu = message.id }
         .azelPopup(isPresented: Binding(get: { copyMenu == message.id }, set: { copyMenu = $0 ? message.id : nil })) {
@@ -500,6 +499,7 @@ private struct MessageBubble: View {
             let limit = TranscriptMarkdown.requestHeight
             let expanded = disclosure.isOpen(.request(message.id))
             TranscriptMarkdown(text: message.text, cwd: cwd, preserveLineBreaks: true, collapsedRequest: !expanded)
+                .environment(\.transcriptMessageID, message.id)
                 .onGeometryChange(for: String?.self) { [id = message.id] in
                     $0.size.height > limit ? id : nil
                 } action: { tall = $0 }

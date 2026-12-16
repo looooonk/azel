@@ -28,6 +28,7 @@ struct TranscriptResponse: View {
         let search = OutputLinks(text: message.text, cwd: cwd)
         VStack(alignment: .leading, spacing: 8) {
             TranscriptMarkdown(text: message.text, cwd: cwd, rendersFileCitations: true)
+                .environment(\.transcriptMessageID, message.id)
             let assets = allOutputs
             if !assets.isEmpty { AssetCards(assets: assets, cwd: cwd).id(message.id) }
             if lastReply && !message.text.isEmpty {
@@ -58,7 +59,7 @@ struct TranscriptResponse: View {
 struct CopyMessageButton: View {
     let text: String
     @State private var copied = false
-    @Environment(\.transcriptMessageID) private var messageID
+    let messageID: String
 
     var body: some View {
         SymbolButton(title: "Copy message", symbol: copied ? "checkmark" : "square.on.square", side: 23) {
@@ -82,24 +83,31 @@ private struct MessageActions: View {
     let message: ChatMessage
     let cwd: String
     @StateObject private var speech = ResponseSpeech()
+    @State private var menuMessage: String?
 
     var body: some View {
         HStack(spacing: 2) {
-            CopyMessageButton(text: message.text)
+            CopyMessageButton(text: message.text, messageID: message.id)
             SymbolButton(title: speech.speaking ? "Stop reading" : "Read aloud", symbol: "speaker.wave.2", side: 23) {
                 if speech.speaking { speech.stop() } else { speech.read(plainText) }
             }
-            PopupButton(title: "More message actions") {
+            // A reused row can keep the button but must close the old menu.
+            let presented = Binding(get: { menuMessage == message.id },
+                                    set: { menuMessage = $0 ? message.id : nil })
+            PopupButton(title: "More message actions", presentation: presented) {
                 Image(systemName: "ellipsis").frame(width: 23, height: 23)
             } rows: { dismiss in
                 SelectRow(title: "Copy Markdown", symbol: "doc.on.doc") { copyMessageText(message.text); dismiss() }
                 SelectRow(title: "Copy plain text", symbol: "text.alignleft") {
                     copyMessageText(plainText); dismiss()
                 }
-            }.id(message.id)
+            }
         }
         .foregroundStyle(.secondary)
-        .onChange(of: message.id) { speech.stop() }
+        .onChange(of: message.id) {
+            menuMessage = nil
+            speech.stop()
+        }
         .onDisappear { speech.stop() }
     }
 

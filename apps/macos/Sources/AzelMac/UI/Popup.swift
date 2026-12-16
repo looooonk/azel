@@ -180,16 +180,18 @@ struct PopupButton<Label: View, Rows: View>: View {
     @State private var open = false
     let title: String
     var width: CGFloat = 206
+    var presentation: Binding<Bool>?
     var edge: PopupEdge = .below
     var trailing = false
     @ViewBuilder let label: () -> Label
     @ViewBuilder let rows: (_ dismiss: @escaping () -> Void) -> Rows
 
     var body: some View {
-        Button { open.toggle() } label: { label() }
-            .buttonStyle(HoverButtonStyle(active: open)).accessibilityLabel(title)
-            .azelPopup(isPresented: $open, edge: edge, trailing: trailing) {
-                VStack(alignment: .leading, spacing: 1) { rows { open = false } }
+        let presented = presentation ?? $open
+        Button { presented.wrappedValue.toggle() } label: { label() }
+            .buttonStyle(HoverButtonStyle(active: presented.wrappedValue)).accessibilityLabel(title)
+            .azelPopup(isPresented: presented, edge: edge, trailing: trailing) {
+                VStack(alignment: .leading, spacing: 1) { rows { presented.wrappedValue = false } }
                     .padding(5).frame(width: width)
             }
     }
