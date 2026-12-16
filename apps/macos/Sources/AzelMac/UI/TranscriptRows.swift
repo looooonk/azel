@@ -13,26 +13,39 @@ struct TranscriptRows: View {
 
     var body: some View {
         if let layout, let window {
-            let entries = window.entries(for: turns, in: layout)
-            let bookmark = window.bookmark
-            TranscriptStack(spacing: Self.turnSpacing, viewportHeight: window.viewportHeight) {
-                ForEach(entries) { entry in
-                    switch entry {
-                    case .turn(let key, let turn):
-                        let row = bookmark.flatMap { $0.id == turn.id ? TranscriptStack.Row.held($0.offset) : nil }
-                        TurnSlot(turn: turn, cwd: cwd, layout: layout, slot: key)
-                            .layoutValue(key: TranscriptStack.Row.self, value: row ?? .turn)
-                    case .spacer(let spacer):
-                        Color.clear
-                            .layoutValue(key: TranscriptStack.Row.self, value: .spacer(spacer.height))
-                            .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
-                                [.slot(spacer.slots[0].id): .init(bounds: $0, spacer: spacer)]
-                            }
-                    }
-                }
-            }
+            PositionedTurns(entries: window.entries(for: turns, in: layout), cwd: cwd, layout: layout,
+                            bookmark: window.bookmark, height: window.viewportHeight).equatable()
         } else {
             ForEach(turns) { turn in TurnSlot(turn: turn, cwd: cwd, layout: nil) }
+        }
+    }
+}
+
+/// When the reader has scrolled away, appending words to a reply often
+/// leaves even its spacer unchanged. Skip reconciling the visible rows.
+private struct PositionedTurns: View, Equatable {
+    let entries: [TranscriptSections.Entry]
+    let cwd: String
+    let layout: TranscriptWindow.Layout
+    let bookmark: TranscriptStack.Bookmark?
+    let height: CGFloat
+
+    var body: some View {
+        TranscriptStack(spacing: TranscriptRows.turnSpacing, viewportHeight: height) {
+            ForEach(entries) { entry in
+                switch entry {
+                case .turn(let key, let turn):
+                    let row = bookmark.flatMap { $0.id == turn.id ? TranscriptStack.Row.held($0.offset) : nil }
+                    TurnSlot(turn: turn, cwd: cwd, layout: layout, slot: key)
+                        .layoutValue(key: TranscriptStack.Row.self, value: row ?? .turn)
+                case .spacer(let spacer):
+                    Color.clear
+                        .layoutValue(key: TranscriptStack.Row.self, value: .spacer(spacer.height))
+                        .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
+                            [.slot(spacer.slots[0].id): .init(bounds: $0, spacer: spacer)]
+                        }
+                }
+            }
         }
     }
 }

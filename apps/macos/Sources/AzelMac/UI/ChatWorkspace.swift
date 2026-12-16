@@ -187,7 +187,7 @@ private struct ConversationContent: View {
     let lane: SummaryLane
 
     var body: some View {
-        if store.turns.isEmpty && !store.busy && !store.loading {
+        if !store.busy && !store.loading && store.turns.isEmpty {
             let greeting = VStack(spacing: 18) {
                 OrbitLogo().foregroundStyle(.primary)
                 Text(store.currentProject.map { "What should we build in \($0.name)?" } ?? "What should we build?")

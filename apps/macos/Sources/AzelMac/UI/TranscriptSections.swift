@@ -3,7 +3,7 @@ import SwiftUI
 /// One entry per nearby turn and one spacer per consecutive run of distant
 /// turns. Preserve the individual offsets inside each spacer for jumps.
 struct TranscriptSections {
-    enum Entry: Identifiable {
+    enum Entry: Identifiable, Equatable {
         enum ID: Hashable {
             case spacer(String)
             case turn(String)
@@ -13,6 +13,14 @@ struct TranscriptSections {
 
         case spacer(TranscriptSpacer)
         case turn(ID, TranscriptTurn)
+
+        static func == (left: Entry, right: Entry) -> Bool {
+            switch (left, right) {
+            case (.spacer(let a), .spacer(let b)): a == b
+            case (.turn(let a, let first), .turn(let b, let second)): a == b && first.revision === second.revision
+            default: false
+            }
+        }
 
         var id: ID {
             switch self {
