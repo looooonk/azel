@@ -4,6 +4,38 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testCompactListCanStartAndStopWindowingDuringAReply() async throws {
+        let store = DesktopStore()
+        var response = ChatMessage(id: "a", role: .assistant, text: "Result", title: "")
+        store.messages = [response]
+        let prefs = DesktopPreferences(directory: try directory())
+        let view = TranscriptView().environment(store).environment(prefs)
+        let window = window(view, size: CGSize(width: 650, height: 400))
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        func lines() -> [DocumentTextView] {
+            descendants(of: host).compactMap { $0 as? DocumentTextView }
+        }
+        try await settle(window, 0.3)
+        response.text = (1...125).map { "- Step \($0)" }.joined(separator: "\n")
+        XCTAssertLessThan(response.text.utf8.count, TranscriptSegments.minimumLength)
+        store.messages = [response]
+        try await settle(window, 0.3)
+        for width in [450, 680] {
+            window.setContentSize(CGSize(width: width, height: 400))
+            try await settle(window, 0.25)
+            let visible = lines()
+            XCTAssertLessThan(visible.count, 100)
+            let last = try XCTUnwrap(visible.first { $0.string == "Step 125" })
+            XCTAssertTrue(last.convert(last.bounds, to: host).intersects(host.bounds))
+        }
+        response.text = "Revised result"
+        store.messages = [response]
+        try await settle(window, 0.25)
+        XCTAssertTrue(lines().contains { $0.string == response.text })
+        XCTAssertFalse(lines().contains { $0.string.hasPrefix("Step ") })
+    }
+
     func testWindowedListsAndParagraphsCopyEverySelectedLineAcrossAJump() async throws {
         for format in ["list", "paragraphs", "references"] {
             let count = 360

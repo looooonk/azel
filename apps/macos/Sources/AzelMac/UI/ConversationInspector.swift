@@ -259,7 +259,6 @@ struct SubagentTranscript: View {
                 }
             }
             .environment(\.transcriptWindow, window)
-            .environment(\.markdownLayout, layout)
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
             .backgroundPreferenceValue(TranscriptReadingAnchors.self) { anchors in
                 GeometryReader { geometry in

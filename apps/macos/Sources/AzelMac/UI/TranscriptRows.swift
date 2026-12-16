@@ -68,6 +68,7 @@ private struct TurnSlot: View {
                 TurnRows(turn: turn, cwd: cwd, layout: layout)
             }
         }
+        .environment(\.markdownLayout, turn.mayWindowMarkdown ? layout : nil)
         .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
         .frame(maxWidth: .infinity, alignment: .leading)
         .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in

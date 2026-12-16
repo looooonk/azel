@@ -86,3 +86,23 @@ extension EnvironmentValues {
         set { self[MarkdownLayoutKey.self] = newValue }
     }
 }
+
+extension TranscriptTurn {
+    /// Passing a different width through the environment on every resize
+    /// invalidates even short messages. Only long documents (eight segments)
+    /// or dense blocks (100 rows) use it. Leave room for markup expansion
+    /// and stop counting early, including on CR-only input.
+    var mayWindowMarkdown: Bool {
+        messages.contains { message in
+            guard message.role == .assistant || message.role == .user else { return false }
+            let bytes = message.text.utf8
+            if bytes.count >= TranscriptSegments.minimumLength { return true }
+            var breaks = 0
+            for byte in bytes where byte == 10 || byte == 13 {
+                breaks += 1
+                if breaks == 32 { return true }
+            }
+            return false
+        }
+    }
+}
