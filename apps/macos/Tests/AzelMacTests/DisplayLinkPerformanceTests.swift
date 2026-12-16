@@ -84,20 +84,32 @@ extension WorkspacePerformanceTests {
 
     private func readOnDisplay(_ fixture: Fixture, streaming: Bool, roundTrip: Bool = false,
                                step: CGFloat = 52) async throws {
-        let store = fixture.store
         let chat = streaming ? try startReply(fixture, text: "Findings") : nil
         try await settle(fixture)
+        // Repeat in the same window, with one reply growing throughout,
+        // to distinguish retained history from the cost of a first pass.
+        let requested = Int(ProcessInfo.processInfo.environment["AZEL_PERF_ROUND_TRIPS"] ?? "") ?? 1
+        let passes = roundTrip ? max(1, requested) : 1
+        for pass in 0..<passes {
+            try await readPass(fixture, chat: chat, step: step, roundTrip: roundTrip, pass: pass)
+        }
+    }
+
+    private func readPass(_ fixture: Fixture, chat: DesktopSession?, step: CGFloat, roundTrip: Bool,
+                          pass: Int) async throws {
+        let store = fixture.store
         let scroll = try transcriptScroll(in: fixture)
         let clip = scroll.contentView
         let center = NotificationCenter.default
         let start = clip.bounds.minY
         let steps = roundTrip ? 4_800 : 240
+        let offset = pass * steps
         var middle = start
         center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         try await sample(label: "reading", count: steps) { index in
             if roundTrip {
                 if index == steps / 2 { middle = clip.bounds.minY }
-                if index.isMultiple(of: 600) { self.reportFootprint("reading at step \(index)") }
+                if index.isMultiple(of: 600) { self.reportFootprint("reading at step \(offset + index)") }
             }
             let returning = roundTrip && index >= steps / 2
             var target = clip.bounds
@@ -107,7 +119,7 @@ extension WorkspacePerformanceTests {
             center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
             if let chat, index.isMultiple(of: 4) {
                 let fields: JSONObject = ["threadId": chat.threadID, "itemId": "reply", "turnId": "live",
-                                          "delta": " word\(index)"]
+                                          "delta": " word\(offset + index)"]
                 store.receive(["method": "item/agentMessage/delta", "params": fields], from: chat.harness)
             }
             fixture.host.layoutSubtreeIfNeeded()
@@ -122,7 +134,7 @@ extension WorkspacePerformanceTests {
         } else {
             XCTAssertGreaterThan(abs(start - clip.bounds.minY), distance * 0.75)
         }
-        if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word\(steps - 4)") == true) }
+        if chat != nil { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word\(offset + steps - 4)") == true) }
         reportFootprint("after display-linked reading")
     }
 
@@ -130,9 +142,17 @@ extension WorkspacePerformanceTests {
     /// Measure how often the app keeps up with the screen. The offscreen
     /// test window cannot measure when the compositor presents a frame.
     func sample(label: String, count: Int = 240, step: @escaping (Int) -> Void) async throws {
-        let screen = try XCTUnwrap(NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
-        let rate = min(120, screen.maximumFramesPerSecond)
+        let screens = NSScreen.screens
+        let rate = min(120, screens.map(\.maximumFramesPerSecond).max() ?? 0)
         try XCTSkipIf(rate == 0, "No display refresh rate available")
+        // A display link stops when its monitor disconnects. Prefer the
+        // built-in panel when it can drive the same rate as an external one.
+        let candidates = screens.filter { $0.maximumFramesPerSecond >= rate }
+        let panel = candidates.first { screen in
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            return number.map { CGDisplayIsBuiltin($0.uint32Value) != 0 } ?? false
+        }
+        let screen = try XCTUnwrap(panel ?? candidates.first)
         try await sample(screen, rate: rate, count: 60, label: "idle") { _ in }
         try await sample(screen, rate: rate, count: count, label: label, step: step)
     }
