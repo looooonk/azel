@@ -115,7 +115,7 @@ extension WorkspacePerformanceTests {
     /// Drive the real workspace from the main run loop at up to 120 Hz.
     /// Measure how often the app keeps up with the screen. The offscreen
     /// test window cannot measure when the compositor presents a frame.
-    private func sample(label: String, count: Int = 240, step: @escaping (Int) -> Void) async throws {
+    func sample(label: String, count: Int = 240, step: @escaping (Int) -> Void) async throws {
         let screen = try XCTUnwrap(NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
         let rate = min(120, screen.maximumFramesPerSecond)
         try XCTSkipIf(rate == 0, "No display refresh rate available")
