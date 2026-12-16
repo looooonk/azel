@@ -26,6 +26,7 @@ struct FilePreview: View {
     @Environment(\.themeVariant) private var shownVariant
     private var darkSource: Bool { (shownVariant ?? ThemeVariant(scheme)) == .dark }
     @State private var source: PreviewSource?
+    @State private var pendingMarkdown: String?
     @State private var page: HTMLDocument?
     @State private var diff: PreviewDiff?
     @State private var scope = PreviewDiffScope.unstaged
@@ -181,6 +182,9 @@ struct FilePreview: View {
 
     private func loadPreview(readable: Bool) async {
         let dark = darkSource, currentScope = scope, showChanges = changes
+        defer {
+            if !Task.isCancelled, pendingMarkdown != nil { pendingMarkdown = nil }
+        }
         if !rendersHTML || !readable { page = nil }
         if !showChanges && !readable {
             source = nil
@@ -208,8 +212,18 @@ struct FilePreview: View {
                 diff = document; source = document.after
                 hunkIndex = min(hunkIndex, max(0, document.hunks.count - 1))
             } else {
-                let document = try await Task.detached(priority: .userInitiated) {
-                    try PreviewSource(PreviewSource.read(file.url), ext: file.ext, dark: dark)
+                let text = try await Task.detached(priority: .userInitiated) {
+                    try PreviewSource.read(file.url)
+                }.value
+                guard !Task.isCancelled else { return }
+                // Render the document while the source view prepares syntax colors
+                // and line numbers. Keep the same scroll view when it finishes.
+                if markdown, rendering, source == nil {
+                    pendingMarkdown = text
+                    error = nil
+                }
+                let document = await Task.detached(priority: .userInitiated) {
+                    PreviewSource(text, ext: file.ext, dark: dark)
                 }.value
                 guard !Task.isCancelled else { return }
                 source = document; diff = nil
@@ -237,14 +251,12 @@ struct FilePreview: View {
             QuickLookPreview(url: file.url).id(revision)
         } else if rendersHTML, let page {
             HTMLPreview(document: page) { raw = true }
-        } else if let source, !rendersHTML {
-            if rendering {
-                MarkdownPreview(text: source.text, cwd: file.url.deletingLastPathComponent().path)
-            } else {
-                PreviewCode(source: source, diff: diff, split: split, target: targetLine,
-                            hunk: changes && !search ? hunkIndex : nil, lineRequest: lineRequest)
-                    .id(diff == nil ? "source" : (split ? "split" : "unified"))
-            }
+        } else if rendering, markdown, let text = source?.text ?? pendingMarkdown {
+            MarkdownPreview(text: text, cwd: file.url.deletingLastPathComponent().path)
+        } else if let source, !rendering {
+            PreviewCode(source: source, diff: diff, split: split, target: targetLine,
+                        hunk: changes && !search ? hunkIndex : nil, lineRequest: lineRequest)
+                .id(diff == nil ? "source" : (split ? "split" : "unified"))
         } else if rendering {
             ProseSkeleton(lines: 16).frame(maxWidth: 820, alignment: .leading).padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()

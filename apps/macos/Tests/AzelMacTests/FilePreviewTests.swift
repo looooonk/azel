@@ -509,7 +509,15 @@ final class FilePreviewTests: XCTestCase {
     }
 
     func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {
-        let root = try directory(), file = root.appendingPathComponent("notes.txt")
+        try await verifyFileRefresh("notes.txt")
+    }
+
+    func testRenderedMarkdownRefreshesOnReplacementDeletionAndRecreation() async throws {
+        try await verifyFileRefresh("guide.md")
+    }
+
+    private func verifyFileRefresh(_ name: String) async throws {
+        let root = try directory(), file = root.appendingPathComponent(name)
         try "Original".write(to: file, atomically: true, encoding: .utf8)
         let prefs = DesktopPreferences(directory: root)
         let view = FilePreview(file: PreviewFile(url: file), cwd: root.path).environment(prefs)
