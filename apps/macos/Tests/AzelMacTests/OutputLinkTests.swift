@@ -103,3 +103,26 @@ extension FilePreviewTests {
         XCTAssertEqual(opened, [PreviewFile(url: file, line: 5)])
     }
 }
+
+extension OutputLinkTests {
+    func testStreamedOutputCardsMatchAFullParseAcrossEditsAndReferenceDefinitions() async {
+        let scanner = OutputLinks.Scanner()
+        let paragraph = String(repeating: "Some text with inline **emphasis**. ", count: 60)
+        let head = "[Earlier](First.pdf) and [Later].\n\n" + paragraph + "\n\n"
+        let tail = "[Second](Second.pdf) and [Duplicate](./First.pdf).\n\n"
+        for (text, cwd) in [
+            (head + tail, "/tmp"),
+            (head + tail + "[Third](Third.pdf)", "/tmp"),
+            (head + tail + "[Absolute](file:///tmp/First.pdf)", "/elsewhere"),
+            (head + tail + "[Later]: Reference.pdf", "/elsewhere"),
+            (head + tail.replacingOccurrences(of: "Second.pdf", with: "New.pdf"), "/tmp"),
+            ("~~~\n" + head + tail + "~~~", "/tmp"),
+            (head.replacingOccurrences(of: "First", with: "Other") + tail, "/tmp"),
+            ("[Short](Final.pdf)", "/tmp")
+        ] {
+            let query = OutputLinks(text: text, cwd: cwd)
+            let result = await scanner.collect(query)
+            XCTAssertEqual(result, query.collect())
+        }
+    }
+}

@@ -19,6 +19,38 @@ struct OutputLinks: Equatable {
         return collector.assets
     }
 
+    /// One scanner per visible reply. A growing tail cannot affect earlier
+    /// independent blocks. A reference definition, a fence spanning the
+    /// boundary or a rewrite can, so ask the same splitter as the transcript
+    /// for a safe boundary on every edit.
+    actor Scanner {
+        private var prefix: Substring?
+        private var links: Collector?
+
+        func collect(_ request: OutputLinks) -> [TranscriptAsset] {
+            guard !Task.isCancelled else { return [] }
+            guard request.text.utf8.count <= 256 * 1024,
+                  let tail = TranscriptSegments.split(request.text).last, tail.startIndex != tail.base.startIndex else {
+                prefix = nil
+                links = nil
+                return request.collect()
+            }
+            let head = tail.base[..<tail.startIndex]
+            var collector: Collector
+            if let prefix, let links, links.cwd == request.cwd, prefix.utf8.elementsEqual(head.utf8) {
+                collector = links
+            } else {
+                collector = Collector(cwd: request.cwd)
+                collector.visit(Document(parsing: String(head)))
+                guard !Task.isCancelled else { return [] }
+                prefix = head
+                links = collector
+            }
+            collector.visit(Document(parsing: String(tail)))
+            return collector.assets
+        }
+    }
+
     private struct Collector: MarkupWalker {
         let cwd: String
         var assets: [TranscriptAsset] = []

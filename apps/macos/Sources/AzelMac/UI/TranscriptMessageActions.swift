@@ -7,6 +7,7 @@ struct TranscriptResponse: View {
     let cwd: String
     let lastReply: Bool
     var turnAssets: [TranscriptAsset] = []
+    @State private var scanner: OutputLinks.Scanner?
     @State private var linked: (id: String, assets: [TranscriptAsset])?
     private struct Lookup: Equatable {
         let id: String
@@ -34,14 +35,16 @@ struct TranscriptResponse: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: Lookup(id: message.id, links: search)) {
+        .task(id: Lookup(id: message.id, links: search), priority: .utility) {
             guard !Task.isCancelled else { return }
             guard search.mayHaveLinks else {
+                if scanner != nil { scanner = nil }
                 if linked != nil { linked = nil }
                 return
             }
-            let job = Task.detached(priority: .utility) { search.collect() }
-            let assets = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+            let reader = scanner ?? OutputLinks.Scanner()
+            if scanner == nil { scanner = reader }
+            let assets = await reader.collect(search)
             guard !Task.isCancelled else { return }
             if assets.isEmpty {
                 if linked != nil { linked = nil }
