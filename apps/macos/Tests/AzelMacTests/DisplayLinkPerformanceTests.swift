@@ -40,10 +40,20 @@ extension WorkspacePerformanceTests {
     /// Use a thread/read result with at least 12,480 points of history.
     /// AZEL_PERF_LIVE also exposes the final turn's work while scrolling.
     func testDisplayLinkedSavedHistory() async throws {
+        try await readSavedHistory(roundTrip: false)
+    }
+
+    /// Use the same 4,800-step workload as the generated long chats. The
+    /// imported conversation needs at least 28,800 points above the reply.
+    func testDisplayLinkedSavedHistoryRoundTrip() async throws {
+        try await readSavedHistory(roundTrip: true)
+    }
+
+    private func readSavedHistory(roundTrip: Bool) async throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF_HISTORY"] != nil else { throw XCTSkip("No saved history") }
         let fixture = try fixture(turns: 0)
         _ = try loadHistory(into: fixture)
-        try await readOnDisplay(fixture, streaming: true)
+        try await readOnDisplay(fixture, streaming: true, roundTrip: roundTrip, step: roundTrip ? 12 : 52)
     }
 
     func testDisplayLinkedLongTask() async throws {

@@ -38,16 +38,18 @@ through the first empty workspace, including AppKit initialization.
 
 The history generator also produces a large code block and long requests
 that alternate between paragraphs and nested lists. A 12,000-line code
-reply opened in 191 ms, down from 228 ms. Across 100 turns with nested
-requests, opening fell from 153 to 96 ms and scrolling rose from 71.9 to
-96.3 callbacks/s. This was still one of the hardest cases to scroll.
+reply opened in 191 ms, down from 228 ms. A 100-turn chat with nested
+requests opened in 96 ms, down from 153 ms. A fast 240-step scroll through
+that chat rose from 71.9 to 96.3 callbacks/s. This was still one of the
+hardest cases to scroll.
 
-Separate local replays used synthetic text with the event counts and
-message lengths of two past sessions. The 6,089-item Codex workload opened
+Two more workloads used the sequence of user messages, assistant messages
+and tool outputs from past sessions. Synthetic text matched the byte count
+and number of line breaks in each item. We grouped the items into a single
+running turn to keep progress visible. The 6,089-item Codex workload opened
 in 118 ms, down from 128 ms. The 1,591-item Claude Code workload opened in
-66 ms, down from 73 ms. The original transcripts are not part of the test
-suite. The timings describe the desktop app's local work with these
-histories, independent of either service.
+66 ms, down from 73 ms. These timings cover the desktop app's local work.
+The original transcripts are not part of the test suite.
 
 ## Reading and typing during a reply
 
@@ -89,21 +91,31 @@ Each run covered 4,800 steps. In chat the driver scrolled up for 2,400
 steps, reversed, and added a word to the active reply every fourth step.
 It checked the distance travelled in each direction and the final word.
 The 600-turn chat has a formatted answer and six tool calls per turn.
-The other chat has 5,600 tool calls and 400 progress notes across four
-turns, with the last turn still running. The file test starts in the
-middle of a 100,000-line text file and scrolls in one direction.
+The tool-heavy chat has 5,600 calls and 400 progress notes across four
+turns, with the last turn still running. The replays use the synthetic
+histories described above. The file test starts in the middle of a
+100,000-line text file and scrolls in one direction.
 
 | Scenario | Callbacks/s | Missed targets | p95 interval |
 | --- | ---: | ---: | ---: |
 | 600 turns, 52 pt/step | 107.8 → 117.3 | 543 → 109 | 17.34 → 15.01 ms |
 | 600 turns, 12 pt/step | 115.6 → 116.1 | 183 → 159 | 9.55 → 10.73 ms |
 | 5,600 tool calls, 12 pt/step | 116.6 → 119.8 | 141 → 9 | 10.79 → 9.31 ms |
+| Codex replay, 12 pt/step | 114.2 → 119.5 | 243 → 22 | 12.15 → 12.54 ms |
+| Claude Code replay, 12 pt/step | 113.1 → 119.1 | 294 → 36 | 13.27 → 12.77 ms |
+| 100 turns with nested requests, 12 pt/step | 106.2 → 112.3 | 626 → 330 | 12.66 → 8.52 ms |
 | 100,000-line file, 52 pt/step, six trials | 119.9 → 120.0 | 4.5 → 0 | 8.48 → 8.36 ms |
 
 The long task now reuses progress notes and tool groups as the reader
 scrolls. The mixed chat missed 80% fewer targets at the faster speed. At
 12 pt/step its callback rate changed little and the p95 interval was
 slightly longer.
+
+The Codex replay missed 91% fewer targets, but the number of intervals
+over 12.5 ms rose from 220 to 252. Two callbacks can arrive more than
+12.5 ms apart while their target timestamps are still 8.33 ms apart.
+The nested requests still caused occasional hitches. The median of the
+longest intervals in those runs fell from 89 to 48 ms.
 
 Shorter runs started in fresh windows. Across six 240-step trials per
 build, fast scrolling during streaming rose from 97.0 to 114.3 callbacks/s.
@@ -172,7 +184,19 @@ scrolling a file.
 | 600 turns, fast | 18.9 → 15.7 s | 122 → 120 MiB | 73 → 66 MiB |
 | 600 turns, reading pace | 14.8 → 13.9 s | 122 → 119 MiB | 73 → 65 MiB |
 | 5,600 calls, reading pace | 15.1 → 12.6 s | 131 → 118 MiB | 91 → 61 MiB |
+| Codex replay, reading pace | 17.8 → 16.1 s | 176 → 162 MiB | 176 → 157 MiB |
+| Claude Code replay, reading pace | 18.9 → 16.0 s | 136 → 127 MiB | 134 → 123 MiB |
+| Nested requests, reading pace | 22.4 → 17.3 s | 147 → 127 MiB | 89 → 127 MiB |
 | 100,000-line file | 23.3 → 22.5 s | 80 → 80 MiB | 67 → 69 MiB |
+
+With nested requests, the last sample was sensitive to timing. The
+optimized runs ended at 126.5, 126.5 and 68.3 MiB. During scrolling the
+median fell from 84.0 to 65.7 MiB, sampling every 600 steps from step
+600 through 4,200. Sampling the process about every 100 ms around the
+return to the newest reply showed a temporary increase of about 60 MiB
+lasting just over a second in both builds. In a follow-up run with the
+window left open, the optimized build returned to 68 MiB before the next
+pass.
 
 With the animated effort menu open and untouched for three seconds, app
 CPU time went from 3,425 to 4 ms. Core Animation now animates the gradient
@@ -185,8 +209,8 @@ the system renderer.
 The first pass compared `72b2cf7563` with `f47a5c0ab0` in 300 paired
 runs across 94 workloads. Follow-up trials used `9a72c081fb`, which also
 reuses completed paragraphs in replies with file citations. The citation
-results use this last build. For unchanged workloads the tables include
-both rounds.
+results, six-pass runs and 4,800-step tests of imported histories use this
+last build. For unchanged workloads the tables include both rounds.
 
 We tested each pair with the same benchmark code in release mode on an
 M4 Mac with 16 GiB, macOS 27.2.1 and Swift 6.4. Each run used a fresh XCTest
@@ -244,8 +268,14 @@ python3 Benchmarks/generate_history.py --turns 100 --nested-requests >"$bench/ne
 python3 Benchmarks/generate_history.py --turns 1 --code-lines 12000 >"$bench/code.json"
 AZEL_PERF_HISTORY="$bench/reads.json" run_desktop_benchmark ResumePerformanceTests/testResumingLongChat
 AZEL_PERF_HISTORY="$bench/nested.json" run_desktop_benchmark WorkspacePerformanceTests/testDisplayLinkedSavedHistory
+AZEL_PERF_HISTORY="$bench/nested.json" run_desktop_benchmark WorkspacePerformanceTests/testDisplayLinkedSavedHistoryRoundTrip
 AZEL_PERF_HISTORY="$bench/code.json" run_desktop_benchmark WorkspacePerformanceTests/testOpeningASavedHistory
 ```
+
+For the same round trip through another history, point `AZEL_PERF_HISTORY`
+at a local `thread/read` result. It needs at least 28,800 pt of scrollable
+content. Setting `AZEL_PERF_ROUND_TRIPS=6` keeps the window open and the
+reply growing through all six passes.
 
 To exercise the larger documents, set `AZEL_PERF_ROWS=4000` and use
 `AZEL_PERF_BODY=list`, `paragraphs` or `table` for
