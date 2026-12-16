@@ -7,7 +7,7 @@ extension WorkspacePerformanceTests {
         max(40, Int(ProcessInfo.processInfo.environment["AZEL_PERF_TURNS"] ?? "") ?? 600)
     }
 
-    private func startReply(_ fixture: Fixture, text: String) throws -> DesktopSession {
+    func startReply(_ fixture: Fixture, text: String) throws -> DesktopSession {
         let store = fixture.store
         let chat = try XCTUnwrap(store.selected)
         let state = try XCTUnwrap(store.threadStates[chat.id])
@@ -28,6 +28,10 @@ extension WorkspacePerformanceTests {
     /// A few requests can have far more tool calls than a long back-and-forth chat.
     /// Leave the last turn running so its progress notes and tool groups stay visible.
     func testScrollingDuringLongTask() async throws {
+        try await pacedScroll(longTaskFixture(), streaming: true, label: "scroll during long task")
+    }
+
+    func longTaskFixture() throws -> Fixture {
         let fixture = try fixture(turns: 0)
         let store = fixture.store
         let chat = try XCTUnwrap(store.selected)
@@ -49,7 +53,7 @@ extension WorkspacePerformanceTests {
             }
         }
         state.items = items
-        try await pacedScroll(fixture, streaming: true, label: "scroll during long task")
+        return fixture
     }
 
     /// Give the main queue a turn between steps so the measurement includes

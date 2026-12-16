@@ -1,0 +1,134 @@
+import AppKit
+import QuartzCore
+import XCTest
+@testable import AzelMac
+
+extension WorkspacePerformanceTests {
+    func testDisplayLinkedReading() async throws {
+        try await readOnDisplay(fixture(turns: 600), streaming: false)
+    }
+
+    func testDisplayLinkedReadingWhileStreaming() async throws {
+        try await readOnDisplay(fixture(turns: 600), streaming: true)
+    }
+
+    func testDisplayLinkedLongTask() async throws {
+        try await readOnDisplay(longTaskFixture(), streaming: true)
+    }
+
+    func testDisplayLinkedTypingWhileStreaming() async throws {
+        let fixture = try fixture(turns: 600)
+        let store = fixture.store
+        let chat = try startReply(fixture, text: "Streaming reply")
+        try await settle(fixture)
+        try await sample(label: "composing") { index in
+            if index.isMultiple(of: 10) { store.draft.append("a") }
+            if index.isMultiple(of: 2) {
+                let fields: JSONObject = ["threadId": chat.threadID, "itemId": "reply", "turnId": "live",
+                                          "delta": " word\(index)"]
+                store.receive(["method": "item/agentMessage/delta", "params": fields], from: chat.harness)
+            }
+            fixture.host.layoutSubtreeIfNeeded()
+            fixture.window.displayIfNeeded()
+        }
+        try await settle(fixture)
+        XCTAssertEqual(store.draft, String(repeating: "a", count: 24))
+        XCTAssertTrue(store.messages.last?.text.hasSuffix(" word238") == true)
+    }
+
+    private func readOnDisplay(_ fixture: Fixture, streaming: Bool) async throws {
+        let store = fixture.store
+        let chat = streaming ? try startReply(fixture, text: "Findings") : nil
+        try await settle(fixture)
+        let scroll = try transcriptScroll(in: fixture)
+        let clip = scroll.contentView
+        let center = NotificationCenter.default
+        let start = clip.bounds.minY
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        try await sample(label: "reading") { index in
+            var target = clip.bounds
+            target.origin.y += clip.isFlipped ? -52 : 52
+            clip.scroll(to: clip.constrainBoundsRect(target).origin)
+            scroll.reflectScrolledClipView(clip)
+            center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+            if let chat, index.isMultiple(of: 4) {
+                let fields: JSONObject = ["threadId": chat.threadID, "itemId": "reply", "turnId": "live",
+                                          "delta": " word\(index)"]
+                store.receive(["method": "item/agentMessage/delta", "params": fields], from: chat.harness)
+            }
+            fixture.host.layoutSubtreeIfNeeded()
+            fixture.window.displayIfNeeded()
+        }
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(fixture)
+        XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
+        if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word236") == true) }
+        reportFootprint("after display-linked reading")
+    }
+
+    /// Drive the real workspace from the main run loop at up to 120 Hz.
+    /// Measure how often the app keeps up with the screen. The offscreen
+    /// test window cannot measure when the compositor presents a frame.
+    private func sample(label: String, step: @escaping (Int) -> Void) async throws {
+        let screen = try XCTUnwrap(NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
+        let rate = min(120, screen.maximumFramesPerSecond)
+        try XCTSkipIf(rate == 0, "No display refresh rate available")
+        try await sample(screen, rate: rate, count: 60, label: "idle") { _ in }
+        try await sample(screen, rate: rate, count: 240, label: label, step: step)
+    }
+
+    private func sample(_ screen: NSScreen, rate: Int, count: Int, label: String,
+                        step: @escaping (Int) -> Void) async throws {
+        let probe = DisplayProbe(count: count, rate: rate, step: step)
+        let link = screen.displayLink(target: probe, selector: #selector(DisplayProbe.tick))
+        defer { link.invalidate() }
+        let hz = Float(rate)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        link.add(to: .main, forMode: .common)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while probe.intervals.count < count && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard probe.intervals.count == count else {
+            XCTFail("Only received \(probe.intervals.count) of \(count) display link intervals")
+            return
+        }
+        let sorted = probe.intervals.sorted()
+        let elapsed = sorted.reduce(0, +) / 1_000
+        let late = sorted.filter { $0 > 1_500 / Double(rate) }.count
+        print(String(format: "PERF %@ display at %d Hz, %.1f callbacks/s, %d long intervals, %d skipped targets, p95 %.2f ms, max %.2f ms",
+                     label, rate, Double(count) / elapsed, late, probe.skipped, sorted[(count - 1) * 95 / 100], sorted[count - 1]))
+    }
+
+    @MainActor private final class DisplayProbe: NSObject {
+        let count: Int
+        let rate: Int
+        let step: (Int) -> Void
+        private(set) var intervals: [Double] = []
+        private(set) var skipped = 0
+        private var previous: CFTimeInterval?
+        private var lastTarget: CFTimeInterval?
+
+        init(count: Int, rate: Int, step: @escaping (Int) -> Void) {
+            self.count = count
+            self.rate = rate
+            self.step = step
+        }
+
+        @objc func tick(_ link: CADisplayLink) {
+            let now = CACurrentMediaTime()
+            if let previous, let lastTarget {
+                intervals.append((now - previous) * 1_000)
+                let periods = (link.targetTimestamp - lastTarget) * Double(rate)
+                skipped += max(0, Int(periods.rounded()) - 1)
+            }
+            previous = now
+            lastTarget = link.targetTimestamp
+            if intervals.count < count {
+                step(intervals.count)
+            } else {
+                link.invalidate()
+            }
+        }
+    }
+}
