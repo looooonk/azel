@@ -76,11 +76,20 @@ struct RuntimePackets {
             }
         }
 
+        // A resumed chat can span hundreds of pipe reads. Scan each
+        // remaining byte range at native speed, preserving slice indices.
+        private func newline(in bytes: ArraySlice<UInt8>) -> Int? {
+            bytes.withUnsafeBufferPointer { buffer in
+                guard let base = buffer.baseAddress, let match = memchr(base, 10, buffer.count) else { return nil }
+                return bytes.startIndex + UnsafeRawPointer(base).distance(to: match)
+            }
+        }
+
         mutating func read(_ bytes: ArraySlice<UInt8>) -> [[JSONObject]] {
             var groups: [[JSONObject]] = []
             var deltas: [JSONObject] = []
             var start = bytes.startIndex
-            while let index = bytes[start...].firstIndex(of: 10) {
+            while let index = newline(in: bytes[start...]) {
                 append(bytes[start..<index])
                 let packet = oversized?.failure ?? ((try? JSONSerialization.jsonObject(with: tail)) as? JSONObject)
                 if let packet {

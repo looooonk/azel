@@ -3,6 +3,23 @@ import XCTest
 @testable import AzelMac
 
 final class LargeHistoryTests: XCTestCase {
+    func testPacketScanStaysInsideTheReadBuffer() throws {
+        let payload = String(repeating: "π", count: 70_000)
+        let reply = #"{"id":10,"result":"\#(payload)"}"# + "\n"
+        let extra = #"{"id":11,"result":{}}"# + "\n"
+        let bytes = Array((extra + reply + extra).utf8)
+        let start = extra.utf8.count
+        let newline = start + reply.utf8.count - 1
+        var decoder = RuntimePackets.Decoder()
+        XCTAssertTrue(decoder.read(bytes[start..<start]).isEmpty)
+        XCTAssertTrue(decoder.read(bytes[start..<65_536]).isEmpty)
+        XCTAssertTrue(decoder.read(bytes[65_536..<newline]).isEmpty)
+        let messages = decoder.read(bytes[newline...newline]).flatMap { $0 }
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages.first?["id"] as? Int, 10)
+        XCTAssertEqual(messages.first?["result"] as? String, payload)
+    }
+
     func testOversizedPacketsFailOnlyMatchingRequestsAndKeepTheNextPacket() throws {
         let payload = String(repeating: "long text", count: 200)
         let packets = [
