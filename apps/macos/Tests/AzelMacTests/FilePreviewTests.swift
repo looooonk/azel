@@ -874,7 +874,7 @@ extension FilePreviewTests {
             let text = prefix + examples.joined(separator: "\r\n")
             let source = PreviewSource(text, ext: "swift", dark: true)
             XCTAssertEqual(source.lines.count, repeats + examples.count)
-            XCTAssertEqual(source.lines.suffix(4).map { String($0.characters) }, examples)
+            XCTAssertEqual(source.lines.suffix(4).map(\.string), examples)
             XCTAssertEqual(examples.indices.compactMap { source.lineText(at: repeats + $0) }, examples)
             XCTAssertEqual(source.matchingLines("CAFÉ"), [repeats])
             XCTAssertEqual(source.matchingLines("RETURN"), [repeats + 2])

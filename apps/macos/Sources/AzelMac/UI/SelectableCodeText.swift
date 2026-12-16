@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct SelectableCodeText: NSViewRepresentable {
-    let content: AttributedString
+    let content: NSAttributedString
     let size: CGFloat
     var rows: DocumentSelection.Rows?
     @Environment(\.documentSelection) private var selection
@@ -11,7 +11,7 @@ struct SelectableCodeText: NSViewRepresentable {
     func makeNSView(context: Context) -> DocumentTextView { DocumentTextView.readOnly() }
 
     func updateNSView(_ view: DocumentTextView, context: Context) {
-        let styled = NSMutableAttributedString(attributedString: NSAttributedString(content))
+        let styled = NSMutableAttributedString(attributedString: content)
         let range = NSRange(location: 0, length: styled.length)
         styled.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: size, weight: .regular), range: range)
         let ink = context.environment.themePalette.ink.nsColor

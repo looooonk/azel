@@ -16,10 +16,11 @@ struct PreviewSource {
         var startIndex: Int { 0 }
         var endIndex: Int { ranges.count }
 
-        subscript(index: Int) -> AttributedString {
+        /// Keep the highlighter's native attributes through to TextKit.
+        subscript(index: Int) -> NSAttributedString {
             let range = ranges[index]
-            if let styled { return AttributedString(styled.attributedSubstring(from: range)) }
-            return AttributedString(source.substring(with: range))
+            if let styled { return styled.attributedSubstring(from: range) }
+            return NSAttributedString(string: source.substring(with: range))
         }
     }
 

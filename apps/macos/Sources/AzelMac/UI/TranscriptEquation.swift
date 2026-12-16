@@ -12,7 +12,7 @@ struct TranscriptEquation: View {
                 ScrollView(.horizontal) { formula }
             }.frame(maxWidth: .infinity)
         } else {
-            SelectableCodeText(content: AttributedString(equation), size: size).frame(maxWidth: .infinity)
+            SelectableCodeText(content: NSAttributedString(string: equation), size: size).frame(maxWidth: .infinity)
         }
     }
 

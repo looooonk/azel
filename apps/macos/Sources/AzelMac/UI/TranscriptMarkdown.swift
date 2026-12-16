@@ -178,7 +178,7 @@ private struct TranscriptCodeStyle: MarkdownCodeBlockStyle {
                     NSPasteboard.general.setString(configuration.code, forType: .string)
                 }
             }
-            SelectableCodeText(content: AttributedString(configuration.code), size: max(11, size - 2))
+            SelectableCodeText(content: NSAttributedString(string: configuration.code), size: max(11, size - 2))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(11).frame(maxWidth: .infinity, alignment: .leading)

@@ -65,7 +65,8 @@ struct PatchPreview: View {
                     return seen.insert(source).inserted ? source : nil
                 }
                 let formatted = PreviewSource(strings.joined(separator: "\n"), ext: fileExtension, dark: dark)
-                return Dictionary(uniqueKeysWithValues: zip(strings, formatted.lines))
+                let lines = formatted.lines.lazy.map { AttributedString($0) }
+                return Dictionary(uniqueKeysWithValues: zip(strings, lines))
             }.value
             if !Task.isCancelled { highlighting = result }
         }
