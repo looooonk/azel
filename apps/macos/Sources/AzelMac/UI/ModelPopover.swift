@@ -157,23 +157,3 @@ private struct EffortSlider: View {
         .accessibilityAdjustableAction { direction in step(direction == .increment ? 1 : -1) }
     }
 }
-
-private struct EffortColor: ViewModifier {
-    let effort: String
-    @Environment(DesktopPreferences.self) private var prefs
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if ["ultra", "ultracode", "persistent"].contains(effort) {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || prefs.reduceMotion)) { frame in
-                let phase = reduceMotion || prefs.reduceMotion ? 0 : frame.date.timeIntervalSinceReferenceDate / 4
-                let colors = (0...8).map { stop in
-                    let hue = Double(stop) / 8 - phase
-                    return Color(hue: hue - floor(hue),
-                          saturation: 0.66, brightness: 0.96)
-                }
-                content.foregroundStyle(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-            }
-        } else { content.foregroundStyle(prefs.accent) }
-    }
-}
