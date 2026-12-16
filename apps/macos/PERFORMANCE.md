@@ -1,5 +1,9 @@
 # macOS performance checks
 
+See [Long sessions in the macOS app](Benchmarks/LongSessions.md) for the
+latest 120 Hz scrolling, latency, CPU and memory comparisons. The results
+below cover earlier revisions.
+
 These measurements compare the native desktop app at `48dcdb117d` and
 `b44d9585c1` on one Apple M4 Mac with 16 GiB, macOS 27.2.1 and Swift 6.4.
 Both used the same benchmark code for each comparison, including the paced
