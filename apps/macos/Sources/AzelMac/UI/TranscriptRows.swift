@@ -13,15 +13,22 @@ struct TranscriptRows: View {
 
     var body: some View {
         if let layout, let window {
-            ForEach(window.entries(for: turns, in: layout)) { entry in
-                switch entry {
-                case .turn(let key, let turn):
-                    TurnSlot(turn: turn, cwd: cwd, layout: layout, slot: key)
-                case .spacer(let spacer):
-                    Color.clear.frame(height: spacer.height)
-                        .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
-                            [.slot(spacer.slots[0].id): .init(bounds: $0, spacer: spacer)]
-                        }
+            let entries = window.entries(for: turns, in: layout)
+            let bookmark = window.bookmark
+            TranscriptStack(spacing: Self.turnSpacing, viewportHeight: window.viewportHeight) {
+                ForEach(entries) { entry in
+                    switch entry {
+                    case .turn(let key, let turn):
+                        let row = bookmark.flatMap { $0.id == turn.id ? TranscriptStack.Row.held($0.offset) : nil }
+                        TurnSlot(turn: turn, cwd: cwd, layout: layout, slot: key)
+                            .layoutValue(key: TranscriptStack.Row.self, value: row ?? .turn)
+                    case .spacer(let spacer):
+                        Color.clear
+                            .layoutValue(key: TranscriptStack.Row.self, value: .spacer(spacer.height))
+                            .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
+                                [.slot(spacer.slots[0].id): .init(bounds: $0, spacer: spacer)]
+                            }
+                    }
                 }
             }
         } else {

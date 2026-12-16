@@ -116,6 +116,43 @@ extension FilePreviewTests {
         XCTAssertEqual(spacer.overlapping(599_999...601_000).count, 0)
     }
 
+    func testAdjustedLeadingSpacerMapsJumpsAndBookmarksToTheSameTurn() throws {
+        var spacer = TranscriptSpacer()
+        for index in 0..<100 { spacer.append("u\(index)", height: 90, spacing: 10) }
+        for factor: CGFloat in [0.95, 1.05] {
+            let box = CGRect(x: 0, y: 16, width: 600, height: spacer.height * factor)
+            let frames = TranscriptFrames(spaces: [.slot("u0"): .init(frame: box, spacer: spacer)])
+            let viewport = CGRect(x: 0, y: 16 + 8_425 * factor, width: 600, height: 25)
+            let target = TranscriptReadingID.slot("u84")
+            let found = frames.around(viewport)
+            XCTAssertEqual(Set(found.keys), [target])
+            let rect = try XCTUnwrap(found[target])
+            XCTAssertEqual(rect.minY, 16 + 8_400 * factor, accuracy: 0.01)
+            XCTAssertEqual(rect.height, 90 * factor, accuracy: 0.01)
+            XCTAssertEqual(rect, frames[target])
+            let reading = try XCTUnwrap(TranscriptReadingPosition(frames: frames, viewport: viewport))
+            XCTAssertEqual(reading.id, target)
+            XCTAssertEqual(reading.delta(frames: frames, viewport: viewport), 0)
+        }
+    }
+
+    func testOnlySmallHeightCorrectionsCanUseSpaceAboveTheViewport() {
+        func height(leading: CGFloat, held: CGFloat?) -> CGFloat {
+            let column = TranscriptStack(spacing: 10, viewportHeight: 500) {
+                Color.clear.layoutValue(key: TranscriptStack.Row.self, value: .spacer(leading))
+                Color.clear.frame(height: 220)
+                Color.clear.frame(height: 100)
+                    .layoutValue(key: TranscriptStack.Row.self, value: held.map(TranscriptStack.Row.held) ?? .turn)
+            }
+            return NSHostingView(rootView: column.frame(width: 400)).fittingSize.height
+        }
+        XCTAssertEqual(height(leading: 1_000, held: nil), 1_340)
+        XCTAssertEqual(height(leading: 1_000, held: 1_220), 1_320)
+        XCTAssertEqual(height(leading: 1_000, held: 1_270), 1_370)
+        XCTAssertEqual(height(leading: 100, held: 320), 440)
+        XCTAssertEqual(height(leading: 20_000, held: 20_900), 20_340)
+    }
+
     func testJumpIntoMarkdownSpacerKeepsNestedAnchorDuringReflow() throws {
         var spacer = TranscriptSpacer()
         spacer.append("start", height: 290, spacing: 10)
@@ -324,6 +361,10 @@ extension FilePreviewTests {
         }
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(window)
-        XCTAssertEqual(Set(visible().keys), Set(before.keys))
+        let settled = visible()
+        XCTAssertEqual(Set(settled.keys), Set(before.keys))
+        for (id, y) in before {
+            XCTAssertEqual(try XCTUnwrap(settled[id]), y, accuracy: 1.5, id)
+        }
     }
 }

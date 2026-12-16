@@ -36,8 +36,21 @@ struct TranscriptFrames: Equatable {
         let frame: CGRect
         let spacer: TranscriptSpacer
 
+        // The leading spacer may temporarily absorb differences between
+        // estimated and measured heights. Keep jumps and bookmarks in sync.
+        private var scale: CGFloat {
+            spacer.height > 0 && frame.height > 0 ? frame.height / spacer.height : 1
+        }
+
+        func overlapping(_ range: ClosedRange<CGFloat>) -> ArraySlice<TranscriptSpacer.Slot> {
+            let factor = scale
+            let start = (range.lowerBound - frame.minY) / factor
+            let end = (range.upperBound - frame.minY) / factor
+            return spacer.overlapping(start...end)
+        }
+
         func rect(_ slot: TranscriptSpacer.Slot) -> CGRect {
-            CGRect(x: frame.minX, y: frame.minY + slot.offset, width: frame.width, height: slot.height)
+            CGRect(x: frame.minX, y: frame.minY + slot.offset * scale, width: frame.width, height: slot.height * scale)
         }
     }
 
@@ -48,8 +61,7 @@ struct TranscriptFrames: Equatable {
     func around(_ viewport: CGRect) -> [TranscriptReadingID: CGRect] {
         var frames = rows
         for (id, space) in spaces where space.frame.intersects(viewport) {
-            let top = viewport.minY - space.frame.minY
-            for slot in space.spacer.overlapping(top...(top + viewport.height)) {
+            for slot in space.overlapping(viewport.minY...viewport.maxY) {
                 frames[TranscriptReadingID(message: slot.id, segment: id.segment, block: id.block)] = space.rect(slot)
             }
         }

@@ -45,6 +45,7 @@ import SwiftUI
     @ObservationIgnored private var estimator: TranscriptEstimate?
     @ObservationIgnored var disclosures: [TranscriptDisclosure.Key: Bool] = [:]
 
+    private(set) var bookmark: TranscriptStack.Bookmark?
     @ObservationIgnored private(set) var sections = TranscriptSections()
     @ObservationIgnored private var prefix: TranscriptSections.Prefix?
 
@@ -209,7 +210,13 @@ import SwiftUI
     ///   - near: The turns and runs of rows near the viewport.
     ///   - newest: The newest turn.
     ///   - placed: Individual slots in the layout, including nested runs of work.
-    func move(near: Set<String>, newest: String?, placed: Set<String>) {
+    ///   - bookmark: An on-screen turn to hold when the window changes during a live scroll.
+    func move(near: Set<String>, newest: String?, placed: Set<String>, bookmark: TranscriptStack.Bookmark? = nil) {
+        // Releasing a bookmark restores the spacer to its unadjusted height
+        // even when the live scroll ends without bringing in another row.
+        if near != self.near || bookmark == nil {
+            if self.bookmark != bookmark { self.bookmark = bookmark }
+        }
         self.placed = placed
         if near != self.near { self.near = near }
         if newest != self.newest { self.newest = newest }

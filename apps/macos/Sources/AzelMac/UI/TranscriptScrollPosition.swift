@@ -284,9 +284,8 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 }
             }
             for (id, space) in frames.spaces where within(reach, space.frame) {
-                let lower = viewport.minY - reach - space.frame.minY
-                let upper = viewport.maxY + reach - space.frame.minY
-                for slot in space.spacer.overlapping(lower...upper) {
+                let range = (viewport.minY - reach)...(viewport.maxY + reach)
+                for slot in space.overlapping(range) {
                     near.insert(slot.id)
                     if id.segment == 0 { arrivals += 1 }
                 }
@@ -296,7 +295,15 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             for spare in spares.sorted(by: { $0.distance > $1.distance }).dropFirst(arrivals) {
                 near.insert(spare.id)
             }
-            turnWindow.move(near: near, newest: newest, placed: placed)
+            var bookmark: TranscriptStack.Bookmark?
+            if liveScrolling, !following,
+               let first = frames.spaces.lazy.filter({ $0.key.segment == 0 }).map({ $0.value.frame.minY }).min(),
+               let visible = slots.lazy.filter({ $0.isTurn && $0.frame.intersects(viewport) && near.contains($0.id) })
+                   .min(by: { $0.frame.minY < $1.frame.minY }),
+               first < visible.frame.minY {
+                bookmark = .init(id: visible.id, offset: visible.frame.minY - first)
+            }
+            turnWindow.move(near: near, newest: newest, placed: placed, bookmark: bookmark)
         }
 
         private func capture() {

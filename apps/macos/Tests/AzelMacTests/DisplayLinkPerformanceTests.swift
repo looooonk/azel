@@ -12,6 +12,12 @@ extension WorkspacePerformanceTests {
         try await readOnDisplay(fixture(turns: 600), streaming: true)
     }
 
+    /// Also exercise a slower pass through the same mix of formatted
+    /// replies. Keep the 52-point fast scroll as a separate stress test.
+    func testDisplayLinkedReadingAtTwelvePointsPerFrame() async throws {
+        try await readOnDisplay(fixture(turns: 600), streaming: true, step: 12)
+    }
+
     /// Visit hundreds of different turns, then reverse direction while the
     /// latest reply keeps growing. Watch for accumulating work or memory.
     func testDisplayLinkedRoundTrip() async throws {
@@ -54,7 +60,8 @@ extension WorkspacePerformanceTests {
         XCTAssertTrue(store.messages.last?.text.hasSuffix(" word238") == true)
     }
 
-    private func readOnDisplay(_ fixture: Fixture, streaming: Bool, roundTrip: Bool = false) async throws {
+    private func readOnDisplay(_ fixture: Fixture, streaming: Bool, roundTrip: Bool = false,
+                               step: CGFloat = 52) async throws {
         let store = fixture.store
         let chat = streaming ? try startReply(fixture, text: "Findings") : nil
         try await settle(fixture)
@@ -72,7 +79,7 @@ extension WorkspacePerformanceTests {
             }
             let returning = roundTrip && index >= steps / 2
             var target = clip.bounds
-            target.origin.y += clip.isFlipped != returning ? -52 : 52
+            target.origin.y += clip.isFlipped != returning ? -step : step
             clip.scroll(to: clip.constrainBoundsRect(target).origin)
             scroll.reflectScrolledClipView(clip)
             center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
@@ -90,7 +97,7 @@ extension WorkspacePerformanceTests {
             XCTAssertGreaterThan(abs(start - middle), 90_000)
             XCTAssertGreaterThan(abs(middle - clip.bounds.minY), 90_000)
         } else {
-            XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
+            XCTAssertGreaterThan(abs(start - clip.bounds.minY), step * CGFloat(steps) * 0.75)
         }
         if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word\(steps - 4)") == true) }
         reportFootprint("after display-linked reading")
