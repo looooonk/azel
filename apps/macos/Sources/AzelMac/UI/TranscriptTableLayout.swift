@@ -5,8 +5,15 @@ import SwiftUI
 /// would squeeze words into vertical strips, scroll just the table.
 struct TranscriptTableWidth<Content: View>: View {
     let minimum: CGFloat
+    let inColumn: Bool
     @ViewBuilder let content: (CGFloat) -> Content
-    @State private var viewport: CGFloat = 0
+    @Environment(\.markdownLayout) private var layout
+    @State private var measured: CGFloat?
+
+    // Top-level answer and preview tables fill the text column. Use its
+    // width until the scroll view reports its own, avoiding a first layout
+    // of every cell squeezed into five em. Quotes and bubbles can be narrower.
+    private var viewport: CGFloat { measured ?? (inColumn ? layout?.width ?? 0 : 0) }
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -14,7 +21,7 @@ struct TranscriptTableWidth<Content: View>: View {
             TranscriptTableLayout(viewport: viewport, limit: limit) { content(limit) }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
     }
 }
 

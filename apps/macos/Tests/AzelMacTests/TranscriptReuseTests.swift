@@ -153,6 +153,26 @@ extension FilePreviewTests {
         XCTAssertEqual(height(leading: 20_000, held: 20_900), 20_340)
     }
 
+    func testScrollingIntoAnOlderReplyKeepsBothEdgesAndSelectionReady() {
+        let window = TranscriptWindow()
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        window.viewportHeight = 600
+        func reserved(_ start: CGFloat, _ end: CGFloat, selected: Bool = false) -> CGFloat? {
+            window.standIn(forMarkdown: "arriving", offset: start, opposite: end, estimated: 240,
+                           count: 1, selected: selected, in: layout)
+        }
+        // First presentation covers the opening edge and an extra viewport.
+        XCTAssertNil(reserved(800, 2_000))
+        window.move(near: ["turn"], newest: "latest", placed: ["turn", "latest"],
+                    bookmark: .init(id: "turn", offset: 420))
+        XCTAssertEqual(reserved(800, 2_000), 240)
+        XCTAssertNil(reserved(500, 2_000))
+        XCTAssertNil(reserved(2_000, 500))
+        XCTAssertNil(reserved(800, 2_000, selected: true))
+        window.move(near: ["turn", "arriving"], newest: "latest", placed: ["turn", "latest"])
+        XCTAssertNil(reserved(2_000, 2_000))
+    }
+
     func testJumpIntoMarkdownSpacerKeepsNestedAnchorDuringReflow() throws {
         var spacer = TranscriptSpacer()
         spacer.append("start", height: 290, spacing: 10)

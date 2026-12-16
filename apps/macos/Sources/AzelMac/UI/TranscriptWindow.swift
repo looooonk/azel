@@ -179,10 +179,13 @@ import SwiftUI
 
     /// Keep one viewport at either edge ready for Home and End. Fill the
     /// opening edge's overscan until the first scroll position is known.
+    /// During a live scroll with an established bookmark, the outer turn
+    /// buffer already leads the reader. Avoid preparing a second screen
+    /// of tables and text in a reply that has just entered that buffer.
     func standIn(forMarkdown id: String, offset: CGFloat, opposite: CGFloat, estimated: CGFloat, count: Int, selected: Bool,
                  in layout: Layout) -> CGFloat? {
         if near.contains(id) || selected || min(offset, opposite) < viewportHeight
-            || (!placed.contains(id) && offset < openingHeight) {
+            || (!placed.contains(id) && bookmark == nil && offset < openingHeight) {
             laidOutRuns.insert(id)
             return nil
         }

@@ -194,7 +194,7 @@ struct TranscriptBlocks: View, Equatable {
             table: table, font: prefs.conversationTypeface.appKitFont(size: prose.size),
             heading: prefs.conversationTypeface.appKitFont(size: prose.size, bold: true)
         ) {
-            TranscriptTableWidth(minimum: minimum) { limit in
+            TranscriptTableWidth(minimum: minimum, inColumn: !prose.fromStart && path.count == 2) { limit in
                 let widths = columns.widths(fitting: limit)
                 let gaps = CGFloat(widths.count - 1) * TranscriptTableLayout.spacing
                 MarkdownWindow(count: rows.count + 1, groupSize: 4, spacing: 0,
@@ -204,7 +204,7 @@ struct TranscriptBlocks: View, Equatable {
                 .frame(width: widths.reduce(gaps, +))
             }
         } else {
-            TranscriptTableWidth(minimum: minimum) { _ in
+            TranscriptTableWidth(minimum: minimum, inColumn: !prose.fromStart && path.count == 2) { _ in
                 grid(table, rows: rows, range: 0..<(rows.count + 1), widths: nil)
             }
         }
