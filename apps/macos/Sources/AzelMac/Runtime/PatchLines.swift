@@ -1,10 +1,21 @@
 import Foundation
 
 extension String {
-    /// Git separates patch records with LF. Swift treats the CRLF at
-    /// the end of a Windows source line as one character.
+    /// Git separates patch records with LF. Scan the bytes so a large diff
+    /// doesn't have to decode every character. Strip CR only as part of
+    /// CRLF, keeping both ends of each slice on character boundaries.
     var gitLines: [Substring] {
-        split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        let bytes = utf8
+        var start = bytes.startIndex
+        var lines: [Substring] = []
+        for newline in bytes.indices where bytes[newline] == UInt8(ascii: "\n") {
+            let windows = bytes[start..<newline].last == UInt8(ascii: "\r")
+            let end = windows ? bytes.index(before: newline) : newline
+            lines.append(self[start..<end])
+            start = bytes.index(after: newline)
+        }
+        lines.append(self[start...])
+        return lines
     }
 }
 

@@ -49,6 +49,13 @@ final class WorkspaceChangesTests: XCTestCase {
         XCTAssertEqual(FileDiff(patch: minified), .patch("@@ -1 +1 @@\n+" + String(repeating: "a", count: 3_999) + " …"))
     }
 
+    func testGitLinesKeepEmptyRecordsAndOnlyStripPairedCarriageReturns() {
+        let patch = "\n+東京\r\n-👩🏽‍💻\r\r\n\u{301}one\u{2028}two\n\nlast\r"
+        XCTAssertEqual(patch.gitLines, ["", "+東京", "-👩🏽‍💻\r", "\u{301}one\u{2028}two", "", "last\r"])
+        XCTAssertEqual("\r\n".gitLines, ["", ""])
+        XCTAssertEqual("".gitLines, [""])
+    }
+
     func testLongWindowsPatchLimitsEachLineIndependently() throws {
         let rows = (0..<500).map { "+line \($0) remains visible" }
         let patch = "@@ -0,0 +1,500 @@\n" + rows.joined(separator: "\r\n") + "\r\n"
