@@ -68,7 +68,7 @@ struct TranscriptMarkdown: View {
         let spacing = TranscriptSegment.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks)
         if count >= 8 && !collapsedRequest {
             MarkdownWindow(count: count, groupSize: 1, spacing: spacing,
-                           estimatedRowHeight: prefs.textSize * 40, fromStart: preserveLineBreaks) { range in
+                           estimatedRowHeight: prefs.textSize * 14, fromStart: preserveLineBreaks) { range in
                 segmentRows(segments, range: range)
             }
         } else {

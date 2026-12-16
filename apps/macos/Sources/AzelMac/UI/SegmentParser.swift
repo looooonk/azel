@@ -5,6 +5,11 @@ import Markdown
 /// of the document. When there is no math, reuse the same CommonMark tree
 /// directly and ask the reader only for the rendering environment.
 final class SegmentParser {
+    // Limit how many native paragraphs are installed in one scroll step.
+    // This only affects display. Indexing links and styling drafts can use
+    // larger runs without causing a burst of new text views.
+    private static let displayRunBytes = 440
+
     private var cached: (source: String, document: Markdown.Document?)?
 
     /// Inline math needs the math reader. Its source-range indexing can
@@ -12,7 +17,7 @@ final class SegmentParser {
     /// Give each run a copy of a small reference footer, but only when the
     /// complete Markdown tree (including resolved links) is unchanged.
     static func segments(_ text: String) -> [Substring] {
-        let original = TranscriptSegments.split(text)
+        let original = TranscriptSegments.split(text, minimumLength: displayRunBytes)
         guard original.count == 1, text.utf8.count >= 12_000, text.containsBytes("]:"),
               (text.containsBytes("\\(") && text.containsBytes("\\)")) ||
                  mayHaveDollarPair(text, allowSpaceBeforeClose: false) else { return original }
@@ -25,7 +30,7 @@ final class SegmentParser {
         let footer = text[start...]
         guard footer.first == "[", footer.utf8.count <= 2_048,
               Document(parsing: String(footer)).childCount == 0 else { return original }
-        let parts = TranscriptSegments.split(String(text[..<start]))
+        let parts = TranscriptSegments.split(String(text[..<start]), minimumLength: displayRunBytes)
         guard parts.count > 1 else { return original }
 
         // A definition could be inside a literal code example or HTML.
