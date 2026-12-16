@@ -72,6 +72,26 @@ extension FilePreviewTests {
         }
     }
 
+    func testASCIIFileSearchChecksBlockEdgesAndRejectsPunctuationLookalikes() throws {
+        let locale = Locale(identifier: "en_US")
+        let filler = String(repeating: "aBaBaB@_[]^", count: 12)
+        for needle in ["C", "abc", "aBaBAc", "A_B", "a\u{7f}b", "`", "{", "~", String(repeating: "Ab", count: 24) + "c"] {
+            let search = try XCTUnwrap(ASCIISearch(needle, locale: locale))
+            for prefix in 0..<49 {
+                let match = String(filler.prefix(prefix)) + needle.uppercased()
+                let text = match + filler
+                let bytes = Array(("x" + text + "x").utf8)
+                for end in [match.utf8.count - 1, match.utf8.count, text.utf8.count] {
+                    let reference = String(text.prefix(end))
+                    let index = reference.range(of: needle, options: .caseInsensitive, locale: locale)?.lowerBound
+                    let expected = index.map { 1 + $0.utf16Offset(in: reference) }
+                    let actual = bytes.withUnsafeBufferPointer { search.firstMatch(in: $0, range: 1..<(end + 1)) }
+                    XCTAssertEqual(actual, expected, "prefix \(prefix) end \(end) query \(needle)")
+                }
+            }
+        }
+    }
+
     func testFileSearchUsesThePreviewLineBoundaries() async throws {
         let root = try directory()
         for (index, prefix) in ["", "🍂\u{2028}"].enumerated() {

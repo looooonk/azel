@@ -42,14 +42,36 @@ struct ASCIISearch {
 
     func firstMatch(in bytes: UnsafeBufferPointer<UInt8>, range: Range<Int>) -> Int? {
         guard range.count >= word.count else { return nil }
+        // Skip 16 starts at a time when no partial match crosses the block.
+        // A candidate must match the first and last bytes. Ignoring the ASCII
+        // case bit can admit punctuation too, so KMP checks every candidate.
+        let last = word.count - 1
+        let firstByte = SIMD16<UInt8>(repeating: word[0])
+        let lastByte = SIMD16<UInt8>(repeating: word[last])
+        let caseMask = SIMD16<UInt8>(repeating: 0xdf)
+        let buffer = UnsafeRawBufferPointer(bytes)
+        var index = range.lowerBound
         var matched = 0
-        for index in range {
-            let byte = bytes[index]
-            let upper = (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
-            let lower = upper ? byte + (UInt8(ascii: "a") - UInt8(ascii: "A")) : byte
-            while matched > 0 && word[matched] != lower { matched = fallback[matched - 1] }
-            if word[matched] == lower { matched += 1 }
-            if matched == word.count { return index + 1 - matched }
+        while index < range.upperBound {
+            if matched == 0 {
+                while index <= range.upperBound - last - 16 {
+                    let starts = buffer.loadUnaligned(fromByteOffset: index, as: SIMD16<UInt8>.self)
+                    let ends = buffer.loadUnaligned(fromByteOffset: index + last, as: SIMD16<UInt8>.self)
+                    let difference = (firstByte ^ starts) | (lastByte ^ ends)
+                    if (difference & caseMask).min() == 0 { break }
+                    index += 16
+                }
+            }
+            let limit = min(index + 16, range.upperBound)
+            while index < limit {
+                let byte = bytes[index]
+                let upper = (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
+                let lower = upper ? byte + (UInt8(ascii: "a") - UInt8(ascii: "A")) : byte
+                while matched > 0 && word[matched] != lower { matched = fallback[matched - 1] }
+                if word[matched] == lower { matched += 1 }
+                if matched == word.count { return index + 1 - matched }
+                index += 1
+            }
         }
         return nil
     }
