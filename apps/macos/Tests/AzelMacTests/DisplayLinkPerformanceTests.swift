@@ -12,6 +12,12 @@ extension WorkspacePerformanceTests {
         try await readOnDisplay(fixture(turns: 600), streaming: true)
     }
 
+    /// Visit hundreds of different turns, then reverse direction while the
+    /// latest reply keeps growing. Watch for accumulating work or memory.
+    func testDisplayLinkedRoundTrip() async throws {
+        try await readOnDisplay(fixture(turns: 600), streaming: true, roundTrip: true)
+    }
+
     func testDisplayLinkedLongTask() async throws {
         try await readOnDisplay(longTaskFixture(), streaming: true)
     }
@@ -48,7 +54,7 @@ extension WorkspacePerformanceTests {
         XCTAssertTrue(store.messages.last?.text.hasSuffix(" word238") == true)
     }
 
-    private func readOnDisplay(_ fixture: Fixture, streaming: Bool) async throws {
+    private func readOnDisplay(_ fixture: Fixture, streaming: Bool, roundTrip: Bool = false) async throws {
         let store = fixture.store
         let chat = streaming ? try startReply(fixture, text: "Findings") : nil
         try await settle(fixture)
@@ -56,10 +62,17 @@ extension WorkspacePerformanceTests {
         let clip = scroll.contentView
         let center = NotificationCenter.default
         let start = clip.bounds.minY
+        let steps = roundTrip ? 4_800 : 240
+        var middle = start
         center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        try await sample(label: "reading") { index in
+        try await sample(label: "reading", count: steps) { index in
+            if roundTrip {
+                if index == steps / 2 { middle = clip.bounds.minY }
+                if index.isMultiple(of: 600) { self.reportFootprint("reading at step \(index)") }
+            }
+            let returning = roundTrip && index >= steps / 2
             var target = clip.bounds
-            target.origin.y += clip.isFlipped ? -52 : 52
+            target.origin.y += clip.isFlipped != returning ? -52 : 52
             clip.scroll(to: clip.constrainBoundsRect(target).origin)
             scroll.reflectScrolledClipView(clip)
             center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
@@ -73,20 +86,25 @@ extension WorkspacePerformanceTests {
         }
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(fixture)
-        XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
-        if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word236") == true) }
+        if roundTrip {
+            XCTAssertGreaterThan(abs(start - middle), 90_000)
+            XCTAssertGreaterThan(abs(middle - clip.bounds.minY), 90_000)
+        } else {
+            XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
+        }
+        if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word\(steps - 4)") == true) }
         reportFootprint("after display-linked reading")
     }
 
     /// Drive the real workspace from the main run loop at up to 120 Hz.
     /// Measure how often the app keeps up with the screen. The offscreen
     /// test window cannot measure when the compositor presents a frame.
-    private func sample(label: String, step: @escaping (Int) -> Void) async throws {
+    private func sample(label: String, count: Int = 240, step: @escaping (Int) -> Void) async throws {
         let screen = try XCTUnwrap(NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
         let rate = min(120, screen.maximumFramesPerSecond)
         try XCTSkipIf(rate == 0, "No display refresh rate available")
         try await sample(screen, rate: rate, count: 60, label: "idle") { _ in }
-        try await sample(screen, rate: rate, count: 240, label: label, step: step)
+        try await sample(screen, rate: rate, count: count, label: label, step: step)
     }
 
     private func sample(_ screen: NSScreen, rate: Int, count: Int, label: String,
@@ -97,7 +115,7 @@ extension WorkspacePerformanceTests {
         let hz = Float(rate)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
         link.add(to: .main, forMode: .common)
-        let deadline = ContinuousClock.now + .seconds(20)
+        let deadline = ContinuousClock.now + .seconds(max(20, 3 * count / rate))
         while probe.intervals.count < count && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(25))
         }
