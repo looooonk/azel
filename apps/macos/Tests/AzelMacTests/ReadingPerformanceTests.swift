@@ -18,17 +18,43 @@ extension WorkspacePerformanceTests {
     }
 
     func testPacedScrollAndSettledFootprint() async throws {
-        try await pacedScroll(streaming: false)
+        try await pacedScroll(fixture(turns: historyLength), streaming: false, label: "paced scroll")
     }
 
     func testScrollingWhileAReplyStreams() async throws {
-        try await pacedScroll(streaming: true)
+        try await pacedScroll(fixture(turns: historyLength), streaming: true, label: "scroll while streaming")
+    }
+
+    /// A few requests can have far more tool calls than a long back-and-forth chat.
+    /// Leave the last turn running so its progress notes and tool groups stay visible.
+    func testScrollingDuringLongTask() async throws {
+        let fixture = try fixture(turns: 0)
+        let store = fixture.store
+        let chat = try XCTUnwrap(store.selected)
+        let state = try XCTUnwrap(store.threadStates[chat.id])
+        var items: [ChatMessage] = []
+        for turn in 0..<4 {
+            items.append(ChatMessage(id: "u\(turn)", role: .user, text: "Review the project.", title: "You"))
+            for step in 0..<100 {
+                let key = "\(turn)-\(step)"
+                for call in 0..<14 {
+                    items.append(ChatMessage(id: "c\(key)-\(call)", role: .tool, text: "Done", title: "Check \(call)",
+                                             toolKind: .command, toolStatus: "completed"))
+                }
+                let report = "The tests in `Module\(step)` pass. I’ll check the next set of changes. "
+                items.append(ChatMessage(id: "a\(key)", role: .assistant, text: String(repeating: report, count: 4), title: "Azel"))
+            }
+            if turn < 3 {
+                items.append(ChatMessage(id: "s\(turn)", role: .separator, text: "Took 1h", title: ""))
+            }
+        }
+        state.items = items
+        try await pacedScroll(fixture, streaming: true, label: "scroll during long task")
     }
 
     /// Give the main queue a turn between steps so the measurement includes
     /// deferred viewport updates. Optionally grow a reply every fourth step.
-    private func pacedScroll(streaming: Bool) async throws {
-        let fixture = try fixture(turns: historyLength)
+    private func pacedScroll(_ fixture: Fixture, streaming: Bool, label: String) async throws {
         let store = fixture.store
         let chat = streaming ? try startReply(fixture, text: "Findings") : nil
         for _ in 0..<(streaming ? 1 : 4) { try await settle(fixture) }
@@ -62,7 +88,7 @@ extension WorkspacePerformanceTests {
         }
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         try await settle(fixture)
-        frames.report(streaming ? "scroll while streaming" : "paced scroll")
+        frames.report(label)
         XCTAssertGreaterThan(abs(start - clip.bounds.minY), 9_000)
         if streaming { XCTAssertTrue(store.messages.last?.text.hasSuffix(" word236") == true) }
         reportFootprint(streaming ? "after reading during a turn" : "after paced scroll")
