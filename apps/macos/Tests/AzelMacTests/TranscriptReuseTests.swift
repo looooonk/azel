@@ -29,8 +29,8 @@ extension FilePreviewTests {
         .environment(\.transcriptWindow, region)
         .environment(\.openTranscriptFile, { opened.append($0) })
         .environment(DesktopPreferences(directory: root))
-        .environment(\.desktopMotion, nil)
         .popupHost()
+        .environment(\.desktopMotion, nil)
         let window = window(view, size: CGSize(width: 640, height: 1120), acceptsKeys: true)
         defer { window.orderOut(nil) }
         let host = try XCTUnwrap(window.contentView)
@@ -303,8 +303,8 @@ extension FilePreviewTests {
         let view = Row(store: store)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(DesktopPreferences(directory: root))
-            .environment(\.desktopMotion, nil)
             .popupHost()
+            .environment(\.desktopMotion, nil)
         let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
 
