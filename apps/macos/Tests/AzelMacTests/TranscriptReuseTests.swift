@@ -168,3 +168,47 @@ extension FilePreviewTests {
         compare()
     }
 }
+
+extension FilePreviewTests {
+    func testRecycledProgressNotesKeepSelectionAndToolDisclosureLocal() async throws {
+        let region = TranscriptWindow()
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        let prefs = DesktopPreferences(directory: try directory())
+        prefs.expandedTools = false
+        let items = (0..<3).flatMap { index in
+            [ChatMessage(id: "tool-\(index)", role: .tool, text: "Output", title: index == 0 ? "Build library" : "Run tests",
+                         toolKind: .command, toolStatus: "completed"),
+             ChatMessage(id: "note-\(index)", role: .assistant, text: "Progress \(index)", title: "Azel")]
+        }
+        let turns = TranscriptTurn.partition(items, splittingAtRequests: true)
+        func show(_ index: Int) {
+            region.move(near: ["tool-\(index)"], newest: "tool-2", placed: Set(turns.map(\.id)))
+        }
+        show(0)
+        let root = VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
+            TranscriptRows(turns: turns, cwd: "/tmp", layout: layout)
+        }.environment(\.transcriptWindow, region).environment(prefs).environment(\.desktopMotion, nil)
+        let panel = window(root, size: CGSize(width: 640, height: 600), acceptsKeys: true)
+        defer { panel.orderOut(nil) }
+        let host = try XCTUnwrap(panel.contentView)
+        func note(_ index: Int) throws -> DocumentTextView {
+            try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }.first { $0.string == "Progress \(index)" })
+        }
+        try click(try await renderedCenter("Ran a command", in: panel), in: panel)
+        _ = try await renderedCenter("Build library", in: panel)
+        let first = try note(0)
+        let selection = try XCTUnwrap(first.selection)
+        panel.makeFirstResponder(first)
+        first.selectAll(nil)
+        show(1)
+        try await settle(panel)
+        let second = try note(1)
+        XCTAssertTrue(first === second)
+        XCTAssertFalse(second.selection === selection)
+        XCTAssertEqual(second.selectedRange().length, 0)
+        let text = try visibleText(in: panel).map(\.0).joined(separator: " ")
+        XCTAssertFalse(text.contains("Build library") || text.contains("Run tests"), text)
+        show(0)
+        _ = try await renderedCenter("Build library", in: panel)
+    }
+}

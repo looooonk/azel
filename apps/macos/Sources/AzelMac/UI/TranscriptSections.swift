@@ -8,6 +8,7 @@ struct TranscriptSections {
             case spacer(String)
             case turn(String)
             case finished(Int)
+            case progress(Int)
         }
 
         case spacer(TranscriptSpacer)
@@ -21,17 +22,33 @@ struct TranscriptSections {
         }
     }
 
-    private var keys: [String: Int] = [:]
-    private var next = 0
+    private struct Slots {
+        var keys: [String: Int] = [:]
+        var next = 0
 
-    func canReuse(_ turn: String) -> Bool { keys[turn] != nil }
+        func leaving(_ visible: Set<String>) -> [Int] {
+            keys.compactMap { id, key in visible.contains(id) ? nil : key }
+        }
 
-    /// The view for a completed turn leaving the window can display another
-    /// completed turn in the same update. Reuse its native text layouts, never
-    /// the identity of an active turn or an extra offscreen pool of views.
+        mutating func assign(_ id: String, spare: inout [Int]) -> Int {
+            if let key = keys[id] { return key }
+            if let key = spare.popLast() { return key }
+            defer { next += 1 }
+            return next
+        }
+    }
+
+    private var finished = Slots()
+    private var progress = Slots()
+    private var previous: Set<String> = []
+
+    func canReuse(_ turn: String) -> Bool { finished.keys[turn] != nil || progress.keys[turn] != nil }
+
+    /// Match departing rows with arrivals of the same shape. Keep a live row's
+    /// original identity until it leaves, including when a new tool starts.
     mutating func update(_ turns: ArraySlice<TranscriptTurn>, standIns: [CGFloat?], visible: Set<String>) -> [Entry] {
-        var spare = keys.compactMap { id, key in visible.contains(id) ? nil : key }
-        var current: [String: Int] = [:]
+        var spare = finished.leaving(visible), notes = progress.leaving(visible)
+        var current: [String: Int] = [:], currentNotes: [String: Int] = [:]
         var entries: [Entry] = []
         var spacer = TranscriptSpacer()
         for (turn, height) in zip(turns, standIns) {
@@ -43,17 +60,24 @@ struct TranscriptSections {
                 entries.append(.spacer(spacer))
                 spacer = TranscriptSpacer()
             }
-            guard turn.fold != nil else {
+            if turn.fold != nil {
+                let key = finished.assign(turn.id, spare: &spare)
+                current[turn.id] = key
+                entries.append(.turn(.finished(key), turn))
+            } else if turn.id != turns.last?.id || turns.count < standIns.count,
+                      !previous.contains(turn.id) || progress.keys[turn.id] != nil,
+                      turn.isProgress {
+                let key = progress.assign(turn.id, spare: &notes)
+                currentNotes[turn.id] = key
+                entries.append(.turn(.progress(key), turn))
+            } else {
                 entries.append(.turn(.turn(turn.id), turn))
-                continue
             }
-            let key = keys[turn.id] ?? spare.popLast() ?? next
-            if key == next { next += 1 }
-            current[turn.id] = key
-            entries.append(.turn(.finished(key), turn))
         }
         if !spacer.slots.isEmpty { entries.append(.spacer(spacer)) }
-        keys = current
+        finished.keys = current
+        progress.keys = currentNotes
+        previous = visible
         return entries
     }
 }

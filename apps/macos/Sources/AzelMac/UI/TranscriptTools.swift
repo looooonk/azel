@@ -112,6 +112,7 @@ struct ToolGroup: View {
             .buttonStyle(ClickButtonStyle())
             .foregroundStyle(hovering ? .primary : .secondary)
             .onHover { hovering = $0 }
+            .onChange(of: calls[0].id) { hovering = false }
             .accessibilityValue("\(summary.progress.rawValue), \(isExpanded ? "Expanded" : "Collapsed")")
             .accessibilityHint("\(calls.count) tool calls")
 
@@ -128,7 +129,7 @@ struct ToolGroup: View {
                                 }
                             } else { CallRows(calls: calls, cwd: cwd, layout: layout) }
                         }
-                        if !media.isEmpty { AssetCards(assets: media, cwd: cwd) }
+                        if !media.isEmpty { AssetCards(assets: media, cwd: cwd).id(calls[0].id) }
                     }
                     .padding(.leading, 14)
                     .overlay(alignment: .leading) { Rectangle().fill(PanelColor.line).frame(width: 1) }

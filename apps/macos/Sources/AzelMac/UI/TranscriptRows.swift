@@ -15,8 +15,8 @@ struct TranscriptRows: View {
         if let layout, let window {
             ForEach(window.entries(for: turns, in: layout)) { entry in
                 switch entry {
-                case .turn(_, let turn):
-                    TurnSlot(turn: turn, cwd: cwd, layout: layout)
+                case .turn(let key, let turn):
+                    TurnSlot(turn: turn, cwd: cwd, layout: layout, slot: key)
                 case .spacer(let spacer):
                     Color.clear.frame(height: spacer.height)
                         .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
@@ -34,10 +34,20 @@ private struct TurnSlot: View {
     let turn: TranscriptTurn
     let cwd: String
     let layout: TranscriptWindow.Layout?
+    var slot: TranscriptSections.Entry.ID?
     @Environment(\.transcriptWindow) private var window
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) { TurnRows(turn: turn, cwd: cwd, layout: layout) }
+        VStack(alignment: .leading, spacing: 18) {
+            if case .progress = slot, let note = turn.messages.last {
+                // The tool header and progress note can reuse their layouts
+                // independently. Disclosure and selection still follow IDs.
+                ToolGroup(calls: Array(turn.messages.dropLast()), cwd: cwd, layout: layout)
+                MessageBubble(message: note, cwd: cwd, lastReply: note.id == turn.finalReply)
+            } else {
+                TurnRows(turn: turn, cwd: cwd, layout: layout)
+            }
+        }
             .recordHeight(of: turn.id, revision: turn.revision, layout: layout, in: window)
             .frame(maxWidth: .infinity, alignment: .leading)
             .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, anchor in
@@ -189,7 +199,7 @@ struct TranscriptTurn: Identifiable, Equatable {
         var turns: [Self] = [], current: [ChatMessage] = []
         func append(_ messages: ArraySlice<ChatMessage>, ending: ChatMessage?, reply: String?) {
             let part = Self(messages: Array(messages), ending: ending, finalReply: reply)
-            let runs = split && part.fold == nil ? TranscriptRow.runs(part.messages) : []
+            let runs = split && part.fold == nil ? TranscriptRow.runs(part.messages, splitProgress: true) : []
             guard runs.count > 1 else { turns.append(part); return }
             for run in runs {
                 turns.append(Self(messages: Array(part.messages[run]), ending: run == runs.last ? ending : nil, finalReply: reply))
@@ -212,6 +222,13 @@ struct TranscriptTurn: Identifiable, Equatable {
         }
         if !current.isEmpty { close(nil) }
         return turns
+    }
+
+    var isProgress: Bool {
+        guard !ended, messages.count > 1, messages.first?.role == .tool,
+              messages.last?.role == .assistant else { return false }
+        let spans = TranscriptRow.spans(messages)
+        return spans.count == 2
     }
 
     /// Where a finished turn folds its work into one line above its final reply: the work runs from `work`
@@ -367,7 +384,7 @@ enum TranscriptRow: Identifiable, Equatable {
     ///
     /// Where each run ends depends only on the rows before it, so as the last row grows while it streams,
     /// every earlier run keeps its rows and its identity.
-    static func runs(_ messages: [ChatMessage]) -> [Range<Int>] {
+    static func runs(_ messages: [ChatMessage], splitProgress: Bool = false) -> [Range<Int>] {
         var runs: [Range<Int>] = []
         var start = 0, cost = 0
         for span in spans(messages) {
@@ -376,9 +393,16 @@ enum TranscriptRow: Identifiable, Equatable {
                 start = span.lowerBound
                 cost = 0
             }
-            // Prose costs most to lay out: it is parsed, and its paragraphs are typeset.
             let message = messages[span.lowerBound]
-            cost += message.role == .tool || message.role == .separator ? 1 : 2 + message.text.utf8.count / 300
+            // In a running task, break after a progress note so the next
+            // tool group and its note can enter the viewport together.
+            if splitProgress, message.role == .assistant, span.lowerBound > start,
+               messages[span.lowerBound - 1].role == .tool {
+                cost = runCost
+            } else {
+                // Prose costs most to lay out: it is parsed, and its paragraphs are typeset.
+                cost += message.role == .tool || message.role == .separator ? 1 : 2 + message.text.utf8.count / 300
+            }
         }
         if !messages.isEmpty { runs.append(start..<messages.count) }
         return runs
