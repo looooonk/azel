@@ -105,7 +105,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var frames = TranscriptFrames()
         // Many wheel events share one layout. Reuse its slot IDs instead of
         // hashing every turn and looking up its visibility on each event.
-        private var slots: [(id: String, frame: CGRect, isTurn: Bool)] = []
+        private var slots: [(key: TranscriptReadingID, frame: CGRect)] = []
         private var placed: Set<String> = []
         private var newest: String?
         private var reading: TranscriptReadingPosition?
@@ -224,7 +224,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             var top = -CGFloat.infinity
             newest = nil
             for (id, frame) in frames.rows where id.isSlot {
-                slots.append((id.message, frame, id.segment == 0))
+                slots.append((id, frame))
                 placed.insert(id.message)
                 // Ignore runs nested inside a turn when finding the last turn.
                 if id == .slot(id.message), frame.minY > top {
@@ -263,6 +263,18 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             return min(full, max(full / 2, 4 * distance))
         }
 
+        private struct ReusableRows {
+            var arrivals = 0
+            var spares: [(id: String, distance: CGFloat)] = []
+
+            /// Make the most distant rows available for arrivals of the same kind.
+            func retainExtras(in near: inout Set<String>) {
+                for spare in spares.sorted(by: { $0.distance > $1.distance }).dropFirst(arrivals) {
+                    near.insert(spare.id)
+                }
+            }
+        }
+
         /// Keep existing rows longer to absorb reversals or until a new
         /// turn can reuse a distant row.
         private func chooseTurns() {
@@ -276,37 +288,43 @@ struct TranscriptScrollPosition: NSViewRepresentable {
                 frame.maxY >= viewport.minY - distance && frame.minY <= viewport.maxY + distance
             }
             var near = Set<String>()
-            var arrivals = 0
-            var spares: [(id: String, distance: CGFloat)] = []
-            for (id, frame, isTurn) in slots where within(3 * reach, frame) {
+            var turns = ReusableRows()
+            var groups = ReusableRows()
+            for (key, frame) in slots where within(3 * reach, frame) {
+                let id = key.message
                 if within(reach, frame) {
                     near.insert(id)
-                    if isTurn && !turnWindow.isLaidOut(id) { arrivals += 1 }
+                    if key.segment == 0 && !turnWindow.isLaidOut(id) { turns.arrivals += 1 }
                 } else if turnWindow.isLaidOut(id) {
-                    if isTurn && turnWindow.sections.canReuse(id) && !within(1.25 * reach, frame) {
-                        spares.append((id, abs(viewport.midY - frame.midY)))
-                    } else { near.insert(id) }
+                    // Keep at least a quarter of the buffer extra for reversals.
+                    if within(1.25 * reach, frame) {
+                        near.insert(id)
+                    } else if key.isMarkdownRows {
+                        groups.spares.append((id, abs(viewport.midY - frame.midY)))
+                    } else if key.segment == 0 && turnWindow.sections.canReuse(id) {
+                        turns.spares.append((id, abs(viewport.midY - frame.midY)))
+                    } else {
+                        near.insert(id)
+                    }
                 }
             }
             for (id, space) in frames.spaces where within(reach, space.frame) {
                 let range = (viewport.minY - reach)...(viewport.maxY + reach)
                 for slot in space.overlapping(range) {
                     near.insert(slot.id)
-                    if id.segment == 0 { arrivals += 1 }
+                    if id.segment == 0 { turns.arrivals += 1 }
+                    if id.isMarkdownRows { groups.arrivals += 1 }
                 }
             }
-            // When a new turn arrives, retire the furthest eligible row
-            // early. Keep an extra quarter viewport to absorb reversals.
-            for spare in spares.sorted(by: { $0.distance > $1.distance }).dropFirst(arrivals) {
-                near.insert(spare.id)
-            }
+            turns.retainExtras(in: &near)
+            groups.retainExtras(in: &near)
             var bookmark: TranscriptStack.Bookmark?
             if liveScrolling, !following,
                let first = frames.spaces.lazy.filter({ $0.key.segment == 0 }).map({ $0.value.frame.minY }).min(),
-               let visible = slots.lazy.filter({ $0.isTurn && $0.frame.intersects(viewport) && near.contains($0.id) })
+               let visible = slots.lazy.filter({ $0.key.segment == 0 && $0.frame.intersects(viewport) && near.contains($0.key.message) })
                    .min(by: { $0.frame.minY < $1.frame.minY }),
                first < visible.frame.minY {
-                bookmark = .init(id: visible.id, offset: visible.frame.minY - first)
+                bookmark = .init(id: visible.key.message, offset: visible.frame.minY - first)
             }
             turnWindow.move(near: near, newest: newest, placed: placed, bookmark: bookmark)
         }

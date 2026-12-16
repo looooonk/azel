@@ -9,6 +9,8 @@ struct MarkdownWindow<Content: View>: View {
     let spacing: CGFloat
     let estimatedRowHeight: CGFloat
     var fromStart = false
+    var reuseRows = false
+    @State private var pool = RowPool()
     @ViewBuilder let rows: (Range<Int>) -> Content
 
     @Environment(\.transcriptWindow) private var window
@@ -31,7 +33,8 @@ struct MarkdownWindow<Content: View>: View {
                         }
                     }
                     .transformAnchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) { anchors, bounds in
-                        anchors[.work(group.key)] = .init(bounds: bounds, spacer: group.spacer)
+                        let key: TranscriptReadingID = reuseRows ? .markdownRows(group.key) : .work(group.key)
+                        anchors[key] = .init(bounds: bounds, spacer: group.spacer)
                     }
                 }
             } else {
@@ -46,7 +49,10 @@ struct MarkdownWindow<Content: View>: View {
     private struct RowGroup: Identifiable {
         let range: Range<Int>
         let key: String
-        var id: Int { range.lowerBound }
+        enum ID: Hashable { case offset(Int), reused(Int) }
+
+        var reuseID: Int?
+        var id: ID { reuseID.map(ID.reused) ?? .offset(range.lowerBound) }
         var spacer: TranscriptSpacer?
     }
 
@@ -72,7 +78,27 @@ struct MarkdownWindow<Content: View>: View {
                 groups.append(RowGroup(range: range, key: id))
             }
         }
+        if reuseRows { pool.assign(&groups) }
         return groups
+    }
+
+    /// Preserve groups still in view. When scrolling replaces a distant
+    /// group, update its native text views with the arriving rows.
+    private final class RowPool {
+        var slots = TranscriptSections.Slots()
+
+        func assign(_ rows: inout [RowGroup]) {
+            let visible = Set(rows.compactMap { $0.spacer == nil ? $0.key : nil })
+            var spare = slots.leaving(visible)
+            var current: [String: Int] = [:]
+            for i in rows.indices where rows[i].spacer == nil {
+                let key = rows[i].key
+                let id = slots.assign(key, spare: &spare)
+                rows[i].reuseID = id
+                current[key] = id
+            }
+            slots.keys = current
+        }
     }
 }
 

@@ -150,19 +150,20 @@ struct TranscriptBlocks: View, Equatable {
         return 0.4 * max(0, Self.linePitch(font) - font.capHeight)
     }
 
-    @ViewBuilder private func blockStack<Content: View>(count: Int, spacing: CGFloat,
+    @ViewBuilder private func blockStack<Content: View>(count: Int, spacing: CGFloat, reuse: Bool = false,
                                                         @ViewBuilder rows: @escaping (Range<Int>) -> Content) -> some View {
         if count >= 100 {
-            MarkdownWindow(count: count, groupSize: 6, spacing: spacing,
-                           estimatedRowHeight: prose.size * 23 / 15, fromStart: prose.fromStart, rows: rows)
+            MarkdownWindow(count: count, groupSize: reuse ? 5 : 6, spacing: spacing,
+                           estimatedRowHeight: prose.size * 23 / 15, fromStart: prose.fromStart, reuseRows: reuse, rows: rows)
         } else {
             VStack(alignment: .leading, spacing: spacing) { rows(0..<count) }
         }
     }
 
     private func listRows(_ items: [(offset: Int, element: ListItem)], start: Int?) -> some View {
-        blockStack(count: items.count, spacing: listGap) { range in
-            ForEach(items[range], id: \.offset) { offset, item in
+        blockStack(count: items.count, spacing: listGap, reuse: true) { range in
+            ForEach(0..<range.count, id: \.self) { index in
+                let (offset, item) = items[range.lowerBound + index]
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     if let check = item.checkbox {
                         Image(systemName: check == .checked ? "checkmark.circle.fill" : "circle")
@@ -186,7 +187,7 @@ struct TranscriptBlocks: View, Equatable {
                 let widths = columns.widths(fitting: limit)
                 let gaps = CGFloat(widths.count - 1) * TranscriptTableLayout.spacing
                 MarkdownWindow(count: rows.count + 1, groupSize: 4, spacing: 0,
-                               estimatedRowHeight: prose.size * 23 / 15 + 17, fromStart: prose.fromStart) { range in
+                               estimatedRowHeight: prose.size * 23 / 15 + 17, fromStart: prose.fromStart, reuseRows: true) { range in
                     grid(table, rows: rows, range: range, widths: widths)
                 }
                 .frame(width: widths.reduce(gaps, +))
@@ -202,7 +203,9 @@ struct TranscriptBlocks: View, Equatable {
                       range: Range<Int>, widths: [CGFloat]?) -> some View {
         Grid(alignment: .leading, horizontalSpacing: TranscriptTableLayout.spacing, verticalSpacing: 0) {
             if range.contains(0) { cells(table.head, table: table, widths: widths).selectionPart(0).fontWeight(.semibold) }
-            ForEach(max(1, range.lowerBound)..<range.upperBound, id: \.self) { index in
+            let first = max(1, range.lowerBound)
+            ForEach(0..<(range.upperBound - first), id: \.self) { offset in
+                let index = first + offset
                 Rectangle().fill(PanelColor.ink.opacity(index == 1 ? 0.28 : 0.10))
                     .frame(height: 1).gridCellUnsizedAxes(.horizontal)
                 cells(rows[index - 1].element, table: table, widths: widths).selectionPart(index)

@@ -30,7 +30,7 @@ struct TranscriptSections {
         }
     }
 
-    private struct Slots {
+    struct Slots {
         var keys: [String: Int] = [:]
         var next = 0
 

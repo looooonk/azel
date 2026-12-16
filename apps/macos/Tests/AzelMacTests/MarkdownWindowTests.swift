@@ -162,3 +162,49 @@ extension FilePreviewTests {
         _ = try visibleText(in: window, snapshot: "math-references")
     }
 }
+
+extension FilePreviewTests {
+    func testRecycledListAndTableRowsKeepTheirOwnLinksAndSelectionPaths() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        for table in [false, true] {
+            let rows = (1...420).map { n in
+                let link = "[Entry \(n)](https://example.com/row-\(n))"
+                return table ? "| \(link) | Value \(n) |" : "- \(link)"
+            }
+            let text = (table ? "| Label | Value |\n| --- | --- |\n" : "") + rows.joined(separator: "\n")
+            let window = window(MarkdownPreview(text: text, cwd: "/tmp").environment(prefs),
+                                size: CGSize(width: 650, height: 420))
+            defer { window.orderOut(nil) }
+            try await settle(window, 0.3)
+            let host = try XCTUnwrap(window.contentView)
+            let probe = try XCTUnwrap(descendants(of: host).compactMap { $0 as? TranscriptScrollPosition.Probe }.first)
+            let scroll = try XCTUnwrap(probe.enclosingScrollView)
+            let clip = scroll.contentView
+            func jump(_ fraction: CGFloat) async throws -> [DocumentTextView] {
+                NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+                clip.scroll(to: CGPoint(x: 0, y: clip.documentRect.height * fraction))
+                scroll.reflectScrolledClipView(clip)
+                NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+                try await settle(window, 0.3)
+                return descendants(of: host).compactMap { $0 as? DocumentTextView }
+                    .filter { $0.string.hasPrefix("Entry ") }
+            }
+
+            let first = try await jump(0.27)
+            let original = Dictionary(uniqueKeysWithValues: first.map { (ObjectIdentifier($0), $0.string) })
+            let second = try await jump(0.65)
+            let recycled = second.filter { view in
+                guard let old = original[ObjectIdentifier(view)] else { return false }
+                return old != view.string
+            }
+            XCTAssertFalse(recycled.isEmpty, "table \(table)")
+            for view in recycled {
+                let n = try XCTUnwrap(Int(view.string.dropFirst(6)))
+                let target = try XCTUnwrap(view.textStorage?.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+                XCTAssertEqual(target.absoluteString, "https://example.com/row-\(n)")
+                XCTAssertEqual(view.path.dropLast().last, table ? n : n - 1)
+                XCTAssertEqual(view.selectedRange().length, 0)
+            }
+        }
+    }
+}

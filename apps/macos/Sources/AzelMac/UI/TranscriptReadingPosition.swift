@@ -13,6 +13,10 @@ struct TranscriptReadingID: Hashable {
     /// The place of a run of a tool group's call rows, which lays out or holds room the same way inside its turn.
     static func calls(_ id: String) -> Self { Self(message: id, segment: 2, block: -1) }
 
+    /// A Markdown list or table group can give its native views to another group.
+    static func markdownRows(_ id: String) -> Self { Self(message: id, segment: 3, block: -1) }
+    var isMarkdownRows: Bool { self == .markdownRows(message) }
+
     /// Whether this is the place of a turn, a part of one, or a run of its work, rather than a block of text.
     var isSlot: Bool { block == -1 }
 }
