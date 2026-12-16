@@ -86,7 +86,6 @@ private struct EffortGradient: NSViewRepresentable {
             }
             let animation = CAKeyframeAnimation(keyPath: "colors")
             animation.values = Self.colors
-            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
             gradient.add(LayerMotion.repeating(animation, period: 4, on: gradient), forKey: "effort")
         }
     }

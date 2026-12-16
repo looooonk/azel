@@ -488,7 +488,10 @@ private struct ActivityShimmer<Label: View>: View {
                     GeometryReader { geometry in
                         let frame = orbit.map { anchor in
                             let mark = geometry[anchor]
-                            return CGRect(origin: CGPoint(x: -mark.minX, y: -mark.minY), size: geometry.size)
+                            // Only the horizontal offset affects the sweep.
+                            // Vertical pixel alignment varies as the chat scrolls
+                            // and would keep rebuilding the entire orbit.
+                            return CGRect(origin: CGPoint(x: -mark.minX, y: 0), size: geometry.size)
                         }
                         GlintLayers(label: label).onChange(of: frame, initial: true) { markLabel = $1 }
                     }

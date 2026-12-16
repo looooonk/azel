@@ -79,6 +79,7 @@ extension FilePreviewTests {
             })
             let ends = try glintBands(in: content).map { band, leading in
                 let animation = try XCTUnwrap(band.animation(forKey: "sweep") as? CAKeyframeAnimation)
+                XCTAssertEqual(animation.preferredFrameRateRange.preferred, 120)
                 return try XCTUnwrap(animation.values?.last as? CGFloat) - band.bounds.width / 2 - leading
             }
             return (view.bounds.width, ends)

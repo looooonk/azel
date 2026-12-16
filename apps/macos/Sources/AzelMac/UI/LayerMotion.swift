@@ -114,6 +114,9 @@ enum LayerMotion {
     /// The SwiftUI animations these replace took their phase from the clock, so separate views stay in
     /// step. `epoch` is a time at which the phase was zero.
     static func repeating<A: CAAnimation>(_ animation: A, period: TimeInterval, on layer: CALayer, epoch: Date = clockEpoch) -> A {
+        // Keep the render server free to follow the display and power
+        // mode, including high-refresh screens during a sweep or orbit.
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
         animation.duration = period
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false
