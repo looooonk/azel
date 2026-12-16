@@ -196,12 +196,13 @@ extension FilePreviewTests {
         let transcript = try XCTUnwrap(descendants(of: host).first { $0 is TranscriptScrollPosition.Probe })
         XCTAssertTrue(window.makeFirstResponder(editor))
         func x(_ view: NSView) -> CGFloat { host.convert(view.bounds, from: view).midX }
-        let initial = [editor, transcript].map(x)
+        let views = [editor, transcript]
+        let initial = views.map(x)
         XCTAssertEqual(initial[0], initial[1], accuracy: 1)
         for visible in [true, false] {
             navigation.inspector.summaryVisible = visible
             try await settle(window, 0.35)
-            let positions = [editor, transcript].map(x)
+            let positions = views.map(x)
             let slide = initial[0] - positions[0]
             XCTAssertGreaterThan(slide, 10)
             XCTAssertLessThan(slide, 140)
@@ -209,9 +210,18 @@ extension FilePreviewTests {
             if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
                 _ = try visibleText(in: window, snapshot: "details-sliding-\(visible)")
             }
-            try await settle(window, 0.6)
-            for (original, view) in zip(initial, [editor, transcript]) {
-                XCTAssertEqual(x(view), original - (visible ? 150 : 0), accuracy: 1)
+            // The first animation frame can arrive late on a busy Mac.
+            // Check the endpoint of both views after observing the slide.
+            let targets = initial.map { $0 - (visible ? 150 : 0) }
+            let deadline = ContinuousClock.now + .seconds(2)
+            func reachedEnd() -> Bool {
+                zip(targets, views).allSatisfy { target, view in abs(x(view) - target) <= 1 }
+            }
+            while !reachedEnd(), ContinuousClock.now < deadline {
+                try await settle(window, 0.02)
+            }
+            for (target, view) in zip(targets, views) {
+                XCTAssertEqual(x(view), target, accuracy: 1)
             }
             XCTAssertTrue(window.firstResponder === editor)
             XCTAssertEqual(store.draft, "Keep this draft")
