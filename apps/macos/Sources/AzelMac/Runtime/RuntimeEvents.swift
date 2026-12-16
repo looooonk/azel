@@ -196,7 +196,14 @@ extension DesktopStore {
                 state.put(ChatMessage(id: id, role: role, text: delta, title: role == .assistant ? "Azel" : "Output",
                                       toolStatus: role == .tool ? "inProgress" : nil))
             }
-            if key == selected?.id { scheduleRender() }
+            if key == selected?.id {
+                // Give short replies a faster cadence. Keep batching long
+                // Markdown and tool output at their existing rate.
+                let shortReply = state.items.last.map {
+                    $0.id == id && $0.role == .assistant && $0.text.utf8.count <= TranscriptSegments.minimumLength
+                } ?? false
+                scheduleRender(interval: .milliseconds(shortReply ? 24 : 32))
+            }
             return
         case "error":
             if params["willRetry"] as? Bool != true, let error = params["error"] as? JSONObject, let msg = error["message"] as? String {
@@ -208,16 +215,19 @@ extension DesktopStore {
         else if method == "turn/completed", let thread = sessionIndex[key] { releaseIfIdle(thread) }
     }
 
-    private func scheduleRender() {
+    private func scheduleRender(interval: Duration) {
         guard renderTask == nil else { return }
+        // Publish the first packet in this main-actor turn. Otherwise even
+        // an idle chat can miss the next display pass waiting for a Task.
+        let now = ContinuousClock.now
+        guard let last = lastStreamRender, last + interval > now else {
+            lastStreamRender = now
+            updateDisplay()
+            return
+        }
+
         renderTask = Task {
-            // Show the first packet after a pause immediately, then coalesce bursts.
-            if let lastStreamRender {
-                let due = lastStreamRender + .milliseconds(32)
-                if due > .now {
-                    do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
-                }
-            }
+            do { try await Task.sleep(until: last + interval, clock: .continuous) } catch { return }
             guard !Task.isCancelled else { return }
             renderTask = nil
             lastStreamRender = .now

@@ -164,8 +164,7 @@ extension TranscriptPresentationTests {
                            "params": ["threadId": chat.threadID, "itemId": "a", "delta": "word"]], from: .codex)
         }
         delta()
-        await store.renderTask?.value
-        XCTAssertEqual(store.messages.last?.text, "word")
+        XCTAssertEqual(store.messages.last?.text, "word", "The first packet should publish in the same main-actor turn")
         delta()
         let pending = store.renderTask
         store.receive(["method": "item/completed", "params": ["threadId": chat.threadID,
