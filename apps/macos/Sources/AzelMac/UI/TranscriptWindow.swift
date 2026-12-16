@@ -331,7 +331,7 @@ extension EnvironmentValues {
             if let text {
                 // Text past 220 points folds under a Show more line. The bubble pads it by 10 above and below,
                 // and the line with its time below overlaps it by 10.
-                let tall = self.height(of: text, width: min(520, layout.width - 40) - 32)
+                let tall = self.height(of: text, width: min(TranscriptMarkdown.requestWidth, layout.width - 40) - 32)
                 height += 20 + min(tall, 220) + (tall > 220 ? 5 + Self.calloutLine : 0) - 10 + Self.calloutLine
             }
             return height + (images ? 108 : 0) + (files ? 58 : 0)

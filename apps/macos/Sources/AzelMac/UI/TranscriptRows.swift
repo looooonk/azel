@@ -487,7 +487,7 @@ private struct MessageBubble: View {
                     .onChange(of: message.id) { hoveringUser = false }
                     // The turn already leaves space before the following row.
                     .padding(.bottom, message.text.isEmpty && message.sentAt == nil ? 0 : -10)
-                    .frame(maxWidth: 520, alignment: .trailing)
+                    .frame(maxWidth: TranscriptMarkdown.requestWidth, alignment: .trailing)
                 }
             case .assistant:
                 TranscriptResponse(message: message, cwd: cwd, lastReply: lastReply, turnAssets: turnAssets)

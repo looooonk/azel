@@ -28,6 +28,7 @@ struct TranscriptMarkdown: View {
     var preserveLineBreaks = false
     var rendersFileCitations = false
     var collapsedRequest = false
+    static let requestWidth: CGFloat = 520
     static let requestHeight: CGFloat = 220
 
     var body: some View {
@@ -127,7 +128,11 @@ private struct TranscriptSegment: View, Equatable {
     var body: some View {
         let plain = parser.plainDocument(source)
         MarkdownReader(plain == nil ? source : "") { result in
-            TranscriptBlocks(result: result, node: plain ?? result.document,
+            let document = plain ?? result.document
+            let node = collapsedRequest && source.utf8.count >= 128 && source.utf8.contains(10)
+                ? RequestPreview.trim(document, font: prefs.conversationTypeface.appKitFont(size: prefs.textSize))
+                : document
+            TranscriptBlocks(result: result, node: node,
                              prose: TranscriptProse(cwd: cwd, size: prefs.textSize, math: result.mathContext,
                                                    blockSpacing: Self.blockSpacing(prefs.textSize, preserveLineBreaks: preserveLineBreaks),
                                                    collapsedRequest: collapsedRequest, fromStart: preserveLineBreaks),
