@@ -126,6 +126,10 @@ struct SourceProvider: Identifiable, Equatable {
     }
 
     mutating func scanMarkdown(_ text: String, cwd: String?) {
+        // A bridged JSON string otherwise falls back to a Foundation search
+        // for each of the citation and link markers.
+        var text = text
+        text.makeContiguousUTF8()
         let directory = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
         let source = directory.map { TranscriptFileCitations.markdown(text, cwd: $0) } ?? text
         guard source.containsBytes("]") || source.localizedCaseInsensitiveContains("http"),

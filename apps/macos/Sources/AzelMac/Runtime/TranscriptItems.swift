@@ -7,6 +7,17 @@ extension ChatMessage {
 
     private static func fromItem(_ raw: JSONObject, images: [TranscriptAsset]?) -> ChatMessage? {
         guard let id = raw["id"] as? String, let type = raw["type"] as? String else { return nil }
+        if type == "commandExecution" {
+            let actions = raw["commandActions"] as? [JSONObject] ?? []
+            let kind = ToolKind(actions: actions)
+            let command = raw["command"] as? String
+            let status = raw["status"] as? String
+            let title = kind.commandTitle(command ?? "Command", status: status, actions: actions)
+            return ChatMessage(id: id, role: .tool, text: raw["aggregatedOutput"] as? String ?? "",
+                               title: title, toolKind: kind, assets: actions.isEmpty ? [] : TranscriptAsset.extract(from: raw),
+                               toolStatus: status, rawCommand: command)
+        }
+
         let role: MessageRole
         let title: String
         let text: String
@@ -33,9 +44,6 @@ extension ChatMessage {
             role = .assistant; title = "Azel"; text = native(raw["text"] as? String ?? "")
         case "reasoning":
             return nil
-        case "commandExecution":
-            role = .tool; title = kind.commandTitle(raw)
-            text = raw["aggregatedOutput"] as? String ?? ""
         case "fileChange":
             role = .tool
             let paths = (raw["changes"] as? [JSONObject] ?? []).compactMap { $0["path"] as? String }
@@ -157,16 +165,21 @@ extension ChatMessage {
 enum ToolKind: Equatable {
     case command, read, search, list, edit, image, web, agent, wait, other
 
+    init(actions: [JSONObject]) {
+        guard !actions.isEmpty else { self = .command; return }
+        let types = actions.compactMap { $0["type"] as? String }
+        guard let first = types.first, types.allSatisfy({ $0 == first }) else { self = .command; return }
+        switch first {
+        case "read": self = .read
+        case "search": self = .search
+        case "listFiles": self = .list
+        default: self = .command
+        }
+    }
+
     init(item: JSONObject) {
         switch item["type"] as? String {
-        case "commandExecution":
-            let actions = (item["commandActions"] as? [JSONObject] ?? []).compactMap { $0["type"] as? String }
-            switch Set(actions) {
-            case ["read"]: self = .read
-            case ["search"]: self = .search
-            case ["listFiles"]: self = .list
-            default: self = .command
-            }
+        case "commandExecution": self.init(actions: item["commandActions"] as? [JSONObject] ?? [])
         case "fileChange": self = .edit
         case "imageView", "imageGeneration": self = .image
         case "webSearch": self = .web
@@ -185,13 +198,11 @@ enum ToolKind: Equatable {
         }
     }
 
-    func commandTitle(_ item: JSONObject) -> String {
-        let command = item["command"] as? String ?? "Command"
-        if let status = item["status"] as? String, status == "failed" || status == "declined" {
+    func commandTitle(_ command: String, status: String?, actions: [JSONObject]) -> String {
+        if let status, status == "failed" || status == "declined" {
             return "Command \(status) (\(command))"
         }
-        guard let actions = item["commandActions"] as? [JSONObject], actions.count == 1,
-              let action = actions.first else { return command }
+        guard actions.count == 1, let action = actions.first else { return command }
         switch self {
         case .read: return "Read " + (action["name"] as? String ?? command)
         case .search: return "Searched for " + (action["query"] as? String ?? command)

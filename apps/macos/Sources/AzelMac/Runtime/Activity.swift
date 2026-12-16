@@ -17,6 +17,8 @@ struct ConversationActivity: Equatable {
 
     mutating func record(_ item: JSONObject, cwd: String? = nil) {
         let type = item["type"] as? String
+        // Only read actions contribute workspace sources.
+        if type == "commandExecution", item["commandActions"] == nil { return }
         sources.record(item, cwd: cwd)
         if type == "subAgentActivity", let id = item["agentThreadId"] as? String {
             var agent = agents[id] ?? DesktopAgent(id: id)

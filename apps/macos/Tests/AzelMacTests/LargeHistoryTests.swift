@@ -134,3 +134,33 @@ extension LargeHistoryTests {
         XCTAssertEqual(counts["pages"] as? Int, 3)
     }
 }
+
+extension LargeHistoryTests {
+    func testHistoryPreservesCommandDetailsAndResolvesLateAgentNames() throws {
+        let json = #"""
+        {"cwd":"/tmp","turns":[
+            {"id":"first","status":"completed","items":[
+                {"id":"command","type":"commandExecution","command":"echo check","aggregatedOutput":"check","status":"inProgress"},
+                {"id":"agent","type":"collabAgentToolCall","receiverThreadIds":["child"]}
+            ]},
+            {"id":"next","status":"inProgress","items":[
+                {"id":"read","type":"commandExecution","command":"cat note.txt","cwd":"/tmp","status":"failed",
+                 "commandActions":[{"type":"read","path":"note.txt","name":"note.txt"}]},
+                {"id":"name","type":"subAgentActivity","agentThreadId":"child","agentPath":"/root/reader"}
+            ]}
+        ]}
+        """#
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? JSONObject)
+        let history = ThreadHistory(raw)
+        let command = try XCTUnwrap(history.items.first)
+        XCTAssertEqual(command, ChatMessage(id: "command", role: .tool, text: "check", title: "echo check",
+                                            toolKind: .command, toolStatus: "finished", rawCommand: "echo check"))
+        XCTAssertEqual(history.items[1].agents.first?.name, "reader")
+        let read = try XCTUnwrap(history.items.first { $0.id == "read" })
+        XCTAssertEqual(read.toolKind, .read)
+        XCTAssertEqual(read.title, "Command failed (cat note.txt)")
+        XCTAssertEqual(read.assets.first?.address, "file:///tmp/note.txt")
+        XCTAssertEqual(history.activity.sources.providers["Workspace"]?.sortedLinks.first?.url.path, "/tmp/note.txt")
+        XCTAssertEqual(history.runningTurn?.id, "next")
+    }
+}

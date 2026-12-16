@@ -13,36 +13,36 @@ struct ThreadHistory {
     }
 
     fileprivate mutating func append(_ page: [JSONObject], cwd: String?, speeds: [String: TurnSpeedRecord]) {
-        // Bridging items from Foundation took most of the time to read a long history, so each turn's are bridged once.
-        let turns = page.map { turn in (turn: turn, items: turn["items"] as? [JSONObject] ?? []) }
         let priorAgents = activity.agents
-        for turn in turns {
-            for item in turn.items { activity.record(item, cwd: cwd) }
-        }
-        if activity.agents != priorAgents {
-            // A later page may contain the first name for an earlier agent.
-            for index in items.indices where !items[index].agents.isEmpty {
-                items[index].agents = activity.named(items[index].agents)
-            }
-        }
-        for turn in turns {
-            let start = (turn.turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
-            let status = turn.turn["status"] as? String
-            let entries = turn.items.compactMap(ChatMessage.fromItem).map { parsed in
-                var item = parsed
-                item.agents = activity.named(item.agents)
+        let pageStart = items.count
+        for turn in page {
+            let rawItems = turn["items"] as? [JSONObject] ?? []
+            let first = items.count
+            let start = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
+            let status = turn["status"] as? String
+            for raw in rawItems {
+                activity.record(raw, cwd: cwd)
+                guard var item = ChatMessage.fromItem(raw) else { continue }
                 if item.toolStatus == "inProgress", status != "inProgress" {
                     item.toolStatus = status == "completed" ? "finished" : "interrupted"
                 }
                 if item.role == .user && item.sentAt == nil { item.sentAt = start }
-                return item
+                items.append(item)
             }
-            let record = (turn.turn["id"] as? String).flatMap { speeds[$0] }
-            let matched = record.flatMap { $0.matches(turn.turn, messages: entries[...]) ? $0 : nil }
-            items.append(contentsOf: entries)
-            items.append(contentsOf: ChatMessage.turnEnding(turn.turn, speed: matched?.speed, savedDuration: matched?.durationMs))
+            let record = (turn["id"] as? String).flatMap { speeds[$0] }
+            let matched = record.flatMap { $0.matches(turn, messages: items[first...]) ? $0 : nil }
+            items.append(contentsOf: ChatMessage.turnEnding(turn, speed: matched?.speed, savedDuration: matched?.durationMs))
         }
-        if let latest = turns.last?.turn {
+        // Later items can supply names for earlier agents, even across pages.
+        // Resolve them after parsing so we can release each turn's JSON bridge
+        // before moving on to the next.
+        if !activity.agents.isEmpty {
+            let start = activity.agents == priorAgents ? pageStart : 0
+            for index in start..<items.count where !items[index].agents.isEmpty {
+                items[index].agents = activity.named(items[index].agents)
+            }
+        }
+        if let latest = page.last {
             if latest["status"] as? String == "inProgress", let id = latest["id"] as? String {
                 runningTurn = (id, (latest["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:)))
             } else {
