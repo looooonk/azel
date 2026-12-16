@@ -88,6 +88,41 @@ extension FilePreviewTests {
         }
     }
 
+    func testSwitchingToLongChatPlacesNewestReplyDuringFirstLayout() async throws {
+        let store = DesktopStore()
+        store.started = true
+        let navigation = DesktopNavigation()
+        let prefs = DesktopPreferences(directory: try directory())
+        let root = ChatWorkspace(inspector: navigation.inspector)
+            .environment(store).environment(prefs).environment(navigation)
+        let window = window(root, size: CGSize(width: 780, height: 600))
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        try await settle(window, 0.4)
+
+        func draw() {
+            RunLoop.current.run(until: Date())
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        func lastLine() throws -> CGRect {
+            let line = try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }
+                .first { $0.string == "Latest passage 59" })
+            return line.convert(line.bounds, to: host)
+        }
+        store.selected = try XCTUnwrap(DesktopSession(["id": "long"], harness: .codex))
+        store.messages = (0..<60).flatMap { index in
+            [ChatMessage(id: "a\(index)", role: .assistant, text: "Latest passage \(index)", title: ""),
+             ChatMessage(id: "s\(index)", role: .separator, text: "", title: "")]
+        }
+        // Do not yield to the queued scroll observer before checking the first layout.
+        draw()
+        let initial = try lastLine()
+        XCTAssertTrue(host.bounds.contains(initial))
+        try await settle(window, 0.35)
+        XCTAssertEqual(try lastLine().midY, initial.midY, accuracy: 1)
+    }
+
     func testSwitchingSessionsOnlyRevealsTheSettledTranscriptScrollbar() async throws {
         let store = DesktopStore()
         store.started = true

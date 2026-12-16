@@ -153,7 +153,12 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             guard following else { holdOnScreen(); return }
             // Following in the same pass draws the new rows already scrolled into view. Scrolling afterwards
             // drew one frame with the end pushed below the viewport, the working label jumping down and back.
-            if let scroll, !rows.scrollToEnd(from: self, in: scroll, verifying: false) { schedule() }
+            // On a session switch the observer attaches on the next main
+            // queue turn. The scroll view already exists during layout.
+            if let scroll = scroll ?? enclosingScrollView,
+               !rows.scrollToEnd(from: self, in: scroll, verifying: false) {
+                schedule()
+            }
             capture()
         }
 

@@ -54,10 +54,16 @@ import SwiftUI
     let opensAtTop: Bool
 
     init(opensAtTop: Bool = false) { self.opensAtTop = opensAtTop }
-    /// The laid-out height that the newest turns fill before the viewport has been placed: the viewport and the
-    /// reach above it, which the window keeps laid out at the end. Filling a fixed 3000 points laid out rows no
-    /// reader saw, and took a third of the time to open a long chat in a small window.
+    /// The viewport and the full buffer beside it, for refreshes and document previews.
     private var openingHeight: CGFloat { viewportHeight > 0 ? viewportHeight + Self.reach(viewportHeight) : 3000 }
+
+    /// Give a newly opened chat the same margin as a steady scroll. Once
+    /// its end is on screen, fill the rest of the buffer from measured rows.
+    private var initialTurnHeight: CGFloat {
+        guard !opensAtTop, viewportHeight > 0 else { return openingHeight }
+        return viewportHeight + Self.reach(viewportHeight) / 2
+    }
+
     /// The height of rows that lay out at once below the line they unfold from. The line is in the viewport, so
     /// the rows within its height include all that unfold into view, and the rest lay out once the viewport is next
     /// placed among them.
@@ -126,11 +132,12 @@ import SwiftUI
         } else {
             opening = !opensAtTop
             var filled: CGFloat = 0
+            let target = initialTurnHeight
             for offset in turns.indices {
                 let index = opensAtTop ? offset : turns.count - 1 - offset
                 let turn = turns[index]
                 let height = height(of: turn, in: layout)
-                if filled < openingHeight { laidOut.insert(turn.id); filled += height } else { standIns[index] = height }
+                if filled < target { laidOut.insert(turn.id); filled += height } else { standIns[index] = height }
             }
         }
         self.laidOut = laidOut
