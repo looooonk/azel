@@ -37,9 +37,9 @@ struct TranscriptMarkdown: View {
         let segments = SegmentParser.segments(source)
         Group {
             if collapsedRequest && segments.count > 1 {
-                RequestSegments(total: segments.count) { count in
+                RequestSegments(messageID: messageID, total: segments.count) { count in
                     blocks(segments, count: count)
-                }.id(messageID)
+                }
             } else {
                 blocks(segments, count: segments.count)
             }
@@ -91,17 +91,26 @@ struct TranscriptMarkdown: View {
 /// A segment can also have very little visible text, e.g. a single long
 /// link. In that case include more until the preview is full.
 private struct RequestSegments<Content: View>: View {
+    struct Preview: Equatable {
+        let id: String?
+        let count: Int
+    }
+
+    let messageID: String?
     let total: Int
     let content: (Int) -> Content
-    @State private var shown = 1
+    @State private var shown: Preview?
 
     var body: some View {
-        let count = min(shown, total)
+        // Reuse the native text views when a row moves to another request.
+        // Only the number of segments needed to fill the bubble is local.
+        let count = shown.flatMap { $0.id == messageID ? min($0.count, total) : nil } ?? 1
         content(count)
-            .onGeometryChange(for: Int.self) { proxy in
-                proxy.size.height <= TranscriptMarkdown.requestHeight && count < total ? count + 1 : 0
+            .onGeometryChange(for: Preview?.self) { proxy in
+                guard proxy.size.height <= TranscriptMarkdown.requestHeight, count < total else { return nil }
+                return Preview(id: messageID, count: count + 1)
             } action: { next in
-                if next > 0 { shown = next }
+                if let next { shown = next }
             }
     }
 }

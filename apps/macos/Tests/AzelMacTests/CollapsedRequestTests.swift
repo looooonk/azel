@@ -100,3 +100,63 @@ extension FilePreviewTests {
         XCTAssertTrue(rows().contains { $0.string == "First 1" })
     }
 }
+
+extension FilePreviewTests {
+    func testReusedPreviewShowsEnoughOfEachRequestAndClearsItsSelection() async throws {
+        let root = try directory()
+        let region = TranscriptWindow()
+        let layout = TranscriptWindow.Layout(width: 640, textSize: 15, typeface: .system, expandedTools: false)
+        // One long source segment can be just a few words after rendering.
+        let hidden = String(repeating: "x", count: 800)
+        let first = "First [note](https://example.org/\(hidden))\n\nPresent below the link\n\nFinal line"
+        let second = String(repeating: "This request fills the bubble. ", count: 64) + "\n\nBehind the fold\n\nFinal line"
+        let third = "Third [note](https://example.org/\(hidden))\n\nPresent in a fresh segment\n\nFinal line"
+        for request in [first, second, third] {
+            XCTAssertEqual(SegmentParser.segments(request).count, 2)
+        }
+        let requests = [first, second, third].enumerated().flatMap { index, text in
+            [
+                ChatMessage(id: "u\(index)", role: .user, text: text, title: "You"),
+                ChatMessage(id: "a\(index)", role: .assistant, text: "Reply", title: "Azel"),
+                ChatMessage(id: "e\(index)", role: .separator, text: "Took 1s", title: "")
+            ]
+        }
+        let turns = TranscriptTurn.partition(requests)
+        func show(_ id: String) {
+            region.move(near: [id], newest: "u2", placed: ["u0", "u1", "u2"])
+        }
+        show("u0")
+        let view = VStack {
+            TranscriptRows(turns: turns, cwd: root.path, layout: layout)
+        }
+        .environment(\.transcriptWindow, region)
+        .environment(DesktopPreferences(directory: root))
+        .environment(\.desktopMotion, nil)
+        let window = window(view, size: CGSize(width: 640, height: 600), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let host = try XCTUnwrap(window.contentView)
+        func text(_ prefix: String) -> DocumentTextView? {
+            descendants(of: host).compactMap { $0 as? DocumentTextView }.first {
+                !$0.isHiddenOrHasHiddenAncestor && $0.string.hasPrefix(prefix)
+            }
+        }
+
+        try await settle(window)
+        XCTAssertNotNil(text("Present below"))
+        let original = try XCTUnwrap(text("First"))
+        let selection = try XCTUnwrap(original.selection)
+        original.selectAll(nil)
+        show("u1")
+        try await settle(window)
+        let next = try XCTUnwrap(text("This request"))
+        XCTAssertTrue(original === next)
+        XCTAssertFalse(selection === next.selection)
+        XCTAssertEqual(next.selectedRange().length, 0)
+        XCTAssertNil(text("Behind the fold"))
+        _ = try await renderedCenter("Show more", in: window)
+        show("u2")
+        try await settle(window)
+        XCTAssertNotNil(text("Present in a fresh segment"))
+        XCTAssertTrue(try visibleText(in: window, matching: "Show more").isEmpty)
+    }
+}
