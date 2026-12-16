@@ -91,6 +91,24 @@ final class TranscriptMarkupTests: XCTestCase {
         }
     }
 
+    func testCitationsInTheLastParagraphsFollowEditsAndNewReferenceDefinitions() {
+        let reference = #":codex-file-citation{path="résumé.md" title="summary"}"#
+        let gap = "\r\n\r\n"
+        let short = ["See " + reference, "Example: `" + reference + "`", "[" + reference + "][guide]"]
+            .joined(separator: gap)
+        let long = String(repeating: "Earlier paragraph." + gap, count: 72)
+        for prefix in ["", long] {
+            for body in [short, short.replacingOccurrences(of: "résumé.md", with: "review.md")] {
+                for tail in ["More", "More " + reference, "[guide]: https://example.com", "~~~\r\n" + reference] {
+                    let source = prefix + body + gap + "Related notes" + gap + tail
+                    let actual = TranscriptFileCitations.markdown(source, cwd: "/tmp")
+                    let expected = TranscriptFileCitations.replace(in: source, cwd: "/tmp")
+                    XCTAssertTrue(actual.utf8.elementsEqual(expected.utf8))
+                }
+            }
+        }
+    }
+
     func testMarkupWithManyBreaks() throws {
         guard ProcessInfo.processInfo.environment["AZEL_PERF"] == "1" else { throw XCTSkip("Opt-in performance test") }
         for count in [500, 1_000, 2_000, 4_000] {

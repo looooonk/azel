@@ -3,6 +3,7 @@ import Markdown
 
 /// Convert Codex file references to ordinary links only where Markdown allows prose.
 enum TranscriptFileCitations {
+    private static let marker: StaticString = ":codex-file-citation{"
     private static let directive = #/:{1,2}codex-file-citation\{((?:[^{}"'\r\n]|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')*)\}/#
     private static let attribute = #/^[ \t]*([\w-]+)[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s{}'"]+))/#
 
@@ -14,10 +15,10 @@ enum TranscriptFileCitations {
     }()
 
     static func markdown(_ source: String, cwd: String) -> String {
-        guard source.containsBytes(":codex-file-citation{") else { return source }
+        guard source.containsBytes(marker) else { return source }
         let text = source.nativeUTF8
         let parts = TranscriptSegments.split(text)
-        guard parts.count > 1 else { return replace(in: text, cwd: cwd) }
+        guard parts.count > 1 else { return growingPart(text, cwd: cwd) }
 
         // Only reuse complete blocks that parse independently. Keep the
         // original blank lines, including CRLF, between them. A later
@@ -27,16 +28,30 @@ enum TranscriptFileCitations {
         for part in parts {
             result += text[start..<part.startIndex]
             let raw = String(part)
-            if !raw.containsBytes(":codex-file-citation{") {
+            if !raw.containsBytes(marker) {
                 result += raw
             } else if part.endIndex == text.endIndex {
-                result += replace(in: raw, cwd: cwd)
+                result += growingPart(raw, cwd: cwd)
             } else {
                 result += completedPart(raw, cwd: cwd)
             }
             start = part.endIndex
         }
         return result
+    }
+
+    /// A short final run may already contain complete paragraphs of
+    /// citations. Reuse them as one unit while the last paragraph grows.
+    /// Let the Markdown splitter decide again after every edit, since a
+    /// reference definition can change the meaning of earlier links.
+    private static func growingPart(_ source: String, cwd: String) -> String {
+        guard let tail = TranscriptSegments.split(source, minimumLength: 1).last,
+              tail.startIndex != tail.base.startIndex else { return replace(in: source, cwd: cwd) }
+
+        let prefix = String(tail.base[..<tail.startIndex])
+        let last = String(tail)
+        let before = prefix.containsBytes(marker) ? completedPart(prefix, cwd: cwd) : prefix
+        return before + (last.containsBytes(marker) ? replace(in: last, cwd: cwd) : last)
     }
 
     private static func completedPart(_ source: String, cwd: String) -> String {
