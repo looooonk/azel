@@ -73,14 +73,14 @@ struct MessageEditor: NSViewRepresentable {
             if let styledText, ComposerMarkdown.continueWord(in: storage, from: styledText, to: source, at: stable) {
                 return
             }
-            let start = styledText.map { ComposerMarkdown.stablePrefix(in: $0, now: source, before: stable) } ?? 0
-            var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink, startingAt: start)
             if let listTail, stable >= NSMaxRange(listTail.marker),
                !source.containsBytes("]:"), styledText?.containsBytes("]:") == false {
-                markdown.apply(previousList: listTail)
-            } else {
-                markdown.apply(preservingPlainPrefix: plainLine ? stable : 0)
+                var last = ComposerMarkdown(storage: storage, font: font, ink: ink, startingAt: listTail.marker.location)
+                if last.styleLastItem(listTail) { return }
             }
+            let start = styledText.map { ComposerMarkdown.stablePrefix(in: $0, now: source, before: stable) } ?? 0
+            var markdown = ComposerMarkdown(storage: storage, font: font, ink: ink, startingAt: start)
+            markdown.apply(preservingPlainPrefix: plainLine ? stable : 0)
             listTail = markdown.listTail
             plainLine = markdown.plainLine
         }

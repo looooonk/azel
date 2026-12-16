@@ -22,6 +22,10 @@ extension ComposerMarkdown {
     /// close a fence that changes how earlier text was interpreted.
     static func stablePrefix(in previous: String, now current: String, before change: Int) -> Int {
         guard change >= TranscriptSegments.minimumLength else { return 0 }
+        if !current.utf8.contains(10), !current.utf8.contains(13),
+           !previous.utf8.contains(10), !previous.utf8.contains(13) {
+            return plainPrefix(of: current, before: change)
+        }
         func start(in text: String) -> Int {
             // Complete the last line for boundary detection only. We check
             // the split again on every edit as its first characters change.
@@ -34,6 +38,27 @@ extension ComposerMarkdown {
         let currentStart = start(in: current)
         guard currentStart > 0, currentStart == start(in: previous) else { return 0 }
         return currentStart
+    }
+
+    /// A single paragraph may have no block boundaries at all. If it
+    /// starts with ordinary words, keep the last word before any markup
+    /// in the parse so delimiters retain their original left context.
+    private static func plainPrefix(of text: String, before change: Int) -> Int {
+        var word = 0
+        var afterSpace = false
+        for (index, byte) in text.utf8.prefix(change).enumerated() {
+            switch byte {
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"):
+                if afterSpace { word = index }
+            case UInt8(ascii: " "), UInt8(ascii: ","), UInt8(ascii: "."), UInt8(ascii: "0")...UInt8(ascii: "9"):
+                if index == 0 { return 0 }
+            default: return word
+            }
+            // Up to this point all characters are ASCII, so the byte index
+            // also locates the word in TextKit's UTF-16 storage.
+            afterSpace = byte == UInt8(ascii: " ")
+        }
+        return word
     }
 
     /// Extending the last word cannot open or close emphasis, fences or

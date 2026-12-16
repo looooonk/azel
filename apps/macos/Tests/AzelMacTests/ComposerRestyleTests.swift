@@ -72,6 +72,25 @@ final class ComposerRestyleTests: XCTestCase {
         }
     }
 
+    func testEditsAtTheEndOfLongSingleLinesAndListsMatchFullStyling() throws {
+        let editor = MessageEditor.Editor()
+        editor.isRichText = false
+        let words = String(repeating: "A note, version 2. ", count: 110)
+        let bullets = String(repeating: "- **One** more point.\n", count: 100)
+        let numbered = String(repeating: "888. Wide marker.\n", count: 100)
+        for prefix in [words, words + "café 🙂 ", bullets + "- ", numbered + "2. ", numbered + "3. *Nested*\n   - "] {
+            for replacement in ["**bold**", "    More", "~~~", "---", "# Title", "x\n- [more](file)",
+                                "x\n   - nested", "x\n9999. wider", "x\n\n[ref]: /tmp", "x\n\n# Title"] {
+                editor.string = prefix + "old"
+                editor.styleDraft(font: font, ink: .labelColor)
+                editor.insertText(replacement, replacementRange: NSRange(location: prefix.utf16.count, length: 3))
+                try check(editor)
+                editor.insertText(" `after`", replacementRange: editor.selectedRange())
+                try check(editor)
+            }
+        }
+    }
+
     func testDraftTextTracksEqualLengthEditsBeforeAndAfterRestyling() throws {
         let editor = MessageEditor.Editor()
         let prefix = String(repeating: "Proof of **correctness**. 🙂\n\n", count: 120)

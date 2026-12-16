@@ -62,15 +62,13 @@ struct ComposerMarkdown: MarkupWalker {
     /// Earlier list rows share the last item's marker column. Reuse it
     /// only if the parser still sees the same final list and marker.
     struct ListTail {
-        let first: Int
-        let count: Int
         let marker: NSRange
         let column: CGFloat
     }
 
     private(set) var listTail: ListTail?
 
-    mutating func apply(preservingPlainPrefix prefix: Int = 0, previousList: ListTail? = nil) {
+    mutating func apply(preservingPlainPrefix prefix: Int = 0) {
         storage.beginEditing()
         defer { storage.endEditing() }
         if lineStarts.isEmpty {
@@ -79,7 +77,6 @@ struct ComposerMarkdown: MarkupWalker {
         }
 
         let document = Document(parsing: source)
-        if let previousList, styleLastItem(in: document, reusing: previousList) { return }
         reset(from: region.location)
         visit(document)
     }
@@ -88,20 +85,24 @@ struct ComposerMarkdown: MarkupWalker {
         storage.setAttributes([.font: font, .foregroundColor: ink], range: NSRange(location: start, length: storage.length - start))
     }
 
-    private mutating func styleLastItem(in document: Document, reusing tail: ListTail) -> Bool {
-        guard document.childCount > 0,
-              let list = document.child(at: document.childCount - 1) as? any ListItemContainer,
-              list.childCount == tail.count, range(list)?.location == tail.first,
-              let item = list.child(at: list.childCount - 1) as? ListItem, range(item)?.location == tail.marker.location,
+    /// The marker begins a top-level item and was untouched by the edit.
+    /// Parse just that item. A new sibling, a changed marker width or a
+    /// different block structure requires measuring the whole list again.
+    mutating func styleLastItem(_ tail: ListTail) -> Bool {
+        let document = Document(parsing: source)
+        guard document.childCount == 1, let list = document.child(at: 0) as? any ListItemContainer,
+              list.childCount == 1, let item = list.child(at: 0) as? ListItem,
+              range(item)?.location == tail.marker.location,
               let paragraph = item.child(at: 0) as? Paragraph, range(paragraph)?.location == NSMaxRange(tail.marker) else {
             return false
         }
 
+        storage.beginEditing()
+        defer { storage.endEditing() }
         reset(from: tail.marker.location)
         guard let marker = styleMarker(of: item) else { return false }
         align(marker, column: tail.column)
         visit(item)
-        listTail = tail
         return true
     }
 
@@ -195,10 +196,10 @@ struct ComposerMarkdown: MarkupWalker {
         let column = ceil(widest)
         for marker in markers { align(marker, column: column) }
         if let parent = list.parent as? Document, list.indexInParent == parent.childCount - 1,
-           let first = range(list)?.location, let last = markers.last, last.lines.location == last.range.location,
+           let last = markers.last, last.lines.location == last.range.location,
            list.childCount == markers.count, let item = list.child(at: list.childCount - 1) as? ListItem,
            item.child(at: 0) is Paragraph {
-            listTail = ListTail(first: first, count: list.childCount, marker: last.range, column: column)
+            listTail = ListTail(marker: last.range, column: column)
         }
     }
 
