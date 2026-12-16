@@ -172,6 +172,28 @@ final class ComposerRestyleTests: XCTestCase {
         try check(editor)
     }
 
+    func testFirstAndLastCharacterAfterACompleteDraftBlock() throws {
+        let editor = MessageEditor.Editor()
+        editor.isRichText = false
+        let code = "```swift\n" + String(repeating: "let café = 42\n", count: 120)
+        let example = code + "```\n\n"
+        let prose = String(repeating: "A short **question** about a test. ", count: 60) + "\n\n"
+        for prefix in [example, prose] {
+            let end = prefix.utf16.count
+            XCTAssertEqual(ComposerMarkdown.stablePrefix(in: prefix, now: prefix + "A", before: end), end)
+            XCTAssertEqual(ComposerMarkdown.stablePrefix(in: prefix + "A", now: prefix, before: end), end)
+            editor.string = prefix
+            editor.styleDraft(font: font, ink: .labelColor)
+            editor.insertText("A", replacementRange: NSRange(location: end, length: 0))
+            try check(editor)
+            editor.deleteBackward(nil)
+            try check(editor)
+        }
+        let open = code + "\n"
+        XCTAssertEqual(ComposerMarkdown.stablePrefix(in: open, now: open + "A", before: open.utf16.count), 0)
+        XCTAssertEqual(ComposerMarkdown.stablePrefix(in: prose, now: prose + "[doc]: /tmp", before: prose.utf16.count), 0)
+    }
+
     func testEditingInTheMiddleAndAtCommonMarkBoundaries() throws {
         let editor = MessageEditor.Editor()
         editor.isRichText = false

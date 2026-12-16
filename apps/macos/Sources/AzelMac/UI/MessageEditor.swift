@@ -145,13 +145,10 @@ struct MessageEditor: NSViewRepresentable {
             if !apply(lists.newline()) { super.insertNewline(sender) }
         }
         override func deleteBackward(_ sender: Any?) {
-            // Only a space or tab can immediately follow a list marker.
-            // Avoid scanning all lines for ordinary backspaces.
             let range = selectedRange()
-            if range.length == 0, range.location > 0, let storage = textStorage, range.location <= storage.length {
-                let previous = storage.mutableString.character(at: range.location - 1)
-                if previous == 32 || previous == 9, apply(lists.deleteBackward()) { return }
-            }
+            if range.length == 0, let storage = textStorage,
+               ComposerLists.mayRemoveMarker(in: storage.mutableString, at: range.location),
+               apply(lists.deleteBackward()) { return }
             super.deleteBackward(sender)
         }
         override func insertTab(_ sender: Any?) {

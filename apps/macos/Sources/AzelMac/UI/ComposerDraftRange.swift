@@ -36,8 +36,13 @@ extension ComposerMarkdown {
             return part?.startIndex.utf16Offset(in: input) ?? 0
         }
         let currentStart = start(in: current)
-        guard currentStart > 0, currentStart == start(in: previous) else { return 0 }
-        return currentStart
+        // When adding or deleting an independent final block, the shorter
+        // draft ends at the boundary. It has no final block to split off.
+        if currentStart == change, previous.utf16.count == change { return change }
+        guard currentStart > 0 || current.utf16.count == change else { return 0 }
+        let previousStart = start(in: previous)
+        if previousStart == change, current.utf16.count == change { return change }
+        return currentStart == previousStart ? currentStart : 0
     }
 
     /// A single paragraph may have no block boundaries at all. If it

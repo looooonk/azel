@@ -61,6 +61,18 @@ struct ComposerLists {
         end = Self.position(of: NSMaxRange(selection), in: lines)
     }
 
+    /// Reject ordinary backspaces before scanning for fences, parents
+    /// and siblings throughout a long paste. The full list edit still
+    /// decides whether this line is an actual item.
+    static func mayRemoveMarker(in text: NSString, at caret: Int) -> Bool {
+        guard caret > 0, caret <= text.length else { return false }
+        let previous = text.character(at: caret - 1)
+        guard previous == 32 || previous == 9 else { return false }
+        let start = text.lineRange(for: NSRange(location: caret - 1, length: 0)).location
+        let prefix = text.substring(with: NSRange(location: start, length: caret - start))
+        return Marker(prefix)?.length == caret - start
+    }
+
     /// Whether the selection includes a list item, so Tab and Shift-Tab nest and unnest it.
     var selectsItem: Bool { selectedLines.contains { item($0) != nil } }
 
