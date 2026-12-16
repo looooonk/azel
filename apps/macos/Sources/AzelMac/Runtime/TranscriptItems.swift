@@ -5,19 +5,20 @@ extension ChatMessage {
         fromItem(raw, images: nil)
     }
 
+    static func command(_ raw: JSONObject, parsed: CommandActions) -> ChatMessage? {
+        guard let id = raw["id"] as? String else { return nil }
+        let kind = ToolKind(actions: parsed.actions)
+        let command = raw["command"] as? String
+        let status = raw["status"] as? String
+        let title = kind.commandTitle(command ?? "Command", status: status, actions: parsed.actions)
+        return ChatMessage(id: id, role: .tool, text: raw["aggregatedOutput"] as? String ?? "",
+                           title: title, toolKind: kind, assets: parsed.assets,
+                           toolStatus: status, rawCommand: command)
+    }
+
     private static func fromItem(_ raw: JSONObject, images: [TranscriptAsset]?) -> ChatMessage? {
         guard let id = raw["id"] as? String, let type = raw["type"] as? String else { return nil }
-        if type == "commandExecution" {
-            let actions = raw["commandActions"] as? [JSONObject] ?? []
-            let kind = ToolKind(actions: actions)
-            let command = raw["command"] as? String
-            let status = raw["status"] as? String
-            let title = kind.commandTitle(command ?? "Command", status: status, actions: actions)
-            let assets = actions.isEmpty ? [] : TranscriptAsset.extract(from: raw, commandActions: actions)
-            return ChatMessage(id: id, role: .tool, text: raw["aggregatedOutput"] as? String ?? "",
-                               title: title, toolKind: kind, assets: assets,
-                               toolStatus: status, rawCommand: command)
-        }
+        if type == "commandExecution" { return command(raw, parsed: CommandActions(raw)) }
 
         let role: MessageRole
         let title: String

@@ -21,8 +21,7 @@ struct ThreadHistory {
             let start = (turn["startedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
             let status = turn["status"] as? String
             for raw in rawItems {
-                activity.record(raw, cwd: cwd)
-                guard var item = ChatMessage.fromItem(raw) else { continue }
+                guard var item = activity.message(from: raw, cwd: cwd) else { continue }
                 if item.toolStatus == "inProgress", status != "inProgress" {
                     item.toolStatus = status == "completed" ? "finished" : "interrupted"
                 }

@@ -166,6 +166,25 @@ extension LargeHistoryTests {
 }
 
 extension LargeHistoryTests {
+    func testCommandWithoutDirectoryUsesThreadForSourcesAndViewerForAssets() throws {
+        let actions: [JSONObject] = [
+            ["type": "read", "path": "Sources/one #1.swift"],
+            ["type": "read", "path": "/tmp/two.swift"],
+            ["type": "read", "path": "Sources/../three.swift"]
+        ]
+        let command: JSONObject = ["id": "files", "type": "commandExecution", "commandActions": actions]
+        let history = ThreadHistory(["cwd": "/tmp/chat", "turns": [["items": [command]]]])
+        let message = try XCTUnwrap(history.items.first)
+        let links = try XCTUnwrap(history.activity.sources.providers["Workspace"]?.links)
+        let paths = ["/tmp/chat/Sources/one #1.swift", "/tmp/two.swift", "/tmp/chat/three.swift"]
+        XCTAssertEqual(Set(links.keys.map(\.path)), Set(paths))
+        XCTAssertEqual(message.assets.first?.destination(cwd: "/viewer")?.path, "/viewer/Sources/one #1.swift")
+        XCTAssertEqual(message.assets, ChatMessage.fromItem(command)?.assets)
+        let live = RuntimeItems(method: "item/completed", params: ["item": command], activity: .init(), cwd: "/tmp/chat")
+        XCTAssertEqual(live.messages.first?.assets, message.assets)
+        XCTAssertEqual(live.activity.sources, history.activity.sources)
+    }
+
     func testMixedCommandReadsKeepLiteralPathsAndShareDuplicateAssets() throws {
         let relative = "Sources/../Sources/runner #2 (50%)?.swift"
         let absolute = "/tmp/Other/結果.md"

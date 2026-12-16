@@ -210,6 +210,13 @@ struct ConversationSources: Equatable {
         return lines.isEmpty ? fallback : lines.joined(separator: "\n")
     }
 
+    @discardableResult
+    mutating func recordCommand(_ item: JSONObject, cwd: String?) -> CommandActions {
+        CommandActions(item, cwd: cwd) { url in
+            providers["Workspace", default: SourceProvider(name: "Workspace")].add(url, title: url.lastPathComponent)
+        }
+    }
+
     mutating func record(_ item: JSONObject, cwd: String? = nil) {
         let name: String
         switch item["type"] as? String {
@@ -220,7 +227,9 @@ struct ConversationSources: Equatable {
         case "dynamicToolCall":
             guard let tool = item["tool"] as? String, ["webfetch", "websearch", "web.run"].contains(tool.lowercased()) else { return }
             name = "Web search"
-        case "commandExecution": name = "Workspace"
+        case "commandExecution":
+            recordCommand(item, cwd: cwd)
+            return
         case "agentMessage": name = "Cited links"
         default: return
         }
@@ -230,17 +239,6 @@ struct ConversationSources: Equatable {
             if providers[name]?.links.isEmpty == true && providers[name]?.actions.isEmpty == true { providers[name] = nil }
         }
         switch item["type"] as? String {
-        case "commandExecution":
-            for action in item["commandActions"] as? [JSONObject] ?? [] {
-                guard action["type"] as? String == "read", let path = action["path"] as? String, !path.isEmpty else { continue }
-                let url: URL
-                // Saying the path is a file keeps Foundation from checking the disk for each read in a history.
-                if path.hasPrefix("/") { url = URL(fileURLWithPath: path, isDirectory: false) }
-                else if let cwd = (item["cwd"] as? String) ?? cwd, cwd.hasPrefix("/") {
-                    url = URL(fileURLWithPath: cwd, isDirectory: true).appendingPathComponent(path, isDirectory: false).standardizedFileURL
-                } else { continue }
-                providers[name, default: SourceProvider(name: name)].add(url, title: url.lastPathComponent)
-            }
         case "agentMessage":
             if let text = item["text"] as? String {
                 providers[name, default: SourceProvider(name: name)].scanMarkdown(text, cwd: cwd)

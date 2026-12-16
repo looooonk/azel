@@ -201,7 +201,7 @@ struct TranscriptAsset: Identifiable, Equatable {
             ["/presentation/", "/document/", "/spreadsheets/"].contains { url.path.hasPrefix($0) }
     }
 
-    static func extract(from item: JSONObject, commandActions: [JSONObject]? = nil) -> [Self] {
+    static func extract(from item: JSONObject) -> [Self] {
         let identity = item["id"] as? String ?? ""
         var assets: [Self] = []
         func insert(_ asset: Self) {
@@ -244,20 +244,7 @@ struct TranscriptAsset: Identifiable, Equatable {
             for change in item["changes"] as? [JSONObject] ?? [] {
                 if let path = change["path"] as? String { insert(Self.path(path)) }
             }
-        case "commandExecution":
-            let actions = commandActions ?? (item["commandActions"] as? [JSONObject]) ?? []
-            for action in actions where action["type"] as? String == "read" {
-                guard let path = action["path"] as? String else { continue }
-                if let cwd = item["cwd"] as? String {
-                    let base = URL(fileURLWithPath: cwd, isDirectory: true)
-                    // Replaying a read must not ask the current filesystem
-                    // whether its target is a directory.
-                    let url = URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/"), relativeTo: base)
-                    insert(Self(address: url.standardizedFileURL.absoluteString))
-                } else {
-                    insert(Self.path(path))
-                }
-            }
+        case "commandExecution": return CommandActions(item).assets
         default: break
         }
         if item["type"] as? String == "imageGeneration" || item["name"] as? String == "imagegen" || item["tool"] as? String == "imagegen" {

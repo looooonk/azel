@@ -15,10 +15,16 @@ struct ConversationActivity: Equatable {
     var agents: [String: DesktopAgent] = [:]
     var sources = ConversationSources()
 
+    mutating func message(from item: JSONObject, cwd: String?) -> ChatMessage? {
+        if item["type"] as? String == "commandExecution" {
+            return ChatMessage.command(item, parsed: sources.recordCommand(item, cwd: cwd))
+        }
+        record(item, cwd: cwd)
+        return ChatMessage.fromItem(item)
+    }
+
     mutating func record(_ item: JSONObject, cwd: String? = nil) {
         let type = item["type"] as? String
-        // Only read actions contribute workspace sources.
-        if type == "commandExecution", item["commandActions"] == nil { return }
         sources.record(item, cwd: cwd)
         if type == "subAgentActivity", let id = item["agentThreadId"] as? String {
             var agent = agents[id] ?? DesktopAgent(id: id)

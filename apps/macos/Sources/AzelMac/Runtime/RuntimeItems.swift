@@ -19,8 +19,7 @@ struct RuntimeItems {
         messages.reserveCapacity(items.count)
         for raw in items {
             if raw["questions"] != nil { questions.append(raw) }
-            self.activity.record(raw, cwd: cwd)
-            guard var message = ChatMessage.fromItem(raw) else { continue }
+            guard var message = self.activity.message(from: raw, cwd: cwd) else { continue }
             // Searches and image views may only signal progress through the event name.
             if message.role == .tool && !message.isAgentUpdate {
                 if method == "item/started", message.toolStatus == nil { message.toolStatus = "inProgress" }
