@@ -35,12 +35,13 @@ extension WorkspacePerformanceTests {
         let view = try XCTUnwrap(editor(in: workspace.host))
         workspace.window.makeFirstResponder(view)
         let paragraph = "A **strong** request with `code` and café."
+        let count = max(1, Int(ProcessInfo.processInfo.environment["AZEL_PERF_DRAFT_ROWS"] ?? "") ?? 500)
         let drafts = [
             ("short", paragraph),
-            ("paragraphs", String(repeating: paragraph + "\n\n", count: 500)),
-            ("list", String(repeating: "- " + paragraph + "\n", count: 500)),
-            ("code", "```swift\n" + String(repeating: "let item: Int = 0\n", count: 1_000) + "```\n\n"),
-            ("plain", String(repeating: "A simple paragraph for the next review. ", count: 500))
+            ("paragraphs", String(repeating: paragraph + "\n\n", count: count)),
+            ("list", String(repeating: "- " + paragraph + "\n", count: count)),
+            ("code", "```swift\n" + String(repeating: "let item: Int = 0\n", count: 2 * count) + "```\n\n"),
+            ("plain", String(repeating: "A simple paragraph for the next review. ", count: count))
         ]
         let typed = ProcessInfo.processInfo.environment["AZEL_PERF_TYPED_TEXT"] ?? "A brief addition with `code`. Café!"
         for (name, text) in drafts {

@@ -20,6 +20,7 @@ struct MessageEditor: NSViewRepresentable {
         var sendKey = "Return"
         var send: (() -> Void)?
         var queue: (() -> Void)?
+        private weak var styledStorage: NSTextStorage?
         private var styledText: String?
         private var styledFont: NSFont?
         private var styledInk: NSColor?
@@ -37,19 +38,33 @@ struct MessageEditor: NSViewRepresentable {
 
         /// Comparing AppKit-backed strings in SwiftUI can normalize the
         /// entire draft on each keypress, even for a one-character append.
-        var draftText: String { textStorage?.draftSource() ?? string }
+        var draftText: String {
+            guard let storage = textStorage else { return string }
+            // Styling, the binding and the next SwiftUI pass all read the
+            // same edit. Reuse the native string until TextKit reports a
+            // character change. Never reuse it during input composition.
+            if let styledText, styledStorage === storage, storage.delegate === self,
+               firstChange == nil, !storage.editedMask.contains(.editedCharacters), !hasMarkedText() {
+                return styledText
+            }
+            return storage.draftSource()
+        }
 
         func styleDraft(font: NSFont, ink: NSColor) {
             guard !hasMarkedText(), let storage = textStorage else { return }
-            if storage.delegate == nil { storage.delegate = self }
+            if storage.delegate == nil {
+                styledStorage = nil
+                storage.delegate = self
+            }
             let source = draftText
-            let sameStyle = styledFont == font && styledInk == ink
+            let sameStyle = styledStorage === storage && styledFont == font && styledInk == ink
             let change = firstChange
             firstChange = nil
             guard change != nil || styledText != source || !sameStyle else { return }
 
             let stable = sameStyle && storage.delegate === self ? min(change ?? 0, storage.length) : 0
             defer {
+                styledStorage = storage
                 styledText = source
                 styledFont = font
                 styledInk = ink

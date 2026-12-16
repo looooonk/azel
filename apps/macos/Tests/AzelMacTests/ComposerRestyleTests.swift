@@ -7,6 +7,7 @@ final class ComposerRestyleTests: XCTestCase {
     private let font = NSFont.systemFont(ofSize: 14)
 
     private func check(_ editor: MessageEditor.Editor, file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertEqual(editor.draftText, editor.string, file: file, line: line)
         let actual = try XCTUnwrap(editor.textStorage)
         // A standalone storage fixes fallback fonts (including emoji)
         // differently from the native editor's text system.
@@ -71,6 +72,25 @@ final class ComposerRestyleTests: XCTestCase {
         }
     }
 
+    func testDraftTextTracksEqualLengthEditsBeforeAndAfterRestyling() throws {
+        let editor = MessageEditor.Editor()
+        let prefix = String(repeating: "Proof of **correctness**. 🙂\n\n", count: 120)
+        editor.string = prefix + "old"
+        editor.styleDraft(font: font, ink: .labelColor)
+        XCTAssertEqual(editor.draftText, prefix + "old")
+        let storage = try XCTUnwrap(editor.textStorage)
+        let tail = NSRange(location: prefix.utf16.count, length: 3)
+        storage.replaceCharacters(in: tail, with: "new")
+        XCTAssertEqual(editor.draftText, prefix + "new")
+        editor.styleDraft(font: font, ink: .labelColor)
+        XCTAssertEqual(editor.draftText, prefix + "new")
+        storage.delegate = nil
+        storage.replaceCharacters(in: tail, with: "end")
+        XCTAssertEqual(editor.draftText, prefix + "end")
+        editor.styleDraft(font: font, ink: .labelColor)
+        XCTAssertEqual(editor.draftText, prefix + "end")
+    }
+
     func testReplacingTheWholeDraftRestylesAnIdenticalPrefix() throws {
         let editor = MessageEditor.Editor()
         let prefix = String(repeating: "A **bold** word and `code`.\n\n", count: 90)
@@ -119,6 +139,7 @@ final class ComposerRestyleTests: XCTestCase {
                              replacementRange: editor.selectedRange())
         editor.styleDraft(font: font, ink: .labelColor)
         XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertEqual(editor.draftText, editor.string)
         editor.insertText("日本", replacementRange: editor.markedRange())
         XCTAssertFalse(editor.hasMarkedText())
         XCTAssertEqual(editor.string, initial + "日本")
