@@ -142,6 +142,30 @@ final class ComposerListTests: XCTestCase {
         XCTAssertGreaterThan(inner, outer)
     }
 
+    func testRepeatedBulletMetricsRespectIndentationAndMarkerChanges() throws {
+        let editor = MessageEditor.Editor()
+        let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
+        let source = "- one\n- two\n  - nested\n  - repeated\n- three\n\n+ plus\n+ again\n\n1. number\n2. next"
+        editor.string = source
+        editor.styleDraft(font: font, ink: .labelColor)
+        let storage = try XCTUnwrap(editor.textStorage)
+        for marker in ["- one", "- two", "- nested", "- repeated", "- three", "+ plus", "+ again", "1. number", "2. next"] {
+            let start = (source as NSString).range(of: marker).location
+            let glyph = storage.attribute(.glyphInfo, at: start, effectiveRange: nil) as? NSGlyphInfo
+            if marker.first?.isNumber == true {
+                XCTAssertNil(glyph)
+            } else {
+                XCTAssertNotNil(glyph)
+                let nested = marker == "- nested" || marker == "- repeated"
+                let prefix = nested ? "  • " : "• "
+                let width = (prefix as NSString).size(withAttributes: [.font: font]).width
+                let paragraph = try XCTUnwrap(storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)
+                XCTAssertEqual(paragraph.headIndent, ceil(width), accuracy: 0.5)
+            }
+        }
+        XCTAssertEqual(editor.string, source)
+    }
+
     private func newline(_ draft: String) -> String? { edit(draft) { $0.newline() } }
     private func nest(_ draft: String) -> String? { edit(draft) { $0.nest() } }
     private func unnest(_ draft: String) -> String? { edit(draft) { $0.unnest() } }

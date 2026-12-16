@@ -11,6 +11,10 @@ struct ComposerMarkdown: MarkupWalker {
     private let region: NSRange
     private let lineStarts: [Int]
     private let utf16Offsets: [Int]
+    private lazy var codeFace = Self.codeFont(for: font)
+    private lazy var codeBackground = ink.withAlphaComponent(0.09)
+    private lazy var markerInk = ink.withAlphaComponent(0.65)
+    private var lastMarker: (lead: String, prefix: String, bullet: NSGlyphInfo?, width: CGFloat)?
     private var traits: NSFontTraitMask = []
     private var fonts: [NSFontTraitMask.RawValue: NSFont] = [:]
 
@@ -101,7 +105,7 @@ struct ComposerMarkdown: MarkupWalker {
         defer { storage.endEditing() }
         reset(from: tail.marker.location)
         guard let marker = styleMarker(of: item) else { return false }
-        align(marker, column: tail.column)
+        align(marker, paragraph: indented(by: tail.column))
         visit(item)
         return true
     }
@@ -133,7 +137,7 @@ struct ComposerMarkdown: MarkupWalker {
         traits = previous
     }
 
-    func visitCodeBlock(_ block: CodeBlock) {
+    mutating func visitCodeBlock(_ block: CodeBlock) {
         guard var range = range(block) else { return }
         // An open fence runs to the end of the draft, past the line break the parser can leave out of it,
         // so a line typed after it starts in the code font.
@@ -141,7 +145,7 @@ struct ComposerMarkdown: MarkupWalker {
         code(range, background: .backgroundColor)
     }
 
-    func visitInlineCode(_ inline: InlineCode) {
+    mutating func visitInlineCode(_ inline: InlineCode) {
         if let range = range(inline) { code(range, background: .inlineCodeBackground) }
     }
 
@@ -149,8 +153,8 @@ struct ComposerMarkdown: MarkupWalker {
         .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular)
     }
 
-    private func code(_ range: NSRange, background: NSAttributedString.Key) {
-        storage.addAttributes([.font: Self.codeFont(for: font), background: ink.withAlphaComponent(0.09)], range: range)
+    private mutating func code(_ range: NSRange, background: NSAttributedString.Key) {
+        storage.addAttributes([.font: codeFace, background: codeBackground], range: range)
     }
 
     /// Whether `block`, at `range` of the draft, is a fence the draft never closes. Past its first line, such a
@@ -191,10 +195,15 @@ struct ComposerMarkdown: MarkupWalker {
     /// Starts the text of each item in `list`, and its wrapped lines, at the column past the widest marker.
     /// Numbers differ in width in most fonts, so kerning pads the space after each narrower marker.
     private mutating func alignItems(of list: some ListItemContainer) {
-        let markers = Array(list.listItems.compactMap(styleMarker))
-        guard let widest = markers.map(\.width).max() else { return }
+        var markers: [ItemMarker] = []
+        markers.reserveCapacity(list.childCount)
+        for item in list.listItems {
+            if let marker = styleMarker(of: item) { markers.append(marker) }
+        }
+        guard let widest = markers.lazy.map(\.width).max() else { return }
         let column = ceil(widest)
-        for marker in markers { align(marker, column: column) }
+        let paragraph = indented(by: column)
+        for marker in markers { align(marker, paragraph: paragraph) }
         if let parent = list.parent as? Document, list.indexInParent == parent.childCount - 1,
            let last = markers.last, last.lines.location == last.range.location,
            list.childCount == markers.count, let item = list.child(at: list.childCount - 1) as? ListItem,
@@ -203,11 +212,15 @@ struct ComposerMarkdown: MarkupWalker {
         }
     }
 
-    private func align(_ marker: ItemMarker, column: CGFloat) {
+    private func indented(by column: CGFloat) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         paragraph.headIndent = column
+        return paragraph
+    }
+
+    private func align(_ marker: ItemMarker, paragraph: NSParagraphStyle) {
         storage.addAttribute(.paragraphStyle, value: paragraph, range: marker.lines)
-        storage.addAttribute(.kern, value: column - marker.width,
+        storage.addAttribute(.kern, value: paragraph.headIndent - marker.width,
                              range: NSRange(location: NSMaxRange(marker.range) - 1, length: 1))
     }
 
@@ -222,29 +235,42 @@ struct ComposerMarkdown: MarkupWalker {
 
     /// Dims `item`'s marker and draws a `-`, `+`, or `*` as a bullet.
     /// - Returns: Where the marker is, or nil if the item's text does not start on the marker's line.
-    private func styleMarker(of item: ListItem) -> ItemMarker? {
+    private mutating func styleMarker(of item: ListItem) -> ItemMarker? {
         guard let itemRange = range(item) else { return nil }
         let text = storage.mutableString
         // An empty item is only its marker.
         let end = item.child(at: 0).flatMap(range)?.location ?? NSMaxRange(itemRange)
         guard end > itemRange.location else { return nil }
         let marker = NSRange(location: itemRange.location, length: end - itemRange.location)
-        var prefix = text.substring(with: marker)
+        let prefix = text.substring(with: marker)
         guard let last = prefix.last, last == " " || last == "\t", !prefix.contains(where: \.isNewline) else { return nil }
-        if item.parent is UnorderedList, let first = prefix.first, "-+*".contains(first) {
-            var bullet: UniChar = 0x2022
+        // The paragraph starts before any indentation. Adjacent bullets
+        // usually share the same raw prefix, glyph and measured width.
+        let lineStart = text.lineRange(for: NSRange(location: marker.location, length: 0)).location
+        let lead = text.substring(with: NSRange(location: lineStart, length: marker.location - lineStart))
+        let width: CGFloat
+        let bullet: NSGlyphInfo?
+        if let saved = lastMarker, saved.lead == lead, saved.prefix == prefix {
+            bullet = saved.bullet
+            width = saved.width
+        } else {
+            var rendered = prefix
+            var point: UniChar = 0x2022
             var glyph = CGGlyph()
-            if CTFontGetGlyphsForCharacters(font, &bullet, &glyph, 1),
+            if item.parent is UnorderedList, let first = prefix.first, "-+*".contains(first),
+               CTFontGetGlyphsForCharacters(font, &point, &glyph, 1),
                let info = NSGlyphInfo(cgGlyph: glyph, for: font, baseString: String(first)) {
-                storage.addAttribute(.glyphInfo, value: info, range: NSRange(location: marker.location, length: 1))
-                prefix = "\u{2022}" + prefix.dropFirst()
-            }
+                bullet = info
+                rendered = "\u{2022}" + prefix.dropFirst()
+            } else { bullet = nil }
+            width = ((lead + rendered) as NSString).size(withAttributes: [.font: font]).width
+            lastMarker = (lead, prefix, bullet, width)
         }
-        storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.65), range: marker)
-        // A line takes the paragraph style of its first character, so the style starts with the line.
-        let lineStart = text.lineRange(for: NSRange(location: itemRange.location, length: 0)).location
-        let lead = text.substring(with: NSRange(location: lineStart, length: itemRange.location - lineStart))
+        if let bullet {
+            storage.addAttribute(.glyphInfo, value: bullet, range: NSRange(location: marker.location, length: 1))
+        }
+        storage.addAttribute(.foregroundColor, value: markerInk, range: marker)
         return ItemMarker(range: marker, lines: NSRange(location: lineStart, length: NSMaxRange(itemRange) - lineStart),
-                          width: ((lead + prefix) as NSString).size(withAttributes: [.font: font]).width)
+                          width: width)
     }
 }
