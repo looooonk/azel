@@ -204,8 +204,14 @@ final class WorkspacePerformanceTests: XCTestCase {
         let state = try XCTUnwrap(store.selected.flatMap { store.threadStates[$0.id] })
         try await settle(fixture)
         let iterations = Int(ProcessInfo.processInfo.environment["AZEL_PERF_ITERATIONS"] ?? "120") ?? 120
+        let original = state.items
         for shown in [false, true] {
             if shown {
+                // The first pass leaves extra calls running. Restore the
+                // same 150 completed calls before measuring expanded rows.
+                state.items = original
+                store.updateDisplay()
+                try await settle(fixture)
                 let group = try XCTUnwrap(visibleText(in: fixture.window).last { $0.0.contains("Ran commands") }?.1)
                 try clickTestWindow(fixture.window, at: group)
                 try await settle(fixture)

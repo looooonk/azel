@@ -100,6 +100,7 @@ struct TranscriptScrollPosition: NSViewRepresentable {
         private var scheduled = false
         private var choosingTurns = false
         private var liveScrolling = false
+        private var lastViewportY: CGFloat?
         private var layoutWidth: CGFloat?
         private var frames = TranscriptFrames()
         // Many wheel events share one layout. Reuse its slot IDs instead of
@@ -239,15 +240,27 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.chooseTurns() }
         }
 
-        /// Lays out the turns within a viewport of the reader's, and keeps those already laid out until they
-        /// are three away or a newly arriving turn can reuse a distant row.
+        /// Keep a full viewport ready at rest, for page jumps and for fast
+        /// motion. During a steady scroll, half a viewport on either side
+        /// avoids laying out distant text on every frame. Allow at least
+        /// four more steps at the current pace, up to the full buffer.
+        private func reach(around viewport: CGRect) -> CGFloat {
+            let full = TranscriptWindow.reach(viewport.height)
+            defer { lastViewportY = viewport.minY }
+            guard liveScrolling, !following, let lastViewportY else { return full }
+            let distance = abs(viewport.minY - lastViewportY)
+            return min(full, max(full / 2, 4 * distance))
+        }
+
+        /// Keep existing rows longer to absorb reversals or until a new
+        /// turn can reuse a distant row.
         private func chooseTurns() {
             choosingTurns = false
             guard let turnWindow, let clip = scroll?.contentView else { return }
             var viewport = convert(clip.bounds, from: clip)
             // A view that follows the end shows it next, if it does not already.
             if following { viewport.origin.y = max(0, bounds.maxY - viewport.height) }
-            let reach = TranscriptWindow.reach(viewport.height)
+            let reach = reach(around: viewport)
             func within(_ distance: CGFloat, _ frame: CGRect) -> Bool {
                 frame.maxY >= viewport.minY - distance && frame.minY <= viewport.maxY + distance
             }

@@ -256,3 +256,57 @@ extension FilePreviewTests {
         try await openMenu(for: second)
     }
 }
+
+extension FilePreviewTests {
+    func testLiveScrollKeepsTextInPlaceAcrossChangesOfSpeedAndDirection() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        store.messages = (0..<60).flatMap { index in
+            [
+                ChatMessage(id: "u\(index)", role: .user, text: "Question \(index)", title: "You"),
+                ChatMessage(id: "a\(index)", role: .assistant, text: "Reply \(index)", title: "Azel"),
+                ChatMessage(id: "s\(index)", role: .separator, text: "Took 4s", title: "")
+            ]
+        }
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 900, height: 700))
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.5)
+        let host = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(descendants(of: host).compactMap { $0 as? TranscriptScrollPosition.Probe }.first?.enclosingScrollView)
+        let clip = scroll.contentView
+        func visible() -> [String: CGFloat] {
+            var positions: [String: CGFloat] = [:]
+            for case let text as DocumentTextView in descendants(of: host) where text.string.hasPrefix("Reply ") {
+                let y = text.convert(text.bounds, to: clip).midY - clip.bounds.minY
+                if y >= 0 && y < clip.bounds.height { positions[text.string] = y }
+            }
+            return positions
+        }
+
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        var before = visible()
+        for (step, count) in [(52, 30), (245, 6), (-65, 12), (390, 4), (-280, 5), (40, 10)] {
+            for _ in 0..<count {
+                let offset = CGFloat(clip.isFlipped ? -step : step)
+                let start = clip.bounds.minY
+                clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: offset)).origin)
+                scroll.reflectScrolledClipView(clip)
+                center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+                let scrolled = clip.bounds.minY - start
+                try await settle(window, 0.02)
+                let after = visible()
+                XCTAssertGreaterThanOrEqual(after.count, 2)
+                let retained = Set(before.keys).intersection(after.keys)
+                XCTAssertFalse(retained.isEmpty)
+                for id in retained {
+                    XCTAssertEqual(try XCTUnwrap(after[id]), try XCTUnwrap(before[id]) - scrolled, accuracy: 1.5, id)
+                }
+                before = after
+            }
+        }
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window)
+        XCTAssertEqual(Set(visible().keys), Set(before.keys))
+    }
+}
