@@ -5,12 +5,30 @@ import json
 import sys
 
 
-def turn(index, overlap, file_reads=False):
+def nested_request(index):
+    """Exercise reuse between collapsed requests with different numbers of paragraphs."""
+    blocks = []
+    for section in range(3 + index % 6):
+        method = index * 10 + section
+        blocks.append(
+            f"First, take a look at this module. **Focus on method {method}** in the main program. "
+            "Please include the following."
+            + " Check the input and output for mistakes." * ((index + section) % 4)
+        )
+        if index % 3:
+            blocks.append(
+                f"- Section {index}\n  - Remove unused functions\n  - Consider unit tests\n  - Read [the notes](docs.md)"
+            )
+    return "\n\n".join(blocks)
+
+
+def turn(index, overlap, file_reads=False, nested_requests=False):
     request_id = f"u{index}" if overlap or index != 0 else "other-u0"
+    text = nested_request(index) if nested_requests else f"Please check module {index} for errors."
     request = {
         "type": "userMessage",
         "id": request_id,
-        "content": [{"type": "text", "text": f"Please check module {index} for errors."}],
+        "content": [{"type": "text", "text": text}],
     }
     commands = [
         {
@@ -59,6 +77,9 @@ def main():
         "--file-reads", action="store_true", help="Include a structured file read and source link for every command"
     )
     parser.add_argument(
+        "--nested-requests", action="store_true", help="Alternate long paragraphs and nested lists in user messages"
+    )
+    parser.add_argument(
         "--code-lines", type=int, default=0, help="Include a large fenced code block in the last reply"
     )
     args = parser.parse_args()
@@ -66,7 +87,7 @@ def main():
         parser.error("A history must contain at least one turn.")
     if args.code_lines < 0:
         parser.error("The number of code lines cannot be negative.")
-    turns = [turn(index, args.overlap, args.file_reads) for index in range(args.turns)]
+    turns = [turn(index, args.overlap, args.file_reads, args.nested_requests) for index in range(args.turns)]
     if args.code_lines:
         code = "\n".join(
             f"    let item_{i} = await lookup(tools: tools, key: {i})" if i % 17 else ""
