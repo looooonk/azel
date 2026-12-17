@@ -213,12 +213,23 @@ mod with_claude {
         std::fs::write(claude.transcript(STORED), lines).expect("write transcript");
 
         let mut launches = Vec::new();
-        for turn in ["prompt-3", "prompt-1"] {
-            let fork = claude
-                .host
-                .fork_thread_before(STORED, Some(turn), ThreadSettings::default(), claude.cwd())
-                .await
-                .expect("fork");
+        for before in [Some("prompt-3"), Some("prompt-1"), None] {
+            let settings = ThreadSettings::default();
+            let fork = match before {
+                Some(turn) => {
+                    claude
+                        .host
+                        .fork_thread_before(STORED, Some(turn), settings, claude.cwd())
+                        .await
+                }
+                None => {
+                    claude
+                        .host
+                        .fork_thread_through(STORED, "prompt-3", settings, claude.cwd())
+                        .await
+                }
+            }
+            .expect("fork");
             claude
                 .host
                 .start_turn(
@@ -264,6 +275,11 @@ mod with_claude {
                 ),
                 // A copy that leaves out the first turn is a new session.
                 (Vec::new(), None, None),
+                (
+                    vec!["prompt-1".to_string(), "prompt-3".to_string()],
+                    Some(STORED.to_string()),
+                    Some("reply-3".to_string())
+                ),
             ]
         );
         // A turn on a branch the user left is not part of the session.

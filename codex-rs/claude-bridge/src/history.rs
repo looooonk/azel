@@ -62,6 +62,7 @@ pub(crate) struct History {
     /// For each turn, the UUID of the last reply before its prompt, which is
     /// where a copy of the session that leaves the turn out ends.
     pub(crate) replies_before: Vec<Option<String>>,
+    pub(crate) last_reply: Option<String>,
 }
 
 /// The records turns are built from.
@@ -452,6 +453,7 @@ impl HistoryBuilder {
             model: self.model.clone(),
             agents: self.found.clone(),
             replies_before: self.replies_before.clone(),
+            last_reply: self.last_reply.clone(),
         }
     }
 }

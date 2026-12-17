@@ -20,6 +20,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+enum Boundary<'a> {
+    Latest,
+    Before(&'a str),
+    Through(&'a str),
+}
+
 impl ClaudeHost {
     /// Lists stored sessions, newest first.
     ///
@@ -248,7 +254,7 @@ impl ClaudeHost {
     ) -> Result<ClaudeThread, BridgeError> {
         self.fork(
             thread_id,
-            /*before_turn_id*/ None,
+            Boundary::Latest,
             settings,
             fallback_cwd,
             /*persisted*/ false,
@@ -275,7 +281,30 @@ impl ClaudeHost {
     ) -> Result<ClaudeThread, BridgeError> {
         self.fork(
             thread_id,
-            before_turn_id,
+            before_turn_id.map_or(Boundary::Latest, Boundary::Before),
+            settings,
+            fallback_cwd,
+            /*persisted*/ true,
+        )
+        .await
+    }
+
+    /// Copies through the selected reply. Pin even the last reply because
+    /// Claude Code creates the copy only when its first prompt is sent.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the turn is running or unavailable.
+    pub async fn fork_thread_through(
+        &self,
+        thread_id: &str,
+        turn_id: &str,
+        settings: ThreadSettings,
+        fallback_cwd: AbsolutePathBuf,
+    ) -> Result<ClaudeThread, BridgeError> {
+        self.fork(
+            thread_id,
+            Boundary::Through(turn_id),
             settings,
             fallback_cwd,
             /*persisted*/ true,
@@ -286,25 +315,32 @@ impl ClaudeHost {
     async fn fork(
         &self,
         thread_id: &str,
-        before_turn_id: Option<&str>,
+        boundary: Boundary<'_>,
         settings: ThreadSettings,
         fallback_cwd: AbsolutePathBuf,
         persisted: bool,
     ) -> Result<ClaudeThread, BridgeError> {
         let (parent, replies_before) = self.read_history(thread_id, fallback_cwd).await?;
-        let (turns, at) = match before_turn_id {
-            None => (parent.turns, None),
-            Some(turn_id) => {
-                let index = parent
-                    .turns
+        let mut turns = parent.turns;
+        let at = match boundary {
+            Boundary::Latest => None,
+            Boundary::Before(id) | Boundary::Through(id) => {
+                let index = turns
                     .iter()
-                    .position(|turn| turn.id == turn_id)
-                    .ok_or_else(|| BridgeError::UnknownSession(turn_id.to_string()))?;
-                // A session Claude Code has not stored has no reply to end at.
-                let at = replies_before.get(index).cloned().flatten();
-                let mut turns = parent.turns;
-                turns.truncate(index);
-                (turns, at)
+                    .position(|turn| turn.id == id)
+                    .ok_or_else(|| BridgeError::UnknownSession(id.to_string()))?;
+                let keep = match boundary {
+                    Boundary::Through(_)
+                        if turns[index].status
+                            == codex_app_server_protocol::TurnStatus::InProgress =>
+                    {
+                        return Err(BridgeError::Busy);
+                    }
+                    Boundary::Through(_) => index + 1,
+                    _ => index,
+                };
+                turns.truncate(keep);
+                replies_before.get(keep).cloned().flatten()
             }
         };
         let id = uuid::Uuid::new_v4().to_string();
@@ -331,8 +367,8 @@ impl ClaudeHost {
             ..settings
         };
         // Forking before the first turn copies nothing: it is a new session.
-        let origin = match (before_turn_id, &at) {
-            (Some(_), None) => Origin::New,
+        let origin = match boundary {
+            Boundary::Before(_) if at.is_none() => Origin::New,
             _ => Origin::ForkOf {
                 parent: thread_id.to_string(),
                 at,
@@ -451,7 +487,9 @@ impl ClaudeHost {
             thread,
             turns: history.turns,
         };
-        Ok((thread, history.replies_before))
+        let mut boundaries = history.replies_before;
+        boundaries.push(history.last_reply);
+        Ok((thread, boundaries))
     }
 
     /// Renames a session through Claude Code.

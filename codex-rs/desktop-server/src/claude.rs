@@ -186,6 +186,26 @@ pub(crate) async fn request(
             let opened = host.start_thread(workspace, settings).await?;
             Ok(thread_result(host, opened))
         }
+        "thread/fork" => {
+            let id = super::string(&params, "threadId")?;
+            Uuid::parse_str(id).context("invalid Claude session ID")?;
+            let settings = Choices::deserialize(&params)?.settings();
+            let opened = match (
+                params["lastTurnId"].as_str(),
+                params["beforeTurnId"].as_str(),
+            ) {
+                (Some(last), None) => {
+                    host.fork_thread_through(id, last, settings, cwd.clone())
+                        .await?
+                }
+                (None, Some(before)) => {
+                    host.fork_thread_before(id, Some(before), settings, cwd.clone())
+                        .await?
+                }
+                _ => anyhow::bail!("expected one fork boundary"),
+            };
+            Ok(thread_result(host, opened))
+        }
         "thread/read" | "thread/resume" => {
             let id = super::string(&params, "threadId")?;
             Uuid::parse_str(id).context("invalid Claude session ID")?;
