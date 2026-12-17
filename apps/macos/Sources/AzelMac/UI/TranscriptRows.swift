@@ -211,8 +211,8 @@ struct TranscriptTurn: Identifiable, Equatable {
         return index
     }
 
-    /// Splits `items` into turns, and with `split`, each turn again before every later request in it, and each
-    /// part that does not fold its work into runs of rows that lay out together.
+    /// With `split`, divide unfolded turns at requests and into runs that lay out together.
+    /// A finished turn owns a single disclosure, including every mid-turn steer.
     ///
     /// A long task the user steered holds hundreds of rows, and one an agent worked on for hours, thousands.
     /// Split, only the parts near the viewport lay out, and only the last part changes as it streams.
@@ -229,7 +229,7 @@ struct TranscriptTurn: Identifiable, Equatable {
         func close(_ ending: ChatMessage?) {
             let reply = ending == nil ? nil : current.last { $0.role == .assistant }?.id
             var start = current.startIndex
-            if split {
+            if split, ending?.text.hasPrefix("Took ") != true || reply == nil {
                 for index in current.indices.dropFirst() where current[index].role == .user {
                     append(current[start..<index], ending: nil, reply: reply)
                     start = index
@@ -257,7 +257,7 @@ struct TranscriptTurn: Identifiable, Equatable {
     var fold: (work: Int, reply: Int)? {
         guard let end = ending, end.text.hasPrefix("Took "),
               let reply = messages.lastIndex(where: { $0.role == .assistant }) else { return nil }
-        let work = (messages.lastIndex { $0.role == .user }).map { $0 + 1 } ?? 0
+        let work = (messages.firstIndex { $0.role == .user }).map { $0 + 1 } ?? 0
         return work <= reply ? (work, reply) : nil
     }
 }
