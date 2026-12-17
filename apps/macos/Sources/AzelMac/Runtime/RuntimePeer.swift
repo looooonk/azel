@@ -114,7 +114,7 @@ final class RuntimePeer {
             // A turn can be accepted while its acknowledgment is delayed.
             // Keep ownership-changing requests pending until the reply or disconnect.
             // The first Statistics read indexes local history of unbounded size.
-            if timeout != nil || !["thread/start", "thread/resume", "turn/start", "statistics/read"].contains(method) {
+            if timeout != nil || !["thread/start", "thread/resume", "thread/fork", "thread/revert", "turn/start", "statistics/read"].contains(method) {
                 request.timeout = Task { [weak self] in
                     do { try await Task.sleep(nanoseconds: (timeout ?? 90) * 1_000_000_000) } catch { return }
                     self?.fail(id, with: DesktopError("\(method) timed out."))

@@ -143,7 +143,8 @@ the `agy` command for signing in.
 
 | Area | Antigravity in Azel |
 | --- | --- |
-| Fork, rename, rewind | Not available. Antigravity names its conversations itself. |
+| Fork and edit | In the macOS app, the branch icon copies through a finished turn. Editing a prompt retries in a new conversation from the preceding turn. Earlier cutoffs require an `agy acp` version that supplies message IDs and supports per-turn forks. |
+| Rename | Antigravity names its conversations itself. |
 | `azel resume <id>` | Opens Codex and Claude Code sessions only. Reopen Antigravity conversations from the session list in either app. |
 | Usage limits | Read with `agy usage` after each reply and every five minutes, so they do not change during a reply. |
 | Speed tiers | Antigravity has none; the speed control is hidden. |

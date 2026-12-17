@@ -45,6 +45,7 @@ struct DesktopSession: Identifiable, Equatable {
     var active: Bool
     let cwd: String
     let harness: Harness
+    let legacyHistory: Bool
     let listedPromptAt: Date?
     var updatedAt: Date
     var projectID: String?
@@ -58,6 +59,7 @@ struct DesktopSession: Identifiable, Equatable {
         preview = data["preview"] as? String ?? ""
         active = (data["status"] as? JSONObject)?["type"] as? String == "active"
         title = Self.firstLine(data["name"] as? String) ?? Self.firstLine(preview) ?? "New chat"
+        legacyHistory = data["historyMode"] as? String == "legacy"
         let recency = data["recencyAt"] as? NSNumber
         // Antigravity reports general activity as recency. Only its messages can date a prompt.
         listedPromptAt = harness == .antigravity ? nil : recency.map { Date(timeIntervalSince1970: $0.doubleValue) }
@@ -113,6 +115,12 @@ struct ChatMessage: Identifiable, Equatable {
     var isAgentUpdate = false
     /// The ID this client gave a request it sent, which the runtime returns on the request's item.
     var clientID: String?
+    /// Original mixed input, including attachment and mention blocks hidden by presentation.
+    var originalInput: QueuedMessage?
+    var finishedTurnID: String? {
+        guard role == .separator, id.hasSuffix("-separator") else { return nil }
+        return String(id.dropLast("-separator".count))
+    }
     var hasImageOutput: Bool { assets.contains { $0.mime.hasPrefix("image/") } }
 }
 

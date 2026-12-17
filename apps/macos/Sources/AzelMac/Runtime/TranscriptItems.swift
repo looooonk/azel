@@ -23,6 +23,7 @@ extension ChatMessage {
         let role: MessageRole
         let title: String
         let text: String
+        var originalInput: QueuedMessage?
         var arguments: String?
         var status = raw["status"] as? String
         var assets = images ?? TranscriptAsset.extract(from: raw)
@@ -30,7 +31,8 @@ extension ChatMessage {
         switch type {
         case "userMessage":
             role = .user; title = "You"
-            let input = (raw["content"] as? [JSONObject] ?? []).compactMap { block -> String? in
+            let blocks = raw["content"] as? [JSONObject] ?? []
+            let input = blocks.compactMap { block -> String? in
                 if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
                 if let url = ComposerAttachment.videoURL(block) { return "[Video: \(url.lastPathComponent)]" }
                 if block["type"] as? String == "audio" { return "[Audio]" }
@@ -38,7 +40,12 @@ extension ChatMessage {
                 if let text = block["text"] as? String { return TranscriptPresentation.userText(text) }
                 return (block["path"] as? String) ?? (block["name"] as? String)
             }.joined(separator: "\n").nativeUTF8
-            if let prompt = TranscriptAttachmentPrompt(input) {
+            let manifest = TranscriptAttachmentPrompt(input)
+            if manifest != nil || blocks.count > 1 || blocks.first?["type"] as? String != "text"
+                || blocks.first.flatMap(ComposerAttachment.videoURL) != nil {
+                originalInput = QueuedMessage(id: id, input: blocks)
+            }
+            if let prompt = manifest {
                 text = prompt.request
                 assets = prompt.attachments(including: assets)
             } else { text = input }
@@ -108,7 +115,8 @@ extension ChatMessage {
         return ChatMessage(id: id, role: role, text: text, title: title, toolKind: kind,
                            assets: assets, toolStatus: role == .tool ? status : nil,
                            rawCommand: raw["command"] as? String, toolArguments: arguments, agents: agents, sentAt: role == .user ? sentAt : nil,
-                           isAgentUpdate: type == "subAgentActivity", clientID: role == .user ? raw["clientId"] as? String : nil)
+                           isAgentUpdate: type == "subAgentActivity", clientID: role == .user ? raw["clientId"] as? String : nil,
+                           originalInput: originalInput)
     }
 
     /// The request `input` as the transcript shows it once the runtime reports it, under the client's `id`.

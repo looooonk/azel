@@ -14,7 +14,10 @@ struct QueuedMessage: Identifiable, Equatable {
 
     init?(_ raw: JSONObject) {
         guard let id = raw["id"] as? String else { return nil }
-        let input = raw["input"] as? [JSONObject] ?? []
+        self.init(id: id, input: raw["input"] as? [JSONObject] ?? [])
+    }
+
+    init(id: String, input: [JSONObject]) {
         self.id = id
         text = input.compactMap { $0["type"] as? String == "text" && ComposerAttachment.videoURL($0) == nil ? $0["text"] as? String : nil }
             .joined(separator: "\n")

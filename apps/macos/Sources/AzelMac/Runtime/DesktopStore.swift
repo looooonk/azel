@@ -8,6 +8,7 @@ final class DesktopStore {
     var sessions: [DesktopSession] = []
     var projects: [DesktopProject] = []
     var selected: DesktopSession?
+    var editingPrompt: PromptEdit?
     /// Keep a single presentation copy. Only transcript export needs a flat list.
     private(set) var turns: [TranscriptTurn] = []
     @ObservationIgnored private weak var displayedState: ThreadViewState?

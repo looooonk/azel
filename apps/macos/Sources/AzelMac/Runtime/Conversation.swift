@@ -43,6 +43,9 @@ final class ThreadViewState {
     /// Keep prompt order even after an idle chat releases its transcript.
     private(set) var lastPromptAt: Date?
     var activeLabel = "Working"
+    // Claude writes a fork to disk on its first turn. Until then, the
+    // inherited turn IDs still refer to the original stored conversation.
+    var unsentForkSource: String?
     var resumed = false
     var usesHistoryPages = false
     enum SavedSettings { case pending, missing, restored }
@@ -77,6 +80,7 @@ final class ThreadViewState {
     func hasFinished(_ id: String) -> Bool { finishedTurns.contains(id) }
 
     func recordFinish(_ id: String) {
+        unsentForkSource = nil
         // Only recent IDs can have events still in flight. Avoid retaining
         // every turn for every closed chat for the life of the app.
         if finishedTurns.count == 8 { finishedTurns.removeFirst() }

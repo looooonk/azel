@@ -437,6 +437,7 @@ private struct MessageBubble: View {
     var turnAssets: [TranscriptAsset] = []
     @State private var copyMenu: String?
     var disclosure = TranscriptDisclosure()
+    @Environment(\.turnActions) private var actions
     @State private var hoveringUser = false
     @State private var tall: String?
     @Environment(\.desktopMotion) private var motion
@@ -469,10 +470,15 @@ private struct MessageBubble: View {
                             if !files.isEmpty { AssetCards(assets: files, cwd: cwd).id(message.id) }
                             if !message.text.isEmpty { userTextBubble }
                         }
-                        if message.sentAt != nil || !message.text.isEmpty {
+                        if message.sentAt != nil || !message.text.isEmpty || actions != nil {
                             HStack(spacing: 5) {
                                 if let date = message.sentAt {
                                     Text(Self.timestamp(date)).font(DesktopFont.caption)
+                                }
+                                if hoveringUser, let actions, let edit = actions.editTarget(message) {
+                                    SymbolButton(title: "Edit message", symbol: "pencil", side: 23) {
+                                        actions.editingPrompt = edit
+                                    }
                                 }
                                 if !message.text.isEmpty { CopyMessageButton(text: message.text, messageID: message.id) }
                             }
@@ -499,7 +505,19 @@ private struct MessageBubble: View {
                             .fixedSize()
                     }
                     Rectangle().fill(PanelColor.line).frame(height: 1)
-                }.accessibilityLabel(message.text.isEmpty ? "End of turn" : message.text)
+                    if let actions, let turn = message.finishedTurnID {
+                        SymbolButton(title: "Fork from this turn", symbol: "arrow.triangle.branch", side: 23) {
+                            Task {
+                                do { try await actions.fork(after: turn) }
+                                catch { actions.notice = error.localizedDescription }
+                            }
+                        }
+                        .foregroundStyle(.secondary)
+                        .disabled(actions.loading || !actions.canChangeChat)
+                        .frame(height: 14)
+                    }
+                }.accessibilityElement(children: .contain)
+                    .accessibilityLabel(message.text.isEmpty ? "End of turn" : message.text)
             case .system:
                 Text(verbatim: message.text).font(DesktopFont.callout).foregroundStyle(.secondary).textSelection(.enabled)
             case .tool: EmptyView()

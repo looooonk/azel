@@ -228,3 +228,44 @@ extension FilePreviewTests {
         }
     }
 }
+
+extension FilePreviewTests {
+    func testTurnActionsAndSteersInTheRenderedTranscript() async throws {
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "chat", "cwd": "/tmp"], harness: .codex))
+        let state = ThreadViewState()
+        store.selected = session
+        store.threadStates[session.id] = state
+        state.items = [
+            ChatMessage(id: "request", role: .user, text: "Review the changes", title: "You", sentAt: Date()),
+            ChatMessage(id: "progress", role: .assistant, text: "Reading the diff.", title: "Azel"),
+            ChatMessage(id: "steer", role: .user, text: "Include the tests", title: "You"),
+            ChatMessage(id: "answer", role: .assistant, text: "The changes look good.", title: "Azel"),
+        ] + ChatMessage.turnEnding(["id": "turn", "status": "completed", "durationMs": 8000])
+        store.updateDisplay()
+        let prefs = DesktopPreferences(directory: try directory())
+        let window = window(TranscriptView().environment(store).environment(prefs), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let bubble = try await renderedCenter("Review the changes", in: window)
+        let host = try XCTUnwrap(window.contentView)
+        let region = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageHoverRegion.Region }.first)
+        let event = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: bubble, modifierFlags: [],
+                                                        timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil,
+                                                        eventNumber: 1, trackingNumber: 0, userData: nil))
+        region.mouseEntered(with: event)
+        let footer = try await renderedCenter("Today", in: window, snapshot: "turn-actions")
+        XCTAssertFalse(try visibleText(in: window).contains { $0.0.contains("Include the tests") })
+        let right = region.convert(region.bounds, to: nil).maxX
+        try click(CGPoint(x: right - 45, y: footer.y), in: window)
+        try await settle(window)
+        let edit = try XCTUnwrap(store.editingPrompt)
+        XCTAssertEqual(edit.text, "Review the changes")
+        let editor = self.window(PromptEditor(edit: edit).environment(store).environment(prefs))
+        defer { editor.orderOut(nil) }
+        _ = try await renderedCenter("Save and retry", in: editor, snapshot: "prompt-editor")
+        store.editingPrompt = nil
+        try click(try await renderedCenter("Worked for", in: window), in: window)
+        _ = try await renderedCenter("Include the tests", in: window, snapshot: "turn-expanded")
+    }
+}

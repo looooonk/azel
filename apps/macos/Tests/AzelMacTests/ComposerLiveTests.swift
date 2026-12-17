@@ -192,6 +192,10 @@ final class ComposerLiveTests: XCTestCase {
         }
         let users = store.messages.filter { $0.role == .user }.map(\.text)
         XCTAssertEqual(store.messages.first { $0.text == "Also end that reply with the word amber." }?.id, steerID)
+        let steered = try XCTUnwrap(store.turns.first { $0.messages.contains { $0.id == steerID } })
+        let fold = try XCTUnwrap(steered.fold)
+        XCTAssertEqual(steered.messages.first?.role, .user)
+        XCTAssertTrue(steered.messages[fold.work..<fold.reply].contains { $0.id == steerID })
         XCTAssertEqual(users.count, 3, "\(users)")
         XCTAssertEqual(users.last, "Reply with just the word quartz.")
         XCTAssertTrue(users.contains("Also end that reply with the word amber."), "\(users)")

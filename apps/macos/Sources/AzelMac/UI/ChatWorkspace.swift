@@ -11,6 +11,7 @@ struct ChatWorkspace: View {
     @State private var fraction: CGFloat = 0.5
 
     var body: some View {
+        @Bindable var store = store
         GeometryReader { bounds in
             let width = bounds.size.width
             let docked = inspector.pages.visible
@@ -48,6 +49,7 @@ struct ChatWorkspace: View {
                 if width < 720 { inspector.pages.visible = false }
             }
         }
+        .sheet(item: $store.editingPrompt) { PromptEditor(edit: $0) }
         .environment(\.openTranscriptFile, { inspector.open(.file($0)) })
         .environment(\.openTranscriptAgent, { inspector.open(.agents, agent: $0) })
         .onChange(of: store.activity.agents.isEmpty && !store.loading, initial: true) { _, empty in

@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Only the main transcript owns a writable chat. Inspectors also render TranscriptRows.
+    @Entry var turnActions: DesktopStore? = nil
+}
+
 struct TranscriptView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopPreferences.self) private var prefs
@@ -83,6 +88,7 @@ private struct TranscriptContent: View {
             TranscriptPlaceholder()
         } else {
             TranscriptRows(turns: store.turns, cwd: store.cwd, layout: layout)
+                .environment(\.turnActions, store)
         }
         if store.busy && !(store.turns.isEmpty && store.loading) {
             LiveTranscriptActivity()
