@@ -73,6 +73,57 @@ impl AntigravityHost {
         Ok(self.opened(&id, cwd, now_ms() / 1000))
     }
 
+    /// Forks a conversation through a finished turn, retaining its workspace and settings.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the turn cannot be located or Antigravity cannot open the copy.
+    pub async fn fork_thread_through(
+        &self,
+        thread_id: &str,
+        turn_id: &str,
+        fallback_cwd: AbsolutePathBuf,
+    ) -> Result<AntigravityThread, BridgeError> {
+        let _opening = self.inner.attach.acquire().await;
+        let client = self
+            .attach(thread_id, fallback_cwd, &AntigravitySettings::default())
+            .await?;
+        let (cwd, dirs, point) = {
+            let state = lock(&self.inner.state);
+            let session = state
+                .sessions
+                .get(thread_id)
+                .ok_or_else(|| BridgeError::UnknownSession(thread_id.to_string()))?;
+            (
+                session.translator.cwd().clone(),
+                session.additional_dirs.clone(),
+                session.translator.fork_point(turn_id)?,
+            )
+        };
+        let settings = self.thread_settings(thread_id).unwrap_or_default();
+        let copy = client
+            .fork_session(thread_id, cwd.as_path(), &dirs, point.as_deref())
+            .await?;
+        let id = copy.session_id;
+        if id == thread_id || id.is_empty() {
+            return Err(BridgeError::Unsupported(
+                "Antigravity did not return a new session.".into(),
+            ));
+        }
+        // session/fork attaches without replaying. Load the saved branch to
+        // get its own turn and step IDs, including for subsequent forks.
+        client.close_session(&id).await?;
+        lock(&self.inner.store).update_session(&id, |record| {
+            record.settings = settings;
+            record.additional_dirs = dirs;
+        })?;
+        self.attach(&id, cwd.clone(), &AntigravitySettings::default())
+            .await?;
+        let mut opened = self.opened(&id, cwd, now_ms() / 1000);
+        opened.thread.forked_from_id = Some(thread_id.to_string());
+        Ok(opened)
+    }
+
     /// Lists Antigravity's conversations, newest first.
     ///
     /// # Errors

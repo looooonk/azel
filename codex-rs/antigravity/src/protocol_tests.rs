@@ -96,7 +96,7 @@ fn reads_every_update_of_a_turn_that_reads_and_edits() {
     let text: String = updates
         .iter()
         .filter_map(|update| match update {
-            SessionUpdate::AgentMessageChunk { content } => content.text(),
+            SessionUpdate::AgentMessageChunk { content, .. } => content.text(),
             _ => None,
         })
         .collect();

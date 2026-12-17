@@ -17,6 +17,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub mod method {
     pub const INITIALIZE: &str = "initialize";
     pub const SESSION_NEW: &str = "session/new";
+    pub const SESSION_FORK: &str = "session/fork";
     pub const SESSION_LOAD: &str = "session/load";
     pub const SESSION_RESUME: &str = "session/resume";
     pub const SESSION_LIST: &str = "session/list";
@@ -101,6 +102,8 @@ pub struct SessionCapabilities {
     pub list: Option<Value>,
     #[serde(default)]
     pub resume: Option<Value>,
+    #[serde(default)]
+    pub fork: Option<Value>,
     #[serde(default)]
     pub close: Option<Value>,
     #[serde(default)]
@@ -387,9 +390,13 @@ pub enum SessionUpdate {
     },
     AgentMessageChunk {
         content: ContentBlock,
+        #[serde(default, rename = "messageId")]
+        message_id: Option<String>,
     },
     AgentThoughtChunk {
         content: ContentBlock,
+        #[serde(default, rename = "messageId")]
+        message_id: Option<String>,
     },
     ToolCall(ToolCall),
     ToolCallUpdate(ToolCall),

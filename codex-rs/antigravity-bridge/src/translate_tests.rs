@@ -236,3 +236,24 @@ fn parallel_calls_share_one_wait_and_background_completions_leave_generation_run
         [TurnModelActivity::Generating]
     );
 }
+
+#[test]
+fn a_replayed_turn_forks_at_its_last_step_and_never_at_a_later_reply() {
+    let mut translator = translator();
+    translator.begin_replay();
+    translator.update(&user("First"));
+    for id in ["step-1", "step-3"] {
+        translator.update(&update(serde_json::json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": id,
+            "content": {"type": "text", "text": "a"}
+        })));
+    }
+    translator.update(&user("Later"));
+    translator.update(&agent("b"));
+    translator.end_replay();
+    assert_eq!(
+        translator.fork_point("thread:t0").unwrap(),
+        Some("step-3".into())
+    );
+    assert!(translator.fork_point("missing").is_err());
+}

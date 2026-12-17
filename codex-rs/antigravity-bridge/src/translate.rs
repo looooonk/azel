@@ -56,6 +56,8 @@ pub(crate) struct Translator {
     queued: VecDeque<PendingTurn>,
     /// The session's finished turns, with their items.
     history: Vec<Turn>,
+    /// ACP step IDs, distinct from the presentation IDs Azel assigns on replay.
+    fork_points: HashMap<String, String>,
     total: TokenUsageBreakdown,
     /// Tokens in the context window and its size, as Antigravity last said.
     context: Option<(i64, i64)>,
@@ -106,6 +108,7 @@ impl Translator {
             turn: None,
             queued: VecDeque::new(),
             history: Vec::new(),
+            fork_points: HashMap::new(),
             total: turns::empty_usage(),
             context: None,
             replaying: false,
@@ -140,6 +143,22 @@ impl Translator {
         turns
     }
 
+    /// Only a finished turn can be copied. An interruption before the first
+    /// chunk has no step ID, so only a full copy at the tip is safe then.
+    pub(crate) fn fork_point(&self, id: &str) -> Result<Option<String>, crate::BridgeError> {
+        if let Some(turn) = self.history.iter().find(|turn| turn.id == id) {
+            if let Some(step) = self.fork_points.get(id) {
+                return Ok(Some(step.clone()));
+            }
+            if !self.is_busy() && self.history.last() == Some(turn) {
+                return Ok(None);
+            }
+        }
+        Err(crate::BridgeError::Unsupported(
+            "Antigravity has no fork point for this turn.".into(),
+        ))
+    }
+
     /// The running turn, without its items.
     pub(crate) fn current_turn(&self) -> Option<Turn> {
         self.turn
@@ -165,11 +184,22 @@ impl Translator {
     pub(crate) fn update(&mut self, update: &SessionUpdate) -> Vec<ServerNotification> {
         let events = match update {
             SessionUpdate::UserMessageChunk { content } => self.user_chunk(content),
-            SessionUpdate::AgentMessageChunk { content } => {
-                self.text_chunk(/*thought*/ false, &chunk_text(content))
+            SessionUpdate::AgentMessageChunk {
+                content,
+                message_id,
             }
-            SessionUpdate::AgentThoughtChunk { content } => {
-                self.text_chunk(/*thought*/ true, &chunk_text(content))
+            | SessionUpdate::AgentThoughtChunk {
+                content,
+                message_id,
+            } => {
+                let thought = matches!(update, SessionUpdate::AgentThoughtChunk { .. });
+                let events = self.text_chunk(thought, &chunk_text(content));
+                if let (Some(turn), Some(step)) = (&self.turn, message_id)
+                    && self.fork_points.get(&turn.id) != Some(step)
+                {
+                    self.fork_points.insert(turn.id.clone(), step.clone());
+                }
+                events
             }
             SessionUpdate::ToolCall(call) | SessionUpdate::ToolCallUpdate(call) => {
                 self.tool_update(call.clone())

@@ -28,7 +28,7 @@ async fn client(dir: &std::path::Path) -> (AcpClient, Arc<Mutex<String>>, Antigr
     let sink = reply.clone();
     let handler: Handler = Arc::new(move |incoming| {
         if let Incoming::Update(notification) = incoming
-            && let SessionUpdate::AgentMessageChunk { content } = notification.update
+            && let SessionUpdate::AgentMessageChunk { content, .. } = notification.update
             && let Some(text) = content.text()
         {
             sink.lock().unwrap().push_str(text);

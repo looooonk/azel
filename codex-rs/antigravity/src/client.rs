@@ -248,6 +248,39 @@ impl AcpClient {
         SessionSetup::from_response(response, None)
     }
 
+    /// Copies a session through the turn containing an ACP message, or through
+    /// its current end when no message is specified.
+    ///
+    /// # Errors
+    ///
+    /// Fails if this agent does not support forking or rejects the boundary.
+    pub async fn fork_session(
+        &self,
+        session_id: &str,
+        cwd: &Path,
+        additional_dirs: &[PathBuf],
+        message_id: Option<&str>,
+    ) -> Result<SessionSetup, AntigravityError> {
+        if self
+            .info
+            .agent_capabilities
+            .session_capabilities
+            .fork
+            .is_none()
+        {
+            return Err(AntigravityError::Protocol(
+                "Update agy to fork conversations.".into(),
+            ));
+        }
+        let mut request = json!(self.session_request(Some(session_id), cwd, additional_dirs));
+        if let Some(id) = message_id {
+            // agy ignores a dotted key and would silently copy the entire conversation.
+            request["_meta"] = json!({"jetbrains": {"air": {"fork": {"messageId": id}}}});
+        }
+        let response = self.call(method::SESSION_FORK, &request).await?;
+        SessionSetup::from_response(response, None)
+    }
+
     /// Opens a stored conversation. Antigravity replays its history as
     /// session updates before this returns.
     ///

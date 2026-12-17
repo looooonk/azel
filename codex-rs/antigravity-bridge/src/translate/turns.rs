@@ -49,6 +49,7 @@ impl Translator {
     pub(crate) fn begin_replay(&mut self) {
         self.replaying = true;
         self.history.clear();
+        self.fork_points.clear();
         self.turn = None;
     }
 

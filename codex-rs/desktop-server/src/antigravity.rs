@@ -182,6 +182,12 @@ pub(crate) async fn request(
                 .await?;
             Ok(thread_result(host, opened))
         }
+        "thread/fork" => {
+            let id = session(&params)?;
+            let turn = super::string(&params, "lastTurnId")?;
+            let opened = host.fork_thread_through(id, turn, cwd.clone()).await?;
+            Ok(thread_result(host, opened))
+        }
         "thread/read" => {
             let id = session(&params)?;
             let mut opened = host.read_thread(id, cwd.clone()).await?;
