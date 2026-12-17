@@ -14,6 +14,7 @@ use crate::threads;
 use crate::threads::SessionChoices;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadStatus;
+use codex_app_server_protocol::TurnStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::path::Path;
 use std::path::PathBuf;
@@ -329,18 +330,25 @@ impl ClaudeHost {
                     .iter()
                     .position(|turn| turn.id == id)
                     .ok_or_else(|| BridgeError::UnknownSession(id.to_string()))?;
-                let keep = match boundary {
-                    Boundary::Through(_)
-                        if turns[index].status
-                            == codex_app_server_protocol::TurnStatus::InProgress =>
-                    {
+                let keep = if let Boundary::Through(_) = boundary {
+                    if turns[index].status == TurnStatus::InProgress {
                         return Err(BridgeError::Busy);
                     }
-                    Boundary::Through(_) => index + 1,
-                    _ => index,
+                    index + 1
+                } else {
+                    index
                 };
+                let reply = replies_before.get(keep).cloned().flatten();
+                // A prompt stopped before Claude wrote any reply cannot be
+                // addressed by --resume-session-at. Never silently include
+                // later turns or pick the previous turn's reply instead.
+                if keep > 0 && (reply.is_none() || replies_before.get(keep - 1) == Some(&reply)) {
+                    return Err(BridgeError::Unavailable(
+                        "Claude Code saved no reply at this fork point.".into(),
+                    ));
+                }
                 turns.truncate(keep);
-                replies_before.get(keep).cloned().flatten()
+                reply
             }
         };
         let id = uuid::Uuid::new_v4().to_string();

@@ -146,11 +146,11 @@ impl Translator {
     /// Only a finished turn can be copied. An interruption before the first
     /// chunk has no step ID, so only a full copy at the tip is safe then.
     pub(crate) fn fork_point(&self, id: &str) -> Result<Option<String>, crate::BridgeError> {
-        if let Some(turn) = self.history.iter().find(|turn| turn.id == id) {
+        if self.history.iter().any(|turn| turn.id == id) {
             if let Some(step) = self.fork_points.get(id) {
                 return Ok(Some(step.clone()));
             }
-            if !self.is_busy() && self.history.last() == Some(turn) {
+            if !self.is_busy() && self.history.last().is_some_and(|turn| turn.id == id) {
                 return Ok(None);
             }
         }
