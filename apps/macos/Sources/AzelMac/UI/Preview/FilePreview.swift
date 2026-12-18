@@ -397,6 +397,8 @@ struct PreviewOpenMenu: View {
 
 private struct LocalImagePreview: View {
     let url: URL
+    @State private var original: ImageOriginal?
+    @State private var error: String?
     // Keep the step at both limits so the reverse path always reaches Fit.
     @State private var step = 0
     private var zoom: CGFloat { min(4, max(0.5, pow(1.5, CGFloat(step)))) }
@@ -405,10 +407,15 @@ private struct LocalImagePreview: View {
         GeometryReader { proxy in
             ScrollView([.horizontal, .vertical]) {
                 AssetImage(asset: TranscriptAsset(address: url.absoluteString), cwd: "/",
-                           pixels: Int(max(proxy.size.width, proxy.size.height) * 2 * zoom))
+                           pixels: Int(max(proxy.size.width, proxy.size.height) * 2 * zoom),
+                           onSnapshot: { snapshot in
+                               original = snapshot.map { ImageOriginal(data: $0.data, url: $0.url) }
+                           })
                     .frame(width: max(1, proxy.size.width) * zoom, height: max(1, proxy.size.height) * zoom)
+                    .modifier(ImageActions(original: original, error: $error))
                     .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
             }
+            .azelError("Image action failed", message: $error)
             .defaultScrollAnchor(.center)
             .overlay(alignment: .bottomTrailing) {
                 HStack {

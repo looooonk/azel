@@ -1,7 +1,5 @@
 import AppKit
-import ImageIO
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct TranscriptImageGroup: Identifiable {
     let id = UUID()
@@ -48,7 +46,7 @@ private struct ImageLightboxHost: ViewModifier {
                 .accessibilityHidden(group != nil)
             if let group {
                 // The lightbox covers the workspace's hint host, so it hosts its own control tooltips.
-                ImageLightbox(group: group) { self.group = nil }.id(group.id).hintHost()
+                ImageLightbox(group: group) { self.group = nil }.id(group.id).popupHost().workspaceEscapeHost().hintHost()
             }
         }
     }
@@ -64,7 +62,13 @@ private struct ImageLightbox: View {
         let pixels: Int
     }
 
-    @State private var displayed: (page: Page, image: AssetImage.Decoded?)?
+    private struct Display {
+        let page: Page
+        let image: AssetImage.Decoded?
+        let original: ImageOriginal?
+    }
+
+    @State private var displayed: Display?
     @State private var error: String?
     @FocusState private var focused: Bool
 
@@ -90,6 +94,7 @@ private struct ImageLightbox: View {
                         if let decoded = displayed?.image {
                             Image(decorative: decoded.bitmap, scale: 1).resizable()
                                 .frame(width: natural.width * fit * zoom, height: natural.height * fit * zoom)
+                                .modifier(ImageActions(original: displayed?.original, error: $error, onDismiss: { focused = true }))
                         } else if displayed != nil {
                             Label("Image unavailable", systemImage: "photo.badge.exclamationmark")
                         } else {
@@ -116,7 +121,8 @@ private struct ImageLightbox: View {
                 VStack {
                     HStack {
                         Spacer()
-                        icon("Save image", "arrow.down.to.line") { save() }
+                        icon("Save image", "arrow.down.to.line") { displayed?.original?.save(error: $error) }
+                            .disabled(displayed?.original == nil)
                         icon("Close image", "xmark", action: dismiss)
                     }
                     Spacer()
@@ -135,7 +141,7 @@ private struct ImageLightbox: View {
             .onKeyPress(.rightArrow) { page(1); return .handled }
             .onKeyPress("+") { adjust(1); return .handled }
             .onKeyPress("-") { adjust(-1); return .handled }
-            .azelError("Could not save image", message: $error)
+            .azelError("Image action failed", message: $error)
         }
         .ignoresSafeArea()
     }
@@ -147,18 +153,23 @@ private struct ImageLightbox: View {
         if displayed?.page.index == page.index {
             do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
         }
-        let bytes = group.bytes(at: page.index)
-        let worker = Task.detached(priority: .userInitiated) { () -> AssetImage.Decoded? in
+        let bytes = displayed?.page.index == page.index ? displayed?.original?.data : group.bytes(at: page.index)
+        let worker = Task.detached(priority: .userInitiated) {
             var data = bytes
-            if let url, !url.isFileURL {
-                guard let (download, response) = try? await URLSession.shared.data(from: url),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-                data = download
+            if data == nil, let url {
+                if url.isFileURL {
+                    data = try? Data(contentsOf: url)
+                } else if let (download, response) = try? await URLSession.shared.data(from: url),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                    data = download
+                }
             }
-            return AssetImage.Request(bytes: data, url: url, pixels: page.pixels, fill: false).decode()
+            guard let data else { return Display(page: page, image: nil, original: nil) }
+            let image = AssetImage.Request(bytes: data, url: url, pixels: page.pixels, fill: false).decode()
+            return Display(page: page, image: image, original: ImageOriginal(data: data, url: url))
         }
-        let decoded = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-        if !Task.isCancelled { displayed = (page, decoded) }
+        let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        if !Task.isCancelled { displayed = result }
     }
 
     private func page(_ direction: Int) {
@@ -178,35 +189,5 @@ private struct ImageLightbox: View {
         Button(action: action) {
             Image(systemName: symbol).frame(width: 30, height: 30).background(Color(white: 0.10), in: Circle())
         }.buttonStyle(.plain).accessibilityLabel(title).azelHelp(title)
-    }
-
-    private func save() {
-        let asset = image, url = image.destination(cwd: group.cwd)
-        let original = group.bytes(at: index)
-        let panel = NSSavePanel()
-        if let url { panel.nameFieldStringValue = url.lastPathComponent }
-        else if let data = asset.bytes, let source = CGImageSourceCreateWithData(data as CFData, nil),
-                let type = CGImageSourceGetType(source), let ext = UTType(type as String)?.preferredFilenameExtension {
-            panel.nameFieldStringValue = "Image." + ext
-        } else if let data = asset.bytes, SVGImage.recognizes(data) {
-            panel.nameFieldStringValue = "Image.svg"
-        }
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        Task {
-            do {
-                let data: Data
-                if let original { data = original }
-                else if let url, url.isFileURL { data = try await Task.detached { try Data(contentsOf: url) }.value }
-                else if let url {
-                    let response = try await URLSession.shared.data(from: url)
-                    guard let http = response.1 as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                        throw DesktopError("The original image is unavailable.")
-                    }
-                    data = response.0
-                }
-                else { throw DesktopError("The original image is unavailable.") }
-                try await Task.detached { try data.write(to: destination, options: .atomic) }.value
-            } catch { self.error = error.localizedDescription }
-        }
     }
 }

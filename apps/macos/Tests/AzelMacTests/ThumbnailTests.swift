@@ -279,3 +279,49 @@ extension FilePreviewTests {
         XCTAssertEqual(vector?.height, 28)
     }
 }
+
+extension FilePreviewTests {
+    func testImageMenuUsesTheFocusedPageAndDismissesBeforeTheLightbox() async throws {
+        let folder = try directory()
+        let path = folder.appendingPathComponent("preview.png")
+        let green = try png(.green, width: 220, height: 120)
+        try green.write(to: path)
+        let images = [
+            TranscriptAsset.path(path.path, mime: "image/png"),
+            TranscriptAsset(address: "embedded", mime: "image/png", bytes: try png(.blue, width: 240, height: 140))
+        ]
+        let view = AssetCards(assets: images, cwd: folder.path)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .transcriptImageLightbox()
+        let window = window(view, acceptsKeys: true, backingScale: 2)
+        defer { window.orderOut(nil) }
+        try click(await greenThumbnailCenter(in: window), in: window)
+        try await waitForColor(\.greenComponent, in: window)
+        let center = CGPoint(x: 365, y: 215)
+        try rightClickTestWindow(window, at: center)
+        _ = try await renderedCenter("Show in Finder", in: window, snapshot: "local-image-menu")
+        _ = try await renderedCenter("Save image", in: window)
+        try sendKey(53, "\u{1b}", to: window)
+        try await settle(window)
+        XCTAssertTrue(try visibleText(in: window, matching: "Show in Finder").isEmpty)
+        try sendKey(124, "\u{f703}", to: window)
+        try await waitForColor(\.blueComponent, in: window)
+        try rightClickTestWindow(window, at: center)
+        _ = try await renderedCenter("Copy image", in: window, snapshot: "embedded-image-menu")
+        XCTAssertTrue(try visibleText(in: window, matching: "Show in Finder").isEmpty)
+    }
+
+    func testImageCopyKeepsOriginalBytesWhenFileChanges() throws {
+        let file = try directory().appendingPathComponent("shot.png")
+        let data = try png(.green, width: 960, height: 540)
+        let original = ImageOriginal(data: data, url: file)
+        try png(.blue, width: 30, height: 30).write(to: file)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        XCTAssertTrue(original.copy(to: board))
+        XCTAssertEqual(board.data(forType: .png), data)
+        XCTAssertEqual(original.filename, "shot.png")
+        XCTAssertEqual(ImageOriginal(data: data, url: nil).filename, "Image.png")
+        XCTAssertNotNil(NSImage(pasteboard: board))
+    }
+}

@@ -106,6 +106,10 @@ extension View {
     }
 
     func onSecondaryClick(_ action: @escaping () -> Void) -> some View {
+        onSecondaryClickAt { _ in action() }
+    }
+
+    func onSecondaryClickAt(_ action: @escaping (CGPoint) -> Void) -> some View {
         overlay { SecondaryClick(action: action).accessibilityHidden(true) }
     }
 }
@@ -160,17 +164,18 @@ private struct PopupHost: ViewModifier {
 }
 
 private struct SecondaryClick: NSViewRepresentable {
-    let action: () -> Void
+    let action: (CGPoint) -> Void
     final class Surface: NSView {
-        var action: (() -> Void)?
+        override var isFlipped: Bool { true }
+        var action: ((CGPoint) -> Void)?
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let event = NSApp.currentEvent,
                   event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
             else { return nil }
             return super.hitTest(point)
         }
-        override func rightMouseDown(with event: NSEvent) { action?() }
-        override func mouseDown(with event: NSEvent) { action?() }
+        override func rightMouseDown(with event: NSEvent) { action?(convert(event.locationInWindow, from: nil)) }
+        override func mouseDown(with event: NSEvent) { rightMouseDown(with: event) }
     }
     func makeNSView(context: Context) -> Surface { Surface() }
     func updateNSView(_ view: Surface, context: Context) { view.action = action }
