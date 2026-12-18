@@ -106,7 +106,7 @@ final class DesktopStore {
     var notice: String?
     var approval: ApprovalPrompt?
     var draftProjectID: String?
-    let statistics = StatisticsHistory()
+    let statistics: StatisticsHistory
     var usage: [Harness: AccountUsage] = [:]
     /// Sidebar lists whose first read hasn't finished. The sidebar draws skeleton rows in their place.
     var pendingLists: Set<SidebarList> = []
@@ -193,7 +193,8 @@ final class DesktopStore {
     let chatSettings: ChatSettingsStore
 
     init(makePeer: ((Harness) -> RuntimePeer)? = nil, chatSettings: ChatSettingsStore = ChatSettingsStore(),
-         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory()) {
+         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory(), statisticsFile: URL? = nil) {
+        statistics = StatisticsHistory(file: statisticsFile)
         self.makePeer = makePeer ?? { RuntimePeer.bundled($0) }
         self.chatSettings = chatSettings
         self.turnSpeedHistory = turnSpeedHistory
@@ -202,6 +203,7 @@ final class DesktopStore {
     func start() {
         guard !started else { return }
         started = true
+        Task { await statistics.prepare(store: self) }
         Task {
             if let error = await chatSettings.load(), notice == nil { notice = error }
         }

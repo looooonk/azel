@@ -238,3 +238,60 @@ extension StatisticsTests {
         XCTAssertEqual(report.models.first?.value, .max)
     }
 }
+
+extension FilePreviewTests {
+    func testStatisticsRestoresBeforeRefreshAndRetainsOnlyFailedHarnessTotals() async throws {
+        let file = try directory().appendingPathComponent("daily.json")
+        try Data("incomplete".utf8).write(to: file)
+        let server = #"""
+        import json, sys, time
+        for line in sys.stdin:
+            message = json.loads(line)
+            if "id" not in message:
+                continue
+            reply = {"id": message["id"], "result": {}}
+            if message["method"] == "statistics/read":
+                harness = message["params"]["harness"]
+                if sys.argv[1] == "refresh" and harness == "claude":
+                    time.sleep(0.2)
+                    reply = {"id": message["id"], "error": {"code": -1, "message": "offline"}}
+                else:
+                    tokens = 1000 if sys.argv[1] == "first" else 2000
+                    rows = [{"day": "2026-01-01", "model": "test", "tokens": tokens}]
+                    if sys.argv[1] == "refresh" and harness == "antigravity":
+                        rows = []
+                    reply["result"] = {"rows": rows}
+            print(json.dumps(reply), flush=True)
+        """#
+        func launch(_ phase: String) -> DesktopStore {
+            DesktopStore(makePeer: { harness in
+                RuntimePeer(harness: harness, executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-c", server, phase])
+            }, statisticsFile: file)
+        }
+        let first = launch("first")
+        defer { first.shutdown() }
+        await first.statistics.prepare(store: first)
+        XCTAssertEqual(first.statistics.records.map(\.tokens), [1000, 1000, 1000])
+
+        let second = launch("refresh")
+        defer { second.shutdown() }
+        await second.statistics.prepare(store: second)
+        XCTAssertTrue(second.peers.isEmpty, "Restoring the chart must not wait for a helper process")
+        XCTAssertTrue(second.statistics.hasLoaded)
+        XCTAssertEqual(second.statistics.records.map(\.harness), Harness.allCases)
+        let refresh = Task { await second.statistics.refresh(store: second) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !second.statistics.loading && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertTrue(second.statistics.loading)
+        XCTAssertEqual(second.statistics.records.map(\.tokens), [1000, 1000, 1000])
+        await refresh.value
+        XCTAssertEqual(second.statistics.records.map(\.harness), [.codex, .claude])
+        XCTAssertEqual(second.statistics.records.map(\.tokens), [2000, 1000])
+        XCTAssertTrue(second.statistics.unavailable.isEmpty)
+        XCTAssertTrue(second.statistics.issues.first?.contains("saved totals") == true)
+        let saved = await StatisticsCache.read(from: file)
+        XCTAssertEqual(saved?.reports[.antigravity]?.rows, [])
+        XCTAssertEqual(saved?.reports[.claude]?.rows.first?.tokens, 1000)
+        XCTAssertEqual(saved?.reports[.codex]?.rows.first?.tokens, 2000)
+    }
+}

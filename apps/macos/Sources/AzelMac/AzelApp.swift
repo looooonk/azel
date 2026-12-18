@@ -4,8 +4,12 @@ import SwiftUI
 @main
 struct AzelApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var store = DesktopStore(chatSettings: .saved(), turnSpeedHistory: TurnSpeedHistory(
-        directory: DesktopStore.defaultWorkspace.deletingLastPathComponent().appendingPathComponent("turn-speeds")))
+    private static var desktop: URL { DesktopStore.defaultWorkspace.deletingLastPathComponent() }
+    @State private var store = DesktopStore(
+        chatSettings: .saved(),
+        turnSpeedHistory: TurnSpeedHistory(directory: desktop.appendingPathComponent("turn-speeds")),
+        statisticsFile: desktop.appendingPathComponent("statistics/daily-v1.json")
+    )
     @State private var prefs = DesktopPreferences()
     @State private var navigation = DesktopNavigation()
 

@@ -2,7 +2,7 @@ import Foundation
 
 typealias JSONObject = [String: Any]
 
-enum Harness: String, CaseIterable, Identifiable {
+enum Harness: String, CaseIterable, Identifiable, Codable {
     case codex, claude, antigravity
     var id: Self { self }
     var title: String {

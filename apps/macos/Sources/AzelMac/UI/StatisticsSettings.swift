@@ -36,6 +36,9 @@ struct StatisticsReport: View {
                 HStack(spacing: 40) {
                     metric(history.unavailable.isEmpty ? "Total tokens" : "Reported tokens", summary.total)
                     metric("Daily average", summary.dailyAverage(summary.total))
+                    if history.loading {
+                        Text("Updating…").font(DesktopFont.caption).foregroundStyle(.secondary)
+                    }
                 }.padding(.vertical, 8)
                 if summary.total > 0 {
                     StatisticsChart(summary: summary, plotCenterOffset: $plotCenterOffset).padding(.top, 14)

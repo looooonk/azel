@@ -1,6 +1,6 @@
 import Foundation
 
-struct DailyTokens {
+struct DailyTokens: Codable, Equatable {
     let day: Date
     let harness: Harness
     let model: String
@@ -140,15 +140,58 @@ final class StatisticsHistory {
     private(set) var pending: Set<Harness> = []
     private(set) var unavailable: Set<Harness> = []
 
+    private let file: URL?
+    private var snapshot = StatisticsCache()
+
+    init(file: URL? = nil) {
+        self.file = file
+    }
+
+    /// Warm a first install in the background. On later launches, defer the history scan
+    /// until the user actually views Statistics.
+    func prepare(store: DesktopStore) async {
+        guard let file, !loading, !hasLoaded else { return }
+        let saved = await StatisticsCache.read(from: file)
+        guard !loading, !hasLoaded else { return }
+        if let saved { show(saved) }
+        else { await scan(store: store) }
+    }
+
+    private func show(_ next: StatisticsCache, errors: [Harness: String] = [:]) {
+        if snapshot != next {
+            snapshot = next
+            records = Harness.allCases.flatMap { next.reports[$0]?.rows ?? [] }
+        }
+        unavailable = Set(Harness.allCases).subtracting(next.reports.keys)
+        issues = Harness.allCases.compactMap { harness in
+            let report = next.reports[harness]
+            if let error = errors[harness] {
+                let fallback = report == nil ? "" : " Showing saved totals."
+                return "\(harness.title) · \(error)\(fallback)"
+            }
+            guard let count = report?.skipped, count > 0 else { return nil }
+            return "\(harness.title) · \(count) unreadable history files"
+        }
+        hasLoaded = true
+    }
+
     func refresh(store: DesktopStore) async {
         guard !loading else { return }
+        if !hasLoaded, let file {
+            let saved = await StatisticsCache.read(from: file)
+            guard !loading else { return }
+            if !hasLoaded, let saved { show(saved) }
+        }
+        await scan(store: store)
+    }
+
+    private func scan(store: DesktopStore) async {
         loading = true
         defer { loading = false }
         pending = Set(Harness.allCases)
-        var missing = Set<Harness>()
-        var next: [DailyTokens] = []
-        var problems: [String] = []
-        await withTaskGroup(of: (Harness, [DailyTokens]?, String?).self) { group in
+        var next = snapshot.matchesEnvironment ? snapshot : StatisticsCache()
+        var errors: [Harness: String] = [:]
+        await withTaskGroup(of: (Harness, Result<StatisticsCache.Report, Error>).self) { group in
             for harness in Harness.allCases {
                 group.addTask { @MainActor in
                     do {
@@ -158,22 +201,22 @@ final class StatisticsHistory {
                         let rows = try await Task.detached(priority: .userInitiated) {
                             try DailyTokens.decode(reply, harness: harness)
                         }.value
-                        return (harness, rows, skipped == 0 ? nil : "\(harness.title) · \(skipped) unreadable history files")
+                        return (harness, .success(.init(rows: rows, skipped: skipped)))
                     } catch {
-                        return (harness, nil, "\(harness.title) · \(error.localizedDescription)")
+                        return (harness, .failure(error))
                     }
                 }
             }
-            for await (harness, rows, issue) in group {
+            for await (harness, result) in group {
                 pending.remove(harness)
-                if let rows { next += rows } else { missing.insert(harness) }
-                if let issue { problems.append(issue) }
+                switch result {
+                case .success(let report): next.reports[harness] = report
+                case .failure(let error): errors[harness] = error.localizedDescription
+                }
             }
         }
-        // A tab can close during a long initial read. The shared result is still useful when it reopens.
-        records = next
-        issues = problems.sorted()
-        unavailable = missing
-        hasLoaded = true
+        let changed = next != snapshot
+        show(next, errors: errors)
+        if changed, let file { await next.save(to: file) }
     }
 }
