@@ -42,7 +42,7 @@ struct ToolGroup: View {
         calls.allSatisfy { $0.hasImageOutput && $0.toolStatus != "failed" && $0.toolStatus != "declined" }
     }
     private var isExpanded: Bool {
-        disclosure.isOpen(.tools(calls[0].id), fallback: gallery || prefs.expandedTools)
+        disclosure.isOpen(.tools(calls[0].id), fallback: gallery ? prefs.expandedImages : prefs.expandedTools)
     }
     private func title(_ summary: ToolSummary) -> String {
         if let counts = summary.counts { return counts }

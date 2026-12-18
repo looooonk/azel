@@ -71,6 +71,29 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
+    func testImageExpansionIsIndependentOfActivityAndAllowsManualOpening() async throws {
+        let root = try directory()
+        let prefs = DesktopPreferences(directory: root)
+        XCTAssertTrue(prefs.expandedImages)
+        prefs.expandedTools = true
+        prefs.expandedImages = false
+        XCTAssertFalse(DesktopPreferences(directory: root).expandedImages)
+
+        let path = root.appendingPathComponent("preview.png")
+        try png(.green, width: 180, height: 120).write(to: path)
+        let call = try XCTUnwrap(ChatMessage.fromItem(["type": "imageView", "id": "first", "path": path.path]))
+        var height: CGFloat = 0
+        let view = ToolGroup(calls: [call], cwd: root.path)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .environment(prefs).environment(\.desktopMotion, nil)
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let title = try await renderedCenter("Viewed an image", in: window)
+        XCTAssertLessThan(height, 60)
+        try click(title, in: window)
+        _ = try await greenThumbnailCenter(in: window)
+    }
+
     func testViewedImageOpensTheDisplayedVersionWhenAToolReusesAPath() async throws {
         let root = try directory()
         let path = root.appendingPathComponent("preview.png")

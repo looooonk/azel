@@ -171,6 +171,10 @@ final class DesktopPreferences {
         get { values["followReplies"] != "off" }
         set { write("followReplies", newValue ? "on" : "off") }
     }
+    var expandedImages: Bool {
+        get { values["expandedImages"] != "off" }
+        set { write("expandedImages", newValue ? nil : "off") }
+    }
     var expandedTools: Bool {
         get { values["expandedTools"] == "on" }
         set { write("expandedTools", newValue ? "on" : "off") }

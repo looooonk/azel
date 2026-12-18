@@ -141,6 +141,9 @@ struct SettingsDetail: View {
         SettingsRow("Expand activity", "Open reasoning and tool details when displaying a chat.") {
             Toggle("Expand activity", isOn: Bindable(prefs).expandedTools).labelsHidden()
         }
+        SettingsRow("Expand images", "Automatically show image previews from tool calls.") {
+            Toggle("Expand images", isOn: Bindable(prefs).expandedImages).labelsHidden()
+        }
     }
 
     @ViewBuilder private var connections: some View {

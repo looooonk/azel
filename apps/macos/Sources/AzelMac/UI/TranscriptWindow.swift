@@ -17,6 +17,7 @@ import SwiftUI
         var textSize: CGFloat
         var typeface: ConversationTypeface
         var expandedTools: Bool
+        var expandedImages = true
     }
 
     struct Measurement: Equatable {
@@ -327,7 +328,8 @@ extension EnvironmentValues {
         switch row {
         case .fixed(let height): return height
         case .calls(let count, let images):
-            return Self.toolRow + (layout.expandedTools || images ? CGFloat(count) * Self.toolRow : 0)
+            let expanded = images ? layout.expandedImages : layout.expandedTools
+            return Self.toolRow + (expanded ? CGFloat(count) * Self.toolRow : 0)
         case .request(let text, let images, let files):
             // The bubble leaves 40 points beside it, holds at most 520, and pads its text by 16 on each side.
             var height: CGFloat = 0

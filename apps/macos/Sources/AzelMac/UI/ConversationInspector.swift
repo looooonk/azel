@@ -241,7 +241,8 @@ struct SubagentTranscript: View {
     private func transcript(size: CGSize) -> some View {
         window.viewportHeight = size.height
         let layout = TranscriptWindow.Layout(width: max(1, size.width - 32), textSize: prefs.textSize,
-                                             typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools)
+                                             typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools,
+                                             expandedImages: prefs.expandedImages)
         return ScrollView {
             VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
                 if let turns {

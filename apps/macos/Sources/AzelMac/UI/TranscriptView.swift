@@ -28,7 +28,8 @@ struct TranscriptView: View {
         // The window reads it only to choose the turns a chat opens with, so it stays out of the rows' inputs.
         turnWindow.viewportHeight = height
         let layout = TranscriptWindow.Layout(width: column.width - 48, textSize: prefs.textSize,
-                                             typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools)
+                                             typeface: prefs.conversationTypeface, expandedTools: prefs.expandedTools,
+                                             expandedImages: prefs.expandedImages)
         return ScrollView {
             // The window lays out only the turns near the viewport, and holds the others' room.
             VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) { TranscriptContent(layout: layout) }
