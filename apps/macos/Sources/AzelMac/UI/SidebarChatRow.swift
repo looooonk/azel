@@ -86,6 +86,20 @@ struct ChatRow: View {
     }
 }
 
+struct InputRequestMark: View {
+    let prompt: ApprovalPrompt
+
+    var body: some View {
+        let question = prompt.form != nil
+        let label = question ? "Answer needed" : "Permission needed"
+        Image(systemName: question ? "questionmark.bubble.fill" : "lock.shield.fill")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(question ? Color.blue : Color.orange)
+            .accessibilityLabel(label)
+            .azelHelp(label)
+    }
+}
+
 /// Marks a chat whose turn finished while it wasn't open, in the place of the spinner that ran during the turn.
 struct UnreadDot: View {
     @Environment(DesktopPreferences.self) private var prefs
@@ -121,7 +135,8 @@ private struct ChatRowButton: View {
                     if preview, let project {
                         Text(project.name).font(DesktopFont.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if !hover, session.active { LoadingOrbit(compact: true) }
+                    if let prompt = store.pendingPrompt(for: session) { InputRequestMark(prompt: prompt) }
+                    else if !hover, session.active { LoadingOrbit(compact: true) }
                     else if !hover, store.unread.contains(session.id) { UnreadDot() }
                     else if !hover, prefs.isPinned(session.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                 }

@@ -87,7 +87,7 @@ final class DesktopNavigation {
         let current = selected.map(order)
         let unread = store.unread
         let chats = store.sessions.filter {
-            $0.id != selected?.id && ($0.active || unread.contains($0.id))
+            $0.id != selected?.id && ($0.active || unread.contains($0.id) || store.pendingPrompt(for: $0) != nil)
         }.sorted { next ? order($0) > order($1) : order($0) < order($1) }
         let adjacent = chats.first { chat in
             guard let current else { return true }

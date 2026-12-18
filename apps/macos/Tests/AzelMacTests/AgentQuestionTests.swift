@@ -37,6 +37,7 @@ final class AgentQuestionTests: XCTestCase {
         store.selected = DesktopSession(["id": "other"], harness: .codex)
         store.updateDisplay()
         XCTAssertNil(store.approval)
+        XCTAssertEqual(store.pendingPrompt(for: thread)?.id, prompt.id)
         store.selected = thread
         store.updateDisplay()
         XCTAssertTrue(store.approval?.form === form)
@@ -171,5 +172,62 @@ extension FilePreviewTests {
         XCTAssertEqual(form.note, text + " complete")
         XCTAssertFalse(try visibleText(in: window, matching: "complete").isEmpty)
         XCTAssertGreaterThanOrEqual(draft.convert(draft.bounds, to: nil).minY, 52)
+    }
+}
+
+extension FilePreviewTests {
+    func testInputMarksFollowPendingRequestsAcrossHarnesses() async throws {
+        let store = DesktopStore()
+        let prefs = DesktopPreferences(directory: try directory())
+        let chats = try Harness.allCases.map { harness in
+            try XCTUnwrap(DesktopSession(["id": "shared", "name": harness.title], harness: harness))
+        }
+        let rows = VStack(spacing: 0) {
+            ForEach(chats) { chat in ChatRow(session: chat) }
+        }.environment(store).environment(prefs).environment(DesktopNavigation())
+        let window = window(rows, size: CGSize(width: 240, height: 100), backingScale: 2)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+
+        func marks() async throws -> (blue: Int, orange: Int) {
+            try await settle(window)
+            let image = try bitmap(in: window)
+            var blue = 0, orange = 0
+            for y in 0..<image.pixelsHigh {
+                for x in (image.pixelsWide - 50)..<image.pixelsWide {
+                    guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if color.blueComponent - color.redComponent > 0.5 { blue += 1 }
+                    if color.redComponent - color.blueComponent > 0.5 { orange += 1 }
+                }
+            }
+            return (blue, orange)
+        }
+
+        for chat in chats {
+            store.receive(["id": 1, "method": "item/tool/requestUserInput",
+                           "params": ["threadId": "shared", "questions": [["id": "q", "question": "Which file?"]]] as JSONObject],
+                          from: chat.harness)
+            store.receive(["id": 2, "method": "item/permissions/requestApproval", "params": ["threadId": "child"]],
+                          from: chat.harness)
+            store.receive(["method": "thread/started", "params": ["thread": ["id": "child", "parentThreadId": "shared"]]],
+                          from: chat.harness)
+            XCTAssertNotNil(store.pendingPrompt(for: chat)?.form)
+        }
+        let questions = try await marks()
+        XCTAssertGreaterThan(questions.blue, 100)
+        XCTAssertEqual(questions.orange, 0)
+        for chat in chats {
+            store.receive(["method": "serverRequest/resolved", "params": ["requestId": 1]], from: chat.harness)
+            XCTAssertEqual(store.pendingPrompt(for: chat)?.threadID, "child")
+        }
+        let approvals = try await marks()
+        XCTAssertGreaterThan(approvals.orange, 100)
+        XCTAssertEqual(approvals.blue, 0)
+        for chat in chats {
+            store.receive(["method": "thread/closed", "params": ["threadId": "child"]], from: chat.harness)
+            XCTAssertNil(store.pendingPrompt(for: chat))
+        }
+        let cleared = try await marks()
+        XCTAssertEqual(cleared.orange + cleared.blue, 0)
     }
 }

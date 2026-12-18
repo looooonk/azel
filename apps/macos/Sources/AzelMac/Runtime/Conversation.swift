@@ -414,6 +414,21 @@ extension DesktopStore {
         }
     }
 
+    /// The sidebar and the composer should point to the same request, including a child agent's.
+    func pendingPrompt(for session: DesktopSession) -> ApprovalPrompt? {
+        approvals.first { prompt in
+            guard session.harness == prompt.harness else { return false }
+            var id = prompt.threadID
+            var visited = Set<String>()
+            while visited.insert(id).inserted {
+                if session.threadID == id || threadStates[session.id]?.activity.agents[id] != nil { return true }
+                guard let parent = parentThreads["\(prompt.harness.rawValue)/\(id)"] else { break }
+                id = parent
+            }
+            return false
+        }
+    }
+
     func updateDisplay() {
         let state = selected.flatMap { threadStates[$0.id] }
         renderTask?.cancel()
@@ -430,17 +445,7 @@ extension DesktopStore {
         liveTurnStarted = state?.liveTurnStarted
         busy = startingTurn || state?.turnID != nil
         queue = state?.queue ?? []
-        let prompt = approvals.first { prompt in
-            guard let selected, selected.harness == prompt.harness else { return false }
-            var id = prompt.threadID
-            var visited = Set<String>()
-            while visited.insert(id).inserted {
-                if selected.threadID == id || state?.activity.agents[id] != nil { return true }
-                guard let parent = parentThreads["\(prompt.harness.rawValue)/\(id)"] else { break }
-                id = parent
-            }
-            return false
-        }
+        let prompt = selected.flatMap { pendingPrompt(for: $0) }
         // A prompt never changes after it arrives, and it is not Equatable, so every assignment would notify.
         if prompt?.id != approval?.id { approval = prompt }
     }

@@ -29,7 +29,9 @@ struct ProjectRow: View {
                         Text(project.name).lineLimit(1)
                         Spacer(minLength: 0)
                         if !hover && !menu {
-                            if sessions.contains(where: \.active) { LoadingOrbit(compact: true) }
+                            if let prompt = sessions.lazy.compactMap({ store.pendingPrompt(for: $0) }).first {
+                                InputRequestMark(prompt: prompt)
+                            } else if sessions.contains(where: \.active) { LoadingOrbit(compact: true) }
                             else if sessions.contains(where: { store.unread.contains($0.id) }) { UnreadDot() }
                             else if prefs.isPinned(project.id) { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary) }
                         }
