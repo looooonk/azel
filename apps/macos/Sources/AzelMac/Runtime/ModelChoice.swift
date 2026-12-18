@@ -35,8 +35,10 @@ struct ModelChoice: Identifiable, Equatable {
     }
 
     static func displayName(_ raw: String) -> String {
-        raw.replacingOccurrences(of: #"(?i)^(GPT-[0-9]+(?:\.[0-9]+)*)-(Astra|Sol|Terra|Luna)\b"#,
-                                 with: "$1 $2", options: .regularExpression)
+        // Antigravity 1.6 reports an unversioned label and expects gemini-helium on the wire.
+        if ["gemini-helium", "gemini helium"].contains(raw.lowercased()) { return "Gemini 4 Helium" }
+        return raw.replacingOccurrences(of: #"(?i)^(GPT-[0-9]+(?:\.[0-9]+)*)-(Astra|Sol|Terra|Luna)\b"#,
+                                        with: "$1 $2", options: .regularExpression)
     }
 
     /// History can contain retired model IDs as well as display names with a thinking level.
@@ -62,7 +64,8 @@ struct ModelChoice: Identifiable, Equatable {
             let title = "GPT-" + words[1].lowercased()
             return ([title] + words.dropFirst(2).map { $0.capitalized }).joined(separator: " ")
         }
-        return words.map { $0.capitalized }.joined(separator: " ")
+        let name = words.map { $0.capitalized }.joined(separator: " ")
+        return brand == "gemini" ? displayName(name) : name
     }
 
     static func pickerOrder(_ lhs: Self, _ rhs: Self) -> Bool {

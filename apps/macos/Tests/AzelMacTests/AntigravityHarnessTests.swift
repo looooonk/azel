@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import AzelMac
 
@@ -71,5 +72,30 @@ final class AntigravityHarnessTests: XCTestCase {
         XCTAssertEqual(store.effort, "medium")
         XCTAssertEqual(store.permission, "Accept edits")
         XCTAssertFalse(store.planMode)
+    }
+}
+
+extension FilePreviewTests {
+    func testGeminiHeliumPickerKeepsTheAntigravityIDAndThinkingLevels() async throws {
+        let store = DesktopStore()
+        store.harness = .antigravity
+        let levels = ["low", "medium", "high", "xhigh"]
+        let helium = try XCTUnwrap(ModelChoice([
+            "model": "gemini-helium", "displayName": "Gemini Helium",
+            "supportedReasoningEfforts": levels.map { ["reasoningEffort": $0] },
+            "defaultReasoningEffort": "medium"
+        ]))
+        store.models = [helium]
+        let view = ModelPopover().environment(store).environment(DesktopPreferences(directory: try directory()))
+        let window = window(view, size: CGSize(width: 248, height: 345), acceptsKeys: true, backingScale: 2)
+        defer { window.orderOut(nil) }
+        try click(await renderedCenter("Gemini 4 Helium", in: window, snapshot: "helium-picker"), in: window)
+        try await settle(window)
+        XCTAssertEqual(store.model, "gemini-helium")
+        XCTAssertEqual(helium.efforts, levels)
+        XCTAssertEqual(store.effort, "medium")
+        XCTAssertEqual(store.composerChoices.turnParameters(roots: [])["model"] as? String, "gemini-helium")
+        XCTAssertEqual(ModelChoice.historyName("gemini-helium-xhigh"), helium.name)
+        XCTAssertEqual(ModelChoice.historyName("Gemini Helium (High)"), helium.name)
     }
 }
