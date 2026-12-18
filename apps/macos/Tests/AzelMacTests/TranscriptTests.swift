@@ -211,3 +211,35 @@ extension TranscriptTests {
                        "\(Int.max / 3600)h \(Int.max / 60 % 60)m")
     }
 }
+
+extension TranscriptTests {
+    @MainActor
+    func testImageViewsUseTheSameGalleryLiveAndAfterReopeningOnEveryHarness() throws {
+        let path = "/tmp/plot #1.png"
+        let read: JSONObject = [
+            "id": "view", "type": "commandExecution", "status": "completed",
+            "command": "Read(plot #1.png)", "cwd": "/tmp",
+            "commandActions": [["type": "read", "name": "plot #1.png", "path": path]]
+        ]
+        for harness in Harness.allCases {
+            let item: JSONObject = harness == .codex ? ["id": "view", "type": "imageView", "path": path] : read
+            let store = DesktopStore()
+            let session = try XCTUnwrap(DesktopSession(["id": "thread"], harness: harness))
+            store.selected = session
+            store.threadStates[session.id] = ThreadViewState()
+            store.receive(["method": "item/completed", "params": ["threadId": "thread", "item": item] as JSONObject], from: harness)
+            let restored = ThreadViewState()
+            restored.applyHistory(["turns": [["id": "turn", "status": "completed", "items": [item]] as JSONObject]])
+            for message in [store.messages.first, restored.items.first] {
+                let view = try XCTUnwrap(message)
+                XCTAssertEqual(view.toolKind, .image)
+                XCTAssertTrue(view.hasImageOutput)
+                XCTAssertEqual(view.assets.first?.destination(cwd: "/")?.path, path)
+            }
+        }
+        for fields: JSONObject in [["status": "declined"], ["status": "failed"], ["command": "head plot.png"]] {
+            let item = read.merging(fields) { $1 }
+            XCTAssertEqual(ChatMessage.fromItem(item)?.toolKind, .read)
+        }
+    }
+}

@@ -10,6 +10,14 @@ extension ChatMessage {
         let kind = ToolKind(actions: parsed.actions)
         let command = raw["command"] as? String
         let status = raw["status"] as? String
+        // Claude Code and Antigravity report an image view as Read(path). A shell command
+        // that happens to read the same path still needs its command output.
+        if kind == .read, status == "completed", command?.hasPrefix("Read(") == true,
+           parsed.assets.count == 1, var image = parsed.assets.first, image.isImage(cwd: "/") {
+            image.mime = "image/unknown"
+            return ChatMessage(id: id, role: .tool, text: raw["aggregatedOutput"] as? String ?? "",
+                               title: "View image", toolKind: .image, assets: [image], toolStatus: status, rawCommand: command)
+        }
         let title = kind.commandTitle(command ?? "Command", status: status, actions: parsed.actions)
         return ChatMessage(id: id, role: .tool, text: raw["aggregatedOutput"] as? String ?? "",
                            title: title, toolKind: kind, assets: parsed.assets,
