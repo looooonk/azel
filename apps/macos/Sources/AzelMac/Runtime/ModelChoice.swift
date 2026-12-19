@@ -36,7 +36,7 @@ struct ModelChoice: Identifiable, Equatable {
 
     static func displayName(_ raw: String) -> String {
         // Antigravity 1.6 reports an unversioned label and expects gemini-helium on the wire.
-        if ["gemini-helium", "gemini helium"].contains(raw.lowercased()) { return "Gemini 4 Helium" }
+        if ["gemini-helium", "gemini helium"].contains(raw.lowercased()) { return "Gemini Helium" }
         return raw.replacingOccurrences(of: #"(?i)^(GPT-[0-9]+(?:\.[0-9]+)*)-(Astra|Sol|Terra|Luna)\b"#,
                                         with: "$1 $2", options: .regularExpression)
     }

@@ -89,7 +89,7 @@ extension FilePreviewTests {
         let view = ModelPopover().environment(store).environment(DesktopPreferences(directory: try directory()))
         let window = window(view, size: CGSize(width: 248, height: 345), acceptsKeys: true, backingScale: 2)
         defer { window.orderOut(nil) }
-        try click(await renderedCenter("Gemini 4 Helium", in: window, snapshot: "helium-picker"), in: window)
+        try click(await renderedCenter("Gemini Helium", in: window, snapshot: "helium-picker"), in: window)
         try await settle(window)
         XCTAssertEqual(store.model, "gemini-helium")
         XCTAssertEqual(helium.efforts, levels)
