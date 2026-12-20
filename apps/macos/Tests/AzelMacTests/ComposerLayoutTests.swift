@@ -27,6 +27,47 @@ extension FilePreviewTests {
         XCTAssertEqual(height, 166)
     }
 
+    func testCodeBackgroundFillsTheDraftThroughTheClosingFence() async throws {
+        let window = window(GrowingEditor(), size: CGSize(width: 400, height: 240), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).compactMap { $0 as? MessageEditor.Editor }.first)
+        let layout = try XCTUnwrap(editor.layoutManager)
+        window.makeFirstResponder(editor)
+
+        let list = "- Review `changes`\n  1. Check the editor\n     - Verify indentation"
+        for addition in ["\(list)\n```swift\n", "let x = 1", "\n```", "\nAfter"] {
+            editor.insertText(addition, replacementRange: editor.selectedRange())
+            try await settle(window)
+            let image = try bitmap(in: window)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            func shade(_ line: CGRect, fromRight distance: CGFloat) throws -> CGFloat {
+                let point = editor.convert(CGPoint(x: editor.bounds.maxX - distance, y: line.midY), to: nil)
+                let x = Int(point.x * scale)
+                let y = Int((host.bounds.height - point.y) * scale)
+                return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).redComponent
+            }
+            var rows: [CGRect] = []
+            layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) {
+                line, _, _, _, _ in rows.append(line)
+            }
+            if !layout.extraLineFragmentRect.isEmpty { rows.append(layout.extraLineFragmentRect) }
+            XCTAssertEqual(rows.count, editor.string.components(separatedBy: "\n").count)
+            guard rows.count >= 4 else { return XCTFail("Missing the opening fence") }
+            let plain = try shade(rows[0], fromRight: 2)
+            let code = try shade(rows[3], fromRight: 200)
+            XCTAssertGreaterThan(code, plain + 0.03)
+            for (index, row) in rows.enumerated() {
+                let expected = (3...5).contains(index) ? code : plain
+                XCTAssertEqual(try shade(row, fromRight: 2), expected, accuracy: 0.01, "Row \(index) in \(editor.string)")
+            }
+        }
+        if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+            _ = try visibleText(in: window, snapshot: "composer-markdown")
+        }
+    }
+
     func testTypingANewLineGrowsTheComposerWithoutScrollingTheDraft() async throws {
         let window = window(GrowingEditor(), size: CGSize(width: 600, height: 500), acceptsKeys: true)
         defer { window.orderOut(nil) }

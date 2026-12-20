@@ -15,6 +15,7 @@ struct ComposerMarkdown: MarkupWalker {
     private lazy var codeBackground = ink.withAlphaComponent(0.09)
     private lazy var markerInk = ink.withAlphaComponent(0.65)
     private var lastMarker: (lead: String, prefix: String, bullet: NSGlyphInfo?, width: CGFloat)?
+    private var listDepth = 0
     private var traits: NSFontTraitMask = []
     private var fonts: [NSFontTraitMask.RawValue: NSFont] = [:]
 
@@ -142,7 +143,7 @@ struct ComposerMarkdown: MarkupWalker {
         // An open fence runs to the end of the draft, past the line break the parser can leave out of it,
         // so a line typed after it starts in the code font.
         if isOpenFence(block, at: range) { range.length = storage.length - range.location }
-        code(range, background: .backgroundColor)
+        code(range, background: .codeBlockBackground)
     }
 
     mutating func visitInlineCode(_ inline: InlineCode) {
@@ -178,7 +179,7 @@ struct ComposerMarkdown: MarkupWalker {
     static func typingAttributes(in storage: NSTextStorage, at location: Int, font: NSFont, ink: NSColor)
         -> [NSAttributedString.Key: Any] {
         let inBlock = location > 0 && location <= storage.length
-            && storage.attribute(.backgroundColor, at: location - 1, effectiveRange: nil) != nil
+            && storage.attribute(.codeBlockBackground, at: location - 1, effectiveRange: nil) != nil
         return [.font: inBlock ? codeFont(for: font) : font, .foregroundColor: ink]
     }
 
@@ -190,6 +191,12 @@ struct ComposerMarkdown: MarkupWalker {
     mutating func visitUnorderedList(_ list: UnorderedList) {
         alignItems(of: list)
         descendInto(list)
+    }
+
+    mutating func visitListItem(_ item: ListItem) {
+        listDepth += 1
+        descendInto(item)
+        listDepth -= 1
     }
 
     /// Starts the text of each item in `list`, and its wrapped lines, at the column past the widest marker.
@@ -214,13 +221,17 @@ struct ComposerMarkdown: MarkupWalker {
 
     private func indented(by column: CGFloat) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.headIndent = column
+        // The source spaces are already in the marker width. Shift both the
+        // marker and its wrapped text by one extra em per enclosing item.
+        paragraph.firstLineHeadIndent = CGFloat(listDepth) * font.pointSize
+        paragraph.headIndent = paragraph.firstLineHeadIndent + column
         return paragraph
     }
 
     private func align(_ marker: ItemMarker, paragraph: NSParagraphStyle) {
         storage.addAttribute(.paragraphStyle, value: paragraph, range: marker.lines)
-        storage.addAttribute(.kern, value: paragraph.headIndent - marker.width,
+        let column = paragraph.headIndent - paragraph.firstLineHeadIndent
+        storage.addAttribute(.kern, value: column - marker.width,
                              range: NSRange(location: NSMaxRange(marker.range) - 1, length: 1))
     }
 

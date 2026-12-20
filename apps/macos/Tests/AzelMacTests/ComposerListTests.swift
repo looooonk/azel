@@ -127,19 +127,34 @@ final class ComposerListTests: XCTestCase {
         XCTAssertEqual(queued, 1)
     }
 
-    func testWrappedLinesOfANestedItemAlignWithItsText() throws {
-        let editor = MessageEditor.Editor()
-        editor.string = "- one\n  - two"
+    func testNestedMarkersMoveOneExtraEmPerLevelAndWrappedTextStaysAligned() throws {
         let font = try XCTUnwrap(DesktopFont.editorFont(size: 14))
-        editor.styleDraft(font: font, ink: .labelColor)
-        let storage = try XCTUnwrap(editor.textStorage)
-        func indent(at location: Int) -> CGFloat {
-            (storage.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0
+        for (marker, spaces) in [("- ", "  "), ("1. ", "   ")] {
+            let editor = MessageEditor.Editor(frame: CGRect(x: 0, y: 0, width: 190, height: 300))
+            editor.textContainer?.lineFragmentPadding = 0
+            let source = "\(marker)outer\n\(spaces)\(marker)middle\n\(spaces)\(spaces)\(marker)inner item that wraps onto the next line"
+            editor.string = source
+            editor.styleDraft(font: font, ink: .labelColor)
+            let layout = try XCTUnwrap(editor.layoutManager)
+            layout.ensureLayout(for: try XCTUnwrap(editor.textContainer))
+            func x(_ glyph: Int) -> CGFloat {
+                layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minX + layout.location(forGlyphAt: glyph).x
+            }
+
+            let step = (spaces as NSString).size(withAttributes: [.font: font]).width + font.pointSize
+            for (level, name) in ["outer", "middle", "inner"].enumerated() {
+                let start = (source as NSString).range(of: name).location
+                let glyph = layout.glyphIndexForCharacter(at: start - marker.utf16.count)
+                XCTAssertEqual(x(glyph), CGFloat(level) * step, accuracy: 0.5, name)
+            }
+            let inner = layout.glyphIndexForCharacter(at: (source as NSString).range(of: "inner").location)
+            var firstLine = NSRange()
+            layout.lineFragmentRect(forGlyphAt: inner, effectiveRange: &firstLine)
+            let wrapped = NSMaxRange(firstLine)
+            XCTAssertLessThan(wrapped, layout.numberOfGlyphs)
+            XCTAssertEqual(x(wrapped), x(inner), accuracy: 0.5)
+            XCTAssertEqual(editor.string, source)
         }
-        let outer = indent(at: 2), inner = indent(at: 10)
-        XCTAssertGreaterThan(outer, 0)
-        XCTAssertEqual(inner, ceil(("  \u{2022} " as NSString).size(withAttributes: [.font: font]).width), accuracy: 0.5)
-        XCTAssertGreaterThan(inner, outer)
     }
 
     func testRepeatedBulletMetricsRespectIndentationAndMarkerChanges() throws {
@@ -160,7 +175,7 @@ final class ComposerListTests: XCTestCase {
                 let prefix = nested ? "  • " : "• "
                 let width = (prefix as NSString).size(withAttributes: [.font: font]).width
                 let paragraph = try XCTUnwrap(storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)
-                XCTAssertEqual(paragraph.headIndent, ceil(width), accuracy: 0.5)
+                XCTAssertEqual(paragraph.headIndent, ceil(width) + (nested ? font.pointSize : 0), accuracy: 0.5)
             }
         }
         XCTAssertEqual(editor.string, source)

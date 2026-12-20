@@ -1,6 +1,8 @@
 import AppKit
 
 extension NSAttributedString.Key {
+    /// The full-width fill behind code lines in a draft.
+    static let codeBlockBackground = Self("AzelCodeBlockBackground")
     /// The fill behind inline code, drawn at the code's own glyph height rather than its line's.
     static let inlineCodeBackground = Self("AzelInlineCodeBackground")
 }
@@ -10,6 +12,9 @@ extension NSAttributedString.Key {
 /// which also holds taller prose and the paragraph's line spacing.
 final class DocumentLayoutManager: NSLayoutManager {
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        if firstTextView is MessageEditor.Editor {
+            drawCodeBlocks(in: glyphsToShow, at: origin)
+        }
         drawInlineCode(in: glyphsToShow, at: origin)
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
@@ -30,6 +35,24 @@ final class DocumentLayoutManager: NSLayoutManager {
               let window = view.window, window.isKeyWindow,
               let responder = window.firstResponder as? DocumentTextView else { return false }
         return responder.selection === selection
+    }
+
+    private func drawCodeBlocks(in glyphs: NSRange, at origin: NSPoint) {
+        guard let storage = textStorage else { return }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(.codeBlockBackground, in: characters) { value, range, _ in
+            guard let color = value as? NSColor else { return }
+            color.setFill()
+            let code = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            enumerateLineFragments(forGlyphRange: code) { line, _, _, _, _ in
+                line.offsetBy(dx: origin.x, dy: origin.y).fill()
+            }
+            // An open fence includes the trailing newline. The empty line
+            // after it has no glyphs for the enumeration above.
+            if NSMaxRange(range) == storage.length, !extraLineFragmentRect.isEmpty {
+                extraLineFragmentRect.offsetBy(dx: origin.x, dy: origin.y).fill()
+            }
+        }
     }
 
     private func drawInlineCode(in glyphs: NSRange, at origin: NSPoint) {
