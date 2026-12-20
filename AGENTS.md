@@ -1,15 +1,17 @@
 # Azel
 
-Azel is a full-screen terminal application for two coding-agent harnesses:
+Azel is a full-screen terminal application for three coding-agent harnesses:
 
 - **Codex**: the Rust backend in this workspace, inherited from the open source
   Codex CLI and driven through the app-server protocol.
 - **Claude Code**: Anthropic's official `claude` binary, installed and signed in
   by the user and driven through its headless stream-json interface.
+- **Antigravity**: the user's installed and signed-in `agy` CLI, driven through
+  the Agent Client Protocol (`agy acp`). See `docs/antigravity.md`.
 
 The repository began as a copy of Better Codex, a fork of the Codex CLI, and
 tracks `openai/codex` as its `upstream` remote. Azel aims for one consistent
-terminal experience across both harnesses, not a drop-in clone of either CLI.
+terminal experience across all three harnesses.
 
 When making changes:
 
@@ -29,7 +31,7 @@ When making changes:
   records in place for display features. Change a Claude session only through
   the `claude` binary, never by editing its transcript files. Keep Azel's own
   display data separate from both stores.
-- Azel's session list is the union of Codex and Claude Code sessions. When one
+- Azel's session list combines Codex, Claude Code, and Antigravity sessions. When one
   harness lacks a capability, keep the same layout and controls and show an
   unavailable state instead of a different UI.
 - Optimize new work for a full-screen, app-like TUI in the spirit of OpenCode,
@@ -43,7 +45,7 @@ When making changes:
 - Keep Azel's own release and CI workflows; do not restore upstream release,
   publishing, issue triage, or repository-maintenance machinery.
 - Keep dependencies and tooling pragmatic. Add only what the TUI, the retained
-  Codex backend, or the Claude Code integration needs.
+  Codex backend, or the Claude Code and Antigravity integrations need.
 - README and top-level project docs describe Azel, not upstream Codex or Claude
   Code distribution channels.
 
@@ -146,14 +148,11 @@ user-facing behavior and the parity table before changing any of them.
   Code equivalent or say it is unavailable; never send a Claude thread ID to the app-server.
 
 Keep Claude Code details out of upstream crates and out of `codex-core`. The TUI should speak only
-app-server types to the bridge, so both harnesses render through the same code paths.
+app-server types to the bridge, so all harnesses render through the same code paths.
 
 - Claude Code choices (model, effort, permission mode, fast mode) are saved in Azel's store through
   the bridge, never as Codex config edits. Archive state and projects of Claude Code sessions live
   there too.
-- Test the whole integration with `just azt`, which runs a development build on the live Codex and
-  Claude Code subscriptions in the current directory. Drive it in tmux for repeatable checks.
-
 - The supported releases live in `codex-rs/claude-code/src/version.rs`. Raise the tested release
   only after the live tests pass against it and a sanitized session recorded from it is added under
   `codex-rs/claude-code/tests/fixtures/<version>/`. Raise the minimum only when Azel starts relying
@@ -267,6 +266,16 @@ See `codex-rs/tui/styles.md`.
 - If you have a list of lines and you need to prefix them all with some prefix (optionally different on the first vs subsequent lines), use the `prefix_lines` helper from line_utils.
 
 ## Tests
+
+### Live harness tests
+
+Test new TUI and backend features with live models on every affected harness.
+For shared behavior, exercise the same workflow on Codex, Claude Code, and
+Antigravity. Run `just azt` in tmux for repeatable end-to-end TUI checks.
+
+For Antigravity, use Gemini 4 Hydrogen (`gemini-4-hydrogen`) at medium effort
+by default through the user's existing `agy` sign-in. Run the CLI integration
+checks with `just test -p azel-antigravity --run-ignored only`.
 
 ### Test module organization
 
