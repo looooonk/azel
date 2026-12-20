@@ -52,6 +52,7 @@ final class ThreadViewState {
     var savedSettings: SavedSettings = .missing
     var release: Task<Void, Never>?
     var draft = ""
+    var editingPrompt: PromptEdit?
     var model = ""
     var effort = ""
     var fastMode = false
@@ -260,6 +261,7 @@ extension DesktopStore {
         draftProjectID = project?.id
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
+        editingPrompt = nil
         attachments = []
         mentions = []
         goal = nil
@@ -299,6 +301,8 @@ extension DesktopStore {
         threadStates[session.id] = state
         if known == nil { state.savedSettings = .pending }
         draft = state.draft
+        editingPrompt = state.editingPrompt
+        state.editingPrompt = nil
         attachments = state.attachments
         mentions = state.mentions
         goal = state.goal
@@ -378,6 +382,8 @@ extension DesktopStore {
     private func rememberSelection(leaving: Bool = true) {
         guard let key = selected?.id, let state = threadStates[key] else { return }
         state.draft = draft
+        // A retry that opens a copy has already consumed the source edit.
+        state.editingPrompt = editingPrompt?.saving == true ? nil : editingPrompt
         state.attachments = attachments
         state.mentions = mentions
         if !loading {

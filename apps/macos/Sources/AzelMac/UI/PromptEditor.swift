@@ -1,45 +1,78 @@
 import SwiftUI
 
+/// Replaces the regular draft inside the composer until the user retries or cancels.
 struct PromptEditor: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
-    let edit: PromptEdit
-    @State private var text = ""
-    @State private var sending = false
+    @Environment(DesktopPreferences.self) private var prefs
+    @Environment(DesktopNavigation.self) private var navigation
+    @Bindable var edit: PromptEdit
+    @State private var editorHeight: CGFloat = 38
     @State private var error: String?
 
+    private var canRetry: Bool {
+        guard !edit.saving, !store.busy, !store.loading, store.canChangeChat else { return false }
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        return !edit.attachments.isEmpty || edit.text.unicodeScalars.contains { !whitespace.contains($0) }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Edit message").font(DesktopFont.headline)
-            TextEditor(text: $text).scrollContentBackground(.hidden)
-                .font(DesktopFont.font(size: 14)).focused($focused).frame(height: 160)
-                .azelInput().accessibilityLabel("Message")
-            if !edit.attachments.isEmpty {
-                Label("Attachments and mentions will be included.", systemImage: "paperclip")
+        VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Editing message", systemImage: "pencil").fontWeight(.medium)
+                Text(edit.inPlace
+                    ? "Retrying replaces this message and removes later messages. File changes stay in place."
+                    : "Retrying opens a new chat with the earlier messages. The original chat and files stay unchanged.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !edit.attachments.isEmpty {
+                    Label("Original attachments and mentions included", systemImage: "paperclip")
+                        .foregroundStyle(.secondary)
+                }
+            }.font(DesktopFont.font(size: 12)).padding(.horizontal, 5)
+
+            MessageEditor(text: $edit.text, height: $editorHeight, focusRequest: navigation.composerFocus,
+                          sendKey: prefs.sendKey, onSend: save)
+                .frame(minHeight: 38, idealHeight: editorHeight, maxHeight: editorHeight)
+                .padding(.horizontal, 5).padding(.top, 4)
+
+            if let error {
+                let message = Text(error).font(DesktopFont.callout).textSelection(.enabled).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ViewThatFits(in: .vertical) {
+                    message
+                    ScrollView { message }
+                }
+                .frame(maxHeight: 48, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 5)
             }
-            Text(edit.inPlace
-                ? "Retrying replaces this message and removes everything after it. File changes will stay in place."
-                : "Retrying opens a new chat with the earlier turns and your edited message. The original chat and files stay unchanged.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if let error { Text(error).textSelection(.enabled).foregroundStyle(.red) }
             HStack {
-                if sending { LoadingOrbit() }
+                if edit.saving { LoadingOrbit() }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save and retry") {
-                    sending = true
-                    Task {
-                        do { try await store.retry(edit, text: text) }
-                        catch { self.error = error.localizedDescription; sending = false }
-                    }
-                }.keyboardShortcut(.defaultAction)
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && edit.attachments.isEmpty)
+                Button("Cancel", action: cancel).azelHelp("Cancel editing (Esc)")
+                Button("Save and retry", action: save)
+                    .buttonStyle(ActionButtonStyle(prominent: true))
+                    .disabled(!canRetry)
+                    .azelHelp("Save and retry (\(prefs.sendKey))")
+            }.buttonStyle(ActionButtonStyle())
+        }
+        .disabled(edit.saving)
+        .workspaceEscape(cancel)
+    }
+
+    private func cancel() {
+        guard !edit.saving, store.editingPrompt === edit else { return }
+        store.editingPrompt = nil
+    }
+
+    private func save() {
+        guard canRetry else { return }
+        error = nil
+        Task {
+            do { try await store.retry(edit) }
+            catch {
+                self.error = error.localizedDescription
+                navigation.composerFocus += 1
             }
         }
-        .font(DesktopFont.callout).padding(20).frame(width: 480)
-        .background(PanelColor.panel).buttonStyle(ActionButtonStyle())
-        .disabled(sending).interactiveDismissDisabled(sending)
-        .onAppear { text = edit.text; focused = true }
     }
 }

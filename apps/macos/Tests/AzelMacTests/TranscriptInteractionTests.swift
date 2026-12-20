@@ -236,15 +236,21 @@ extension FilePreviewTests {
         let state = ThreadViewState()
         store.selected = session
         store.threadStates[session.id] = state
+        store.draft = "An unsent draft"
+        let prompt = "Review the changes\n- Check `parser.swift`"
         state.items = [
-            ChatMessage(id: "request", role: .user, text: "Review the changes", title: "You", sentAt: Date()),
+            ChatMessage(id: "request", role: .user, text: prompt, title: "You", sentAt: Date()),
             ChatMessage(id: "progress", role: .assistant, text: "Reading the diff.", title: "Azel"),
             ChatMessage(id: "steer", role: .user, text: "Include the tests", title: "You"),
             ChatMessage(id: "answer", role: .assistant, text: "The changes look good.", title: "Azel"),
         ] + ChatMessage.turnEnding(["id": "turn", "status": "completed", "durationMs": 8000])
         store.updateDisplay()
         let prefs = DesktopPreferences(directory: try directory())
-        let window = window(TranscriptView().environment(store).environment(prefs), acceptsKeys: true)
+        prefs.sendKey = "Command–Return"
+        let navigation = DesktopNavigation()
+        let view = ChatWorkspace(inspector: navigation.inspector).workspaceEscapeHost()
+            .environment(store).environment(prefs).environment(navigation)
+        let window = window(view, size: CGSize(width: 730, height: 560), acceptsKeys: true, backingScale: 2)
         defer { window.orderOut(nil) }
         let bubble = try await renderedCenter("Review the changes", in: window)
         let host = try XCTUnwrap(window.contentView)
@@ -260,12 +266,79 @@ extension FilePreviewTests {
         try click(CGPoint(x: right - 45, y: footer.y), in: window)
         try await settle(window)
         let edit = try XCTUnwrap(store.editingPrompt)
-        XCTAssertEqual(edit.text, "Review the changes")
-        let editor = self.window(PromptEditor(edit: edit).environment(store).environment(prefs))
-        defer { editor.orderOut(nil) }
-        _ = try await renderedCenter("Save and retry", in: editor, snapshot: "prompt-editor")
-        store.editingPrompt = nil
+        XCTAssertEqual(edit.text, prompt)
+        XCTAssertNil(window.attachedSheet)
+        func composer() throws -> MessageEditor.Editor {
+            let editors = descendants(of: host).compactMap { $0 as? MessageEditor.Editor }
+            XCTAssertEqual(editors.count, 1)
+            return try XCTUnwrap(editors.first)
+        }
+        let editor = try composer()
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertEqual(editor.string, prompt)
+        let code = (prompt as NSString).range(of: "parser.swift")
+        let font = try XCTUnwrap(editor.textStorage?.attribute(.font, at: code.location, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(font.isFixedPitch)
+        try sendKey(36, "\r", to: window)
+        editor.insertText("Run **tests**", replacementRange: editor.selectedRange())
+        _ = try await renderedCenter("Save and retry", in: window, snapshot: "prompt-editor")
+        XCTAssertEqual(edit.text, prompt + "\n- Run **tests**")
+        XCTAssertEqual(store.draft, "An unsent draft")
+        try sendKey(53, "\u{1b}", to: window)
+        try await settle(window)
+        XCTAssertNil(store.editingPrompt)
+        XCTAssertEqual(try composer().string, "An unsent draft")
         try click(try await renderedCenter("Worked for", in: window), in: window)
         _ = try await renderedCenter("Include the tests", in: window, snapshot: "turn-expanded")
+    }
+}
+
+extension FilePreviewTests {
+    func testPromptEditStaysWithItsChatAndSurvivesARejectedRetry() async throws {
+        let store = DesktopStore()
+        let session = try XCTUnwrap(DesktopSession(["id": "chat", "cwd": "/tmp"], harness: .claude))
+        let state = ThreadViewState()
+        state.resumed = true
+        let mention: JSONObject = ["type": "mention", "name": "Test", "path": "plugin://test"]
+        let input = DesktopStore.turnInput("Original", attachments: [mention])
+        let request = try XCTUnwrap(ChatMessage.outgoing(id: "request", input: input))
+        state.items = [request] + ChatMessage.turnEnding(["id": "turn", "status": "completed"])
+        store.threadStates[session.id] = state
+        store.open(session)
+        store.draft = "Keep this draft"
+        let audio = try XCTUnwrap(ComposerAttachment(url: URL(fileURLWithPath: "/tmp/audio.wav")))
+        store.attachments = [audio]
+        let edit = try XCTUnwrap(store.editTarget(request))
+        store.editingPrompt = edit
+        edit.text = "Check **this** instead."
+        store.newChat()
+        XCTAssertNil(store.editingPrompt)
+        XCTAssertTrue(store.draft.isEmpty)
+        XCTAssertTrue(store.attachments.isEmpty)
+        store.open(session)
+        XCTAssertTrue(store.editingPrompt === edit)
+        XCTAssertNil(store.editTarget(request))
+
+        // A new turn arrived elsewhere. Return must attempt the retry, never send the ordinary draft.
+        state.items += ChatMessage.turnEnding(["id": "new", "status": "completed"])
+        store.updateDisplay()
+        let navigation = DesktopNavigation()
+        let view = ChatWorkspace(inspector: navigation.inspector).environment(store).environment(navigation)
+            .environment(DesktopPreferences(directory: try directory()))
+        let window = window(view, size: CGSize(width: 365, height: 480), acceptsKeys: true, backingScale: 2)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let editor = try XCTUnwrap(window.firstResponder as? MessageEditor.Editor)
+        XCTAssertEqual(editor.string, "Check **this** instead.")
+        try sendKey(36, "\r", to: window)
+        _ = try await renderedCenter("conversation changed", in: window, snapshot: "prompt-editor-error")
+        XCTAssertTrue(store.editingPrompt === edit)
+        XCTAssertEqual(edit.attachments.first?["path"] as? String, "plugin://test")
+        XCTAssertEqual(editor.string, "Check **this** instead.")
+        try click(try await renderedCenter("Cancel", in: window), in: window)
+        try await settle(window)
+        XCTAssertNil(store.editingPrompt)
+        XCTAssertEqual(store.draft, "Keep this draft")
+        XCTAssertEqual(store.attachments.map(\.id), [audio.id])
     }
 }

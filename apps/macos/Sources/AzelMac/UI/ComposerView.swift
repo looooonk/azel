@@ -45,66 +45,17 @@ struct ComposerView: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                if short && !store.attachments.isEmpty && !store.mentions.isEmpty {
-                    HStack(spacing: 5) {
-                        ComposerImageStrip(sideLength: 44)
-                            .frame(width: min(52 * CGFloat(store.attachments.count), composerWidth / 2))
-                        mentions
-                    }
+                if let edit = store.editingPrompt {
+                    PromptEditor(edit: edit).id(edit.id)
                 } else {
-                    if !store.attachments.isEmpty { ComposerImageStrip(sideLength: short ? 44 : ComposerImageStrip.side) }
-                    if !store.mentions.isEmpty { mentions }
+                    draft
                 }
-                ComposerField(dictationRequest: dictationRequest)
-                HStack(spacing: 2) {
-                    SymbolButton(title: "Add to message", symbol: "plus", active: open == .add, side: 26) { open = .add }
-
-                    HStack(spacing: 0) {
-                        if store.planMode {
-                            Button { store.planMode = false } label: {
-                                if compact { Image(systemName: "checklist").frame(width: 26, height: 25) }
-                                else { Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5) }
-                            }.buttonStyle(HoverButtonStyle(active: true)).disabled(store.loading)
-                            .accessibilityLabel("Turn off Plan mode").azelHelp("Turn off Plan mode")
-                        }
-                    }
-                    .animation(store.planMode ? motion : nil, value: store.planMode)
-                    PermissionPicker(edge: .above, compact: compact)
-                        .azelHelp(store.permission)
-                    Spacer(minLength: 2)
-                    Button { open = .model } label: {
-                        HStack(spacing: 3) {
-                            if store.modelPending {
-                                Skeleton { SkeletonBar(width: 104, height: 8) }
-                            } else {
-                                if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12).offset(y: 1) }
-                                ViewThatFits(in: .horizontal) {
-                                    HStack(spacing: 3) {
-                                        Text(model?.name ?? "Model")
-                                        if !store.effort.isEmpty { Text(effortName(store.effort)).foregroundStyle(.secondary) }
-                                    }.fixedSize()
-                                    Text(model?.name ?? "Model").lineLimit(1)
-                                }
-                            }
-                        }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
-                    }.buttonStyle(HoverButtonStyle()).focusEffectDisabled()
-                        .accessibilityLabel(store.modelPending ? "Model and effort, loading" : "Model and effort, \(model?.name ?? "Model"), \(effortName(store.effort))")
-                        .disabled(store.models.isEmpty || store.loading)
-                        .azelPopup(isPresented: showing(.model), edge: .above, trailing: true) { ModelPopover() }
-                    Button { dictationRequest += 1 } label: {
-                        Image(systemName: "mic").font(.system(size: 14)).frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(HoverButtonStyle(radius: 13))
-                    .accessibilityLabel("Dictate").azelHelp("Dictate ⇧⌘D")
-                    .keyboardShortcut("d", modifiers: [.command, .shift])
-                    ComposerDeliveryButtons()
-                }
-                .animation(motion, value: store.fastMode)
             }
             .padding(8).padding(.top, 4)
             .background(PanelColor.raised, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(PanelColor.line.opacity(0.85)) }
             .dropDestination(for: URL.self) { urls, _ in
+                guard store.editingPrompt == nil else { return false }
                 store.addComposerFiles(urls)
                 return !urls.isEmpty
             }
@@ -149,6 +100,64 @@ struct ComposerView: View {
             let catalog = try? await store.installedPlugins(in: source.directory)
             if !Task.isCancelled { plugins = catalog ?? [] }
         }
+    }
+
+    @ViewBuilder private var draft: some View {
+        if short && !store.attachments.isEmpty && !store.mentions.isEmpty {
+            HStack(spacing: 5) {
+                ComposerImageStrip(sideLength: 44)
+                    .frame(width: min(52 * CGFloat(store.attachments.count), composerWidth / 2))
+                mentions
+            }
+        } else {
+            if !store.attachments.isEmpty { ComposerImageStrip(sideLength: short ? 44 : ComposerImageStrip.side) }
+            if !store.mentions.isEmpty { mentions }
+        }
+        ComposerField(dictationRequest: dictationRequest)
+        HStack(spacing: 2) {
+            SymbolButton(title: "Add to message", symbol: "plus", active: open == .add, side: 26) { open = .add }
+
+            HStack(spacing: 0) {
+                if store.planMode {
+                    Button { store.planMode = false } label: {
+                        if compact { Image(systemName: "checklist").frame(width: 26, height: 25) }
+                        else { Label("Plan mode", systemImage: "checklist").font(DesktopFont.caption).padding(.horizontal, 5) }
+                    }.buttonStyle(HoverButtonStyle(active: true)).disabled(store.loading)
+                    .accessibilityLabel("Turn off Plan mode").azelHelp("Turn off Plan mode")
+                }
+            }
+            .animation(store.planMode ? motion : nil, value: store.planMode)
+            PermissionPicker(edge: .above, compact: compact)
+                .azelHelp(store.permission)
+            Spacer(minLength: 2)
+            Button { open = .model } label: {
+                HStack(spacing: 3) {
+                    if store.modelPending {
+                        Skeleton { SkeletonBar(width: 104, height: 8) }
+                    } else {
+                        if store.fastMode { BrandMark.image(BrandMark.filledBolt, size: 12).offset(y: 1) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 3) {
+                                Text(model?.name ?? "Model")
+                                if !store.effort.isEmpty { Text(effortName(store.effort)).foregroundStyle(.secondary) }
+                            }.fixedSize()
+                            Text(model?.name ?? "Model").lineLimit(1)
+                        }
+                    }
+                }.font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
+            }.buttonStyle(HoverButtonStyle()).focusEffectDisabled()
+                .accessibilityLabel(store.modelPending ? "Model and effort, loading" : "Model and effort, \(model?.name ?? "Model"), \(effortName(store.effort))")
+                .disabled(store.models.isEmpty || store.loading)
+                .azelPopup(isPresented: showing(.model), edge: .above, trailing: true) { ModelPopover() }
+            Button { dictationRequest += 1 } label: {
+                Image(systemName: "mic").font(.system(size: 14)).frame(width: 26, height: 26)
+            }
+            .buttonStyle(HoverButtonStyle(radius: 13))
+            .accessibilityLabel("Dictate").azelHelp("Dictate ⇧⌘D")
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            ComposerDeliveryButtons()
+        }
+        .animation(motion, value: store.fastMode)
     }
 
     private var mentions: some View {

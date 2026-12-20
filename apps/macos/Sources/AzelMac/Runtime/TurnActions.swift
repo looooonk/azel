@@ -1,14 +1,28 @@
 import Foundation
+import Observation
 
-struct PromptEdit: Identifiable {
-    let id = UUID()
+/// The edit has its own Markdown source. The ordinary draft and its attachments
+/// stay untouched while this message occupies the composer.
+@Observable
+final class PromptEdit: Identifiable {
     let chat: String
     let turn: String
     let previous: String?
     let latest: String
-    let text: String
+    var text: String
     let attachments: [JSONObject]
     let inPlace: Bool
+    var saving = false
+
+    init(session: DesktopSession, message: ChatMessage, turn: String, previous: String?, latest: String) {
+        chat = session.id
+        self.turn = turn
+        self.previous = previous
+        self.latest = latest
+        text = message.originalInput?.text ?? message.text
+        attachments = message.originalInput?.attachments ?? []
+        inPlace = session.harness == .codex && !session.legacyHistory
+    }
 }
 
 private enum CopyBoundary {
@@ -22,17 +36,14 @@ extension DesktopStore {
     /// Resolve the prompt against the raw transcript. A long interrupted turn
     /// can occupy many independently windowed rows. Steers don't start turns.
     func editTarget(_ message: ChatMessage) -> PromptEdit? {
-        guard let session = selected, !busy, !session.active, !loading, canChangeChat,
+        guard editingPrompt == nil, let session = selected, !busy, !session.active, !loading, canChangeChat,
               message.role == .user, let items = threadStates[session.id]?.items,
               let latest = items.last?.finishedTurnID,
               let index = items.lastIndex(where: { $0.id == message.id }),
               let turn = items[index...].first(where: { $0.role == .separator })?.finishedTurnID else { return nil }
         let prior = items[..<index].last { $0.role == .separator || $0.role == .user }
         guard prior?.role != .user else { return nil }
-        return PromptEdit(chat: session.id, turn: turn, previous: prior?.finishedTurnID, latest: latest,
-                          text: message.originalInput?.text ?? message.text,
-                          attachments: message.originalInput?.attachments ?? [],
-                          inPlace: session.harness == .codex && !session.legacyHistory)
+        return PromptEdit(session: session, message: message, turn: turn, previous: prior?.finishedTurnID, latest: latest)
     }
 
     func fork(after turn: String) async throws {
@@ -105,13 +116,16 @@ extension DesktopStore {
         if source.harness == .codex { Task { try? await readGoal(copy, peer: peer) } }
     }
 
-    func retry(_ edit: PromptEdit, text: String) async throws {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func retry(_ edit: PromptEdit) async throws {
+        guard editingPrompt === edit, !edit.saving else { return }
+        let text = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !edit.attachments.isEmpty else { throw DesktopError("Enter a message.") }
         guard let source = selected, source.id == edit.chat, !busy, !source.active, !loading, canChangeChat,
               threadStates[source.id]?.items.last?.finishedTurnID == edit.latest else {
             throw DesktopError("The conversation changed. Reopen the message to try again.")
         }
+        edit.saving = true
+        defer { edit.saving = false }
         if edit.inPlace {
             try await revert(source, edit: edit)
         } else if source.harness == .antigravity {

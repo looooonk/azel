@@ -31,7 +31,9 @@ final class TurnActionTests: XCTestCase {
         state.items += ChatMessage.turnEnding(["id": "new", "status": "completed"])
         store.updateDisplay()
         do {
-            try await store.retry(edit, text: "Stale")
+            store.editingPrompt = edit
+            edit.text = "Stale"
+            try await store.retry(edit)
             XCTFail("A stale editor must not clear a newer turn")
         } catch { XCTAssertTrue(error.localizedDescription.contains("changed")) }
     }
@@ -86,7 +88,9 @@ final class TurnActionTests: XCTestCase {
             XCTAssertTrue(store.messages.last?.text.hasPrefix("Interrupted") == true)
             let edit = try XCTUnwrap(store.editTarget(request))
             let new = "Reply only quartz. No tools."
-            try await store.retry(edit, text: new)
+            store.editingPrompt = edit
+            edit.text = new
+            try await store.retry(edit)
             try await settle()
             XCTAssertEqual(prompts(), [new])
             XCTAssertTrue(store.messages.last { $0.role == .assistant }?.text.localizedCaseInsensitiveContains("quartz") == true)
@@ -99,7 +103,7 @@ final class TurnActionTests: XCTestCase {
         }
         let first = "The code word is amber. Reply only OK. No tools."
         let second = "Change the code word to teal. Reply only OK. No tools."
-        let query = "What is the current code word? Reply with just that word. No tools."
+        let query = "What is the **current** code word? Reply with just that word. No tools."
         let third = "The code word now changes to silver. Reply only OK. No tools."
         for prompt in [first, second, third] {
             store.draft = prompt
@@ -126,10 +130,19 @@ final class TurnActionTests: XCTestCase {
         let message = try XCTUnwrap(store.messages.first { $0.role == .user && $0.text == second })
         let edit = try XCTUnwrap(store.editTarget(message))
         XCTAssertEqual(edit.inPlace, harness == .codex)
-        try await store.retry(edit, text: query)
+        store.editingPrompt = edit
+        edit.text = query
+        try await store.retry(edit)
         try await settle()
         let retried = try XCTUnwrap(store.selected)
+        XCTAssertNil(store.editingPrompt)
         XCTAssertEqual(retried.id == source.id, edit.inPlace)
+        if edit.inPlace {
+            XCTAssertEqual(store.draft, "unsent")
+        } else {
+            XCTAssertNil(store.threadStates[source.id]?.editingPrompt)
+            XCTAssertEqual(store.threadStates[source.id]?.draft, "unsent")
+        }
         XCTAssertEqual(prompts(), [first, query])
         XCTAssertTrue(store.messages.last { $0.role == .assistant }?.text.localizedCaseInsensitiveContains("amber") == true)
         store.newChat()

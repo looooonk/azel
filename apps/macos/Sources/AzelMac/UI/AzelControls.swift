@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The default for text actions. Icon buttons and menu rows use their own hover surfaces.
 struct ActionButtonStyle: ButtonStyle {
+    var prominent = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.keyboardShortcut) private var shortcut
     @Environment(\.desktopMotion) private var motion
@@ -10,7 +11,7 @@ struct ActionButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let primary = shortcut == .defaultAction
+        let primary = prominent || shortcut == .defaultAction
         let ink = configuration.role == .destructive ? Color.red : PanelColor.ink
         return configuration.label
             .font(DesktopFont.callout.weight(.medium))
