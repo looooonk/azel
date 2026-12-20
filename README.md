@@ -7,34 +7,116 @@
 
 ---
 
-**A full-screen terminal workspace for Codex and Claude Code.**
+**One workspace for Codex, Claude Code, and Antigravity.**
 
-Run agents, inspect tools, review edits, and manage every coding session from
-both harnesses without leaving your terminal.
+Work in the native macOS app or the full-screen terminal UI (TUI).
+Start a conversation in either one and pick it up in the other.
 
-[Install](#install) · [Features](#features) ·
-[Documentation](#documentation) · [Contribute](CONTRIBUTING.md)
+[Install](#install) · [macOS workspace](#macos-workspace) ·
+[Terminal UI](#terminal-ui) · [Documentation](#documentation) ·
+[Contribute](CONTRIBUTING.md)
+
+[![Azel on macOS with a project sidebar, a live conversation, and a side-by-side Git diff](.github/assets/workspace/git-diff.png)](.github/assets/workspace/git-diff.png)
 
 </div>
 
+## Features
+
+### macOS workspace
+
+Choose a project and an agent for each new chat. As the agent works, open
+**Subagents** to see what it delegated or **Changes** to review the Git diff
+alongside the conversation.
+
 <table>
   <tr>
-    <td width="50%">
-      <a href=".github/assets/main-tui.png"><img src=".github/assets/main-tui.png" alt="Empty Azel conversation with the orbiting Azel logo above the prompt"></a>
+    <td width="50%" align="center">
+      <a href=".github/assets/workspace/new-chat.png"><img src=".github/assets/workspace/new-chat.png" alt="Project and agent pickers above the message box"></a>
+      <br><strong>New chat</strong>
     </td>
-    <td width="50%">
-      <a href=".github/assets/latex-conversation.png"><img src=".github/assets/latex-conversation.png" alt="Azel rendering a LaTeX equation in a conversation with the session timeline open"></a>
+    <td width="50%" align="center">
+      <a href=".github/assets/workspace/live-conversation.png"><img src=".github/assets/workspace/live-conversation.png" alt="A coding session with a test review underway and an option to queue a follow-up"></a>
+      <br><strong>Live conversation</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href=".github/assets/workspace/subagent.png"><img src=".github/assets/workspace/subagent.png" alt="The test reviewer’s commands and findings next to the main conversation"></a>
+      <br><strong>Subagent review</strong>
+    </td>
+    <td width="50%" align="center">
+      <a href=".github/assets/workspace/completed-math.png"><img src=".github/assets/workspace/completed-math.png" alt="A Bayesian regression answer with typeset equations and a summary table"></a>
+      <br><strong>Rendered math and tables</strong>
     </td>
   </tr>
 </table>
 
+Choose your theme and fonts, and set a default model, reasoning effort, and
+permissions for each agent. **Statistics** breaks down token usage by agent
+and model over a week, a month, or all time.
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <a href=".github/assets/workspace/configuration.png"><img src=".github/assets/workspace/configuration.png" alt="Defaults for Codex, Claude Code, and Antigravity"></a>
+      <br><strong>Configuration</strong>
+    </td>
+    <td width="33%" align="center">
+      <a href=".github/assets/workspace/appearance.png"><img src=".github/assets/workspace/appearance.png" alt="Theme, color, contrast, and font controls"></a>
+      <br><strong>Appearance</strong>
+    </td>
+    <td width="33%" align="center">
+      <a href=".github/assets/workspace/statistics.png"><img src=".github/assets/workspace/statistics.png" alt="Monthly token usage chart and breakdown by agent and model"></a>
+      <br><strong>Statistics</strong>
+    </td>
+  </tr>
+</table>
+
+### Terminal UI
+
+Run `azel` in a project on macOS or Linux. Press `Ctrl+D` to toggle the
+dashboard, where you can search, resume, fork, and archive sessions. While
+an agent works, inspect a command’s full output, compare files side by side,
+or trace a message from one agent to another.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href=".github/assets/tool-result.png"><img src=".github/assets/tool-result.png" alt="A completed command and its JSON output in the terminal viewer"></a>
+      <br><strong>Tool output</strong>
+    </td>
+    <td width="50%" align="center">
+      <a href=".github/assets/file-diff.png"><img src=".github/assets/file-diff.png" alt="A changed file with old and new lines side by side in the terminal"></a>
+      <br><strong>File review</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href=".github/assets/agent-communications.png"><img src=".github/assets/agent-communications.png" alt="Message lanes connecting the main agent and three subagents"></a>
+      <br><strong>Agent messages</strong>
+    </td>
+    <td width="50%" align="center">
+      <a href=".github/assets/agent-trajectory.png"><img src=".github/assets/agent-trajectory.png" alt="A subagent’s task, updates, and tool calls in chronological order"></a>
+      <br><strong>Subagent history</strong>
+    </td>
+  </tr>
+</table>
+
+The TUI also supports realtime voice, live tokens-per-second estimates,
+and LaTeX rendering in compatible terminals. See the [Codex guide](docs/codex.md)
+for MCP servers, plugins, skills, and goals.
+
 ## Install
+
+Both the macOS app and the TUI support all three agents.
+
+- [Codex](docs/codex.md) comes built in. Sign in with ChatGPT or an OpenAI API key.
+- [Claude Code](docs/claude-code.md) uses your local `claude` installation. Run `claude auth login` to sign in.
+- [Antigravity](docs/antigravity.md) uses your local `agy` installation. Run `agy` to sign in with Google.
 
 ### macOS desktop preview
 
-Azel also has a native Mac app for macOS 14 and newer. It includes its own
-Codex runtime and uses your existing Codex and Claude Code sessions. To try it
-before the first desktop installer is published, [build and open Azel.app from source](docs/install.md#native-macos-app).
+On macOS 14 or newer, [build and open Azel.app from source](docs/install.md#native-macos-app).
 
 ### Terminal app
 
@@ -44,7 +126,7 @@ On macOS or Linux, install the latest terminal release with
 curl -fsSL https://raw.githubusercontent.com/looooonk/azel/main/scripts/install.sh | sh
 ```
 
-Once installed, type `azel` to start. Pressing `Ctrl+D` toggles the dashboard.
+Once installed, type `azel` to start.
 
 ### Terminal system requirements
 
@@ -55,9 +137,8 @@ Once installed, type `azel` to start. Pressing `Ctrl+D` toggles the dashboard.
 
 Git is optional but highly recommended for the built-in repository and review
 features. Realtime voice additionally requires macOS 14+ or a Linux distribution
-with glibc 2.28+ and a working audio device. Claude Code support requires a
-supported version of the official `claude` binary. Native Windows and WSL are
-not currently supported.
+with glibc 2.28+ and a working audio device. Native Windows and WSL are not
+currently supported.
 
 <details>
 <summary><strong>Build from source</strong></summary>
@@ -83,52 +164,10 @@ commands, and logging.
 
 </details>
 
-## Features
-
-|                            |                                                                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **Session-first workflow** | Create, search, resume, fork, rename, archive, and delete sessions from one dashboard.                          |
-| **Live execution**         | Follow streaming responses and tool output while the agent works, with long results available in focused views. |
-| **Built-in review**        | Inspect the complete edit set in a navigable, side-by-side diff before accepting the result.                    |
-| **Visible agent state**    | Keep the plan, running tools, workspace changes, token usage, model, and reasoning effort in view.              |
-| **Practical controls**     | Change models, permissions, appearance, authentication, and service tier without leaving the TUI.               |
-| **Realtime voice**         | Talk with an agent through the isolated native voice helper; control the microphone and playback from the workspace. |
-| **Extensible backend**     | Use MCP servers, plugins, skills, goals, and connected app-server or exec-server deployments.                   |
-| **Session management**     | Manage Codex and Claude Code sessions together, including projects, ChatGPT app sessions, and Claude app sessions. |
-| **LaTeX rendering**        | View rendered LaTeX math in supported terminals.                                                                |
-| **TPS estimation**         | View live estimates of the model's output in tokens per second throughout a turn.                               |
-
-<table>
-  <tr>
-    <td width="50%">
-      <a href=".github/assets/tool-result.png"><img src=".github/assets/tool-result.png" alt="Expanded Azel tool output viewer"></a>
-    </td>
-    <td width="50%">
-      <a href=".github/assets/file-diff.png"><img src=".github/assets/file-diff.png" alt="Azel side-by-side file diff viewer"></a>
-    </td>
-  </tr>
-  <tr>
-    <td><strong>Stay on top of tools.</strong> Open a focused result viewer for commands and other agent activity without losing the surrounding conversation.</td>
-    <td><strong>Review the whole change.</strong> Move between changed files and inspect additions and removals in a full-screen diff.</td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <a href=".github/assets/agent-communications.png"><img src=".github/assets/agent-communications.png" alt="Azel agent communications view with message lanes for the main agent and three subagents"></a>
-    </td>
-    <td width="50%">
-      <a href=".github/assets/agent-trajectory.png"><img src=".github/assets/agent-trajectory.png" alt="Azel trajectory view listing a subagent's task, updates, and tool calls"></a>
-    </td>
-  </tr>
-  <tr>
-    <td><strong>Follow every agent.</strong> See the messages passed between the main agent and its subagents, and open any message to read it in full.</td>
-    <td><strong>Retrace an agent's work.</strong> Open a subagent's trajectory to step through its task, updates, and tool calls turn by turn.</td>
-  </tr>
-</table>
-
 ## Updates
 
-Managed installs check for new releases on startup and offer to update in place.
-You can also update directly from the command line:
+Managed terminal installs check for new releases on startup and offer to
+update in place. You can also update directly from the command line.
 
 ```sh
 azel update
@@ -145,6 +184,7 @@ Rerunning the installer works as well.
 - [Authentication](docs/authentication.md)
 - [Codex in Azel](docs/codex.md)
 - [Claude Code in Azel](docs/claude-code.md)
+- [Antigravity in Azel](docs/antigravity.md)
 - [Sandboxing and approvals](docs/sandbox.md)
 - [Skills](docs/skills.md)
 - [Slash commands](docs/slash_commands.md)
