@@ -18,12 +18,14 @@ private enum PopupRowFocusKey: EnvironmentKey {
 /// A key repeat can arrive before SwiftUI moves focus. Keep the remaining
 /// moves until the lazy stack has published the rows around the new focus.
 @MainActor @Observable private final class PopupMovement {
+    var showsKeyboardFocus = false
     var destination: UUID?
     var steps = 0
     var confirm = false
     var activate: UUID?
 
     func clear() {
+        showsKeyboardFocus = false
         destination = nil
         steps = 0
         confirm = false
@@ -54,7 +56,6 @@ struct PopupMenuButton<Label: View>: View {
     @Environment(\.isEnabled) private var enabled
     @State private var id = UUID()
     var selected = false
-    var showsFocusRing = true
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -78,10 +79,9 @@ struct PopupMenuButton<Label: View>: View {
                     movement?.activate = nil
                     DispatchQueue.main.async(execute: action)
                 }
-                .overlay {
-                    if showsFocusRing, focus.wrappedValue == id {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(PanelColor.accent, lineWidth: 1)
-                            .allowsHitTesting(false)
+                .background {
+                    if movement?.showsKeyboardFocus == true, focus.wrappedValue == id {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(PanelColor.hover)
                     }
                 }
                 .id(id)
@@ -125,6 +125,8 @@ struct PopupKeyboardNavigation: ViewModifier {
                     guard let first = newRows.first, !newRows.contains(where: { $0.id == focus }) else { return }
                     let enteringMenu = Set(previous.map(\.id)).isDisjoint(with: newRows.map(\.id))
                     if enteringMenu || previous.contains(where: { $0.id == focus }) {
+                        // Keep Return ready without highlighting an automatically focused row.
+                        movement.showsKeyboardFocus = false
                         focus = (newRows.first(where: \.search) ?? newRows.first(where: \.selected) ?? first).id
                     }
                 }
@@ -147,11 +149,16 @@ struct PopupKeyboardNavigation: ViewModifier {
                 }
                 .onKeyPress(.downArrow) { move(1, scroll: scroll) }
                 .onKeyPress(.upArrow) { move(-1, scroll: scroll) }
+                .onKeyPress(.tab) {
+                    movement.showsKeyboardFocus = true
+                    return .ignored
+                }
         }
     }
 
     private func move(_ step: Int, scroll: ScrollViewProxy) -> KeyPress.Result {
         guard let current = focus, rows.contains(where: { $0.id == current }) else { return .ignored }
+        movement.showsKeyboardFocus = true
         // With only one choice there is no focus change to wait for.
         // Let an immediate Return activate the current button as usual.
         guard rows.count > 1 else { return .handled }
