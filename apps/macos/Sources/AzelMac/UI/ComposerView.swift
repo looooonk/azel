@@ -7,6 +7,7 @@ struct ComposerView: View {
     @Environment(\.desktopMotion) private var motion
     @State private var open: Popover?
     @State private var dictationRequest = 0
+    var showAgents: () -> Void = {}
     var windowHeight: CGFloat = .infinity
     @State private var composerWidth: CGFloat = 736
     @State private var plugins: [ComposerPlugin] = []
@@ -22,7 +23,7 @@ struct ComposerView: View {
         return MenuSource(peer: ObjectIdentifier(peer), directory: store.cwd)
     }
 
-    private enum Popover { case project, harness, add, goal, model }
+    private enum Popover { case project, agents, harness, add, goal, model }
     private func showing(_ popover: Popover) -> Binding<Bool> {
         Binding(get: { open == popover }, set: { if !$0 && open == popover { open = nil } })
     }
@@ -117,6 +118,7 @@ struct ComposerView: View {
         HStack(spacing: 2) {
             SymbolButton(title: "Add to message", symbol: "plus", active: open == .add, side: 26) { open = .add }
 
+            if store.selected != nil { agentButton }
             HStack(spacing: 0) {
                 if store.planMode {
                     Button { store.planMode = false } label: {
@@ -180,6 +182,27 @@ struct ComposerView: View {
         .frame(height: 24)
     }
 
+    private var agentButton: some View {
+        let run = store.selected.flatMap { store.agentRuns[$0.id] }
+        let count = run?.record.slots.count ?? store.agentPlan.count
+        let off = run.map { $0.record.slots.isEmpty } ?? (store.agentPlan.mode == .disabled)
+        let title = off ? "Subagents off" : count > 0 ? "Subagents \(count)" : "Subagents"
+        let inspecting = run != nil && count > 0
+        return Button {
+            if inspecting { showAgents() }
+            else { open = .agents }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: off ? "person.slash" : "person.2")
+                if !isExisting && composerWidth > 480 { Text(title) }
+                else if count > 0 { Text("\(count)").monospacedDigit() }
+            }.lineLimit(1).font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
+        }.buttonStyle(HoverButtonStyle(active: open == .agents || count > 0))
+            .azelPopup(isPresented: showing(.agents), edge: .above) { AgentPicker { open = nil } }
+            .accessibilityLabel(title).azelHelp(title)
+            .disabled(!inspecting && (store.busy || store.sending || store.loading || store.editingPrompt != nil))
+    }
+
     private var projectStrip: some View {
         HStack(spacing: 4) {
             Button { open = .project } label: {
@@ -199,6 +222,7 @@ struct ComposerView: View {
             .foregroundStyle(store.currentProject == nil ? .secondary : .primary)
             .azelPopup(isPresented: showing(.project), edge: .above) { ProjectPicker(close: { open = nil }) }
             .disabled(isExisting)
+            agentButton
             Spacer(minLength: 4)
             Button { open = .harness } label: {
                 HStack(spacing: 5) {

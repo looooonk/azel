@@ -154,6 +154,10 @@ struct ConversationInspector: View {
                                                 AgentMark(agent: agent)
                                                 VStack(alignment: .leading, spacing: 3) {
                                                     Text(agent.displayName).fontWeight(.medium)
+                                                    if let harness = agent.agentHarness {
+                                                        Text([harness.title, ModelChoice.displayName(agent.model), effortName(agent.effort), agent.status.capitalized].filter { !$0.isEmpty }.joined(separator: " · "))
+                                                            .font(DesktopFont.caption).foregroundStyle(.secondary)
+                                                    }
                                                     Text(agent.summary.isEmpty ? agent.status.capitalized : agent.summary)
                                                         .foregroundStyle(.secondary).lineLimit(2)
                                                 }
@@ -177,8 +181,10 @@ struct AgentMark: View {
         let symbols = ["hexagon.fill", "ladybug.fill", "diamond.fill", "seal.fill", "hourglass", "sparkle"]
         let tints: [Color] = [.mint, .pink, .cyan, .yellow, .teal, .purple]
         let index = agent.id.utf8.reduce(0) { ($0 * 31 + Int($1)) % symbols.count }
-        Image(systemName: symbols[index]).font(.system(size: size)).foregroundStyle(tints[index])
-            .accessibilityHidden(true)
+        Group {
+            if let harness = agent.agentHarness { BrandMark.harness(harness, size: size) }
+            else { Image(systemName: symbols[index]).font(.system(size: size)).foregroundStyle(tints[index]) }
+        }.accessibilityHidden(true)
     }
 }
 
@@ -198,6 +204,30 @@ private struct AgentDetail: View {
                 Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(DesktopFont.caption).foregroundStyle(.secondary)
             }.padding(8)
             Divider()
+            if let run = store.agentRuns[parent.id],
+               let slot = run.record.slots.first(where: { run.record.key($0) == agent.id }) {
+                if slot.status == .reserved {
+                    Text("Waiting for assignment").foregroundStyle(.secondary).padding(8)
+                } else if slot.status.active || slot.status == .completed || slot.status == .failed {
+                    AgentControls(run: run, slot: slot)
+                }
+            }
+            if !agent.exchanges.isEmpty {
+                DisclosureGroup("Messages and results (\(agent.exchanges.count))") {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(agent.exchanges, id: \.sequence) { mail in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(mail.from) → \(mail.to) · \(mail.kind)")
+                                        .font(DesktopFont.caption).foregroundStyle(.secondary)
+                                    Text(mail.text).textSelection(.enabled)
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 180)
+                }.padding(8)
+                Divider()
+            }
             SubagentTranscript(agent: agent, turns: turns, cwd: parent.cwd, error: error)
         }.task(id: agent.status) {
             repeat {

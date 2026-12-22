@@ -118,7 +118,7 @@ struct ChatWorkspace: View {
                 .animation(store.approval == nil ? nil : motion, value: store.approval != nil)
                 .modifier(lane)
                 .layoutPriority(1)
-                ComposerView(windowHeight: height)
+                ComposerView(showAgents: { inspector.open(.agents) }, windowHeight: height)
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
                     .frame(maxWidth: 776)
                     .modifier(lane)
