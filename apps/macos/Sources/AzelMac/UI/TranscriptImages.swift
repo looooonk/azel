@@ -204,6 +204,10 @@ struct TranscriptMarkup: MarkupWalker {
 
     mutating func visitParagraph(_ paragraph: Paragraph) {
         guard checkEquations, let range = paragraph.range, let bounds = offsets(range) else { defaultVisit(paragraph); return }
+        if paragraph.parent is BlockQuote, range.lowerBound.line != range.upperBound.line {
+            defaultVisit(paragraph)
+            return
+        }
         let raw = String(decoding: original[bounds], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let close = raw.hasPrefix("$$") ? "$$" : raw.hasPrefix("\\[") ? "\\]" : ""
         guard !close.isEmpty, raw.hasSuffix(close), raw.count > 4 else { defaultVisit(paragraph); return }
@@ -219,9 +223,47 @@ struct TranscriptMarkup: MarkupWalker {
         // A fenced placeholder preserves enclosing Markdown and reference definitions.
         // Appending to the answer must not invalidate every earlier block.
         // The renderer reads the equation's current value from the style.
+        insertEquation(body, at: bounds)
+    }
+
+    // A quote can contain prose followed by a display in the same paragraph.
+    // Its repeated Markdown markers must stay outside the formula and the
+    // closing fence must remain within the quote.
+    mutating func visitText(_ text: Markdown.Text) {
+        guard checkEquations, text.parent?.parent is BlockQuote,
+              let range = text.range, let paragraph = text.parent?.range,
+              range.lowerBound.line < paragraph.upperBound.line, paragraph.upperBound.line <= starts.count,
+              let bounds = offsets(range) else { return }
+        guard text.string.hasPrefix("[") || text.string.hasPrefix("$$") else { return }
+        let start = starts[range.lowerBound.line - 1]
+        let firstEnd = lineEnd(range.lowerBound.line)
+        guard (start...firstEnd).contains(bounds.lowerBound) else { return }
+        let prefix = String(decoding: original[start..<bounds.lowerBound], as: UTF8.self)
+        guard prefix.contains(">"), prefix.allSatisfy({ $0 == ">" || $0.isWhitespace }) else { return }
+        let opener = String(decoding: original[bounds.lowerBound..<firstEnd], as: UTF8.self)
+            .trimmingCharacters(in: .whitespaces)
+        guard opener == #"\["# || opener == "$$" else { return }
+        let close = opener == "$$" ? "$$" : #"\]"#
+        var lines: [String] = []
+        for line in range.lowerBound.line..<paragraph.upperBound.line {
+            let end = line + 1 < starts.count ? lineEnd(line + 1) : original.count
+            let raw = String(decoding: original[starts[line]..<end], as: UTF8.self)
+            guard raw.hasPrefix(prefix) else { return }
+            let content = raw.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            if content == close {
+                if !lines.isEmpty {
+                    insertEquation(lines.joined(separator: "\n"), at: bounds.lowerBound..<end, prefix: prefix)
+                }
+                return
+            }
+            lines.append(content)
+        }
+    }
+
+    private mutating func insertEquation(_ body: String, at bounds: Range<Int>, prefix: String = "\n") {
         let key = equationPrefix + String(byteOffset + bounds.lowerBound)
         equations[key] = body
-        edits.append((bounds, "```" + key + "\n\n```"))
+        edits.append((bounds, "```" + key + "\n" + prefix + "```"))
     }
 
     mutating func visitImage(_ node: Markdown.Image) {

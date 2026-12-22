@@ -55,7 +55,11 @@ enum TranscriptDisplayMath {
                 if start < match.range.lowerBound {
                     result.append(.inline(Markdown.Text(String(text.string[start..<match.range.lowerBound]))))
                 }
-                result.append(.equation(latex.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespacesAndNewlines)))
+                // The reader also emits standalone environments, whose
+                // begin/end commands are part of the equation itself.
+                let wrapped = latex.hasPrefix("$$") || latex.hasPrefix("\\[")
+                let body = wrapped ? latex.dropFirst(2).dropLast(2) : latex[...]
+                result.append(.equation(body.trimmingCharacters(in: .whitespacesAndNewlines)))
                 start = match.range.upperBound
             }
             guard !result.isEmpty else { return [.inline(node)] }

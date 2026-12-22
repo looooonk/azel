@@ -108,10 +108,28 @@ final class FormulaGlyph: NSObject {
         return cache
     }()
 
+    // SwiftMath reads TeX's optional row skip as the first cell of the
+    // next row. Use its normal table spacing, keeping bracketed math intact.
+    private static let rowSkip = #/\\\\\*?[ \t]*\[[ \t]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)[ \t]*(?:pt|em|ex|mu|mm|cm|in|bp|pc|dd|cc|sp)[ \t]*\]/#
+
+    static func typesettingSource(_ formula: String) -> String {
+        var source = formula
+        if source.containsBytes("\\\\") {
+            source = source.replacing(rowSkip, with: #"\\"#)
+        }
+        // A plain centered array has the same layout as an unbracketed
+        // matrix. Leave custom column specifications for the text fallback.
+        if source.containsBytes("\\begin{array}") {
+            source = source.replacing(#/\\begin\{array\}\s*\{(?:\s*c)+\s*\}/#, with: #"\begin{matrix}"#)
+                .replacingOccurrences(of: #"\end{array}"#, with: #"\end{matrix}"#)
+        }
+        return source
+    }
+
     static func render(_ formula: String, size: CGFloat, mode: MTMathUILabelMode = .text) -> FormulaGlyph? {
         let key = "\(mode)|\(size)|\(formula)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        var renderer = MathImage(latex: formula, fontSize: size, textColor: .black, labelMode: mode)
+        var renderer = MathImage(latex: typesettingSource(formula), fontSize: size, textColor: .black, labelMode: mode)
         let (_, image, metrics) = renderer.asImage()
         guard let image, let metrics, image.size.width > 0, image.size.height > 0 else { return nil }
         image.isTemplate = true
