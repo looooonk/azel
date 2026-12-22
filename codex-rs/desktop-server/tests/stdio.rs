@@ -333,3 +333,49 @@ fn an_unknown_harness_is_refused() {
     let mut child = server_for(&path, &["gemini"]).expect("start desktop helper");
     assert!(!child.wait().unwrap().success());
 }
+
+#[cfg(unix)]
+#[test]
+fn agent_channels_bind_roles_and_revoke_on_close() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let mut hub = server_for(home.path(), &["agent-hub"])?;
+    let mut input = hub.stdin.take().unwrap();
+    let mut output = BufReader::new(hub.stdout.take().unwrap());
+    let reply = call(&mut input, &mut output, "agents/open", json!({"count":1}))?;
+    let endpoint = reply["result"]["a1"].as_str().unwrap();
+    let mut child = server_for(home.path(), &["agent-mcp", endpoint])?;
+    let mut child_in = child.stdin.take().unwrap();
+    let mut child_out = BufReader::new(child.stdout.take().unwrap());
+    let spawn = json!({"name":"azel_spawn_agent","arguments":{"slot":"a1","task":"recursive"}});
+    let rejected = call(&mut child_in, &mut child_out, "tools/call", spawn)?;
+    assert_eq!(rejected["result"]["isError"], true);
+
+    let args = json!({"to":"parent","message":"ready"});
+    let message = json!({"name":"azel_send_message","arguments":args});
+    writeln!(
+        child_in,
+        "{}",
+        json!({"id":8,"method":"tools/call","params":message})
+    )?;
+    let mut line = String::new();
+    output.read_line(&mut line)?;
+    let request: Value = serde_json::from_str(&line)?;
+    assert_eq!(
+        request["params"],
+        json!({"sender":"a1","name":"azel_send_message","arguments":args})
+    );
+    writeln!(input, "{}", json!({"id":request["id"],"result":{"seq":1}}))?;
+    line.clear();
+    child_out.read_line(&mut line)?;
+    let answer: Value = serde_json::from_str(&line)?;
+    assert_eq!(
+        answer,
+        json!({"id":8,"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"{\"seq\":1}"}],"isError":false}})
+    );
+    drop(input);
+    assert!(hub.wait()?.success());
+    assert!(!Path::new(endpoint).exists());
+    drop(child_in);
+    assert!(child.wait()?.success());
+    Ok(())
+}

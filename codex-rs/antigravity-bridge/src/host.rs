@@ -94,6 +94,7 @@ pub struct AntigravityHost {
 }
 
 struct Inner {
+    agent_server: Option<serde_json::Value>,
     events: mpsc::UnboundedSender<HostEvent>,
     store: Mutex<Store>,
     state: Mutex<State>,
@@ -154,12 +155,34 @@ impl AntigravityHost {
         Self::with_launcher(store, Launcher::Installed(tokio::sync::OnceCell::new()))
     }
 
+    /// Create a host dedicated to one desktop agent and its private tool channel.
+    pub fn with_agent_server(
+        azel_home: &Path,
+        server: serde_json::Value,
+    ) -> (Self, mpsc::UnboundedReceiver<HostEvent>) {
+        let store = Store::load(azel_home.join(STORE_FILE));
+        Self::create(
+            store,
+            Launcher::Installed(tokio::sync::OnceCell::new()),
+            Some(server),
+        )
+    }
+
     fn with_launcher(
         store: Store,
         launcher: Launcher,
     ) -> (Self, mpsc::UnboundedReceiver<HostEvent>) {
+        Self::create(store, launcher, None)
+    }
+
+    fn create(
+        store: Store,
+        launcher: Launcher,
+        agent_server: Option<serde_json::Value>,
+    ) -> (Self, mpsc::UnboundedReceiver<HostEvent>) {
         let (events, receiver) = mpsc::unbounded_channel();
         let inner = Inner {
+            agent_server,
             events,
             store: Mutex::new(store),
             state: Mutex::default(),

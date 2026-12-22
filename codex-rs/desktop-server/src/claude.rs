@@ -126,7 +126,7 @@ fn picker_models(catalog: azel_claude_bridge::ClaudeCatalog) -> Vec<Value> {
             .into_iter()
             .collect();
         models.push(json!({
-            "id": model.value, "model": model.value, "displayName": model.display_name,
+            "id": model.value, "model": model.value, "resolvedModel": model.resolved_model, "displayName": model.display_name,
             "description": model.description, "isDefault": preferred, "serviceTiers": tiers,
             "supportedReasoningEfforts": efforts, "defaultReasoningEffort": effort
         }));

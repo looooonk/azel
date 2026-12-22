@@ -113,6 +113,7 @@ pub enum QueueOutcome {
 /// on the receiver returned by [`ClaudeHost::new`].
 #[derive(Clone)]
 pub struct ClaudeHost {
+    agent_tools: Option<String>,
     inner: Arc<Inner>,
 }
 
@@ -172,9 +173,17 @@ impl ClaudeHost {
         (
             Self {
                 inner: Arc::new(inner),
+                agent_tools: None,
             },
             receiver,
         )
+    }
+
+    /// Configure a dedicated desktop agent host. An empty config disables native delegation only.
+    #[must_use]
+    pub fn with_agent_tools(mut self, config: String) -> Self {
+        self.agent_tools = Some(config);
+        self
     }
 
     /// The catalog value that selects a model ID, preferring a short alias
@@ -292,8 +301,10 @@ impl ClaudeHost {
         live: &LiveSession,
     ) -> Result<ClaudeCodeController, BridgeError> {
         let binary = self.binary().await?;
-        live.controller(binary, || self.transcript(&live.id).is_some())
-            .await
+        live.controller(binary, self.agent_tools.as_deref(), || {
+            self.transcript(&live.id).is_some()
+        })
+        .await
     }
 
     /// Where Claude Code stored a session, if it has.

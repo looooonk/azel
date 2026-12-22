@@ -69,6 +69,7 @@ pub struct SessionLaunch {
     additional_dirs: Vec<PathBuf>,
     persisted: bool,
     title_only: bool,
+    agent_tools: Option<String>,
 }
 
 impl SessionLaunch {
@@ -85,6 +86,7 @@ impl SessionLaunch {
             additional_dirs: Vec::new(),
             persisted: true,
             title_only: false,
+            agent_tools: None,
         }
     }
 
@@ -182,6 +184,13 @@ impl SessionLaunch {
         &self.cwd
     }
 
+    /// Attach the desktop's private agent tools for this process only.
+    #[must_use]
+    pub fn with_agent_tools(mut self, config: String) -> Self {
+        self.agent_tools = Some(config);
+        self
+    }
+
     /// The arguments to pass to `claude`.
     pub fn arguments(&self) -> Vec<OsString> {
         let mut arguments: Vec<OsString> = HEADLESS_ARGUMENTS.iter().map(OsString::from).collect();
@@ -218,6 +227,20 @@ impl SessionLaunch {
         }
         if !self.persisted {
             arguments.push("--no-session-persistence".into());
+        }
+        if let Some(config) = &self.agent_tools {
+            if !config.is_empty() {
+                arguments.extend(
+                    [
+                        "--mcp-config",
+                        config,
+                        "--allowedTools",
+                        "mcp__azel_agents__*",
+                    ]
+                    .map(OsString::from),
+                );
+            }
+            arguments.extend(["--disallowedTools", "Agent", "Task"].map(OsString::from));
         }
         if self.title_only {
             arguments.extend([

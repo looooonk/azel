@@ -104,6 +104,7 @@ pub enum ToolPermissions {
 
 /// A running `agy acp` server. Dropping it stops the process.
 pub struct AcpClient {
+    agent_server: Option<Value>,
     connection: Connection,
     child: Mutex<Option<tokio::process::Child>>,
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -113,6 +114,13 @@ pub struct AcpClient {
 }
 
 impl AcpClient {
+    /// Register the editor-provided MCP server for sessions on this dedicated connection.
+    #[must_use]
+    pub fn with_agent_server(mut self, server: Value) -> Self {
+        self.agent_server = Some(server);
+        self
+    }
+
     /// Starts `agy acp` in `cwd` and completes the ACP handshake. The process
     /// inherits Azel's environment unchanged, so Antigravity's own sign-in
     /// and settings apply.
@@ -199,6 +207,7 @@ impl AcpClient {
             stderr,
             stderr_reader: Mutex::new(None),
             info: InitializeResponse::default(),
+            agent_server: None,
         }
     }
 
@@ -487,7 +496,7 @@ impl AcpClient {
             } else {
                 Vec::new()
             },
-            mcp_servers: Vec::new(),
+            mcp_servers: self.agent_server.iter().cloned().collect(),
         }
     }
 

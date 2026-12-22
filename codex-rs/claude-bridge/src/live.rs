@@ -358,6 +358,7 @@ impl LiveSession {
     pub(crate) async fn controller(
         &self,
         binary: &ClaudeCodeBinary,
+        agent_tools: Option<&str>,
         has_transcript: impl FnOnce() -> bool,
     ) -> Result<ClaudeCodeController, BridgeError> {
         let guard = loop {
@@ -386,7 +387,10 @@ impl LiveSession {
             let _ = waiting.wait_for(|done| *done).await;
         };
         let desired = lock(&self.desired).clone();
-        let launch = self.launch(&desired, self.persisted && has_transcript());
+        let mut launch = self.launch(&desired, self.persisted && has_transcript());
+        if let Some(config) = agent_tools {
+            launch = launch.with_agent_tools(config.to_owned());
+        }
         self.warn_of_missing_dirs();
         let mut guard = guard;
         let session = ClaudeCodeSession::start(binary, launch).await?;

@@ -57,6 +57,10 @@ impl AntigravityHost {
                 connect(cwd.to_path_buf(), permissions, handler).await?
             }
         };
+        let client = match &self.inner.agent_server {
+            Some(server) => client.with_agent_server(server.clone()),
+            None => client,
+        };
         let pooled = Pooled {
             client: Arc::new(client),
             generation,

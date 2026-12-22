@@ -4,6 +4,8 @@
 //! when started as `azel-desktop-server antigravity`, and the shared project
 //! catalog. It exits when its client closes stdin.
 
+#[cfg(unix)]
+mod agent_tools;
 mod antigravity;
 mod claude;
 mod limits;
@@ -222,15 +224,48 @@ async fn serve(runtime: Arc<Runtime>, mut events: Events) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let mode = args.next();
+    let endpoint = args.next();
+    #[cfg(unix)]
+    match mode.as_deref() {
+        Some("agent-hub") => return agent_tools::hub().await,
+        Some("agent-mcp") => {
+            return agent_tools::mcp(std::path::Path::new(
+                &endpoint.context("missing agent socket")?,
+            ))
+            .await;
+        }
+        _ => {}
+    }
+    let server = endpoint
+        .as_ref()
+        .filter(|s| !s.is_empty())
+        .map(|path| -> Result<_> {
+            Ok(json!({"command": std::env::current_exe()?, "args": ["agent-mcp", path]}))
+        })
+        .transpose()?;
     let home = codex_utils_home_dir::find_codex_home()?;
     let azel_home = home.join("azel");
-    let (host, events) = match std::env::args().nth(1).as_deref() {
-        None => {
-            let (host, events) = ClaudeHost::new(&azel_home);
+    let (host, events) = match mode.as_deref() {
+        None | Some("claude") => {
+            let (mut host, events) = ClaudeHost::new(&azel_home);
+            if endpoint.is_some() {
+                let config = server
+                    .map(|spec| json!({"mcpServers": {"azel_agents": spec}}).to_string())
+                    .unwrap_or_default();
+                host = host.with_agent_tools(config);
+            }
             (Host::Claude(host.clone()), Events::Claude { host, events })
         }
         Some("antigravity") => {
-            let (host, events) = AntigravityHost::new(&azel_home);
+            let (host, events) = if let Some(mut spec) = server {
+                spec["name"] = json!("azel_agents");
+                spec["env"] = json!([]);
+                AntigravityHost::with_agent_server(&azel_home, spec)
+            } else {
+                AntigravityHost::new(&azel_home)
+            };
             (Host::Antigravity(host), Events::Antigravity(events))
         }
         Some(other) => bail!("unknown harness {other}; run with no argument or `antigravity`"),

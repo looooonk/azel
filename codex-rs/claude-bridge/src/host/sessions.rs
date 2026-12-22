@@ -118,7 +118,11 @@ impl ClaudeHost {
     ) -> Result<ClaudeThread, BridgeError> {
         let workspace = workspace.into();
         self.binary().await?;
-        let spare = self.take_spare(&workspace).await;
+        let spare = if self.agent_tools.is_none() {
+            self.take_spare(&workspace).await
+        } else {
+            None
+        };
         let id = spare
             .as_ref()
             .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(id, _)| id.clone());
