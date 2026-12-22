@@ -8,7 +8,8 @@ struct AzelApp: App {
     @State private var store = DesktopStore(
         chatSettings: .saved(),
         turnSpeedHistory: TurnSpeedHistory(directory: desktop.appendingPathComponent("turn-speeds")),
-        statisticsFile: desktop.appendingPathComponent("statistics/daily-v1.json")
+        statisticsFile: desktop.appendingPathComponent("statistics/daily-v1.json"),
+        agentDirectory: desktop.appendingPathComponent("agent-runs")
     )
     @State private var prefs = DesktopPreferences()
     @State private var navigation = DesktopNavigation()

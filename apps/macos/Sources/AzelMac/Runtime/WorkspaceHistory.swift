@@ -12,6 +12,7 @@ enum WorkspaceLocation {
         let directory: String
         let projectID: String?
         let choices: ComposerChoices
+        let agentPlan: AgentPlan
         let fastMode: Bool
         let mentions: [ComposerPlugin]
         let goal: ComposerGoal?
@@ -23,7 +24,7 @@ enum WorkspaceLocation {
         } else {
             self = .draft(Draft(text: store.draft, attachments: store.attachments,
                                 directory: store.cwd, projectID: store.draftProjectID,
-                                choices: store.composerChoices, fastMode: store.fastMode,
+                                choices: store.composerChoices, agentPlan: store.agentPlan, fastMode: store.fastMode,
                                 mentions: store.mentions, goal: store.goal))
         }
     }
@@ -37,6 +38,7 @@ enum WorkspaceLocation {
             store.setHarness(draft.choices.harness)
             store.cwd = draft.directory
             store.draft = draft.text
+            store.agentPlan = draft.agentPlan
             store.attachments = draft.attachments
             store.mentions = draft.mentions
             store.goal = draft.goal

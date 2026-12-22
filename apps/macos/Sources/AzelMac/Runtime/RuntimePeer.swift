@@ -38,7 +38,7 @@ final class RuntimePeer {
         process.standardError = FileHandle.nullDevice
     }
 
-    static func bundled(_ harness: Harness) -> RuntimePeer {
+    static var helpers: URL {
         var helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
         #if DEBUG
         // Xcode and swift run launch the SwiftPM executable outside a bundle.
@@ -48,6 +48,11 @@ final class RuntimePeer {
             helpers = URL(fileURLWithPath: path, isDirectory: true)
         }
         #endif
+        return helpers
+    }
+
+    static func bundled(_ harness: Harness, agentEndpoint: String? = nil) -> RuntimePeer {
+        let helpers = Self.helpers
         let name = harness == .codex ? "codex" : "azel-desktop-server"
         var environment: [String: String]?
         if harness == .codex {
@@ -57,10 +62,29 @@ final class RuntimePeer {
         }
         // One desktop server per bridged harness. The Antigravity one finds `agy` where Google's installer puts it
         // when a Finder launch leaves it off PATH.
-        let arguments: [String] = switch harness {
-        case .codex: ["-c", "analytics.enabled=false", "app-server", "--stdio"]
+        var arguments: [String] = switch harness {
+        // A managed turn may move this conversation to a private tool
+        // connection as soon as its last subscriber releases it.
+        case .codex: ["-c", "analytics.enabled=false", "-c", "thread_unload_delay_secs=0", "app-server", "--stdio"]
         case .claude: []
         case .antigravity: ["antigravity"]
+        }
+        if let endpoint = agentEndpoint {
+            if harness == .codex {
+                var flags = ["-c", "features.multi_agent=false", "-c", "features.multi_agent_v2={enabled=true,disable_native_tools=true}"]
+                if !endpoint.isEmpty {
+                    // JSON string escaping is also valid for TOML basic strings.
+                    let command = helpers.appendingPathComponent("azel-desktop-server").path
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = .withoutEscapingSlashes
+                    let encoded = try? encoder.encode(command)
+                    let literal = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    flags += ["-c", "mcp_servers.azel_agents={command=\(literal),args=[\"agent-mcp\",\"\(endpoint)\"],required=true,default_tools_approval_mode=\"approve\"}"]
+                }
+                arguments.insert(contentsOf: flags, at: 0)
+            } else {
+                arguments = [harness.rawValue, endpoint]
+            }
         }
         return RuntimePeer(harness: harness, executable: helpers.appendingPathComponent(name),
                            arguments: arguments, environment: environment)

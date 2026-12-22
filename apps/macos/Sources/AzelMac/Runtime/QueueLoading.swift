@@ -20,7 +20,7 @@ extension DesktopStore {
                     guard state.queueRevision == revision, peers[source] === peer, threadStates[key] === state else {
                         continue
                     }
-                    state.queue = messages
+                    state.queue = state.queue.filter(\.afterAgents) + messages
                     if selected?.id == key { updateDisplay() }
                     return
                 } catch where state.queueRevision != revision {

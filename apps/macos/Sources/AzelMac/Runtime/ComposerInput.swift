@@ -4,9 +4,16 @@ import Foundation
 /// the original image data is already available. Only the pipe writer needs
 /// to turn the images into base64 URLs.
 struct ComposerInput {
-    let blocks: [JSONObject]
+    private(set) var blocks: [JSONObject]
+
     private(set) var attachments: [ComposerAttachment]
     let mentions: [ComposerPlugin]
+
+    func withAllocation(_ instruction: String) -> Self {
+        var copy = self
+        copy.blocks += DesktopStore.turnInput("[Azel allocation]\n" + instruction, attachments: [])
+        return copy
+    }
 
     init(blocks: [JSONObject]) {
         self.blocks = blocks

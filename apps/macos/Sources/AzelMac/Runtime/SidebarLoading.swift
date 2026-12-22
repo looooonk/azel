@@ -189,7 +189,7 @@ extension DesktopStore {
             let project = pendingProjects[id] ?? memberships[id]
             if sessionIndex[id]?.projectID != project { sessionIndex[id]?.projectID = project }
         }
-        sessions = sessionIndex.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        sessions = sessionIndex.values.filter { !agentHistory.children.contains($0.id) }.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
         if let id = selected?.id, let current = sessionIndex[id] { selected = current }
     }
 

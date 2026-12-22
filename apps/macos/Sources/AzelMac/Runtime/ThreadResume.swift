@@ -2,6 +2,21 @@ import Foundation
 
 extension RuntimePeer {
     func resume(_ threadID: String, parameters: JSONObject, state: ThreadViewState) async throws {
+        // Writer teardown happens asynchronously after unsubscribe or EOF.
+        // Only retry rejection before turn admission, never a submitted prompt.
+        let deadline = ContinuousClock.now + .seconds(4)
+        while true {
+            do {
+                try await resumeOwnedThread(threadID, parameters: parameters, state: state)
+                return
+            } catch let error as DesktopError where harness == .codex &&
+                    error.message == "thread \(threadID) already has an active writer" && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(150))
+            }
+        }
+    }
+
+    private func resumeOwnedThread(_ threadID: String, parameters: JSONObject, state: ThreadViewState) async throws {
         if !state.usesHistoryPages {
             do {
                 _ = try await request("thread/resume", parameters) { reply in

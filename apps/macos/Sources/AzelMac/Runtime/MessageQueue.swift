@@ -71,6 +71,13 @@ extension DesktopStore {
                 await start?.value
                 guard failedStartRecovery == nil,
                       let thread = selected, let state = threadStates[thread.id] else { return }
+                if agentRuns[thread.id] != nil || state.queue.contains(where: \.afterAgents) {
+                    let blocks = try await Task.detached { try ready.wireInput() }.value
+                    state.queue.append(QueuedMessage(id: "after-agents/\(UUID())", input: blocks))
+                    handedOff = true
+                    if agentRuns[thread.id] == nil && state.turnID == nil { drainAgentQueue(thread, state: state) }
+                    return
+                }
                 if state.turnID == nil {
                     // The turn finished while preparing this input. A new
                     // send now owns it, including restoring it on failure.
@@ -102,6 +109,12 @@ extension DesktopStore {
     func editQueued(_ message: QueuedMessage, text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !message.attachments.isEmpty else { return }
+        if message.afterAgents, let thread = selected, let state = threadStates[thread.id],
+           let index = state.queue.firstIndex(where: { $0.id == message.id }) {
+            state.queue[index] = QueuedMessage(id: message.id, input: Self.turnInput(text, attachments: message.attachments))
+            updateDisplay()
+            return
+        }
         changeQueue("thread/queue/update", ["queuedSubmissionId": message.id,
                                             "input": Self.turnInput(text, attachments: message.attachments)]) { state, reply in
             guard let updated = (reply["queuedSubmission"] as? JSONObject).flatMap(QueuedMessage.init),
@@ -111,6 +124,11 @@ extension DesktopStore {
     }
 
     func cancelQueued(_ message: QueuedMessage) {
+        if message.afterAgents, let thread = selected {
+            threadStates[thread.id]?.queue.removeAll { $0.id == message.id }
+            updateDisplay()
+            return
+        }
         changeQueue("thread/queue/delete", ["queuedSubmissionId": message.id]) { state, _ in
             state.queue.removeAll { $0.id == message.id }
         }
@@ -119,6 +137,10 @@ extension DesktopStore {
     /// Starts a message left waiting after the turn before it was stopped.
     func startQueued(_ message: QueuedMessage) {
         guard let existing = selected, !busy, !loading, !sending, !submitting else { return }
+        if message.afterAgents, let state = threadStates[existing.id] {
+            drainAgentQueue(existing, state: state, first: message)
+            return
+        }
         submitting = true
         notice = nil
         let choices = composerChoices

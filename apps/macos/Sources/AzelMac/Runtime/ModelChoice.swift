@@ -2,6 +2,7 @@ import Foundation
 
 struct ModelChoice: Identifiable, Equatable {
     let id: String
+    let resolvedID: String
     let name: String
     let efforts: [String]
     let defaultEffort: String
@@ -16,6 +17,7 @@ struct ModelChoice: Identifiable, Equatable {
               data["hidden"] as? Bool != true else { return nil }
         inputModalities = Set(data["inputModalities"] as? [String] ?? ["text", "image"])
         self.id = id
+        resolvedID = data["resolvedModel"] as? String ?? id
         name = Self.displayName(data["displayName"] as? String ?? id)
         // Compute the sort keys once. Repeating the regular expression
         // and case folding at every comparison stalls large catalogs.

@@ -85,6 +85,10 @@ final class DesktopStore {
     var effort = ""
     var fastMode = false
     var draft = ""
+    var agentPlan = AgentPlan()
+    var agentRuns: [String: AgentRun] = [:]
+    @ObservationIgnored var preparingAgents: AgentRun?
+    @ObservationIgnored let agentHistory: AgentHistory
     var cwd = DesktopStore.defaultWorkspace.path {
         didSet {
             if cwd != oldValue, permission == ConfiguredPermissions.title {
@@ -193,7 +197,8 @@ final class DesktopStore {
     let chatSettings: ChatSettingsStore
 
     init(makePeer: ((Harness) -> RuntimePeer)? = nil, chatSettings: ChatSettingsStore = ChatSettingsStore(),
-         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory(), statisticsFile: URL? = nil) {
+         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory(), statisticsFile: URL? = nil, agentDirectory: URL? = nil) {
+        agentHistory = AgentHistory(directory: agentDirectory)
         statistics = StatisticsHistory(file: statisticsFile)
         self.makePeer = makePeer ?? { RuntimePeer.bundled($0) }
         self.chatSettings = chatSettings
@@ -254,7 +259,7 @@ final class DesktopStore {
     private func runtimeDisconnected(_ harness: Harness) {
         var changed = false
         let prefix = harness.rawValue + "/"
-        for (id, state) in threadStates where id.hasPrefix(prefix) {
+        for (id, state) in threadStates where id.hasPrefix(prefix) && agentRuns[id] == nil {
             // A read-only snapshot may belong to another Azel window.
             if state.resumed || state.turnID != nil, sessionIndex[id]?.active == true {
                 sessionIndex[id]?.active = false
@@ -264,7 +269,9 @@ final class DesktopStore {
             if selected?.id != id { state.unloadHistory() }
         }
         parentThreads = parentThreads.filter { !$0.key.hasPrefix(prefix) }
-        approvals.removeAll { $0.harness == harness }
+        approvals.removeAll { prompt in
+            prompt.harness == harness && !agentRuns.values.contains { prompt.id.hasPrefix($0.record.id.uuidString + "/") }
+        }
         if changed { rebuildSessions() }
         if selected?.harness == harness || approval?.harness == harness { updateDisplay() }
     }
@@ -349,11 +356,14 @@ final class DesktopStore {
         // A peer waiting for initialize has a live pipe but isn't in peers
         // yet. Close it now, and prevent deferred refreshes from reopening it.
         shuttingDown = true
+        preparingAgents?.close()
+        for run in Array(agentRuns.values) { run.close() }
         for request in titleRequests.values { request.cancel() }
         for connection in connecting.values { connection.peer.shutdown() }
         connecting.removeAll()
         for peer in peers.values { peer.shutdown() }
         peers.removeAll()
+        agentHistory.flush()
         turnSpeedHistory.finishSaves()
     }
 }

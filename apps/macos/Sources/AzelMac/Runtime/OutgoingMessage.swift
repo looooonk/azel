@@ -45,6 +45,7 @@ extension DesktopStore {
         let priorStart = turnStart
         let existing = selected
         let choices = composerChoices
+        let plan = agentPlan
         let directory = cwd
         let project = currentProject
         let clientID = UUID().uuidString
@@ -67,9 +68,13 @@ extension DesktopStore {
         updateDisplay()
         let task = Task {
             var delivered = false
+            var run: AgentRun?
             defer {
                 outgoing.removeAll { $0.message.id == clientID }
-                if !delivered { holder?.withdraw(clientID) }
+                if !delivered {
+                    holder?.withdraw(clientID)
+                    run?.close()
+                }
                 if !steering {
                     startingTurn = false
                     sending = false
@@ -104,10 +109,22 @@ extension DesktopStore {
                 guard failedStartRecovery == nil else { return }
                 let target = existing ?? (steering ? selected : nil)
                 if steering && target == nil { throw DesktopError("The conversation could not be started.") }
-                let peer = try await connect(choices.harness)
+                let peer: RuntimePeer
+                if steering, let target, let existingRun = agentRuns[target.id] {
+                    guard threadStates[target.id]?.turnID != nil, let active = existingRun.peers["parent"] else {
+                        throw DesktopError("Waiting for subagents. Send your message when the parent resumes.")
+                    }
+                    peer = active
+                } else if !steering && plan.mode != .automatic {
+                    let group = try AgentRun(store: self, plan: plan, choices: choices, directory: directory,
+                                             roots: project?.roots ?? [], original: title)
+                    run = group
+                    peer = try await prepareRun(group, existing: target)
+                } else { peer = try await connect(choices.harness) }
                 if !steering && cancelStartingTurn { return }
                 let (thread, state) = try await prepareThread(target, peer: peer, choices: choices, directory: directory,
                                                               project: project, title: title)
+                run?.attach(thread)
                 // Steers don't start a new turn, and some runtimes omit the user-item echo.
                 defer { if delivered { state.recordPrompt(at: request.sentAt) } }
                 if holder == nil {
@@ -136,7 +153,13 @@ extension DesktopStore {
                 }
                 var params = choices.turnParameters(roots: project?.roots ?? [])
                 params.merge(fields) { _, value in value }
-                let reply = try await peer.request("turn/start", params, input: input)
+                let payload = run.map { input.withAllocation($0.instruction) } ?? input
+                let reply = try await peer.request("turn/start", params, input: payload)
+                if run != nil {
+                    agentPlan = AgentPlan()
+                    state.agentPlan = agentPlan
+                    state.pendingTitle = nil
+                }
                 delivered = true
                 if let pending = state.pendingTitle {
                     state.pendingTitle = nil

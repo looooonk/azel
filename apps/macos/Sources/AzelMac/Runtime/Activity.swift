@@ -2,12 +2,15 @@ import Foundation
 
 struct DesktopAgent: Identifiable, Equatable {
     let id: String
+    var agentHarness: Harness?
+    var agentThread: String?
+    var exchanges: [AgentMail] = []
     var name = ""
     var status = "running"
     var summary = ""
     var model = ""
     var effort = ""
-    var active: Bool { ["running", "pendingInit", "inProgress", "started", "interacted"].contains(status) }
+    var active: Bool { ["reserved", "running", "pendingInit", "inProgress", "started", "interacted"].contains(status) }
     var displayName: String { name.isEmpty ? "Agent \(id.prefix(8))" : name }
 }
 
@@ -62,6 +65,14 @@ struct ConversationActivity: Equatable {
 @MainActor
 extension DesktopStore {
     func readAgent(_ agent: DesktopAgent, parent: DesktopSession) async throws -> [ChatMessage] {
+        if let harness = agent.agentHarness {
+            guard let thread = agent.agentThread else { return [] }
+            let peer: RuntimePeer
+            if let live = agentRuns[parent.id]?.peer(for: agent.id) { peer = live }
+            else { peer = try await connect(harness) }
+            let snapshot = try await peer.readThread(["threadId": thread, "includeTurns": true])
+            return try await snapshot.history(peer: peer).items
+        }
         var params: JSONObject = ["threadId": agent.id, "includeTurns": true]
         if parent.harness == .claude { params["parentThreadId"] = parent.threadID }
         let peer = try await connect(parent.harness)

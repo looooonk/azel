@@ -38,8 +38,16 @@ extension ChatMessage {
         let kind = ToolKind(item: raw)
         switch type {
         case "userMessage":
+            let original = raw["content"] as? [JSONObject] ?? []
+            let blocks = original.filter { block in
+                guard original.count > 1, let text = block["text"] as? String else { return true }
+                return !text.hasPrefix("[Azel allocation]\nThe user selected Azel subagents for this request only.")
+                    && !text.hasPrefix("[Azel allocation]\nNative and Azel delegation are disabled for this request.")
+            }
+            if let value = blocks.first?["text"] as? String, value.hasPrefix("[Azel coordination]\n") || value.hasPrefix("[Azel agent message #") {
+                return ChatMessage(id: id, role: .tool, text: value, title: "Agent update", toolKind: .agent, toolStatus: "completed")
+            }
             role = .user; title = "You"
-            let blocks = raw["content"] as? [JSONObject] ?? []
             let input = blocks.compactMap { block -> String? in
                 if ["localImage", "image", "inputImage", "input_image"].contains(block["type"] as? String) { return nil }
                 if let url = ComposerAttachment.videoURL(block) { return "[Video: \(url.lastPathComponent)]" }

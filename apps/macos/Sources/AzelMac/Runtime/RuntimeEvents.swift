@@ -235,12 +235,14 @@ extension DesktopStore {
         }
     }
 
-    func handleRequest(id: Any, method: String, params: JSONObject, from source: Harness) {
+    func handleRequest(id: Any, method: String, params: JSONObject, from source: Harness,
+                       connection: RuntimePeer? = nil, prefix: String? = nil, agent: String? = nil) {
+        let target = connection ?? peers[source]
         if let thread = params["threadId"] as? String,
            let state = threadStates["\(source.rawValue)/\(thread)"],
            !state.acceptsEvent(for: params["turnId"] as? String) {
             let error: JSONObject = ["code": -32602, "message": "The request belongs to a turn that is no longer active."]
-            try? peers[source]?.write(["id": id, "error": error])
+            try? target?.write(["id": id, "error": error])
             return
         }
         let choices: [String]
@@ -256,7 +258,7 @@ extension DesktopStore {
             choices = request.choices
             guard !choices.isEmpty else {
                 let message = "The runtime offered no supported approval options. No access was granted."
-                try? peers[source]?.write(["id": id, "error": ["code": -32602, "message": message] as JSONObject])
+                try? target?.write(["id": id, "error": ["code": -32602, "message": message] as JSONObject])
                 notice = message
                 return
             }
@@ -269,20 +271,20 @@ extension DesktopStore {
             title = "Question from \(source.title)"
             form = QuestionForm((params["questions"] as? [JSONObject] ?? []).compactMap { AgentQuestion(request: $0, harness: source) })
             guard form != nil else {
-                try? peers[source]?.write(["id": id, "result": ["answers": [:] as JSONObject]])
+                try? target?.write(["id": id, "result": ["answers": [:] as JSONObject]])
                 return
             }
             choices = ["decline", "submit"]
         default:
-            try? peers[source]?.write(["id": id, "error": ["code": -32601, "message": "This desktop client does not support \(method)."] as JSONObject])
+            try? target?.write(["id": id, "error": ["code": -32601, "message": "This desktop client does not support \(method)."] as JSONObject])
             return
         }
         guard let thread = params["threadId"] as? String else {
-            try? peers[source]?.write(["id": id, "error": ["code": -32602, "message": "A conversation ID is required."] as JSONObject])
+            try? target?.write(["id": id, "error": ["code": -32602, "message": "A conversation ID is required."] as JSONObject])
             return
         }
-        let origin = sessionIndex["\(source.rawValue)/\(thread)"]?.title
-        let prompt = ApprovalPrompt(id: "\(source.rawValue):\(id)", source: .server(id: id, method: method), harness: source, threadID: thread,
+        let origin = agent ?? sessionIndex["\(source.rawValue)/\(thread)"]?.title
+        let prompt = ApprovalPrompt(id: (prefix ?? "\(source.rawValue):") + "\(id)", source: .server(id: id, method: method), harness: source, threadID: thread,
                                     title: title, detail: ([source.title, origin].compactMap { $0 }.joined(separator: " · ") + "\n\n" + detail),
                                     choices: choices, form: form, requestedPermissions: permissions)
         approvals.append(prompt)
@@ -305,7 +307,7 @@ extension DesktopStore {
                 return
             }
         case let .server(id, method):
-            guard let peer = peers[prompt.harness] else { return }
+            guard let peer = approvalPeer(for: prompt) else { return }
             var packet: JSONObject = ["id": id]
             switch method {
             case "item/tool/requestUserInput":

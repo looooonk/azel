@@ -52,6 +52,7 @@ final class ThreadViewState {
     var savedSettings: SavedSettings = .missing
     var release: Task<Void, Never>?
     var draft = ""
+    var agentPlan = AgentPlan()
     var editingPrompt: PromptEdit?
     var model = ""
     var effort = ""
@@ -60,6 +61,7 @@ final class ThreadViewState {
     var attachments: [ComposerAttachment] = []
     var mentions: [ComposerPlugin] = []
     var queue: [QueuedMessage] = []
+    var drainingAgents = false
     var queueRevision = 0
     var queueRead: Task<Void, Error>?
     var goal: ComposerGoal?
@@ -261,6 +263,7 @@ extension DesktopStore {
         draftProjectID = project?.id
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
+        agentPlan = AgentPlan()
         editingPrompt = nil
         attachments = []
         mentions = []
@@ -301,6 +304,7 @@ extension DesktopStore {
         threadStates[session.id] = state
         if known == nil { state.savedSettings = .pending }
         draft = state.draft
+        agentPlan = state.agentPlan
         editingPrompt = state.editingPrompt
         state.editingPrompt = nil
         attachments = state.attachments
@@ -382,6 +386,7 @@ extension DesktopStore {
     private func rememberSelection(leaving: Bool = true) {
         guard let key = selected?.id, let state = threadStates[key] else { return }
         state.draft = draft
+        state.agentPlan = agentPlan
         // A retry that opens a copy has already consumed the source edit.
         state.editingPrompt = editingPrompt?.saving == true ? nil : editingPrompt
         state.attachments = attachments
@@ -402,7 +407,7 @@ extension DesktopStore {
     }
 
     func releaseIfIdle(_ thread: DesktopSession) {
-        guard let state = threadStates[thread.id], state.resumed, !state.generatingTitle, state.turnID == nil, state.goal?.status != "active",
+        guard agentRuns[thread.id] == nil, let state = threadStates[thread.id], state.resumed, !state.generatingTitle, state.turnID == nil, state.goal?.status != "active",
               state.release == nil, let peer = peers[thread.harness] else { return }
         state.resumed = false
         state.release = Task {
@@ -423,6 +428,7 @@ extension DesktopStore {
     /// The sidebar and the composer should point to the same request, including a child agent's.
     func pendingPrompt(for session: DesktopSession) -> ApprovalPrompt? {
         approvals.first { prompt in
+            if let run = agentRuns[session.id], prompt.id.hasPrefix(run.record.id.uuidString + "/") { return true }
             guard session.harness == prompt.harness else { return false }
             var id = prompt.threadID
             var visited = Set<String>()
@@ -445,11 +451,15 @@ extension DesktopStore {
             return id
         })
         displayTranscript(state, hiding: openQuestions)
-        activity = state?.activity ?? ConversationActivity()
+        var visibleActivity = state?.activity ?? ConversationActivity()
+        if let selected { addAgents(to: &visibleActivity, for: selected.id) }
+        activity = visibleActivity
         activeLabel = state?.activeLabel ?? "Working"
         liveOutputRate = state?.outputRate?.live
         liveTurnStarted = state?.liveTurnStarted
-        busy = startingTurn || state?.turnID != nil
+        let managing = selected.flatMap { agentRuns[$0.id] } != nil
+        busy = startingTurn || state?.turnID != nil || managing || state?.drainingAgents == true
+        if managing && state?.turnID == nil { activeLabel = "Waiting for subagents" }
         queue = state?.queue ?? []
         let prompt = selected.flatMap { pendingPrompt(for: $0) }
         // A prompt never changes after it arrives, and it is not Equatable, so every assignment would notify.
@@ -457,6 +467,7 @@ extension DesktopStore {
     }
 
     func stop() {
+        if let selected, let run = agentRuns[selected.id] { run.cancel(); return }
         guard let thread = selected, let id = threadStates[thread.id]?.turnID else {
             if startingTurn { cancelStartingTurn = true }
             return

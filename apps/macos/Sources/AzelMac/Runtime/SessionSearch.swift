@@ -42,7 +42,7 @@ extension DesktopStore {
             }
             for await page in group {
                 guard !Task.isCancelled else { return }
-                let results = pages.append(page)
+                let results = pages.append(page).filter { !agentHistory.children.contains($0.id) }
                 if !results.isEmpty { receive(results) }
             }
         }
