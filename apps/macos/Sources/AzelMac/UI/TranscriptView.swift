@@ -88,8 +88,10 @@ private struct TranscriptContent: View {
         if store.turns.isEmpty && store.loading {
             TranscriptPlaceholder()
         } else {
+            let last = store.turns.last?.messages.last
             TranscriptRows(turns: store.turns, cwd: store.cwd, layout: layout)
                 .environment(\.turnActions, store)
+                .environment(\.streamingReplyID, store.busy && last?.role == .assistant ? last?.id : nil)
         }
         if store.busy && !(store.turns.isEmpty && store.loading) {
             LiveTranscriptActivity()

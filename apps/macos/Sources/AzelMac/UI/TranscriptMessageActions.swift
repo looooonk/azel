@@ -3,6 +3,8 @@ import AVFoundation
 import SwiftUI
 
 struct TranscriptResponse: View {
+    @Environment(\.streamingReplyID) private var streamingReplyID
+    @Environment(DesktopPreferences.self) private var prefs
     let message: ChatMessage
     let cwd: String
     let lastReply: Bool
@@ -27,8 +29,12 @@ struct TranscriptResponse: View {
     var body: some View {
         let search = OutputLinks(text: message.text, cwd: cwd)
         VStack(alignment: .leading, spacing: 8) {
-            TranscriptMarkdown(text: message.text, cwd: cwd, rendersFileCitations: true)
-                .environment(\.transcriptMessageID, message.id)
+            StreamingReplyLayout(replyID: streamingReplyID == message.id ? message.id : nil,
+                                 textSize: prefs.textSize) {
+                TranscriptMarkdown(text: message.text, cwd: cwd, rendersFileCitations: true)
+                    .environment(\.transcriptMessageID, message.id)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             let assets = allOutputs
             if !assets.isEmpty { AssetCards(assets: assets, cwd: cwd).id(message.id) }
             if lastReply && !message.text.isEmpty {

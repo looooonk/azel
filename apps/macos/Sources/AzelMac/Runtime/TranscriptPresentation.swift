@@ -35,7 +35,7 @@ enum TranscriptPresentation {
     /// Drawn alone, the marker takes a line of another height, so the conversation would move twice.
     static func assistantText(_ text: String, streaming: Bool) -> String {
         let visible = withoutDirectives(text, streaming: streaming)
-        return streaming ? withoutPendingMarker(visible) : visible
+        return streaming ? withoutPendingMarker(StreamingMath.visible(visible)) : visible
     }
 
     /// Browser completion is a desktop control message. Keep literal examples
@@ -48,16 +48,11 @@ enum TranscriptPresentation {
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         var result = ""
         var keptFrom = text.startIndex
-        var fence: (Character, Int)?
+        var fence = TranscriptFence()
         for (index, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if let first = trimmed.first, first == "`" || first == "~" {
-                let run = trimmed.prefix { $0 == first }.count
-                if let current = fence {
-                    if first == current.0 && run >= current.1 && run == trimmed.count { fence = nil }
-                } else if run >= 3 { fence = (first, run) }
-            }
-            guard fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") else { continue }
+            fence.read(trimmed)
+            guard !fence.open, !line.hasPrefix("    "), !line.hasPrefix("\t") else { continue }
             let complete = trimmed.hasPrefix(prefix) && trimmed.wholeMatch(of: browserComplete) != nil
             let partial = streaming && index == lines.count - 1 && !trimmed.isEmpty
                 && (prefix.hasPrefix(trimmed) || (trimmed.hasPrefix(prefix) && !trimmed.contains("}")))
@@ -112,5 +107,21 @@ enum TranscriptPresentation {
             if !CharacterSet.whitespaces.contains(scalars[start]) { return false }
         }
         return true
+    }
+}
+
+/// Tracks fenced examples while interpreting incomplete assistant Markdown.
+struct TranscriptFence {
+    private var marker: (character: Character, length: Int)?
+    var open: Bool { marker != nil }
+
+    mutating func read(_ trimmed: String) {
+        guard let first = trimmed.first, first == "`" || first == "~" else { return }
+        let run = trimmed.prefix { $0 == first }.count
+        if let marker {
+            if first == marker.character && run >= marker.length && run == trimmed.count { self.marker = nil }
+        } else if run >= 3 {
+            marker = (first, run)
+        }
     }
 }
