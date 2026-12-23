@@ -5,6 +5,7 @@ import Foundation
 /// any parent or child is allowed to start.
 struct AgentPlan: Equatable, Codable {
     enum Mode: String, CaseIterable, Codable { case automatic = "Default", disabled = "Disabled", selected = "Configured" }
+    /// Agents that share a model and effort. A row without agents keeps a harness's choice for the next one added.
     struct Row: Identifiable, Equatable, Codable {
         var id = UUID()
         var harness: Harness
@@ -20,8 +21,7 @@ struct AgentPlan: Equatable, Codable {
     var configuredCount: Int { rows.reduce(0) { $0 + $1.count } }
     var count: Int { mode == .selected ? configuredCount : 0 }
     private var allocatable: Bool {
-        let range = 1...Self.limit
-        return rows.allSatisfy { range.contains($0.count) } && range.contains(count)
+        rows.allSatisfy { (0...Self.limit).contains($0.count) } && (1...Self.limit).contains(count)
     }
 
     var policy: String {
@@ -30,6 +30,14 @@ struct AgentPlan: Equatable, Codable {
         case .disabled: "Off"
         case .selected: required ? "Use all" : "As needed"
         }
+    }
+
+    /// The plan with no agents, which keeps the model and effort chosen for each harness.
+    func cleared(_ mode: Mode = .automatic) -> AgentPlan {
+        var harnesses: Set<Harness> = []
+        var plan = AgentPlan(mode: mode, rows: rows.filter { harnesses.insert($0.harness).inserted })
+        for index in plan.rows.indices { plan.rows[index].count = 0 }
+        return plan
     }
 
     /// The saved text of a default plan, or nil for the standard one.
@@ -43,7 +51,7 @@ struct AgentPlan: Equatable, Codable {
     /// Reads a saved default plan. Unreadable or impossible allocations fall back to the standard one.
     static func stored(_ text: String?) -> AgentPlan {
         guard let text, let plan = try? JSONDecoder().decode(AgentPlan.self, from: Data(text.utf8)),
-              plan.mode != .selected || plan.allocatable else { return AgentPlan() }
+              plan.mode == .selected ? plan.allocatable : plan.rows.allSatisfy({ $0.count == 0 }) else { return AgentPlan() }
         return plan
     }
 
@@ -54,7 +62,7 @@ struct AgentPlan: Equatable, Codable {
         }
         guard parent.effort != "ultracode" else { throw DesktopError("Choose a regular effort level for managed subagents.") }
         var slots: [AgentSlot] = []
-        for row in rows {
+        for row in rows where row.count > 0 {
             guard let choice = catalog[row.harness]?.first(where: { $0.id == row.model && !$0.orchestrates }),
                   row.effort != "ultracode",
                   choice.efforts.isEmpty ? row.effort.isEmpty : choice.efforts.contains(row.effort) else {

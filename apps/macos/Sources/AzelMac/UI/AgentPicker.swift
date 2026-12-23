@@ -28,6 +28,16 @@ struct AgentPicker: View {
         (store.catalog[harness] ?? []).filter { !$0.orchestrates }
     }
 
+    /// The next agent to add for a harness: the model and effort last chosen while it still offers them, otherwise
+    /// the ones it recommends.
+    private func candidate(_ harness: Harness, chosen: AgentPlan.Row? = nil) -> AgentPlan.Row? {
+        let models = models(harness)
+        guard let model = models.first(where: { $0.id == chosen?.model }) ?? models.first(where: \.isDefault) ?? models.first
+        else { return nil }
+        return AgentPlan.Row(id: chosen?.id ?? UUID(), harness: harness, model: model.id,
+                             effort: model.agentEffort(preferred: chosen?.effort), count: 0)
+    }
+
     @ViewBuilder private var overview: some View {
         HStack {
             Text(scope.rawValue).foregroundStyle(.secondary).padding(.leading, 8)
@@ -46,27 +56,25 @@ struct AgentPicker: View {
             VStack(spacing: 1) {
                 ForEach(Harness.allCases) { harness in
                     let rows = plan.rows.filter { $0.harness == harness }
-                    if rows.isEmpty {
-                        agentRow(harness, selection: nil)
+                    if rows.contains(where: { $0.count > 0 }) {
+                        ForEach(rows) { row in agentRow(harness, row: row) }
                     } else {
-                        ForEach(rows) { row in agentRow(harness, selection: row) }
+                        agentRow(harness, row: candidate(harness, chosen: rows.first))
                     }
                 }
             }
         }
     }
 
-    private func agentRow(_ harness: Harness, selection: AgentPlan.Row?) -> some View {
+    private func agentRow(_ harness: Harness, row: AgentPlan.Row?) -> some View {
         let models = models(harness)
-        let model: ModelChoice?
-        if let selection { model = models.first { $0.id == selection.model } }
-        else { model = models.first(where: \.isDefault) ?? models.first }
-        let row = selection ?? model.map { AgentPlan.Row(harness: harness, model: $0.id, effort: $0.agentEffort()) }
+        let model = models.first { $0.id == row?.model }
+        let count = row?.count ?? 0
         let loading = store.catalog[harness] == nil && !store.catalogFailures.contains(harness)
         let effort = row?.effort ?? ""
         let subtitle = model.map { effort.isEmpty ? $0.name : "\($0.name) · \(effortName(effort))" }
             ?? (loading ? "Loading models…" : "Unavailable")
-        let canEdit = !models.isEmpty && (selection != nil || !full)
+        let canEdit = !models.isEmpty
         return HStack(spacing: 3) {
             PopupMenuButton {
                 if let row { page = .edit(row) }
@@ -89,18 +97,18 @@ struct AgentPicker: View {
                 .opacity(canEdit ? 1 : 0.55)
                 .azelHelp("Choose model and effort for \(harness.title)")
             HStack(spacing: 0) {
-                if let selection {
-                    countButton("minus", label: selection.count == 1 ? "Remove" : "Decrease", harness: harness) {
-                        adjust(selection, by: -1)
+                if let row, count > 0 {
+                    countButton("minus", label: count == 1 ? "Remove" : "Decrease", harness: harness) {
+                        adjust(row, by: -1)
                     }
-                    Text("\(selection.count)").monospacedDigit().frame(width: 19)
+                    Text("\(count)").monospacedDigit().frame(width: 19)
                 }
                 countButton("plus", label: "Add", harness: harness) {
                     if let row { adjust(row, by: 1) }
                 }.disabled(model == nil || full)
                     .opacity(model == nil || full ? 0.35 : 1)
             }
-            .background(selection == nil ? .clear : PanelColor.strip, in: RoundedRectangle(cornerRadius: 7))
+            .background(count == 0 ? .clear : PanelColor.strip, in: RoundedRectangle(cornerRadius: 7))
             .padding(.trailing, 4)
         }
     }
@@ -126,11 +134,11 @@ struct AgentPicker: View {
         }
         SelectRow(title: "Automatic", subtitle: plan.count > 0 ? "Clear selection and use harness defaults." : "Use harness defaults.",
                   selected: plan.mode == .automatic) {
-            plan = AgentPlan()
+            save(plan.cleared())
             page = .overview
         }
         SelectRow(title: "Off", subtitle: "Ask the harness to work alone.", selected: plan.mode == .disabled) {
-            plan = AgentPlan(mode: .disabled)
+            save(plan.cleared(.disabled))
             page = .overview
         }
     }
@@ -138,7 +146,7 @@ struct AgentPicker: View {
     @ViewBuilder private func editor(_ row: AgentPlan.Row) -> some View {
         let models = models(row.harness)
         let choice = models.first { $0.id == row.model }
-        let existing = plan.rows.contains { $0.id == row.id }
+        let existing = plan.rows.contains { $0.id == row.id && $0.count > 0 }
         HStack {
             back(row.harness.title)
             Spacer()
@@ -174,7 +182,7 @@ struct AgentPicker: View {
         if existing {
             Divider()
             SelectRow(title: "Add another model", symbol: "plus") {
-                page = .edit(AgentPlan.Row(harness: row.harness, model: row.model, effort: row.effort))
+                page = .edit(AgentPlan.Row(harness: row.harness, model: row.model, effort: row.effort, count: 0))
             }.disabled(full || models.isEmpty)
         }
     }
@@ -186,22 +194,42 @@ struct AgentPicker: View {
     }
 
     private func edit(_ row: AgentPlan.Row) {
-        if let i = plan.rows.firstIndex(where: { $0.id == row.id }) { plan.rows[i] = row }
+        var next = plan
+        if let i = next.rows.firstIndex(where: { $0.id == row.id }) { next.rows[i] = row }
+        // Another model for a harness that has agents waits for Add. A harness without any keeps the choice.
+        else if !next.rows.contains(where: { $0.harness == row.harness }) { next.rows.append(row) }
+        save(next)
         page = .edit(row)
+    }
+
+    /// Leaves out an unused row that matches the harness's recommendation, so the row follows later ones.
+    private func save(_ next: AgentPlan) {
+        var next = next
+        next.rows.removeAll { row in
+            guard row.count == 0, let standard = candidate(row.harness) else { return false }
+            return row.model == standard.model && row.effort == standard.effort
+        }
+        plan = next
     }
 
     private func adjust(_ row: AgentPlan.Row, by delta: Int) {
         guard delta < 0 || !full else { return }
-        if let i = plan.rows.firstIndex(where: { $0.id == row.id }) {
-            var updated = plan
-            updated.rows[i].count += delta
-            if updated.rows[i].count == 0 { updated.rows.remove(at: i) }
-            plan = updated.rows.isEmpty ? AgentPlan() : updated
-        } else if delta > 0 {
-            // A default reaches every message, however small, so its agents start out optional.
-            if plan.rows.isEmpty { plan = AgentPlan(mode: .selected, rows: [row], required: scope == .message) }
-            else { plan.rows.append(row) }
+        var next = plan, row = row
+        row.count += delta
+        if let i = next.rows.firstIndex(where: { $0.id == row.id }) { next.rows[i] = row }
+        else { next.rows.append(row) }
+        // A harness keeps its last row, and with it the model and effort, when that row's agents are removed.
+        if row.count == 0, next.rows.contains(where: { $0.harness == row.harness && $0.id != row.id }) {
+            next.rows.removeAll { $0.id == row.id }
         }
+        if next.configuredCount == 0 {
+            next = next.cleared()
+        } else if plan.count == 0 {
+            next.mode = .selected
+            // A default reaches every message, however small, so its agents start out optional.
+            next.required = scope == .message
+        }
+        save(next)
     }
 }
 

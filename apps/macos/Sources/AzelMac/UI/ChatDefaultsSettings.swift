@@ -35,7 +35,7 @@ private struct AgentDefaultsSection: View {
 
     var body: some View {
         SettingsHeading("Subagents")
-        SettingsRow("Default subagents", "The agents every message can use. Change them for a single message in the composer.") {
+        SettingsRow("Default subagents", "The agents every message can use.") {
             Button { open.toggle() } label: {
                 HStack(spacing: 6) {
                     Text(summary).monospacedDigit()

@@ -3,16 +3,16 @@
 Click **Subagents** beside **Choose project** in a new chat, or the people icon next to **+** in an existing chat. The picker applies to the next message.
 
 - Click **+** next to Codex, Claude Code or Antigravity to add an agent with the model and effort shown. Use **−** to remove one. You can mix up to 16 agents across harnesses. Each uses its own harness’s sign-in and usage allowance.
-- Click the harness name to choose a model and adjust effort. Changes to selected agents apply immediately. To mix models within a harness, select **Add another model**, choose the settings, then click **Add**.
+- Click the harness name to choose a model and adjust effort. You can do this before adding any agents, and the picker keeps the choice for the next one you add. Changes to selected agents apply immediately. To mix models within a harness, select **Add another model**, choose the settings, then click **Add**.
 - The menu beside **Next message** controls delegation. **Use all** requires every selected agent. If the parent leaves agents unassigned after a reminder, they independently review the request. **As needed** tells the parent it may delegate without asking, and to do so only when agents would improve the result or finish it sooner.
 
-Choose **Automatic** to clear the selection and use the harness defaults, or **Off** to clear it and ask the parent to work alone. After a successful send, the composer returns to your default subagents.
+Choose **Automatic** to clear the selection and use the harness defaults, or **Off** to clear it and ask the parent to work alone. Both keep the model and effort chosen for each harness. After a successful send, the composer returns to your default subagents, models and efforts.
 
 Antigravity’s orchestrators delegate to agents of their own, so the picker leaves them out. They remain available as the main model of an Antigravity chat.
 
 ## Default subagents
 
-**Settings → Configuration → Default subagents** sets the agents every message starts with, in new and existing chats. It uses the same picker. Agents added there start as **As needed**, because a default also covers small messages. It’s **Automatic** until you change it.
+**Settings → Configuration → Default subagents** sets the agents every message starts with, in new and existing chats. It uses the same picker. Agents added there start as **As needed**, because a default also covers small messages. It’s **Automatic** until you change it. To set only the model and effort each harness’s agents start with, choose them there without adding agents.
 
 A selection in the composer replaces the defaults for one message. Three kinds of message skip them:
 

@@ -66,6 +66,28 @@ final class AgentDefaultsTests: XCTestCase {
         XCTAssertEqual(AgentPlan.stored("{}"), AgentPlan())
     }
 
+    func testModelChoicesLastWithoutAgents() throws {
+        let prefs = DesktopPreferences(directory: directory())
+        let choice = AgentPlan.Row(harness: .claude, model: "haiku", effort: "low", count: 0)
+        for mode in [AgentPlan.Mode.automatic, .disabled] {
+            let plan = AgentPlan(mode: mode, rows: [choice])
+            prefs.chatDefaults.agents = plan
+            XCTAssertEqual(DesktopPreferences(directory: prefs.directory).chatDefaults.agents, plan)
+            XCTAssertEqual(plan.count, 0)
+        }
+        XCTAssertEqual(AgentPlan.stored(AgentPlan(rows: [.init(harness: .claude, model: "haiku", effort: "low", count: 2)]).encoded), AgentPlan())
+
+        // An unused choice neither reserves an agent nor has to be available.
+        let store = DesktopStore()
+        store.catalog[.codex] = [try model("luna")]
+        var plan = AgentPlan(mode: .selected, rows: [.init(harness: .codex, model: "luna", effort: "low", count: 2), choice])
+        XCTAssertEqual(try plan.resolve(store.catalog, parent: store.composerChoices).map(\.model), ["luna", "luna"])
+        XCTAssertEqual(AgentPlan.stored(plan.encoded), plan)
+        plan.rows.append(.init(harness: .codex, model: "sol", effort: "high"))
+        XCTAssertEqual(plan.cleared().rows.map(\.model), ["luna", "haiku"], "Each harness keeps its first model.")
+        XCTAssertEqual(plan.cleared().rows.map(\.count), [0, 0])
+    }
+
     func testMessagesFollowTheDefaultsUntilOneIsChanged() throws {
         let store = DesktopStore()
         let first = AgentPlan(mode: .selected, rows: [.init(harness: .codex, model: "luna", effort: "low")], required: false)
@@ -219,5 +241,62 @@ final class AgentDefaultsTests: XCTestCase {
         XCTAssertNil(store.chosenAgents)
         try clickTestWindow(window, at: CGPoint(x: 440, y: 281)) // Antigravity's models
         try await settle("settings-models")
+    }
+}
+
+@Observable private final class PickedAgents {
+    var plan = AgentPlan()
+}
+
+extension FilePreviewTests {
+    /// Chooses a model before adding any agents, on the page Settings and the composer share.
+    func testPickerKeepsAModelChosenBeforeAgentsAreAdded() async throws {
+        let efforts = ["low", "medium", "high"].map { ["reasoningEffort": $0] }
+        func model(_ id: String, _ name: String, standard: Bool = false) throws -> ModelChoice {
+            try XCTUnwrap(ModelChoice(["model": id, "displayName": name, "isDefault": standard, "supportedReasoningEfforts": efforts]))
+        }
+        for scope in [AgentPicker.Scope.message, .defaults] {
+            let store = DesktopStore()
+            store.catalog = [.codex: [], .claude: [try model("sonnet", "Sonnet 5.6", standard: true), try model("haiku", "Haiku 5.5")],
+                             .antigravity: []]
+            let picked = PickedAgents()
+            let view = AgentPicker(plan: Bindable(picked).plan, scope: scope).environment(store)
+                .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, nil)
+            let window = window(view, size: CGSize(width: 320, height: 360), acceptsKeys: true, backingScale: 2)
+            defer { window.orderOut(nil) }
+            func press(_ label: String, snapshot: String? = nil) async throws {
+                try click(await renderedCenter(label, in: window, snapshot: snapshot), in: window)
+                try await settle(window)
+            }
+            /// The + at the end of Claude Code's row.
+            func add() async throws {
+                let row = try await renderedCenter("Claude Code", in: window)
+                try click(CGPoint(x: 285, y: row.y - 8), in: window)
+                try await settle(window)
+            }
+
+            try await press("Claude Code", snapshot: "agents-\(scope)-overview")
+            try await press("Haiku 5.5", snapshot: "agents-\(scope)-models")
+            XCTAssertEqual(picked.plan.rows.map(\.model), ["haiku"])
+            XCTAssertEqual(picked.plan.count, 0)
+            XCTAssertEqual(picked.plan.mode, .automatic)
+            try await press("Claude Code")
+            _ = try await renderedCenter("Haiku 5.5", in: window, snapshot: "agents-\(scope)-chosen")
+
+            try await add()
+            XCTAssertEqual(picked.plan.rows.map(\.model), ["haiku"])
+            XCTAssertEqual(picked.plan.count, 1)
+            XCTAssertEqual(picked.plan.required, scope == .message)
+
+            // Clearing the agents keeps the model, and choosing the recommended one leaves nothing to keep.
+            try await press(picked.plan.policy)
+            try await press("Automatic")
+            XCTAssertEqual(picked.plan.mode, .automatic)
+            XCTAssertEqual(picked.plan.rows.map(\.model), ["haiku"])
+            XCTAssertEqual(picked.plan.count, 0)
+            try await press("Claude Code")
+            try await press("Sonnet 5.6")
+            XCTAssertEqual(picked.plan, AgentPlan())
+        }
     }
 }

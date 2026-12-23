@@ -25,7 +25,7 @@ extension DesktopStore {
 
     /// Reads the model lists a plan is checked against. Only the picker loads them otherwise, and defaults skip it.
     func loadAgentCatalogs(_ plan: AgentPlan) async throws {
-        for harness in Set(plan.rows.map(\.harness)) where catalog[harness] == nil {
+        for harness in Set(plan.rows.lazy.filter { $0.count > 0 }.map(\.harness)) where catalog[harness] == nil {
             let peer = try await connect(harness)
             if catalog[harness] == nil { try await fetchModels(peer, version: refreshVersion) }
         }
