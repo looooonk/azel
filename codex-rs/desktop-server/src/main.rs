@@ -123,6 +123,13 @@ impl Runtime {
                             .and_then(|r| r),
                         Err(error) => Err(error.into()),
                     },
+                    "statistics/limits" => {
+                        let since = params["since"].as_i64().unwrap_or_default();
+                        tokio::task::spawn_blocking(move || statistics::limit_history::read(since))
+                            .await
+                            .context("limit history worker stopped")
+                            .and_then(|r| r)
+                    }
                     _ if method.starts_with("project/") => {
                         self.projects.request(method, params).await
                     }

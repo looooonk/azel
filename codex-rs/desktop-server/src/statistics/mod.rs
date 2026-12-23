@@ -1,6 +1,7 @@
 //! Local token totals for the Statistics page. Cache only response identifiers, dates, models and
 //! counts, so reopening the page does not decompress years of unchanged conversation histories.
 
+pub(crate) mod limit_history;
 mod records;
 
 use anyhow::Context;
@@ -125,14 +126,18 @@ struct FileUsage {
 
 type Cache = HashMap<PathBuf, FileUsage>;
 
-fn read_file(path: &Path, source: Source) -> Result<FileUsage> {
-    let file = File::open(path)?;
-    let metadata = file.metadata()?;
-    let input: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "zst") {
+fn decompressed(path: &Path, file: File) -> Result<Box<dyn Read>> {
+    Ok(if path.extension().is_some_and(|ext| ext == "zst") {
         Box::new(zstd::stream::read::Decoder::new(file)?)
     } else {
         Box::new(file)
-    };
+    })
+}
+
+fn read_file(path: &Path, source: Source) -> Result<FileUsage> {
+    let file = File::open(path)?;
+    let metadata = file.metadata()?;
+    let input = decompressed(path, file)?;
     // Antigravity's canonical transcript is <conversation>/.system_generated/logs/transcript_full.jsonl.
     let session = path
         .ancestors()
