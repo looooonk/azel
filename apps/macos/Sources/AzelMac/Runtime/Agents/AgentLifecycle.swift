@@ -133,6 +133,11 @@ extension AgentRun {
         } else if record.slots.contains(where: { $0.status.active }) {
             return
         } else {
+            guard store?.threadStates[parent.id]?.generatingTitle != true else {
+                awaitingTitle = true
+                store?.updateDisplay()
+                return
+            }
             close()
             if let store, let state = store.threadStates[parent.id] {
                 store.drainAgentQueue(parent, state: state, choices: choices, roots: roots)

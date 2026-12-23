@@ -43,6 +43,13 @@ final class AutomaticTitleTests: XCTestCase {
         XCTAssertEqual(params["ephemeral"] as? Bool, true)
         let config = params["config"] as? JSONObject
         XCTAssertEqual(config?["mcp_servers"] as? [String: [String: Bool]], ["server": ["enabled": false]])
+
+        // Codex rejects the whole request if the managed run's own server loses its command.
+        let managed = CodexTitleRequest.parameters(["mcp_servers": ["azel_agents": ["command": "helper"]]],
+                                                   cwd: "/tmp", provider: "local", model: "custom")
+        let servers = (managed["config"] as? JSONObject)?["mcp_servers"] as? [String: JSONObject]
+        XCTAssertEqual(servers?["azel_agents"]?["enabled"] as? Bool, false)
+        XCTAssertNotNil(servers?["azel_agents"]?["command"])
     }
 
     func testDisabledFirstTurnAndReopenedSessionsStayUnnamed() async throws {

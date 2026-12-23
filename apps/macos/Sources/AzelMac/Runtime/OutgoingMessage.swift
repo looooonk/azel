@@ -158,7 +158,6 @@ extension DesktopStore {
                 if run != nil {
                     agentPlan = AgentPlan()
                     state.agentPlan = agentPlan
-                    state.pendingTitle = nil
                 }
                 delivered = true
                 if let pending = state.pendingTitle {

@@ -79,7 +79,10 @@ final class CodexTitleRequest {
             "cloud.skills.enabled": false, "skills.include_instructions": false,
             "tools.experimental_request_user_input.enabled": false, "tools.update_plan.enabled": false]
         for feature in disabled { overrides["features." + feature] = false }
-        overrides["mcp_servers"] = (config["mcp_servers"] as? JSONObject ?? [:]).mapValues { _ in ["enabled": false] }
+        var servers: JSONObject = (config["mcp_servers"] as? JSONObject ?? [:]).mapValues { _ in ["enabled": false] }
+        // A managed run adds this one by command-line flag. The override replaces that entry, so it must name a transport.
+        if servers["azel_agents"] != nil { servers["azel_agents"] = ["enabled": false, "command": "/usr/bin/true"] as JSONObject }
+        overrides["mcp_servers"] = servers
         var params: JSONObject = ["ephemeral": true, "threadSource": "thread_title", "cwd": cwd,
             "model": model, "modelProvider": provider, "runtimeWorkspaceRoots": [],
             "environments": [], "dynamicTools": [], "selectedCapabilityRoots": []]
@@ -103,6 +106,7 @@ extension DesktopStore {
         Task {
             defer {
                 state.generatingTitle = false
+                if let run = agentRuns[thread.id], run.awaitingTitle { run.advance() }
                 if selected?.id != thread.id { releaseIfIdle(thread) }
             }
             if thread.harness == .claude {

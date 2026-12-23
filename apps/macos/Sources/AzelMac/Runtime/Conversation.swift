@@ -457,9 +457,9 @@ extension DesktopStore {
         activeLabel = state?.activeLabel ?? "Working"
         liveOutputRate = state?.outputRate?.live
         liveTurnStarted = state?.liveTurnStarted
-        let managing = selected.flatMap { agentRuns[$0.id] } != nil
-        busy = startingTurn || state?.turnID != nil || managing || state?.drainingAgents == true
-        if managing && state?.turnID == nil { activeLabel = "Waiting for subagents" }
+        let run = selected.flatMap { agentRuns[$0.id] }
+        busy = startingTurn || state?.turnID != nil || run != nil || state?.drainingAgents == true
+        if let run, state?.turnID == nil { activeLabel = run.awaitingTitle ? "Naming chat" : "Waiting for subagents" }
         queue = state?.queue ?? []
         let prompt = selected.flatMap { pendingPrompt(for: $0) }
         // A prompt never changes after it arrives, and it is not Equatable, so every assignment would notify.

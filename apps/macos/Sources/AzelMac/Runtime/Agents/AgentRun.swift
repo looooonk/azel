@@ -21,6 +21,8 @@ final class AgentRun {
     var reminders = 0
     var continuing = false
     var closed = false
+    /// The work is done, but closing would end the process that is still naming a new chat.
+    var awaitingTitle = false
     var deadlines: [String: Task<Void, Never>] = [:]
     var reviewSlots = Set<String>()
 
