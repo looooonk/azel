@@ -57,7 +57,7 @@ struct AgentPicker: View {
     }
 
     private func agentRow(_ harness: Harness, selection: AgentPlan.Row?) -> some View {
-        let models = store.catalog[harness] ?? []
+        let models = (store.catalog[harness] ?? []).filter { !$0.orchestrates }
         let model: ModelChoice?
         if let selection { model = models.first { $0.id == selection.model } }
         else { model = models.first(where: \.isDefault) ?? models.first }
@@ -136,7 +136,7 @@ struct AgentPicker: View {
     }
 
     @ViewBuilder private func editor(_ row: AgentPlan.Row) -> some View {
-        let models = store.catalog[row.harness] ?? []
+        let models = (store.catalog[row.harness] ?? []).filter { !$0.orchestrates }
         let choice = models.first { $0.id == row.model }
         let existing = plan.rows.contains { $0.id == row.id }
         HStack {

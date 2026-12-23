@@ -27,7 +27,7 @@ struct AgentPlan: Equatable {
         guard parent.effort != "ultracode" else { throw DesktopError("Choose a regular effort level for managed subagents.") }
         var slots: [AgentSlot] = []
         for row in rows {
-            guard let choice = catalog[row.harness]?.first(where: { $0.id == row.model }),
+            guard let choice = catalog[row.harness]?.first(where: { $0.id == row.model && !$0.orchestrates }),
                   row.effort != "ultracode",
                   choice.efforts.isEmpty ? row.effort.isEmpty : choice.efforts.contains(row.effort) else {
                 throw DesktopError("Check the model and effort for \(row.harness.title). That combination is unavailable.")

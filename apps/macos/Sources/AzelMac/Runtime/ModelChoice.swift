@@ -9,6 +9,8 @@ struct ModelChoice: Identifiable, Equatable {
     let fastTier: String?
     let inputModalities: Set<String>
     let isDefault: Bool
+    /// Antigravity's orchestrators hand work to agents of their own, so they can't serve as a subagent.
+    var orchestrates: Bool { id.lowercased().contains("orchestrator") }
     private let version: [Int]
     private let familyRank: Int
 
