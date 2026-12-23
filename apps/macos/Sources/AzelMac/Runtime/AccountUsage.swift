@@ -127,6 +127,11 @@ extension DesktopStore {
             let details = buckets?[harness.limitID] ?? result["rateLimits"] as? JSONObject
             // Only Claude Code's model limits are shown; Codex's model-specific quotas are left out.
             let models = harness == .claude ? AccountUsage.models(in: buckets, besides: harness.limitID) : []
+            if let details {
+                var report = AccountUsage(details)
+                report.models = models
+                limitHistory.record(report, from: harness)
+            }
             usage[harness] = AccountUsage.snapshot(details, models: models, before: before, current: usage[harness])
         } catch {
             if current(), usage[harness] == before { usage[harness] = nil }
@@ -137,9 +142,13 @@ extension DesktopStore {
         guard let raw = params["rateLimits"] as? JSONObject else { return }
         let id = raw["limitId"] as? String
         if id == nil || id == harness.limitID {
+            limitHistory.record(AccountUsage(raw), from: harness)
             usage[harness] = AccountUsage(raw, merging: usage[harness])
         } else if harness == .claude, let limit = AccountUsage.ModelLimit(raw) {
             // A model's limits must not replace the main subscription meter. Codex's aren't shown.
+            var report = AccountUsage([:])
+            report.receive(limit)
+            limitHistory.record(report, from: harness)
             var current = usage[harness] ?? AccountUsage([:])
             current.receive(limit)
             usage[harness] = current

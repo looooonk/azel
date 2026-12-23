@@ -44,20 +44,9 @@ struct StatisticsReport: View {
                     StatisticsChart(summary: summary, plotCenterOffset: $plotCenterOffset).padding(.top, 14)
                 }
             }
-            StatisticsPeriodLayout(centerOffset: !initialLoad && summary.total > 0 ? plotCenterOffset : 0) {
-                if let component = period.component {
-                    HStack(spacing: 5) {
-                        SymbolButton(title: "Previous \(period.rawValue.lowercased())", symbol: "chevron.left", side: 23) {
-                            move(-1, from: summary.interval, component: component)
-                        }
-                        Text(period.title(for: summary.interval)).fontWeight(.medium)
-                        SymbolButton(title: "Next \(period.rawValue.lowercased())", symbol: "chevron.right", side: 23) {
-                            move(1, from: summary.interval, component: component)
-                        }.disabled(summary.interval.end > now)
-                    }
-                }
-                StatisticsPeriodSelector(period: $period)
-            }.padding(.top, 12)
+            StatisticsPeriodControls(period: $period, anchor: $anchor, interval: summary.interval, now: now,
+                                     centerOffset: !initialLoad && summary.total > 0 ? plotCenterOffset : 0)
+                .padding(.top, 12)
             if !initialLoad {
                 harnessBreakdown(summary).padding(.top, 24)
                 UsageSection("By model").padding(.top, 24)
@@ -119,13 +108,6 @@ struct StatisticsReport: View {
         return "Reading token history…"
     }
 
-    private func move(_ step: Int, from interval: DateInterval, component: Calendar.Component) {
-        let calendar = Calendar.current
-        guard let date = calendar.date(byAdding: component, value: step, to: interval.start) else { return }
-        // Following the current period also lets an open page roll over at midnight.
-        anchor = calendar.isDate(date, equalTo: Date(), toGranularity: component) ? nil : date
-    }
-
     private func count(_ value: Int64) -> some View {
         Text(value.formatted(.number.notation(.compactName))).monospacedDigit().azelHelp("\(value.formatted()) tokens")
     }
@@ -154,6 +136,41 @@ extension StatisticsPeriod {
         guard locale.language.languageCode == .english else { return title }
         return title.replacingOccurrences(of: #"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"#,
                                           with: "$1.", options: .regularExpression)
+    }
+}
+
+/// Moves between weeks or months, and chooses how much time a chart covers.
+struct StatisticsPeriodControls: View {
+    @Binding var period: StatisticsPeriod
+    /// A date in the period shown, or nil to follow the current one.
+    @Binding var anchor: Date?
+    let interval: DateInterval
+    let now: Date
+    /// The distance from the middle of the controls to the middle of the plot above them.
+    let centerOffset: CGFloat
+
+    var body: some View {
+        StatisticsPeriodLayout(centerOffset: centerOffset) {
+            if let component = period.component {
+                HStack(spacing: 5) {
+                    SymbolButton(title: "Previous \(period.rawValue.lowercased())", symbol: "chevron.left", side: 23) {
+                        move(-1, by: component)
+                    }
+                    Text(period.title(for: interval)).fontWeight(.medium)
+                    SymbolButton(title: "Next \(period.rawValue.lowercased())", symbol: "chevron.right", side: 23) {
+                        move(1, by: component)
+                    }.disabled(interval.end > now)
+                }
+            }
+            StatisticsPeriodSelector(period: $period)
+        }
+    }
+
+    private func move(_ step: Int, by component: Calendar.Component) {
+        let calendar = Calendar.current
+        guard let date = calendar.date(byAdding: component, value: step, to: interval.start) else { return }
+        // Following the current period also lets an open page roll over at midnight.
+        anchor = calendar.isDate(date, equalTo: Date(), toGranularity: component) ? nil : date
     }
 }
 

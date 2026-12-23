@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// The Usage settings page: plan, limit windows and credits each harness reports for the account signed in on this Mac.
+/// Each limit opens a chart of the percentage left over time.
 struct UsageSettings: View {
     @Environment(DesktopStore.self) private var store
     @Environment(DesktopNavigation.self) private var navigation
@@ -41,29 +42,38 @@ struct UsageSettings: View {
                 BrandMark.harness(harness, size: 13)
                 Text(harness.title).font(DesktopFont.font(size: 13, weight: .medium))
             }.padding(.top, 14).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 16) {
-                let usage = store.usage[harness]
-                if usage?.remaining == nil && usage?.models.isEmpty ?? true {
-                    status(harness)
+            VStack(alignment: .leading, spacing: 0) {
+                let limits = store.usage[harness].map { Self.limits($0, of: harness) } ?? []
+                if limits.isEmpty {
+                    status(harness).padding(.horizontal, LimitMeter.inset.width).padding(.vertical, LimitMeter.inset.height)
                 } else {
-                    if let primary = usage?.primary {
-                        LimitMeter(title: primary.label(default: "Short-term limit"), window: primary, now: now)
-                    }
-                    if let secondary = usage?.secondary {
-                        LimitMeter(title: secondary.label(default: "Long-term limit"), window: secondary, now: now)
-                    }
-                    ForEach(usage?.models ?? []) { limit in
-                        if let primary = limit.primary { LimitMeter(title: limit.title(primary), window: primary, now: now) }
-                        if let secondary = limit.secondary { LimitMeter(title: limit.title(secondary), window: secondary, now: now) }
-                    }
+                    ForEach(limits) { limit in LimitMeter(limit: limit, harness: harness, now: now) }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 13)
+            .padding(.horizontal, 6).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(PanelColor.sidebar, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(PanelColor.line) }
         }
         Spacer().frame(height: 36)
+    }
+
+    private static func limits(_ usage: AccountUsage, of harness: Harness) -> [UsageLimit] {
+        func limit(_ id: String, _ title: String, _ window: AccountUsage.Window, slot: String) -> UsageLimit {
+            UsageLimit(id: LimitHistory.id(id, window, slot: slot), title: title, window: window)
+        }
+        var limits: [UsageLimit] = []
+        if let primary = usage.primary {
+            limits.append(limit(harness.limitID, primary.label(default: "Short-term limit"), primary, slot: "primary"))
+        }
+        if let secondary = usage.secondary {
+            limits.append(limit(harness.limitID, secondary.label(default: "Long-term limit"), secondary, slot: "secondary"))
+        }
+        for model in usage.models {
+            if let primary = model.primary { limits.append(limit(model.id, model.title(primary), primary, slot: "primary")) }
+            if let secondary = model.secondary { limits.append(limit(model.id, model.title(secondary), secondary, slot: "secondary")) }
+        }
+        return limits
     }
 
     @ViewBuilder private func status(_ harness: Harness) -> some View {
@@ -121,16 +131,54 @@ struct UsageSettings: View {
     }
 }
 
-/// One limit window: its name, time to reset, percent remaining and a meter.
-private struct LimitMeter: View {
+private struct UsageLimit: Identifiable {
+    /// Identifies the limit in `LimitHistory`.
+    let id: String
     let title: String
     let window: AccountUsage.Window
+}
+
+/// One limit window: its name, time to reset, percent remaining and a meter. Clicking it opens its history below.
+private struct LimitMeter: View {
+    /// The space between the edge of the highlight and the meter.
+    static let inset = CGSize(width: 10, height: 8)
+    @Environment(\.desktopMotion) private var motion
+    @State private var open = false
+    let limit: UsageLimit
+    let harness: Harness
     let now: Date
+    private var title: String { limit.title }
+    private var window: AccountUsage.Window { limit.window }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            if open {
+                LimitHistoryView(id: limit.id, harness: harness, now: now)
+                    .padding(.horizontal, Self.inset.width).padding(.top, 10).padding(.bottom, 12)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var header: some View {
         let reset = UsageFormat.reset(window.reset, now: now)
+        return Button { withAnimation(motion) { open.toggle() } } label: { meter(reset) }
+            .buttonStyle(HoverButtonStyle())
+            .azelHelp(window.reset.map { "Resets \($0.formatted(date: .abbreviated, time: .shortened))" } ?? title)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+            .accessibilityAction { open.toggle() }
+            .accessibilityLabel(title)
+            .accessibilityValue(["\(window.remaining)% left", reset, open ? "Expanded" : "Collapsed"].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private func meter(_ reset: String?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(DesktopFont.font(size: 13, weight: .medium))
+            HStack(spacing: 5) {
+                Text(title).font(DesktopFont.font(size: 13, weight: .medium))
+                Image(systemName: open ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+            }
             HStack {
                 if let reset { Text(reset) }
                 Spacer(minLength: 8)
@@ -145,11 +193,8 @@ private struct LimitMeter: View {
                 }
                 .padding(.top, 3)
         }
-        .contentShape(Rectangle())
-        .azelHelp(window.reset.map { "Resets \($0.formatted(date: .abbreviated, time: .shortened))" } ?? title)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(["\(window.remaining)% left", reset].compactMap { $0 }.joined(separator: ", "))
+        .padding(.horizontal, Self.inset.width).padding(.vertical, Self.inset.height)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

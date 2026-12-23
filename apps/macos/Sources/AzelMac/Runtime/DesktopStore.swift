@@ -118,6 +118,7 @@ final class DesktopStore {
     var approval: ApprovalPrompt?
     var draftProjectID: String?
     let statistics: StatisticsHistory
+    let limitHistory: LimitHistory
     var usage: [Harness: AccountUsage] = [:]
     /// Sidebar lists whose first read hasn't finished. The sidebar draws skeleton rows in their place.
     var pendingLists: Set<SidebarList> = []
@@ -155,7 +156,7 @@ final class DesktopStore {
 
     var peers: [Harness: RuntimePeer] = [:]
     var connecting: [Harness: (peer: RuntimePeer, task: Task<RuntimePeer, Error>)] = [:]
-    @ObservationIgnored private var shuttingDown = false
+    @ObservationIgnored private(set) var shuttingDown = false
     var catalog: [Harness: [ModelChoice]] = [:]
     /// The harness and settings a new chat starts with, from the desktop preferences.
     var chatDefaults = ChatDefaults()
@@ -204,9 +205,11 @@ final class DesktopStore {
     let chatSettings: ChatSettingsStore
 
     init(makePeer: ((Harness) -> RuntimePeer)? = nil, chatSettings: ChatSettingsStore = ChatSettingsStore(),
-         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory(), statisticsFile: URL? = nil, agentDirectory: URL? = nil) {
+         turnSpeedHistory: TurnSpeedHistory = TurnSpeedHistory(), statisticsFile: URL? = nil, limitsFile: URL? = nil,
+         agentDirectory: URL? = nil) {
         agentHistory = AgentHistory(directory: agentDirectory)
         statistics = StatisticsHistory(file: statisticsFile)
+        limitHistory = LimitHistory(file: limitsFile)
         self.makePeer = makePeer ?? { RuntimePeer.bundled($0) }
         self.chatSettings = chatSettings
         self.turnSpeedHistory = turnSpeedHistory
@@ -216,6 +219,7 @@ final class DesktopStore {
         guard !started else { return }
         started = true
         Task { await statistics.prepare(store: self) }
+        trackLimits()
         Task {
             if let error = await chatSettings.load(), notice == nil { notice = error }
         }
@@ -385,6 +389,7 @@ final class DesktopStore {
         for peer in peers.values { peer.shutdown() }
         peers.removeAll()
         agentHistory.flush()
+        limitHistory.flush()
         turnSpeedHistory.finishSaves()
     }
 }

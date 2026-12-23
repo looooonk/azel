@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-private func statisticsColor(_ harness: Harness) -> Color {
+func statisticsColor(_ harness: Harness) -> Color {
     switch harness {
     case .codex: ProjectPalette.color("blue")
     case .claude: ProjectPalette.color("orange")

@@ -9,6 +9,7 @@ struct AzelApp: App {
         chatSettings: .saved(),
         turnSpeedHistory: TurnSpeedHistory(directory: desktop.appendingPathComponent("turn-speeds")),
         statisticsFile: desktop.appendingPathComponent("statistics/daily-v1.json"),
+        limitsFile: desktop.appendingPathComponent("usage/limits-v1.json"),
         agentDirectory: desktop.appendingPathComponent("agent-runs")
     )
     @State private var prefs = DesktopPreferences()
