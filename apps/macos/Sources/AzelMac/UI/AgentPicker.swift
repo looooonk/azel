@@ -2,172 +2,213 @@ import SwiftUI
 
 struct AgentPicker: View {
     @Environment(DesktopStore.self) private var store
-    let close: () -> Void
-    private enum Page { case harness(UUID?), model(UUID), effort(UUID) }
-    @State private var page: Page?
+    private enum Page { case overview, options, edit(AgentPlan.Row) }
+    @State private var page = Page.overview
+    private var plan: AgentPlan { store.agentPlan }
+    private var full: Bool { plan.count >= AgentPlan.limit }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             switch page {
-            case .harness(let id):
-                back("Choose harness")
-                ForEach(Harness.allCases) { harness in
-                    let available = store.catalog[harness]?.isEmpty == false
-                    SelectRow(title: harness.title, harness: harness,
-                              subtitle: available ? nil : store.catalogFailures.contains(harness) ? "Unavailable" : "Loading models…",
-                              selected: store.agentPlan.rows.first { $0.id == id }?.harness == harness) {
-                        choose(harness, replacing: id)
-                    }.disabled(!available)
-                }
-            case .model(let id):
-                back("Choose model")
-                if let row = store.agentPlan.rows.first(where: { $0.id == id }) {
-                    ModelList(models: store.catalog[row.harness] ?? [], selected: row.model) { model in
-                        choose(row.harness, replacing: id, model: model)
-                    }
-                }
-            case .effort(let id):
-                back("Choose effort")
-                if let row = store.agentPlan.rows.first(where: { $0.id == id }) {
-                    ForEach(efforts(row), id: \.self) { effort in
-                        SelectRow(title: effortName(effort), selected: effort == row.effort) {
-                            if let i = index(id) { store.agentPlan.rows[i].effort = effort }
-                            page = nil
-                        }
-                    }
-                }
-            case nil: overview
+            case .overview: overview
+            case .options: options
+            case .edit(let row): editor(row)
             }
         }
-        .padding(9).frame(width: page == nil ? 396 : 255)
+        .padding(6).frame(width: 308)
         .font(DesktopFont.callout).textSelection(.disabled)
         .onAppear { for harness in Harness.allCases { store.loadCatalogIfNeeded(harness) } }
     }
 
+    private var policy: String {
+        switch plan.mode {
+        case .automatic: "Automatic"
+        case .disabled: "Off"
+        case .selected: plan.required ? "Use all" : "As needed"
+        }
+    }
+
     @ViewBuilder private var overview: some View {
         HStack {
-            Text("Subagents").fontWeight(.semibold)
-            if store.agentPlan.count > 0 { Text("\(store.agentPlan.count)").foregroundStyle(.secondary) }
+            Text("Next message").foregroundStyle(.secondary).padding(.leading, 8)
             Spacer()
-            Text("Next message").font(DesktopFont.caption).foregroundStyle(.secondary)
-        }.padding(.horizontal, 5).padding(.vertical, 3)
-        HStack(spacing: 2) {
-            ForEach(AgentPlan.Mode.allCases, id: \.self) { mode in
-                let selected = store.agentPlan.mode == mode
-                PopupMenuButton(selected: selected) {
-                    if mode == .selected && store.agentPlan.rows.isEmpty { page = .harness(nil) }
-                    else { store.agentPlan.mode = mode }
-                } label: {
-                    Text(mode.rawValue).frame(maxWidth: .infinity).frame(height: 25)
-                        .background(selected ? PanelColor.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(HoverButtonStyle())
-            }
-        }.padding(2).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 8))
-        if store.agentPlan.mode == .selected {
-            PopupScrollView(limit: 230) {
-                VStack(spacing: 4) {
-                    ForEach(store.agentPlan.rows) { row in configuration(row) }
+            PopupMenuButton { page = .options } label: {
+                HStack(spacing: 5) {
+                    Text(policy)
+                    Image(systemName: "chevron.down").font(.system(size: 9))
+                }.padding(.horizontal, 8).frame(height: 25)
+            }.buttonStyle(HoverButtonStyle())
+                .accessibilityLabel("Subagent use, \(policy)")
+                .azelHelp("Choose how to use subagents")
+        }
+        Divider().padding(.horizontal, 6)
+        PopupScrollView(limit: 256) {
+            VStack(spacing: 1) {
+                ForEach(Harness.allCases) { harness in
+                    let rows = plan.rows.filter { $0.harness == harness }
+                    if rows.isEmpty {
+                        agentRow(harness, selection: nil)
+                    } else {
+                        ForEach(rows) { row in agentRow(harness, selection: row) }
+                    }
                 }
             }
-        } else {
-            Text(store.agentPlan.mode == .disabled ? "Ask the harness to work alone. Native delegation controls vary by harness." : "Use the harness’s usual delegation settings.")
-                .foregroundStyle(.secondary).padding(5).fixedSize(horizontal: false, vertical: true)
         }
-        PopupMenuButton { page = .harness(nil) } label: {
-            Label("Add configuration", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading).padding(6)
-        }.buttonStyle(HoverButtonStyle()).disabled(store.agentPlan.configuredCount >= AgentPlan.limit)
-        if store.agentPlan.mode == .selected {
-            Divider()
-            PopupMenuButton { store.agentPlan.required.toggle() } label: {
-                HStack {
-                    Image(systemName: store.agentPlan.required ? "checkmark.square.fill" : "square")
-                    Text("Require all selected agents")
-                    Spacer()
-                }.padding(5)
+    }
+
+    private func agentRow(_ harness: Harness, selection: AgentPlan.Row?) -> some View {
+        let models = store.catalog[harness] ?? []
+        let model: ModelChoice?
+        if let selection { model = models.first { $0.id == selection.model } }
+        else { model = models.first(where: \.isDefault) ?? models.first }
+        let row = selection ?? model.map { AgentPlan.Row(harness: harness, model: $0.id, effort: $0.agentEffort()) }
+        let loading = store.catalog[harness] == nil && !store.catalogFailures.contains(harness)
+        let effort = row?.effort ?? ""
+        let subtitle = model.map { effort.isEmpty ? $0.name : "\($0.name) · \(effortName(effort))" }
+            ?? (loading ? "Loading models…" : "Unavailable")
+        let canEdit = !models.isEmpty && (selection != nil || !full)
+        return HStack(spacing: 3) {
+            PopupMenuButton {
+                if let row { page = .edit(row) }
+            } label: {
+                HStack(spacing: 9) {
+                    BrandMark.harness(harness, size: 16)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(harness.title).fontWeight(.medium)
+                            if canEdit {
+                                Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(subtitle).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(.leading, 8).frame(height: 44)
             }.buttonStyle(HoverButtonStyle())
-            if store.agentPlan.required {
-                Text("Unused slots run an independent review. Each agent uses its harness subscription.")
-                    .font(DesktopFont.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 5)
+                .disabled(!canEdit)
+                .opacity(canEdit ? 1 : 0.55)
+                .azelHelp("Choose model and effort for \(harness.title)")
+            HStack(spacing: 0) {
+                if let selection {
+                    countButton("minus", label: selection.count == 1 ? "Remove" : "Decrease", harness: harness) {
+                        adjust(selection, by: -1)
+                    }
+                    Text("\(selection.count)").monospacedDigit().frame(width: 19)
+                }
+                countButton("plus", label: "Add", harness: harness) {
+                    if let row { adjust(row, by: 1) }
+                }.disabled(model == nil || full)
+                    .opacity(model == nil || full ? 0.35 : 1)
             }
+            .background(selection == nil ? .clear : PanelColor.strip, in: RoundedRectangle(cornerRadius: 7))
+            .padding(.trailing, 4)
         }
+    }
+
+    private func countButton(_ symbol: String, label: String, harness: Harness, action: @escaping () -> Void) -> some View {
+        PopupMenuButton(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 26, height: 26)
+        }.buttonStyle(HoverButtonStyle()).accessibilityLabel("\(label) \(harness.title) subagent")
+    }
+
+    @ViewBuilder private var options: some View {
+        back("Next message")
+        if plan.count > 0 {
+            SelectRow(title: "Use all", subtitle: "Unassigned agents review the request.", selected: plan.required) {
+                store.agentPlan.required = true
+                page = .overview
+            }
+            SelectRow(title: "As needed", subtitle: "The parent chooses how many to use.", selected: !plan.required) {
+                store.agentPlan.required = false
+                page = .overview
+            }
+            Divider()
+        }
+        SelectRow(title: "Automatic", subtitle: plan.count > 0 ? "Clear selection and use harness defaults." : "Use harness defaults.",
+                  selected: plan.mode == .automatic) {
+            store.agentPlan = AgentPlan()
+            page = .overview
+        }
+        SelectRow(title: "Off", subtitle: "Ask the harness to work alone.", selected: plan.mode == .disabled) {
+            store.agentPlan = AgentPlan(mode: .disabled)
+            page = .overview
+        }
+    }
+
+    @ViewBuilder private func editor(_ row: AgentPlan.Row) -> some View {
+        let models = store.catalog[row.harness] ?? []
+        let choice = models.first { $0.id == row.model }
+        let existing = plan.rows.contains { $0.id == row.id }
         HStack {
-            PopupMenuButton { store.agentPlan = AgentPlan() } label: { Text("Reset").padding(6) }
-                .buttonStyle(HoverButtonStyle()).foregroundStyle(.secondary)
+            back(row.harness.title)
             Spacer()
-            PopupMenuButton(action: close) { Text("Done").fontWeight(.medium).padding(.horizontal, 13).frame(height: 26) }
-                .buttonStyle(HoverButtonStyle(active: true))
+            if !existing {
+                PopupMenuButton {
+                    adjust(row, by: 1)
+                    page = .overview
+                } label: { Text("Add").fontWeight(.medium).padding(.horizontal, 12).frame(height: 25) }
+                    .buttonStyle(HoverButtonStyle(active: true)).disabled(choice == nil || full)
+            }
+        }
+        Divider()
+        ModelList(models: models, selected: row.model, heightLimit: 210) { id in
+            guard let model = models.first(where: { $0.id == id }) else { return }
+            var updated = row
+            updated.model = id
+            updated.effort = model.agentEffort(preferred: row.effort)
+            edit(updated)
+        }.fixedSize(horizontal: false, vertical: true)
+        if let choice, !choice.agentEfforts.isEmpty {
+            Divider()
+            HStack {
+                Text("Effort").foregroundStyle(.secondary)
+                Spacer()
+                Text(effortName(row.effort)).modifier(EffortColor(effort: row.effort))
+            }.padding(.horizontal, 9).padding(.top, 4)
+            EffortSlider(values: choice.agentEfforts, selection: Binding(get: { row.effort }, set: { effort in
+                var updated = row
+                updated.effort = effort
+                edit(updated)
+            })).padding(.horizontal, 8).padding(.vertical, 5)
+        }
+        if existing {
+            Divider()
+            SelectRow(title: "Add another model", symbol: "plus") {
+                page = .edit(AgentPlan.Row(harness: row.harness, model: row.model, effort: row.effort))
+            }.disabled(full || models.isEmpty)
         }
     }
-
-    private func configuration(_ row: AgentPlan.Row) -> some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 1) {
-                SymbolButton(title: "Decrease count", symbol: "minus", side: 20) { adjust(row, by: -1) }.disabled(row.count == 1)
-                Text("\(row.count)").monospacedDigit().frame(width: 17)
-                SymbolButton(title: "Increase count", symbol: "plus", side: 20) { adjust(row, by: 1) }
-                    .disabled(store.agentPlan.configuredCount >= AgentPlan.limit)
-            }.padding(2).background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 0) {
-                PopupMenuButton { page = .harness(row.id) } label: {
-                    HStack(spacing: 5) {
-                        BrandMark.harness(row.harness, size: 12)
-                        Text(row.harness.title)
-                        arrow
-                    }.padding(.horizontal, 6).frame(height: 22)
-                }.buttonStyle(HoverButtonStyle())
-                PopupMenuButton { page = .model(row.id) } label: {
-                    HStack(spacing: 5) {
-                        Text(choice(row)?.name ?? "Unavailable").lineLimit(1)
-                        arrow
-                    }.padding(.horizontal, 6).frame(height: 22)
-                }.buttonStyle(HoverButtonStyle()).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            PopupMenuButton { page = .effort(row.id) } label: {
-                HStack(spacing: 5) {
-                    Text(row.effort.isEmpty ? "Default" : effortName(row.effort))
-                    arrow
-                }.padding(5)
-            }.buttonStyle(HoverButtonStyle()).disabled(efforts(row).isEmpty)
-            SymbolButton(title: "Remove configuration", symbol: "xmark", side: 22) {
-                store.agentPlan.rows.removeAll { $0.id == row.id }
-                if store.agentPlan.rows.isEmpty { store.agentPlan.mode = .automatic }
-            }.foregroundStyle(.secondary)
-        }.padding(.vertical, 3).padding(.horizontal, 4)
-    }
-
-    private var arrow: some View { Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(.secondary) }
 
     private func back(_ title: String) -> some View {
-        PopupMenuButton { page = nil } label: {
-            Label(title, systemImage: "arrow.left").frame(maxWidth: .infinity, alignment: .leading).padding(6)
+        PopupMenuButton { page = .overview } label: {
+            Label(title, systemImage: "chevron.left").fontWeight(.medium).padding(7)
         }.buttonStyle(HoverButtonStyle())
     }
 
-    private func choice(_ row: AgentPlan.Row) -> ModelChoice? { store.catalog[row.harness]?.first { $0.id == row.model } }
-    private func efforts(_ row: AgentPlan.Row) -> [String] { choice(row)?.efforts.filter { $0 != "ultracode" } ?? [] }
-    private func index(_ id: UUID?) -> Int? { store.agentPlan.rows.firstIndex { $0.id == id } }
-
-    private func adjust(_ row: AgentPlan.Row, by delta: Int) {
-        guard let i = index(row.id), row.count + delta > 0, store.agentPlan.count + delta <= AgentPlan.limit else { return }
-        store.agentPlan.rows[i].count += delta
+    private func edit(_ row: AgentPlan.Row) {
+        if let i = plan.rows.firstIndex(where: { $0.id == row.id }) { store.agentPlan.rows[i] = row }
+        page = .edit(row)
     }
 
-    private func choose(_ harness: Harness, replacing id: UUID?, model: String? = nil) {
-        let catalog = store.catalog[harness] ?? []
-        guard let selected = catalog.first(where: { $0.id == model }) ?? catalog.first(where: \.isDefault) ?? catalog.first else { return }
-        var row = AgentPlan.Row(harness: harness, model: selected.id, effort: selected.defaultEffort)
-        if !efforts(row).contains(row.effort) { row.effort = efforts(row).first ?? "" }
-        if let i = index(id) {
-            row.count = store.agentPlan.rows[i].count
-            store.agentPlan.rows[i] = row
-        } else {
-            guard store.agentPlan.configuredCount < AgentPlan.limit else { return }
+    private func adjust(_ row: AgentPlan.Row, by delta: Int) {
+        guard delta < 0 || !full else { return }
+        if let i = plan.rows.firstIndex(where: { $0.id == row.id }) {
+            if plan.rows[i].count + delta == 0 { store.agentPlan.rows.remove(at: i) }
+            else { store.agentPlan.rows[i].count += delta }
+        } else if delta > 0 {
             store.agentPlan.rows.append(row)
         }
-        store.agentPlan.mode = .selected
-        page = nil
+        store.agentPlan.mode = plan.rows.isEmpty ? .automatic : .selected
+    }
+}
+
+private extension ModelChoice {
+    var agentEfforts: [String] { efforts.filter { $0 != "ultracode" } }
+
+    func agentEffort(preferred: String? = nil) -> String {
+        let choices = agentEfforts
+        if let preferred, choices.contains(preferred) { return preferred }
+        return choices.contains(defaultEffort) ? defaultEffort : choices.first ?? ""
     }
 }
 

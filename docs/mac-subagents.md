@@ -1,12 +1,12 @@
 # Cross-harness subagents on Mac
 
-Click **Subagents** beside **Choose project** in a new chat, or the people icon next to **+** in an existing chat. The selection applies to the next message. After a successful send, the composer returns to **Default**.
+Click **Subagents** beside **Choose project** in a new chat, or the people icon next to **+** in an existing chat. The picker applies to the next message.
 
-- **Default** keeps the harness’s usual delegation behavior.
-- **Disabled** asks the parent to work alone. Azel omits its agent tools and disables native delegation tools where supported.
-- **Configured** lets you add rows for Codex, Claude Code and Antigravity. Choose a count, model and supported effort on each row, up to 16 agents total. Each harness uses its own local sign-in and usage allowance.
+- Click **+** next to Codex, Claude Code or Antigravity to add an agent with the model and effort shown. Use **−** to remove one. You can mix up to 16 agents across harnesses. Each uses its own harness’s sign-in and usage allowance.
+- Click the harness name to choose a model and adjust effort. Changes to selected agents apply immediately. To mix models within a harness, select **Add another model**, choose the settings, then click **Add**.
+- The menu beside **Next message** controls delegation. **Use all** requires every selected agent. If the parent leaves agents unassigned after a reminder, they independently review the request. **As needed** lets the parent decide how many to use.
 
-With **Require all selected agents** checked, Azel asks the parent to assign every slot. If the parent finishes early, Azel sends one reminder and assigns any remaining slots an independent review of the request. With the box unchecked, unused slots expire. A failed slot keeps its error and can be retried during the run. Azel never substitutes a different slot.
+Choose **Automatic** to clear the selection and use the harness defaults, or **Off** to clear it and ask the parent to work alone. After a successful send, the composer returns to **Automatic**.
 
 While a run is active, click the people icon to see assignments, transcripts, messages and results. You can message a running agent, stop it or give a finished agent another task while the parent is still coordinating. Stop in the main composer cancels the group. Tab queues a message for after the parent finishes synthesis.
 

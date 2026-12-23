@@ -197,8 +197,9 @@ struct ComposerView: View {
                 if !isExisting && composerWidth > 480 { Text(title) }
                 else if count > 0 { Text("\(count)").monospacedDigit() }
             }.lineLimit(1).font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
-        }.buttonStyle(HoverButtonStyle(active: open == .agents || count > 0))
-            .azelPopup(isPresented: showing(.agents), edge: .above) { AgentPicker { open = nil } }
+        }.buttonStyle(HoverButtonStyle(active: open == .agents))
+            .foregroundStyle(.secondary)
+            .azelPopup(isPresented: showing(.agents), edge: .above) { AgentPicker() }
             .accessibilityLabel(title).azelHelp(title)
             .disabled(!inspecting && (store.busy || store.sending || store.loading || store.editingPrompt != nil))
     }

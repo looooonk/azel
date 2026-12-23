@@ -78,8 +78,8 @@ struct ModelPopover: View {
 struct ModelList: View {
     let models: [ModelChoice]
     let selected: String
+    var heightLimit: CGFloat = 315
     let choose: (String) -> Void
-    private let heightLimit: CGFloat = 315
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -98,7 +98,7 @@ struct ModelList: View {
     }
 }
 
-private struct EffortSlider: View {
+struct EffortSlider: View {
     let values: [String]
     @Binding var selection: String
     @Environment(\.desktopMotion) private var motion

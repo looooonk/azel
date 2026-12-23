@@ -106,8 +106,22 @@ final class AgentCoordinatorTests: XCTestCase {
     }
 
     func testConfiguredPickerAndComposer() async throws {
+        try await checkPicker(configured: true, scheme: .dark)
+    }
+
+    func testQuickAddAndRemoveInEmptyPicker() async throws {
+        try await checkPicker(configured: false, scheme: .light)
+    }
+
+    private func checkPicker(configured: Bool, scheme: ColorScheme) async throws {
         _ = NSApplication.shared
         let store = try fixture()
+        if !configured { store.agentPlan = AgentPlan() }
+        let efforts = ["low", "medium", "high"].map { ["reasoningEffort": $0] }
+        store.catalog[.codex] = [try XCTUnwrap(ModelChoice(["model": "gpt-6-luna", "displayName": "GPT-6 Luna",
+                                                           "supportedReasoningEfforts": efforts]))]
+        store.catalog[.claude]?.append(try XCTUnwrap(ModelChoice(["model": "haiku", "displayName": "Haiku 5.5",
+                                                                 "supportedReasoningEfforts": efforts])))
         store.harness = .claude
         store.applyCatalog()
         let prefs = DesktopPreferences(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
@@ -115,31 +129,83 @@ final class AgentCoordinatorTests: XCTestCase {
             Spacer()
             ComposerView().padding(16)
         }.frame(width: 680, height: 590).background(PanelColor.canvas).popupHost()
-            .environment(store).environment(DesktopNavigation()).environment(prefs).environment(\.colorScheme, .dark)
+            .environment(store).environment(DesktopNavigation()).environment(prefs).environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(x: -12000, y: 0, width: 680, height: 590), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.alphaValue = 0
         window.orderBack(nil)
         defer { window.orderOut(nil) }
-        try await Task.sleep(for: .milliseconds(300))
-        host.layoutSubtreeIfNeeded()
-        try clickTestWindow(window, at: CGPoint(x: 189, y: 132))
-        try await Task.sleep(for: .milliseconds(300))
-        host.layoutSubtreeIfNeeded()
-        let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: image)
-        let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
-        XCTAssertGreaterThan(data.count, 5000)
-        if let path = ProcessInfo.processInfo.environment["AZEL_AGENT_SNAPSHOT"] {
-            try data.write(to: URL(fileURLWithPath: path))
+        func settle() async throws {
+            try await Task.sleep(for: .milliseconds(220))
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
         }
-        try clickTestWindow(window, at: CGPoint(x: 222, y: 374))
-        try await Task.sleep(for: .milliseconds(200))
+
+        func click(_ x: CGFloat, _ y: CGFloat) async throws {
+            try clickTestWindow(window, at: CGPoint(x: x, y: y))
+            try await settle()
+        }
+
+        func snapshot(_ name: String) throws {
+            guard let path = ProcessInfo.processInfo.environment["AZEL_AGENT_SNAPSHOT"] else { return }
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+            let url = URL(fileURLWithPath: path)
+            try data.write(to: name.isEmpty ? url : url.deletingLastPathComponent().appendingPathComponent(name + ".png"))
+        }
+
+        try await settle()
+        try snapshot(configured ? "composer" : "composer-light")
+        try await click(189, 132)
+        if !configured {
+            try snapshot("empty")
+            try await click(443, 265) // Add Codex with its default model.
+            XCTAssertEqual(store.agentPlan.rows.map(\.model), ["gpt-6-luna"])
+            XCTAssertEqual(store.agentPlan.mode, .selected)
+            XCTAssertTrue(store.agentPlan.required)
+            try await click(398, 265)
+            XCTAssertEqual(store.agentPlan, AgentPlan())
+            try await click(419, 306)
+            try await click(220, 174) // Off
+            XCTAssertEqual(store.agentPlan.mode, .disabled)
+
+            // A long catalog should scroll without moving the Add button or slider out of reach.
+            for i in 1...12 {
+                store.catalog[.codex]?.append(try XCTUnwrap(ModelChoice(["model": "test-\(i)", "supportedReasoningEfforts": efforts])))
+            }
+            try await settle()
+            try await click(224, 265)
+            try snapshot("long-catalog")
+            try await click(184, 171)
+            try await click(431, 451)
+            XCTAssertEqual(store.agentPlan.rows.first?.effort, "low")
+            XCTAssertEqual(store.agentPlan.mode, .selected)
+            return
+        }
+
+        try snapshot("")
+        try await click(443, 220)
         XCTAssertEqual(store.agentPlan.rows.map(\.count), [2, 2])
-        try clickTestWindow(window, at: CGPoint(x: 180, y: 235))
-        try await Task.sleep(for: .milliseconds(200))
+        try await click(398, 220)
+        XCTAssertEqual(store.agentPlan.rows.map(\.count), [1, 2])
+        try await click(420, 306)
+        try snapshot("options")
+        try await click(228, 252)
         XCTAssertFalse(store.agentPlan.required)
+        try await click(246, 220)
+        try snapshot("editor")
+        try await click(213, 268) // Haiku
+        try await click(184, 206) // Low effort
+        XCTAssertEqual(store.agentPlan.rows.first?.model, "haiku")
+        XCTAssertEqual(store.agentPlan.rows.first?.effort, "low")
+        try await click(231, 167) // Add another model
+        try snapshot("adding")
+        try await click(224, 262) // Opus
+        try await click(431, 299) // Add
+        XCTAssertEqual(store.agentPlan.rows.filter { $0.harness == .claude }.map(\.model), ["haiku", "opus"])
+        try snapshot("multiple")
     }
 }
