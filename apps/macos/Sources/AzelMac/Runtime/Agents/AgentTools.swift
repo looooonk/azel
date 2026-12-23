@@ -4,9 +4,19 @@ extension AgentRun {
     var instruction: String {
         guard !record.slots.isEmpty else { return "Native and Azel delegation are disabled for this request. Do not launch agents." }
         let list = record.slots.map { "\($0.id) \($0.harness.title) \($0.model) \($0.effort)" }.joined(separator: ", ")
-        let rule = required ? "The user requires every slot. Call azel_spawn_agent once per slot before answering." : "Use only the slots you need."
+        // An optional roster has to say outright that delegating is allowed. Harness prompts and project rules often
+        // forbid it without a user request, and a model that explores first concludes that sharing is no longer worth it.
+        let rule = required ? "The user requires every slot. Call azel_spawn_agent once per slot before answering." : """
+        Delegate without asking whenever it would improve the result or finish it sooner. The user set these agents up for that, which is an explicit request to delegate and satisfies any rule that agents need one.
+        Decide from the request, before exploring. Once you've read everything yourself, delegating saves little. Go by how the work divides, not by how much code there is:
+        - Two or more independent parts: give each part its own agent and run them in parallel.
+        - A review, audit or investigation across several files or areas: give each area its own agent.
+        - A risky change: have an agent check it independently.
+        Work alone on questions, single small changes and steps that depend on each other. An agent there only burns tokens.
+        """
         return """
-        The user selected Azel subagents for this request only. This allocation expires when this request ends. \(rule) Slots: \(list).
+        The user selected Azel subagents for this request only. This allocation expires when this request ends. Slots: \(list).
+        \(rule)
         Use the azel_agents MCP server (discover tools if needed). azel_spawn_agent takes slot, name and task.
         Assign independent concrete tasks, include context, avoid overlapping edits. No native delegation or CLI agents.
         Use azel_send_message(to,message), azel_wait({}) for messages and results, azel_get_result(slot) or azel_followup(slot,task).
