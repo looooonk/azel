@@ -11,7 +11,7 @@ struct PermissionPicker: View {
     var body: some View {
         PopupButton(title: "Permissions, \(store.permission)", width: 410, edge: edge, trailing: edge == .below) {
             HStack(spacing: 5) {
-                if compact || edge != .above { PermissionIcon(mode: store.permission) }
+                PermissionIcon(mode: store.permission)
                 if !compact { Text(store.permission).lineLimit(1) }
             }
             .font(DesktopFont.font(size: 12)).padding(.horizontal, 5).frame(height: 25)

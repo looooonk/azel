@@ -34,7 +34,7 @@ struct ComposerView: View {
     private var short: Bool {
         windowHeight < 640 && (store.approval != nil || (!store.queue.isEmpty && !store.attachments.isEmpty))
     }
-    private var compact: Bool { composerWidth < (store.planMode ? 490 : 414) }
+    private var compact: Bool { composerWidth < (store.planMode ? 511 : 435) }
 
     var body: some View {
         let source = menuSource
