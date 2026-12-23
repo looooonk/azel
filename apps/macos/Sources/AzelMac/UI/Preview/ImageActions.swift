@@ -47,6 +47,8 @@ struct ImageOriginal {
 struct ImageActions: ViewModifier {
     let original: ImageOriginal?
     @Binding var error: String?
+    /// Whether a point is on the image, for a view that also covers the space around it.
+    var covers: (CGPoint) -> Bool = { _ in true }
     var onDismiss: () -> Void = {}
     @State private var point: CGPoint?
 
@@ -54,7 +56,7 @@ struct ImageActions: ViewModifier {
         content.overlay {
             if let original {
                 Color.clear
-                    .onSecondaryClickAt { point = $0 }
+                    .onSecondaryClickAt { if covers($0) { point = $0 } }
                     .overlay {
                         if let point {
                             Color.clear.frame(width: 1, height: 1)

@@ -56,7 +56,7 @@ private struct ImageLightbox: View {
     let group: TranscriptImageGroup
     let dismiss: () -> Void
     @State private var index: Int
-    @State private var zoom = 1.0
+    @State private var zoom = ImageZoom()
     private struct Page: Equatable {
         let index: Int
         let pixels: Int
@@ -85,32 +85,24 @@ private struct ImageLightbox: View {
                 Color.black.opacity(0.85).onTapGesture { dismiss() }
                 let area = CGSize(width: max(1, available.size.width - 96), height: max(1, available.size.height - 90))
                 let url = image.destination(cwd: group.cwd)
-                let pixels = min(4096, max(120, Int(max(area.width, area.height) * 2 * zoom)))
+                let pixels = min(4096, max(120, Int(max(area.width, area.height) * 2 * zoom.scale)))
                 let request = Page(index: index, pixels: url?.isFileURL == false ? 4096 : pixels)
                 let natural = displayed?.image?.size ?? area
                 let fit = min(1, area.width / max(1, natural.width), area.height / max(1, natural.height))
-                ScrollView([.horizontal, .vertical]) {
-                    Group {
-                        if let decoded = displayed?.image {
-                            Image(decorative: decoded.bitmap, scale: 1).resizable()
-                                .frame(width: natural.width * fit * zoom, height: natural.height * fit * zoom)
-                                .modifier(ImageActions(original: displayed?.original, error: $error, onDismiss: { focused = true }))
-                        } else if displayed != nil {
-                            Label("Image unavailable", systemImage: "photo.badge.exclamationmark")
-                        } else {
-                            ActivityOrbit()
-                        }
+                Group {
+                    if let decoded = displayed?.image {
+                        ZoomableImage(bitmap: decoded.bitmap, size: CGSize(width: natural.width * fit, height: natural.height * fit),
+                                      zoom: zoom, onClickOutside: dismiss)
+                            .modifier(ImageActions(original: displayed?.original, error: $error, covers: zoom.covers,
+                                                   onDismiss: { focused = true }))
+                    } else if displayed != nil {
+                        Label("Image unavailable", systemImage: "photo.badge.exclamationmark")
+                    } else {
+                        ActivityOrbit()
                     }
-                    .frame(minWidth: available.size.width, minHeight: available.size.height)
-                }.scrollIndicators(.hidden)
-                    .task(id: request) { await load(request, url: url) }
-                    .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                        let imageWidth = natural.width * fit * zoom, imageHeight = natural.height * fit * zoom
-                        let visible = CGRect(x: (available.size.width - imageWidth) / 2,
-                                             y: (available.size.height - imageHeight) / 2,
-                                             width: imageWidth, height: imageHeight)
-                        if !visible.contains(tap.location) { dismiss() }
-                    })
+                }
+                .frame(width: available.size.width, height: available.size.height)
+                .task(id: request) { await load(request, url: url) }
                 if group.assets.count > 1 {
                     HStack {
                         if index > 0 { icon("Previous image", "arrow.left") { page(-1) } }
@@ -127,9 +119,9 @@ private struct ImageLightbox: View {
                     }
                     Spacer()
                     HStack(spacing: 7) {
-                        icon("Zoom out", "minus") { adjust(-1) }
-                        Button("\(Int((zoom * 100).rounded()))%") { zoom = 1 }.buttonStyle(.plain).monospacedDigit()
-                        icon("Zoom in", "plus") { adjust(1) }
+                        icon("Zoom out", "minus") { zoom.step(-1) }
+                        Button("\(Int((zoom.scale * 100).rounded()))%") { zoom.set(1) }.buttonStyle(.plain).monospacedDigit()
+                        icon("Zoom in", "plus") { zoom.step(1) }
                     }.padding(2).background(Color(white: 0.08), in: Capsule())
                 }.padding(16)
             }
@@ -139,8 +131,8 @@ private struct ImageLightbox: View {
             .onKeyPress(.escape) { dismiss(); return .handled }
             .onKeyPress(.leftArrow) { page(-1); return .handled }
             .onKeyPress(.rightArrow) { page(1); return .handled }
-            .onKeyPress("+") { adjust(1); return .handled }
-            .onKeyPress("-") { adjust(-1); return .handled }
+            .onKeyPress("+") { zoom.step(1); return .handled }
+            .onKeyPress("-") { zoom.step(-1); return .handled }
             .azelError("Image action failed", message: $error)
         }
         .ignoresSafeArea()
@@ -176,13 +168,7 @@ private struct ImageLightbox: View {
         let next = index + direction
         guard group.assets.indices.contains(next) else { return }
         index = next
-        zoom = 1
-    }
-
-    private func adjust(_ direction: Int) {
-        // At the 200% boundary the next step up is 300%, the next down 175%.
-        let largeStep = direction > 0 ? zoom >= 2 : zoom > 2
-        zoom = min(8, max(0.25, zoom + (largeStep ? 1 : 0.25) * Double(direction)))
+        zoom.set(1)
     }
 
     private func icon(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
