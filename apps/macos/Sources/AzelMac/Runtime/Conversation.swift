@@ -52,7 +52,7 @@ final class ThreadViewState {
     var savedSettings: SavedSettings = .missing
     var release: Task<Void, Never>?
     var draft = ""
-    var agentPlan = AgentPlan()
+    var chosenAgents: AgentPlan?
     var editingPrompt: PromptEdit?
     var model = ""
     var effort = ""
@@ -263,7 +263,7 @@ extension DesktopStore {
         draftProjectID = project?.id
         cwd = project?.roots.first ?? Self.defaultWorkspace.path
         draft = ""
-        agentPlan = AgentPlan()
+        chosenAgents = nil
         editingPrompt = nil
         attachments = []
         mentions = []
@@ -304,7 +304,7 @@ extension DesktopStore {
         threadStates[session.id] = state
         if known == nil { state.savedSettings = .pending }
         draft = state.draft
-        agentPlan = state.agentPlan
+        chosenAgents = state.chosenAgents
         editingPrompt = state.editingPrompt
         state.editingPrompt = nil
         attachments = state.attachments
@@ -386,7 +386,7 @@ extension DesktopStore {
     private func rememberSelection(leaving: Bool = true) {
         guard let key = selected?.id, let state = threadStates[key] else { return }
         state.draft = draft
-        state.agentPlan = agentPlan
+        state.chosenAgents = chosenAgents
         // A retry that opens a copy has already consumed the source edit.
         state.editingPrompt = editingPrompt?.saving == true ? nil : editingPrompt
         state.attachments = attachments

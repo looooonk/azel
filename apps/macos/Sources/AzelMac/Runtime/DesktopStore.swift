@@ -85,7 +85,12 @@ final class DesktopStore {
     var effort = ""
     var fastMode = false
     var draft = ""
-    var agentPlan = AgentPlan()
+    /// The open composer's subagents, once they differ from the defaults. Sending returns to the defaults.
+    var chosenAgents: AgentPlan?
+    var agentPlan: AgentPlan {
+        get { chosenAgents ?? chatDefaults.agents }
+        set { chosenAgents = newValue }
+    }
     var agentRuns: [String: AgentRun] = [:]
     @ObservationIgnored var preparingAgents: AgentRun?
     @ObservationIgnored let agentHistory: AgentHistory

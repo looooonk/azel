@@ -10,10 +10,11 @@ struct HarnessDefaults: Equatable {
     var permission = "Ask for approval"
 }
 
-/// The harness a new chat starts with, and the settings each harness starts with.
+/// The harness a new chat starts with, the settings each harness starts with, and the subagents every message gets.
 struct ChatDefaults: Equatable {
     var harness: Harness = .codex
     var automaticTitles = true
+    var agents = AgentPlan()
     private var settings: [Harness: HarnessDefaults] = [:]
 
     subscript(harness: Harness) -> HarnessDefaults {

@@ -4,9 +4,23 @@ Click **Subagents** beside **Choose project** in a new chat, or the people icon 
 
 - Click **+** next to Codex, Claude Code or Antigravity to add an agent with the model and effort shown. Use **−** to remove one. You can mix up to 16 agents across harnesses. Each uses its own harness’s sign-in and usage allowance.
 - Click the harness name to choose a model and adjust effort. Changes to selected agents apply immediately. To mix models within a harness, select **Add another model**, choose the settings, then click **Add**.
-- The menu beside **Next message** controls delegation. **Use all** requires every selected agent. If the parent leaves agents unassigned after a reminder, they independently review the request. **As needed** lets the parent decide how many to use.
+- The menu beside **Next message** controls delegation. **Use all** requires every selected agent. If the parent leaves agents unassigned after a reminder, they independently review the request. **As needed** tells the parent it may delegate without asking, and to do so only when agents would improve the result or finish it sooner.
 
-Choose **Automatic** to clear the selection and use the harness defaults, or **Off** to clear it and ask the parent to work alone. After a successful send, the composer returns to **Automatic**.
+Choose **Automatic** to clear the selection and use the harness defaults, or **Off** to clear it and ask the parent to work alone. After a successful send, the composer returns to your default subagents.
+
+Antigravity’s orchestrators delegate to agents of their own, so the picker leaves them out. They remain available as the main model of an Antigravity chat.
+
+## Default subagents
+
+**Settings → Configuration → Default subagents** sets the agents every message starts with, in new and existing chats. It uses the same picker. Agents added there start as **As needed**, because a default also covers small messages. It’s **Automatic** until you change it.
+
+A selection in the composer replaces the defaults for one message. Three kinds of message skip them:
+
+- A slash command in Claude Code or Antigravity, which the harness only recognizes when it’s sent alone.
+- The first message in a copied Claude Code chat, including an edited message. Claude Code saves the copy on its first turn.
+- Any message the defaults can’t apply to, such as when a model is no longer available or the chat has an active goal.
+
+In the last two cases the message is sent without them and Azel shows the reason.
 
 While a run is active, click the people icon to see assignments, transcripts, messages and results. You can message a running agent, stop it or give a finished agent another task while the parent is still coordinating. Stop in the main composer cancels the group. Tab queues a message for after the parent finishes synthesis.
 
@@ -32,11 +46,11 @@ Agents share the project’s files. Give each writer a separate area of responsi
 
 Azel controls its own allocations. Codex and Claude Code also receive native delegation restrictions. Antigravity does not expose an equivalent verified switch, and a process with unrestricted shell access can launch other programs. Plan mode and sandbox permissions differ across harnesses. A custom Codex permission profile cannot be transferred to a different harness.
 
-Azel stores run metadata, tasks, messages and reports in `$AZEL_HOME/desktop/agent-runs` (normally `~/.azel/desktop/agent-runs`). The harnesses retain their own transcripts. Reopening after an unexpected shutdown marks unfinished slots interrupted and leaves them stopped.
+Azel stores run metadata, tasks, messages and reports in `$AZEL_HOME/desktop/agent-runs` (normally `~/.azel/desktop/agent-runs`). Runs that never assigned an agent aren’t stored. The harnesses retain their own transcripts. Reopening after an unexpected shutdown marks unfinished slots interrupted and leaves them stopped.
 
 ## Verification
 
-Run `swift test --package-path apps/macos --filter AgentCoordinatorTests` for the offline checks. The live suite uses the three signed-in harnesses and consumes model usage. With a current Azel build installed, run it from the repository root.
+Run `swift test --package-path apps/macos --filter 'AgentCoordinatorTests|AgentDefaultsTests'` for the offline checks. The live suite uses the three signed-in harnesses and consumes model usage. With a current Azel build installed, run it from the repository root.
 
 ```sh
 AZEL_LIVE_AGENTS=1 AZEL_DESKTOP_HELPERS=/Applications/Azel.app/Contents/Helpers \

@@ -15,6 +15,12 @@ struct ComposerInput {
         return copy
     }
 
+    /// Whether a bridged harness runs this as a slash command, which it only recognizes in a message of its own.
+    func runsCommand(on harness: Harness) -> Bool {
+        guard harness.bridged, let text = blocks.first?["text"] as? String else { return false }
+        return text.range(of: #"^/[A-Za-z][\w:-]*(\s|$)"#, options: .regularExpression) != nil
+    }
+
     init(blocks: [JSONObject]) {
         self.blocks = blocks
         attachments = []

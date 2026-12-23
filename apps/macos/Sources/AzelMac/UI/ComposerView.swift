@@ -199,7 +199,7 @@ struct ComposerView: View {
             }.lineLimit(1).font(DesktopFont.font(size: 12)).padding(.horizontal, 6).frame(height: 25)
         }.buttonStyle(HoverButtonStyle(active: open == .agents))
             .foregroundStyle(.secondary)
-            .azelPopup(isPresented: showing(.agents), edge: .above) { AgentPicker() }
+            .azelPopup(isPresented: showing(.agents), edge: .above) { AgentPicker(plan: Bindable(store).agentPlan, scope: .message) }
             .accessibilityLabel(title).azelHelp(title)
             .disabled(!inspecting && (store.busy || store.sending || store.loading || store.editingPrompt != nil))
     }

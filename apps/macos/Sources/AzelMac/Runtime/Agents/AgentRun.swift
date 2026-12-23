@@ -43,6 +43,10 @@ final class AgentRun {
             guard state.queue.isEmpty, state.goal?.status != "active" else {
                 throw DesktopError("Finish the active goal and queued messages before changing delegation.")
             }
+            // Claude Code saves a copied chat on its first turn. No other process can open it before then.
+            guard state.unsentForkSource == nil else {
+                throw DesktopError("A copied chat can use them from its second message.")
+            }
             let deadline = ContinuousClock.now + .seconds(32)
             while state.generatingTitle && ContinuousClock.now < deadline {
                 guard !closed, !store.cancelStartingTurn else { throw CancellationError() }

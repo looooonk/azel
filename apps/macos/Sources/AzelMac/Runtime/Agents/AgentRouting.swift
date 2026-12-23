@@ -23,6 +23,14 @@ extension DesktopStore {
         }
     }
 
+    /// Reads the model lists a plan is checked against. Only the picker loads them otherwise, and defaults skip it.
+    func loadAgentCatalogs(_ plan: AgentPlan) async throws {
+        for harness in Set(plan.rows.map(\.harness)) where catalog[harness] == nil {
+            let peer = try await connect(harness)
+            if catalog[harness] == nil { try await fetchModels(peer, version: refreshVersion) }
+        }
+    }
+
     func prepareRun(_ run: AgentRun, existing: DesktopSession?) async throws -> RuntimePeer {
         preparingAgents = run
         defer { preparingAgents = nil }

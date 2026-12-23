@@ -57,7 +57,7 @@ struct SettingsDetail: View {
         case .usage: "Track your usage and check your limits."
         case .general: "Set up your workspace and message preferences."
         case .appearance: "Choose the colors and fonts you see in the app."
-        case .configuration: "Choose the harness and settings new chats start with."
+        case .configuration: "Choose the harness, settings and subagents your chats start with."
         case .personalization: "Choose how your desktop and conversations look."
         case .shortcuts: "Review and change keyboard shortcuts."
         case .connections: "Connect coding harnesses."

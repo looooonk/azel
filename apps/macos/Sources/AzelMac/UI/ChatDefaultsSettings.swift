@@ -17,9 +17,36 @@ struct ChatDefaultsSettings: View {
                 Toggle("Automatic chat titles", isOn: Binding(get: { prefs.chatDefaults.automaticTitles },
                     set: { prefs.chatDefaults.automaticTitles = $0 })).labelsHidden()
             }
+            AgentDefaultsSection()
             ForEach(Harness.allCases) { harness in HarnessDefaultsSection(harness: harness) }
         }
         .task { for harness in Harness.allCases { store.loadCatalogIfNeeded(harness) } }
+    }
+}
+
+private struct AgentDefaultsSection: View {
+    @Environment(DesktopPreferences.self) private var prefs
+    @State private var open = false
+
+    private var summary: String {
+        let agents = prefs.chatDefaults.agents
+        return agents.count > 0 ? "\(agents.policy) · \(agents.count)" : agents.policy
+    }
+
+    var body: some View {
+        SettingsHeading("Subagents")
+        SettingsRow("Default subagents", "The agents every message can use. Change them for a single message in the composer.") {
+            Button { open.toggle() } label: {
+                HStack(spacing: 6) {
+                    Text(summary).monospacedDigit()
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(.secondary)
+                }.padding(.horizontal, 8).frame(minHeight: 25)
+            }
+            .buttonStyle(HoverButtonStyle(active: open)).accessibilityLabel("Default subagents, \(summary)")
+            .azelPopup(isPresented: $open, edge: .below, trailing: true) {
+                AgentPicker(plan: Bindable(prefs).chatDefaults.agents, scope: .defaults)
+            }
+        }
     }
 }
 

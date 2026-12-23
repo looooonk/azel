@@ -1,11 +1,12 @@
 import Foundation
 
-/// A draft allocation is consumed by one submission. Its rows resolve to
-/// immutable slots before any parent or child is allowed to start.
-struct AgentPlan: Equatable {
-    enum Mode: String, CaseIterable { case automatic = "Default", disabled = "Disabled", selected = "Configured" }
-    struct Row: Identifiable, Equatable {
-        let id = UUID()
+/// The allocation for one submission, either chosen in the composer or taken
+/// from the defaults in Settings. Its rows resolve to immutable slots before
+/// any parent or child is allowed to start.
+struct AgentPlan: Equatable, Codable {
+    enum Mode: String, CaseIterable, Codable { case automatic = "Default", disabled = "Disabled", selected = "Configured" }
+    struct Row: Identifiable, Equatable, Codable {
+        var id = UUID()
         var harness: Harness
         var model: String
         var effort: String
@@ -18,10 +19,37 @@ struct AgentPlan: Equatable {
     var required = true
     var configuredCount: Int { rows.reduce(0) { $0 + $1.count } }
     var count: Int { mode == .selected ? configuredCount : 0 }
+    private var allocatable: Bool {
+        let range = 1...Self.limit
+        return rows.allSatisfy { range.contains($0.count) } && range.contains(count)
+    }
+
+    var policy: String {
+        switch mode {
+        case .automatic: "Automatic"
+        case .disabled: "Off"
+        case .selected: required ? "Use all" : "As needed"
+        }
+    }
+
+    /// The saved text of a default plan, or nil for the standard one.
+    var encoded: String? {
+        guard self != AgentPlan() else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Reads a saved default plan. Unreadable or impossible allocations fall back to the standard one.
+    static func stored(_ text: String?) -> AgentPlan {
+        guard let text, let plan = try? JSONDecoder().decode(AgentPlan.self, from: Data(text.utf8)),
+              plan.mode != .selected || plan.allocatable else { return AgentPlan() }
+        return plan
+    }
 
     func resolve(_ catalog: [Harness: [ModelChoice]], parent: ComposerChoices) throws -> [AgentSlot] {
         guard mode == .selected else { return [] }
-        guard (1...Self.limit).contains(count), rows.allSatisfy({ $0.count > 0 }) else {
+        guard allocatable else {
             throw DesktopError("Select between 1 and \(Self.limit) subagents.")
         }
         guard parent.effort != "ultracode" else { throw DesktopError("Choose a regular effort level for managed subagents.") }
@@ -141,7 +169,8 @@ final class AgentHistory {
 
     func save(_ record: AgentRecord, report: @escaping @MainActor (String) -> Void) {
         index(record)
-        guard let directory else { return }
+        // A default plan reserves slots for every message. Only runs that used one are worth keeping.
+        guard let directory, record.slots.contains(where: { $0.status != .reserved && $0.status != .unused }) else { return }
         writer.async {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,

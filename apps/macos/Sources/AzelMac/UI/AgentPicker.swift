@@ -1,10 +1,14 @@
 import SwiftUI
 
+/// Edits the subagents of the next message, or the ones every message starts with.
 struct AgentPicker: View {
+    enum Scope: String { case message = "Next message", defaults = "Every message" }
+
     @Environment(DesktopStore.self) private var store
+    @Binding var plan: AgentPlan
+    let scope: Scope
     private enum Page { case overview, options, edit(AgentPlan.Row) }
     @State private var page = Page.overview
-    private var plan: AgentPlan { store.agentPlan }
     private var full: Bool { plan.count >= AgentPlan.limit }
 
     var body: some View {
@@ -20,25 +24,21 @@ struct AgentPicker: View {
         .onAppear { for harness in Harness.allCases { store.loadCatalogIfNeeded(harness) } }
     }
 
-    private var policy: String {
-        switch plan.mode {
-        case .automatic: "Automatic"
-        case .disabled: "Off"
-        case .selected: plan.required ? "Use all" : "As needed"
-        }
+    private func models(_ harness: Harness) -> [ModelChoice] {
+        (store.catalog[harness] ?? []).filter { !$0.orchestrates }
     }
 
     @ViewBuilder private var overview: some View {
         HStack {
-            Text("Next message").foregroundStyle(.secondary).padding(.leading, 8)
+            Text(scope.rawValue).foregroundStyle(.secondary).padding(.leading, 8)
             Spacer()
             PopupMenuButton { page = .options } label: {
                 HStack(spacing: 5) {
-                    Text(policy)
+                    Text(plan.policy)
                     Image(systemName: "chevron.down").font(.system(size: 9))
                 }.padding(.horizontal, 8).frame(height: 25)
             }.buttonStyle(HoverButtonStyle())
-                .accessibilityLabel("Subagent use, \(policy)")
+                .accessibilityLabel("Subagent use, \(plan.policy)")
                 .azelHelp("Choose how to use subagents")
         }
         Divider().padding(.horizontal, 6)
@@ -57,7 +57,7 @@ struct AgentPicker: View {
     }
 
     private func agentRow(_ harness: Harness, selection: AgentPlan.Row?) -> some View {
-        let models = (store.catalog[harness] ?? []).filter { !$0.orchestrates }
+        let models = models(harness)
         let model: ModelChoice?
         if let selection { model = models.first { $0.id == selection.model } }
         else { model = models.first(where: \.isDefault) ?? models.first }
@@ -112,31 +112,31 @@ struct AgentPicker: View {
     }
 
     @ViewBuilder private var options: some View {
-        back("Next message")
+        back(scope.rawValue)
         if plan.count > 0 {
             SelectRow(title: "Use all", subtitle: "Unassigned agents review the request.", selected: plan.required) {
-                store.agentPlan.required = true
+                plan.required = true
                 page = .overview
             }
             SelectRow(title: "As needed", subtitle: "The parent chooses how many to use.", selected: !plan.required) {
-                store.agentPlan.required = false
+                plan.required = false
                 page = .overview
             }
             Divider()
         }
         SelectRow(title: "Automatic", subtitle: plan.count > 0 ? "Clear selection and use harness defaults." : "Use harness defaults.",
                   selected: plan.mode == .automatic) {
-            store.agentPlan = AgentPlan()
+            plan = AgentPlan()
             page = .overview
         }
         SelectRow(title: "Off", subtitle: "Ask the harness to work alone.", selected: plan.mode == .disabled) {
-            store.agentPlan = AgentPlan(mode: .disabled)
+            plan = AgentPlan(mode: .disabled)
             page = .overview
         }
     }
 
     @ViewBuilder private func editor(_ row: AgentPlan.Row) -> some View {
-        let models = (store.catalog[row.harness] ?? []).filter { !$0.orchestrates }
+        let models = models(row.harness)
         let choice = models.first { $0.id == row.model }
         let existing = plan.rows.contains { $0.id == row.id }
         HStack {
@@ -186,19 +186,22 @@ struct AgentPicker: View {
     }
 
     private func edit(_ row: AgentPlan.Row) {
-        if let i = plan.rows.firstIndex(where: { $0.id == row.id }) { store.agentPlan.rows[i] = row }
+        if let i = plan.rows.firstIndex(where: { $0.id == row.id }) { plan.rows[i] = row }
         page = .edit(row)
     }
 
     private func adjust(_ row: AgentPlan.Row, by delta: Int) {
         guard delta < 0 || !full else { return }
         if let i = plan.rows.firstIndex(where: { $0.id == row.id }) {
-            if plan.rows[i].count + delta == 0 { store.agentPlan.rows.remove(at: i) }
-            else { store.agentPlan.rows[i].count += delta }
+            var updated = plan
+            updated.rows[i].count += delta
+            if updated.rows[i].count == 0 { updated.rows.remove(at: i) }
+            plan = updated.rows.isEmpty ? AgentPlan() : updated
         } else if delta > 0 {
-            store.agentPlan.rows.append(row)
+            // A default reaches every message, however small, so its agents start out optional.
+            if plan.rows.isEmpty { plan = AgentPlan(mode: .selected, rows: [row], required: scope == .message) }
+            else { plan.rows.append(row) }
         }
-        store.agentPlan.mode = plan.rows.isEmpty ? .automatic : .selected
     }
 }
 

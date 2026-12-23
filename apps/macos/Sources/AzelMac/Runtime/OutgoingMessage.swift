@@ -46,6 +46,7 @@ extension DesktopStore {
         let existing = selected
         let choices = composerChoices
         let plan = agentPlan
+        let chosen = chosenAgents != nil
         let directory = cwd
         let project = currentProject
         let clientID = UUID().uuidString
@@ -115,11 +116,20 @@ extension DesktopStore {
                         throw DesktopError("Waiting for subagents. Send your message when the parent resumes.")
                     }
                     peer = active
-                } else if !steering && plan.mode != .automatic {
-                    let group = try AgentRun(store: self, plan: plan, choices: choices, directory: directory,
-                                             roots: project?.roots ?? [], original: title)
-                    run = group
-                    peer = try await prepareRun(group, existing: target)
+                } else if !steering, plan.mode != .automatic, chosen || !input.runsCommand(on: choices.harness) {
+                    do {
+                        try await loadAgentCatalogs(plan)
+                        let group = try AgentRun(store: self, plan: plan, choices: choices, directory: directory,
+                                                 roots: project?.roots ?? [], original: title)
+                        run = group
+                        peer = try await prepareRun(group, existing: target)
+                    } catch where !chosen && !cancelStartingTurn {
+                        // Nobody picked these for this message, so they must not hold it back.
+                        run?.close()
+                        run = nil
+                        notice = "Default subagent settings weren’t applied. \(error.localizedDescription)"
+                        peer = try await connect(choices.harness)
+                    }
                 } else { peer = try await connect(choices.harness) }
                 if !steering && cancelStartingTurn { return }
                 let (thread, state) = try await prepareThread(target, peer: peer, choices: choices, directory: directory,
@@ -155,9 +165,9 @@ extension DesktopStore {
                 params.merge(fields) { _, value in value }
                 let payload = run.map { input.withAllocation($0.instruction) } ?? input
                 let reply = try await peer.request("turn/start", params, input: payload)
-                if run != nil {
-                    agentPlan = AgentPlan()
-                    state.agentPlan = agentPlan
+                if !steering {
+                    chosenAgents = nil
+                    state.chosenAgents = nil
                 }
                 delivered = true
                 if let pending = state.pendingTitle {
