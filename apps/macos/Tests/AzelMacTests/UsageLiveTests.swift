@@ -71,6 +71,9 @@ final class UsageLiveTests: XCTestCase {
         // Claude Code answers this read from the chat's own process, Antigravity from the read its turn started.
         await store.fetchUsage(peer, version: store.refreshVersion)
         let usage = try check(store.usage[harness], harness, "second read")
+        let weekly = try XCTUnwrap([usage.primary, usage.secondary].compactMap { $0 }.first { $0.minutes == 10_080 })
+        XCTAssertEqual(store.limitHistory.line("\(harness.limitID)/10080").last?.remaining, Double(weekly.remaining),
+                       "The weekly limit's chart ends at the percentage left now.")
         if harness.bridged { _ = try await peer.request("thread/release", ["threadId": session.threadID]) }
         _ = try await peer.request("thread/archive", ["threadId": session.threadID])
         // The official harness can finish flushing its transcript after acknowledging the turn.
