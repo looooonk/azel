@@ -125,6 +125,62 @@ final class ComposerListTests: XCTestCase {
         editor.insertText("plain", replacementRange: editor.selectedRange())
         try press(48, "\t")
         XCTAssertEqual(queued, 1)
+
+        // In a new chat, Shift-Tab still moves a nested item out before it switches the harness.
+        var switched = 0
+        editor.switchHarness = { switched += 1 }
+        editor.selectAll(nil)
+        editor.insertText("- one\n  - two", replacementRange: editor.selectedRange())
+        try press(48, "\u{19}", .shift)
+        XCTAssertEqual(editor.string, "- one\n- two")
+        XCTAssertEqual(switched, 0)
+        try press(48, "\u{19}", .shift)
+        XCTAssertEqual(editor.string, "- one\n- two")
+        XCTAssertEqual(switched, 1)
+        editor.isEditable = false
+        try press(48, "\u{19}", .shift)
+        XCTAssertEqual(switched, 1)
+    }
+
+    func testSwitchingHarnessesKeepsTheDraft() throws {
+        let store = DesktopStore()
+        let plugin = try XCTUnwrap(ComposerPlugin(["id": "docs", "name": "docs", "installed": true, "enabled": true]))
+        let goal = try XCTUnwrap(ComposerGoal(["objective": "Ship it", "status": "active"]))
+        var defaults = ChatDefaults()
+        defaults[.claude].permission = "Accept edits"
+        store.chatDefaults = defaults
+        store.draft = "Fix the build"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = folder.appendingPathComponent("shot.png")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                       isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+            .representation(using: .png, properties: [:])).write(to: image)
+        store.attachments = [try XCTUnwrap(ComposerAttachment(url: image))]
+        store.mentions = [plugin]
+        store.goal = goal
+        store.agentPlan = AgentPlan(mode: .disabled)
+        var visited: [Harness] = []
+        for _ in Harness.allCases {
+            store.setHarness(store.harness.next)
+            visited.append(store.harness)
+            XCTAssertEqual(store.draft, "Fix the build")
+            XCTAssertEqual(store.attachments.count, 1)
+            XCTAssertEqual(store.agentPlan.mode, .disabled)
+            XCTAssertEqual(store.permission, store.harness == .claude ? "Accept edits" : "Ask for approval")
+            // Only Codex can use plugins and goals.
+            XCTAssertEqual(store.mentions, store.harness == .codex ? [plugin] : [])
+            XCTAssertEqual(store.goal, store.harness == .codex ? goal : nil)
+        }
+        XCTAssertEqual(visited, [.claude, .antigravity, .codex])
+
+        store.setHarness(.claude)
+        store.newChat()
+        store.setHarness(.claude)
+        store.setHarness(.codex)
+        XCTAssertEqual(store.mentions, [], "Another draft's plugins don't come back.")
+        XCTAssertNil(store.goal)
     }
 
     func testNestedMarkersMoveOneExtraEmPerLevelAndWrappedTextStaysAligned() throws {

@@ -23,7 +23,8 @@ struct ComposerField: View {
                           onDictationUnavailable: {
                               store.notice = "Dictation is unavailable. Enable Dictation in System Settings → Keyboard."
                           },
-                          onQueue: store.busy ? { store.deliver(.afterTurn) } : nil) {
+                          onQueue: store.busy ? { store.deliver(.afterTurn) } : nil,
+                          onSwitchHarness: store.selected == nil ? { store.setHarness(store.harness.next) } : nil) {
                 if store.canSendDraft { store.send() } else if store.canSteerDraft { store.deliver(.now) }
             }
                 .frame(minHeight: 38, idealHeight: editorHeight, maxHeight: editorHeight)

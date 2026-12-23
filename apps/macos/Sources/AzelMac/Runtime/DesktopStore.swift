@@ -109,6 +109,8 @@ final class DesktopStore {
     /// The open chat's messages waiting for its running turn to end.
     var queue: [QueuedMessage] = []
     var goal: ComposerGoal?
+    /// The plugins and goal of a new chat's draft while it is on another harness than Codex.
+    @ObservationIgnored var codexExtras: (mentions: [ComposerPlugin], goal: ComposerGoal?)?
     var permission = "Ask for approval"
     var busy = false
     var loading = false
@@ -283,10 +285,24 @@ final class DesktopStore {
 
     func setHarness(_ source: Harness) {
         guard selected == nil, canChangeChat, harness != source else { return }
-        harness = source
-        mentions = []
-        goal = nil
+        moveDraft(to: source)
         useDefaults(of: source)
+    }
+
+    /// Changes the open draft's harness and keeps what was written. Only Codex has plugins and goals, so they are
+    /// set aside until the draft returns to it.
+    func moveDraft(to source: Harness) {
+        guard harness != source else { return }
+        if harness == .codex {
+            codexExtras = (mentions, goal)
+            mentions = []
+            goal = nil
+        } else if source == .codex, let extras = codexExtras {
+            mentions = extras.mentions
+            goal = extras.goal
+            codexExtras = nil
+        }
+        harness = source
     }
 
     func applyCatalog() {

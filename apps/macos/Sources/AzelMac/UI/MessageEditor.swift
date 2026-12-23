@@ -14,12 +14,15 @@ struct MessageEditor: NSViewRepresentable {
     var onDictationUnavailable: () -> Void = {}
     /// While set, Tab outside a list hands the draft to this instead of inserting a tab.
     var onQueue: (() -> Void)?
+    /// While set, Shift-Tab outside a nested list item calls this instead of moving the focus back.
+    var onSwitchHarness: (() -> Void)?
     var onSend: () -> Void
 
     final class Editor: NSTextView, NSTextStorageDelegate {
         var sendKey = "Return"
         var send: (() -> Void)?
         var queue: (() -> Void)?
+        var switchHarness: (() -> Void)?
         private weak var styledStorage: NSTextStorage?
         private var styledText: String?
         private var styledFont: NSFont?
@@ -155,6 +158,10 @@ struct MessageEditor: NSViewRepresentable {
             if !editTab(nesting: true) { super.insertTab(sender) }
         }
         override func insertBacktab(_ sender: Any?) {
+            if let switchHarness, isEditable, !hasMarkedText() {
+                if !apply(lists.unnest()) { switchHarness() }
+                return
+            }
             if !editTab(nesting: false) { super.insertBacktab(sender) }
         }
 
@@ -266,6 +273,7 @@ struct MessageEditor: NSViewRepresentable {
         }
         editor.send = enabled ? onSend : nil
         editor.queue = enabled ? onQueue : nil
+        editor.switchHarness = enabled ? onSwitchHarness : nil
         editor.sendKey = sendKey
         editor.pasteFiles = onPasteFiles
         editor.pasteAttachments = onPasteAttachments

@@ -268,6 +268,7 @@ extension DesktopStore {
         attachments = []
         mentions = []
         goal = nil
+        codexExtras = nil
         notice = nil
         useChatDefaults()
         updateDisplay()

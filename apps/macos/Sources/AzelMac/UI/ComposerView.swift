@@ -247,6 +247,7 @@ struct ComposerView: View {
                         }
                     }.padding(5).frame(width: 190)
                 }
+                .azelHelp("Switch harness ⇧⇥")
                 .disabled(isExisting)
         }
         .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 11)

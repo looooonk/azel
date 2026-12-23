@@ -33,6 +33,11 @@ struct ShortcutSettings: View {
                     .accessibilityLabel("Change shortcut for \(action.title), \(prefs.shortcut(action).label)")
             }
         }
+        if query.isEmpty || "Switch harness".localizedCaseInsensitiveContains(query) {
+            SettingsRow("Switch harness", "Works while you write the first message of a new chat.") {
+                Text("⇧⇥").foregroundStyle(.secondary).accessibilityLabel("Shift Tab")
+            }
+        }
         if query.isEmpty || "Close settings".localizedCaseInsensitiveContains(query) {
             SettingsRow("Close settings") { Text("Esc").foregroundStyle(.secondary) }
         }

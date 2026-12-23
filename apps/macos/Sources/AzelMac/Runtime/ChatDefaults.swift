@@ -39,11 +39,7 @@ extension DesktopStore {
 
     /// Starts the open draft with the default harness and that harness's settings.
     func useChatDefaults() {
-        if harness != chatDefaults.harness {
-            harness = chatDefaults.harness
-            mentions = []
-            goal = nil
-        }
+        moveDraft(to: chatDefaults.harness)
         useDefaults(of: harness)
     }
 

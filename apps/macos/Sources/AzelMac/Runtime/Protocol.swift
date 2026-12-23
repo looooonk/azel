@@ -12,6 +12,11 @@ enum Harness: String, CaseIterable, Identifiable, Codable {
         case .antigravity: "Antigravity"
         }
     }
+    /// The harness after this one, returning to the first after the last.
+    var next: Harness {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
+    }
     /// The limit ID of the subscription-wide usage bucket the harness reports. Other IDs are model-specific.
     var limitID: String {
         switch self {
