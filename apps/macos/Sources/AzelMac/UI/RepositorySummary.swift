@@ -54,7 +54,7 @@ struct RepositorySummary: View {
                         Spacer(minLength: 0)
                         if repo.added + repo.removed > 0 { ChangeCount(added: repo.added, removed: repo.removed) }
                     }.padding(6)
-                }.buttonStyle(HoverButtonStyle())
+                }.buttonStyle(HoverButtonStyle()).linkPointer()
                     .azelHoverPanel(edge: .beside, interactive: true, popup: actionsFor != nil || operation != nil) {
                         actions(repo).panelSurface()
                     }

@@ -52,7 +52,7 @@ struct ChangeFileHeader: View {
                 (Text(folder).foregroundStyle(.secondary) + Text(name).foregroundStyle(.primary))
                     .lineLimit(1).truncationMode(.head)
             }
-            .buttonStyle(.plain).disabled(!exists)
+            .buttonStyle(.plain).linkPointer().disabled(!exists)
             .azelHelp(exists ? "Open \(name)" : "\(name) is not in the working tree")
             Button(action: toggleFold) {
                 Image(systemName: folded ? "chevron.right" : "chevron.down")

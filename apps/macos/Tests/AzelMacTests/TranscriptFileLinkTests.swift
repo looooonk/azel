@@ -4,6 +4,41 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
+    func testPointingHandTracksOnlyClickableTextWithAndWithoutCommand() async throws {
+        let folder = try directory()
+        let view = TranscriptMarkdown(text: "See [docs](https://example.com) or [source](Main.swift:32) here.", cwd: folder.path)
+            .environment(DesktopPreferences(directory: folder))
+        let window = window(view, acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let host = try XCTUnwrap(window.contentView)
+        let text = try XCTUnwrap(descendants(of: host).compactMap { $0 as? DocumentTextView }.first)
+        let layout = try XCTUnwrap(text.layoutManager)
+        let container = try XCTUnwrap(text.textContainer)
+        let original = NSCursor.current
+        defer { original.set() }
+
+        func hover(_ label: String, flags: NSEvent.ModifierFlags) throws -> NSCursor {
+            let range = NSRange(try XCTUnwrap(text.string.range(of: label)), in: text.string)
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            let point = CGPoint(x: text.textContainerOrigin.x + rect.midX, y: text.textContainerOrigin.y + rect.midY)
+            let event = try XCTUnwrap(NSEvent.enterExitEvent(
+                with: .cursorUpdate, location: text.convert(point, to: nil), modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
+            text.cursorUpdate(with: event)
+            return NSCursor.current
+        }
+
+        for flags: NSEvent.ModifierFlags in [[], .command] {
+            XCTAssertEqual(try hover("docs", flags: flags), .pointingHand)
+            XCTAssertEqual(try hover("or", flags: flags), .iBeam)
+            XCTAssertEqual(try hover("source", flags: flags), .pointingHand)
+            XCTAssertEqual(try hover("here", flags: flags), .iBeam)
+        }
+    }
+
     func testLineLinksKeepColumnsOutOfPathsAndLeaveOtherSchemesAlone() throws {
         let root = try directory()
         let source = root.appendingPathComponent("Reader.swift")

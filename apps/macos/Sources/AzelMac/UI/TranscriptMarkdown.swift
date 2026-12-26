@@ -228,6 +228,7 @@ private struct TranscriptLink: MarkdownLinkRenderer {
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
+            .linkPointer()
             .accessibilityAddTraits(.isLink)
             .transcriptLinkHint(url)
         }

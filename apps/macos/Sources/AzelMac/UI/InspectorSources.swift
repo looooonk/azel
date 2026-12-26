@@ -58,7 +58,7 @@ struct InspectorSources: View {
                         } label: {
                             Label(action.label, systemImage: "wrench").lineLimit(1).truncationMode(.tail)
                                 .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                        }.buttonStyle(HoverButtonStyle()).azelHelp(action.label)
+                        }.buttonStyle(HoverButtonStyle()).linkPointer().azelHelp(action.label)
                     }
                 }
                 if sources.providers.isEmpty { Text("No sources used in this chat.").foregroundStyle(.secondary) }
@@ -95,6 +95,7 @@ private struct SourceLinkRow: View {
         }
         .buttonStyle(HoverButtonStyle())
         .onHover { hovered = $0 }
+        .linkPointer()
         .accessibilityAddTraits(.isLink)
         .azelHelp(file ? address : link.url.absoluteString)
     }

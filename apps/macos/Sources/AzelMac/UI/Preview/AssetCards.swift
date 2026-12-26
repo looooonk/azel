@@ -149,7 +149,7 @@ struct AssetCards: View {
                                     .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 7))
                                     .clipShape(RoundedRectangle(cornerRadius: 7))
                                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(PanelColor.line) }
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).linkPointer()
                             .accessibilityLabel(asset.title.isEmpty ? "Open image" : asset.title)
                         }
                     }
@@ -170,7 +170,7 @@ struct AssetCards: View {
                                 }
                                 Spacer(minLength: 3)
                             }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).linkPointer()
                         PreviewOpenMenu(url: url, primary: { show(asset) })
                     }
                     .font(DesktopFont.callout).padding(10)

@@ -22,7 +22,7 @@ struct InspectorSummary: View {
                         Spacer()
                         if !working.isEmpty && done > 0 { Text("\(done) done").foregroundStyle(.tertiary) }
                     }.padding(6)
-                }.buttonStyle(HoverButtonStyle())
+                }.buttonStyle(HoverButtonStyle()).linkPointer()
             }
             HStack {
                 heading("Sources")
@@ -36,12 +36,12 @@ struct InspectorSummary: View {
                         SourceProviderIcon(name: provider.name).frame(width: 16)
                         Text(provider.name).lineLimit(1); Spacer()
                     }.padding(6)
-                }.buttonStyle(HoverButtonStyle())
+                }.buttonStyle(HoverButtonStyle()).linkPointer()
             }
             Button { show(.sources) } label: {
                 HStack(spacing: 13) { InspectorMark.sources.frame(width: 16); Text("View all"); Spacer() }
                     .foregroundStyle(.secondary).padding(6)
-            }.buttonStyle(HoverButtonStyle())
+            }.buttonStyle(HoverButtonStyle()).linkPointer()
         }.font(DesktopFont.font(size: 12)).padding(.horizontal, 12).padding(.bottom, 8).frame(width: 300)
 
     }
@@ -164,7 +164,7 @@ struct ConversationInspector: View {
                                                 Spacer()
                                                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                                             }.padding(6)
-                                        }.buttonStyle(HoverButtonStyle())
+                                        }.buttonStyle(HoverButtonStyle()).linkPointer()
                                     }
                                 }
                             }

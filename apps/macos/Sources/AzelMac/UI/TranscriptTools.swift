@@ -125,7 +125,7 @@ struct ToolGroup: View {
                                 ForEach(agents) { agent in
                                     Button { openAgent(agent.id) } label: {
                                         HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
-                                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                                    }.buttonStyle(.plain).linkPointer().foregroundStyle(.secondary)
                                 }
                             } else { CallRows(calls: calls, cwd: cwd, layout: layout) }
                         }
@@ -259,7 +259,7 @@ private struct ToolDetailRow: View {
                                 .overlay { ToolIndicator(progress: call.progress, side: 10.5) }
                             Text(agent.displayName + " · " + call.title)
                         }
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).linkPointer().foregroundStyle(.secondary)
                 }
             } else if call.toolKind == .read, call.progress == .finished,
                       let url = call.assets.first?.destination(cwd: cwd), url.isFileURL {
@@ -268,7 +268,7 @@ private struct ToolDetailRow: View {
                     HStack(spacing: 3) {
                         Text("Read")
                         Button(url.lastPathComponent) { openFile(PreviewFile(url: url)) }
-                            .buttonStyle(.plain).underline(pattern: .dot)
+                            .buttonStyle(.plain).underline(pattern: .dot).linkPointer()
                             .onHover { hovered = $0 }
                             .transcriptLinkHint(url)
                     }

@@ -304,7 +304,7 @@ struct TranscriptInlineImage: MarkdownImageRenderer {
             } label: {
                 AssetImage(asset: asset, cwd: cwd, pixels: 1200)
                     .frame(maxWidth: 600, maxHeight: 280)
-            }.buttonStyle(.plain).accessibilityLabel(asset.title.isEmpty ? "Open image" : asset.title)
+            }.buttonStyle(.plain).linkPointer().accessibilityLabel(asset.title.isEmpty ? "Open image" : asset.title)
         }
     }
 }

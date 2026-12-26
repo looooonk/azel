@@ -90,7 +90,7 @@ private struct UsageDetails: View {
             Divider()
             Button(action: manage) {
                 Text("Manage usage").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
-            }.buttonStyle(HoverButtonStyle())
+            }.buttonStyle(HoverButtonStyle()).linkPointer()
         }
         .font(DesktopFont.font(size: 12)).padding(12).frame(width: 240)
     }

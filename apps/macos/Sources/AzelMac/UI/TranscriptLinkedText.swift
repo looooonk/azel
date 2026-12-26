@@ -52,7 +52,11 @@ struct TranscriptLinkedText: NSViewRepresentable {
         let style = style(face: prefs.conversationTypeface, palette: context.environment.themePalette)
         guard context.coordinator.lastStyle != style else { return }
         if context.coordinator.lastStyle?.accent != style.accent {
-            text.linkTextAttributes = [.foregroundColor: style.accent, .underlineStyle: NSUnderlineStyle.single.rawValue]
+            text.linkTextAttributes = [
+                .foregroundColor: style.accent,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .cursor: NSCursor.pointingHand,
+            ]
         }
         context.coordinator.lastStyle = style
         text.textStorage?.setAttributedString(content(style))

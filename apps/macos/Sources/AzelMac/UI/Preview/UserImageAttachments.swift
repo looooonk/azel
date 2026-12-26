@@ -19,7 +19,7 @@ struct UserImageAttachments: View {
                         .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(PanelColor.line) }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).linkPointer()
                 .accessibilityLabel("Open image \(index + 1) of \(images.count)")
             }
         }

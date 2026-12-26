@@ -30,7 +30,7 @@ struct ComposerImageStrip: View {
                                 } label: {
                                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
                                         .frame(width: sideLength, height: sideLength)
-                                }.buttonStyle(.plain).accessibilityLabel("Open image \(index + 1)")
+                                }.buttonStyle(.plain).linkPointer().accessibilityLabel("Open image \(index + 1)")
                             case .file(_, let kind):
                                 VStack(spacing: 8) {
                                     Image(systemName: kind.symbol).font(.title2)
