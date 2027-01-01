@@ -184,7 +184,9 @@ struct ComposerView: View {
 
     private var agentButton: some View {
         let run = store.selected.flatMap { store.agentRuns[$0.id] }
-        let count = run?.record.slots.count ?? store.agentPlan.count
+        let count = run.map { run in
+            run.record.slots.filter { store.activity.agents[run.record.key($0)] != nil }.count
+        } ?? store.agentPlan.count
         let off = run.map { $0.record.slots.isEmpty } ?? (store.agentPlan.mode == .disabled)
         let title = off ? "Subagents off" : count > 0 ? "Subagents \(count)" : "Subagents"
         let inspecting = run != nil && count > 0

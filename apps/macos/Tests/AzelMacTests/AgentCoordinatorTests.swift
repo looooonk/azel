@@ -79,6 +79,7 @@ final class AgentCoordinatorTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try fixture()
         var record = AgentRecord(parent: "codex/root", slots: try store.agentPlan.resolve(store.catalog, parent: store.composerChoices))
+        record.slots[0].begin("Check the build")
         record.slots[0].status = .running
         record.slots[0].thread = "child"
         let history = AgentHistory(directory: directory)

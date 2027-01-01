@@ -138,117 +138,10 @@ struct ConversationInspector: View {
     }
 
     @ViewBuilder private var agents: some View {
-                if let agentID = navigation.pages.agentID, let agent = store.activity.agents[agentID], let parent = store.selected {
-                    AgentDetail(agent: agent, parent: parent) { navigation.pages.agentID = nil }.id(parent.id + agentID)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            let agents = store.activity.agents.values.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
-                            ForEach([true, false], id: \.self) { active in
-                                let group = agents.filter { $0.active == active }
-                                if !group.isEmpty {
-                                    Text("\(active ? "Active" : "Finished") · \(group.count)").font(DesktopFont.caption).foregroundStyle(.secondary)
-                                    ForEach(group) { agent in
-                                        Button { navigation.pages.agentID = agent.id } label: {
-                                            HStack(alignment: .top, spacing: 9) {
-                                                AgentMark(agent: agent)
-                                                VStack(alignment: .leading, spacing: 3) {
-                                                    Text(agent.displayName).fontWeight(.medium)
-                                                    if let harness = agent.agentHarness {
-                                                        Text([harness.title, ModelChoice.displayName(agent.model), effortName(agent.effort), agent.status.capitalized].filter { !$0.isEmpty }.joined(separator: " · "))
-                                                            .font(DesktopFont.caption).foregroundStyle(.secondary)
-                                                    }
-                                                    Text(agent.summary.isEmpty ? agent.status.capitalized : agent.summary)
-                                                        .foregroundStyle(.secondary).lineLimit(2)
-                                                }
-                                                Spacer()
-                                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-                                            }.padding(6)
-                                        }.buttonStyle(HoverButtonStyle()).linkPointer()
-                                    }
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    }
-                }
-    }
-}
-
-struct AgentMark: View {
-    let agent: DesktopAgent
-    var size: CGFloat = 12
-    var body: some View {
-        let symbols = ["hexagon.fill", "ladybug.fill", "diamond.fill", "seal.fill", "hourglass", "sparkle"]
-        let tints: [Color] = [.mint, .pink, .cyan, .yellow, .teal, .purple]
-        let index = agent.id.utf8.reduce(0) { ($0 * 31 + Int($1)) % symbols.count }
-        Group {
-            if let harness = agent.agentHarness { BrandMark.harness(harness, size: size) }
-            else { Image(systemName: symbols[index]).font(.system(size: size)).foregroundStyle(tints[index]) }
-        }.accessibilityHidden(true)
-    }
-}
-
-private struct AgentDetail: View {
-    @Environment(DesktopStore.self) private var store
-    let agent: DesktopAgent
-    let parent: DesktopSession
-    let back: () -> Void
-    @State private var turns: [TranscriptTurn]?
-    @State private var error: String?
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                SymbolButton(title: "All subagents", symbol: "arrow.left", side: 24, action: back)
-                AgentMark(agent: agent)
-                Text(agent.displayName).fontWeight(.medium); Spacer()
-                Text([ModelChoice.displayName(agent.model), agent.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(DesktopFont.caption).foregroundStyle(.secondary)
-            }.padding(8)
-            Divider()
-            if let run = store.agentRuns[parent.id],
-               let slot = run.record.slots.first(where: { run.record.key($0) == agent.id }) {
-                if slot.status == .reserved {
-                    Text("Waiting for assignment").foregroundStyle(.secondary).padding(8)
-                } else if slot.status.active || slot.status == .completed || slot.status == .failed {
-                    AgentControls(run: run, slot: slot)
-                }
-            }
-            if !agent.exchanges.isEmpty {
-                DisclosureGroup("Messages and results (\(agent.exchanges.count))") {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            ForEach(agent.exchanges, id: \.sequence) { mail in
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(mail.from) → \(mail.to) · \(mail.kind)")
-                                        .font(DesktopFont.caption).foregroundStyle(.secondary)
-                                    Text(mail.text).textSelection(.enabled)
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(maxHeight: 180)
-                }.padding(8)
-                Divider()
-            }
-            SubagentTranscript(agent: agent, turns: turns, cwd: parent.cwd, error: error)
-        }.task(id: agent.status) {
-            repeat {
-                do {
-                    let history = try await store.readAgent(agent, parent: parent)
-                    guard !Task.isCancelled else { return }
-                    let previous = turns ?? []
-                    let updated = await Task.detached(priority: .userInitiated) {
-                        TranscriptTurn.partition(history, splittingAtRequests: true, reusing: previous)
-                    }.value
-                    guard !Task.isCancelled else { return }
-                    if turns != updated { turns = updated }
-                    if error != nil { error = nil }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    if turns == nil { turns = [] }
-                    self.error = error.localizedDescription
-                }
-                if !agent.active { break }
-                do { try await Task.sleep(for: .seconds(2)) } catch { break }
-            } while !Task.isCancelled
+        if let agentID = navigation.pages.agentID, let agent = store.activity.agents[agentID], let parent = store.selected {
+            AgentDetail(agent: agent, parent: parent) { navigation.pages.agentID = nil }.id(parent.id + agentID)
+        } else {
+            AgentList(agents: Array(store.activity.agents.values)) { navigation.pages.agentID = $0 }
         }
     }
 }
@@ -261,6 +154,7 @@ struct SubagentTranscript: View {
     let turns: [TranscriptTurn]?
     let cwd: String
     let error: String?
+    var showsActivity = true
     @Environment(DesktopPreferences.self) private var prefs
     @State private var window = TranscriptWindow(opensAtTop: true)
 
@@ -276,14 +170,14 @@ struct SubagentTranscript: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: TranscriptRows.turnSpacing) {
                 if let turns {
-                    if !agent.summary.isEmpty {
+                    if agent.slotID == nil && !agent.summary.isEmpty {
                         Text(agent.summary).foregroundStyle(.secondary)
                             .anchorPreference(key: TranscriptReadingAnchors.self, value: .bounds) {
                                 [.init(message: agent.id, block: 0): .init(bounds: $0)]
                             }
                     }
                     TranscriptRows(turns: turns, cwd: cwd, layout: layout)
-                    if agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
+                    if showsActivity && agent.active && error == nil { ActiveTranscriptLabel(title: "Working") }
                     if let error { Text(error).foregroundStyle(.secondary) }
                 } else {
                     TranscriptPlaceholder()

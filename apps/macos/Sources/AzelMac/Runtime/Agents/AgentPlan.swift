@@ -95,6 +95,25 @@ struct AgentSlot: Codable, Equatable, Identifiable {
     var result = ""
     var status = Status.reserved
     var attempt = 0
+    /// Older runs saved only the latest task and the attempt count.
+    var taskHistory: [AgentTask]?
+
+    var wasAssigned: Bool { attempt > 0 }
+
+    mutating func begin(_ text: String) {
+        status = .starting
+        attempt += 1
+        task = text
+        result = ""
+        if taskHistory == nil { taskHistory = [] }
+        taskHistory?.append(AgentTask(text: text, startedAt: Date()))
+    }
+
+    mutating func finish(_ status: Status, result: String = "") {
+        self.status = status
+        self.result = String(result.prefix(3000))
+        if let last = taskHistory?.indices.last { taskHistory?[last].endedAt = Date() }
+    }
 
     var summary: JSONObject {
         ["slot": id, "harness": harness.rawValue, "model": model, "effort": effort,
@@ -119,6 +138,7 @@ struct AgentMail: Codable, Equatable {
     let to: String
     let kind: String
     let text: String
+    var sentAt: Date?
     var wire: JSONObject { ["seq": sequence, "from": from, "to": to, "kind": kind, "text": text] }
 }
 
@@ -133,9 +153,9 @@ struct AgentRecord: Codable {
     func key(_ slot: AgentSlot) -> String { "\(id)/\(slot.id)" }
 
     var agents: [DesktopAgent] {
-        slots.filter { $0.status != .unused }.map { slot in
-            DesktopAgent(id: key(slot), agentHarness: slot.harness, agentThread: slot.thread,
-                         exchanges: mail.filter { $0.from == slot.id || $0.to == slot.id },
+        slots.filter(\.wasAssigned).map { slot in
+            DesktopAgent(id: key(slot), agentHarness: slot.harness, agentThread: slot.thread, slotID: slot.id,
+                         assignments: slot.assignments(in: mail),
                          name: slot.name.isEmpty ? slot.id : slot.name,
                          status: slot.status == .starting ? "pendingInit" : slot.status.rawValue,
                          summary: slot.result.isEmpty ? slot.task : slot.result, model: slot.model, effort: slot.effort)
@@ -160,7 +180,7 @@ final class AgentHistory {
             guard let data = try? Data(contentsOf: file), var record = try? JSONDecoder().decode(AgentRecord.self, from: data) else { continue }
             if !record.finished {
                 for index in record.slots.indices where record.slots[index].status.active || record.slots[index].status == .reserved {
-                    record.slots[index].status = .interrupted
+                    record.slots[index].status = record.slots[index].wasAssigned ? .interrupted : .unused
                 }
             }
             index(record)
@@ -178,7 +198,7 @@ final class AgentHistory {
     func save(_ record: AgentRecord, report: @escaping @MainActor (String) -> Void) {
         index(record)
         // A default plan reserves slots for every message. Only runs that used one are worth keeping.
-        guard let directory, record.slots.contains(where: { $0.status != .reserved && $0.status != .unused }) else { return }
+        guard let directory, record.slots.contains(where: \.wasAssigned) else { return }
         writer.async {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,

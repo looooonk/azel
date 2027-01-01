@@ -182,7 +182,7 @@ final class AgentRun {
         closed = true
         for task in deadlines.values { task.cancel() }
         for i in record.slots.indices {
-            if record.slots[i].status.active { record.slots[i].status = .interrupted }
+            if record.slots[i].status.active { record.slots[i].finish(.interrupted) }
             if record.slots[i].status == .reserved { record.slots[i].status = .unused }
         }
         record.finished = true

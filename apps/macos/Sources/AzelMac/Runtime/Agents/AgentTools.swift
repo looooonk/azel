@@ -106,7 +106,8 @@ extension AgentRun {
 
     @discardableResult
     func post(from: String, to: String, kind: String, text: String) -> AgentMail {
-        let mail = AgentMail(sequence: record.mail.count + 1, from: from, to: to, kind: kind, text: String(text.prefix(3000)))
+        let mail = AgentMail(sequence: record.mail.count + 1, from: from, to: to, kind: kind,
+                             text: String(text.prefix(3000)), sentAt: Date())
         record.mail.append(mail)
         publish()
         return mail

@@ -3,10 +3,7 @@ import Foundation
 extension AgentRun {
     /// Reserve synchronously before yielding back to another tool call.
     func start(_ index: Int, task: String) {
-        record.slots[index].status = .starting
-        record.slots[index].attempt += 1
-        record.slots[index].task = task
-        record.slots[index].result = ""
+        record.slots[index].begin(task)
         let slot = record.slots[index]
         partial[slot.id] = nil
         publish()
@@ -69,8 +66,7 @@ extension AgentRun {
         guard !closed, let index = record.slots.firstIndex(where: { $0.id == role }), record.slots[index].status.active else { return }
         deadlines.removeValue(forKey: role)?.cancel()
         turns[role] = nil
-        record.slots[index].status = status
-        record.slots[index].result = String(result.prefix(3000))
+        record.slots[index].finish(status, result: result)
         store?.approvals.removeAll { $0.id.hasPrefix("\(record.id)/\(role)/") }
         post(from: role, to: "parent", kind: status.rawValue, text: result)
         advance()

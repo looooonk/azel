@@ -4,7 +4,12 @@ struct DesktopAgent: Identifiable, Equatable {
     let id: String
     var agentHarness: Harness?
     var agentThread: String?
-    var exchanges: [AgentMail] = []
+    var slotID: String?
+    var assignments: [AgentAssignment] = []
+    // A native tool call can appear both while streaming and in a history replay.
+    var nativeTaskIDs: Set<String> = []
+    var taskCount: Int { slotID == nil ? nativeTaskIDs.count : assignments.count }
+    var reuses: Int { max(0, taskCount - 1) }
     var name = ""
     var status = "running"
     var summary = ""
@@ -41,8 +46,14 @@ struct ConversationActivity: Equatable {
         }
         if type == "collabAgentToolCall" {
             let states = item["agentsStates"] as? [String: JSONObject] ?? [:]
-            for id in Set(item["receiverThreadIds"] as? [String] ?? []).union(states.keys) {
+            let receivers = Set(item["receiverThreadIds"] as? [String] ?? [])
+            for id in receivers.union(states.keys) {
                 var agent = agents[id] ?? DesktopAgent(id: id)
+                if receivers.contains(id), item["status"] as? String == "completed",
+                   let tool = item["tool"] as? String, tool == "spawnAgent" || tool == "followupTask",
+                   let call = item["id"] as? String {
+                    agent.nativeTaskIDs.insert(call)
+                }
                 agent.status = states[id]?["status"] as? String ?? agent.status
                 agent.summary = (states[id]?["message"] as? String) ?? (item["prompt"] as? String) ?? agent.summary
                 agent.model = item["model"] as? String ?? agent.model

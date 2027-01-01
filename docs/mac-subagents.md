@@ -22,7 +22,13 @@ A selection in the composer replaces the defaults for one message. Three kinds o
 
 In the last two cases the message is sent without them and Azel shows the reason.
 
-While a run is active, click the people icon to see assignments, transcripts, messages and results. You can message a running agent, stop it or give a finished agent another task while the parent is still coordinating. Stop in the main composer cancels the group. Tab queues a message for after the parent finishes synthesis.
+## Following the work
+
+Click the people icon during a run or open **Subagents** in the conversation inspector. Agents appear when they receive their first task. Each keeps its project palette color across follow-ups. The overview counts assignments and reuses separately. For example, an agent with eight tasks was reused seven times. A message to a running agent does not count as a new task.
+
+Select an Azel agent to see its **Timeline**. Expand a numbered entry to read the task, messages and report. **View transcript** opens that task’s conversation, including its tool calls. Use the arrows to move between tasks or **All tasks** to read the full transcript. The timeline shows idle gaps of at least a minute when the start and end times are available. For older runs, Azel recovers task descriptions and start times from the harness transcript when it can match them to the saved reports.
+
+You can message a running agent, stop it or give a finished agent another task while the parent is still coordinating. Stop in the main composer cancels the group. Tab queues a message for after the parent finishes synthesis.
 
 ## Runtime contract
 
