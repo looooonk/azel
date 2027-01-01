@@ -50,6 +50,30 @@ final class AgentCoordinatorTests: XCTestCase {
         XCTAssertEqual(run.record.slots.map(\.status), [.interrupted, .unused, .unused])
     }
 
+    func testRepeatedFollowupsReuseTheSameSlot() async throws {
+        let store = try fixture()
+        let run = try AgentRun(store: store, plan: store.agentPlan, choices: store.composerChoices, directory: "/", roots: [], original: "")
+        defer { run.close() }
+
+        // Simulate completion on the main actor before any provider can launch.
+        _ = try await run.perform("azel_spawn_agent", sender: "parent", args: ["slot": "a1", "task": "First task"])
+        run.record.slots[0].thread = "child"
+        for attempt in 2...12 {
+            run.finish("a1", status: attempt == 10 ? .failed : .completed, result: "Previous report")
+            let task = "Task \(attempt)"
+            let reply = try await run.perform("azel_followup", sender: "parent", args: ["slot": "a1", "task": task])
+            XCTAssertEqual(reply["attempt"] as? Int, attempt)
+            XCTAssertEqual(run.record.slots[0].thread, "child")
+            XCTAssertEqual(run.record.slots[0].task, task)
+            XCTAssertEqual(run.record.slots[0].status, .starting)
+        }
+
+        do {
+            _ = try await run.perform("azel_followup", sender: "parent", args: ["slot": "a1", "task": "Overlap"])
+            XCTFail("Accepted a follow-up while the previous assignment was starting")
+        } catch is DesktopError {}
+    }
+
     func testInterruptedHistoryRestoresWithoutRelaunching() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

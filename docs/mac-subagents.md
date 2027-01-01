@@ -35,7 +35,7 @@ The Mac runtime owns the roster and starts a private desktop helper for each run
 | `azel_send_message` | Anyone in the run | Send to `parent` or an active slot such as `a2`. |
 | `azel_wait` | Anyone in the run | Read up to three messages or completion reports. Supply `after` to replay from a sequence number. Each wait lasts at most 20 seconds. |
 | `azel_get_result` | Parent | Read a slot’s latest status and report. |
-| `azel_followup` | Parent | Start a new turn on a completed or failed slot, up to eight attempts including the first assignment. |
+| `azel_followup` | Parent | Continue a completed or failed agent’s conversation as often as needed during the run. |
 | `azel_interrupt_agent` | Parent | Stop one active slot. |
 
 For example, the parent can call `azel_spawn_agent` with `{"slot":"a1","name":"Reviewer","task":"Check the changes for regressions."}`. The slot fixes the harness, model and effort. The helper derives the caller’s role from its socket. Child endpoints expose only list, send and wait. An attempt times out after an hour. Keep reports short. The parent receives up to 3,000 characters per result and the inspector can open the child’s transcript for the rest.
