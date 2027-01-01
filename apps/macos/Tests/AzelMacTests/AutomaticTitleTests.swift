@@ -127,11 +127,13 @@ final class AutomaticTitleTests: XCTestCase {
         store.chooseModel(try XCTUnwrap(store.models.first { $0.id == model || (harness == .claude && $0.name.contains("Haiku") && $0.name.contains("5.5")) }).id)
         store.effort = "medium"
         store.permission = "Read only"
-        let prompt = "Could you please explain in a single sentence why solar eclipses do not happen every month?"
+        let prompt = harness == .codex
+            ? "日食が毎月起きない理由を一文で説明してください。"
+            : "일식이 매달 일어나지 않는 이유를 한 문장으로 설명해 주세요."
         store.draft = prompt
         store.send()
         let deadline = ContinuousClock.now + .seconds(75)
-        while store.selected == nil || store.sending || store.busy || (store.selected?.title.count ?? 0) > 36 || store.selected?.title == "New chat" {
+        while store.selected == nil || store.sending || store.busy || store.threadStates.values.contains(where: { $0.generatingTitle }) {
             if let notice = store.notice { throw DesktopError(notice) }
             if ContinuousClock.now >= deadline { break }
             try await Task.sleep(for: .milliseconds(100))
@@ -145,6 +147,9 @@ final class AutomaticTitleTests: XCTestCase {
         XCTAssertEqual(history["name"] as? String, session.title)
         XCTAssertLessThanOrEqual(session.title.count, 36)
         XCTAssertNotEqual(session.title, "New chat")
+        XCTAssertNotEqual(session.title, prompt)
+        let expectedScript = harness == .codex ? #"[\p{Han}\p{Hiragana}\p{Katakana}]"# : #"\p{Hangul}"#
+        XCTAssertNotNil(session.title.range(of: expectedScript, options: .regularExpression))
         XCTAssertEqual((history["turns"] as? [JSONObject])?.count, 1)
         XCTAssertTrue(store.titleRequests.isEmpty)
     }
