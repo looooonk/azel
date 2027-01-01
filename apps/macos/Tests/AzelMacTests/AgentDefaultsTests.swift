@@ -233,7 +233,7 @@ final class AgentDefaultsTests: XCTestCase {
         try await settle("settings")
         try clickTestWindow(window, at: CGPoint(x: 645, y: 442))
         try await settle("settings-open")
-        try clickTestWindow(window, at: CGPoint(x: 667, y: 363)) // Add Codex
+        try clickTestWindow(window, at: CGPoint(x: 650, y: 363)) // Add Codex
         try await settle("settings-added")
         let agents = prefs.chatDefaults.agents
         XCTAssertEqual(agents.rows.map(\.model), ["gpt-6-luna"])
