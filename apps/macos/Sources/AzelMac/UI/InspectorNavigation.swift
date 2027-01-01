@@ -43,6 +43,7 @@ struct InspectorPages {
     var tabs: [InspectorTab] = []
     var selection: InspectorTab?
     var agentID: String?
+    var showsAgentMessages = false
     var repository: String?
     var gitRevision = 0
     private(set) var lineRequest = 0

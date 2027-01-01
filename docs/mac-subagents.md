@@ -30,6 +30,14 @@ Select an Azel agent to see its **Timeline**. Each dot marks a task. Expand an e
 
 You can message a running agent, stop it or give a finished agent another task while the parent is still coordinating. Stop in the main composer cancels the group. Tab queues a message for after the parent finishes synthesis.
 
+## Messages
+
+Open **Subagents → Messages** to see the current Azel run. Time flows downward. Each arrow starts at the sender’s dot and points to the recipient. Click a row to read or copy the saved text. The filter menu lets you switch runs, show only direct messages, or isolate exchanges between subagents. **All activity** also includes recorded tasks, follow-ups and reports.
+
+Scroll sideways to see more agents or click the double chevrons to reveal an endpoint. The arrow keys move between messages and columns. Live runs follow new messages at the bottom. Scroll up to pause or use the down button to return to the latest message.
+
+The diagram uses Azel’s saved mailbox. Older runs without timestamps show the recorded sequence and omit tasks whose start times were never saved. Native harness agents outside an Azel run have no Azel mailbox.
+
 ## Runtime contract
 
 The Mac runtime owns the roster and starts a private desktop helper for each run. The helper exposes the same MCP server, `azel_agents`, through Codex app-server configuration, Claude Code’s `--mcp-config` and Antigravity ACP session settings. These settings are scoped to dedicated processes. The terminal UI does not register this server.

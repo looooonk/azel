@@ -141,7 +141,9 @@ struct ConversationInspector: View {
         if let agentID = navigation.pages.agentID, let agent = store.activity.agents[agentID], let parent = store.selected {
             AgentDetail(agent: agent, parent: parent) { navigation.pages.agentID = nil }.id(parent.id + agentID)
         } else {
-            AgentList(agents: Array(store.activity.agents.values)) { navigation.pages.agentID = $0 }
+            AgentOverview(agents: Array(store.activity.agents.values), showsMessages: $navigation.pages.showsAgentMessages) {
+                navigation.pages.agentID = $0
+            }.id(store.selected?.id)
         }
     }
 }
