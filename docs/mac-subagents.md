@@ -24,9 +24,9 @@ In the last two cases the message is sent without them and Azel shows the reason
 
 ## Following the work
 
-Click the people icon during a run or open **Subagents** in the conversation inspector. Agents appear when they receive their first task. Each keeps its project palette color across follow-ups. The overview counts assignments and reuses separately. For example, an agent with eight tasks was reused seven times. A message to a running agent does not count as a new task.
+Click the people icon during a run or open **Subagents** in the conversation inspector. Agents appear when they receive their first task. Each keeps its project palette color across follow-ups. **3/7 Finished** means three of the seven assigned agents have finished. Each agent’s task count includes the first assignment and any follow-ups. Sending a message to a running agent does not add a task.
 
-Select an Azel agent to see its **Timeline**. Expand a numbered entry to read the task, messages and report. **View transcript** opens that task’s conversation, including its tool calls. Use the arrows to move between tasks or **All tasks** to read the full transcript. The timeline shows idle gaps of at least a minute when the start and end times are available. For older runs, Azel recovers task descriptions and start times from the harness transcript when it can match them to the saved reports.
+Select an Azel agent to see its **Timeline**. Each dot marks a task. Expand an entry to read the task, messages and report. **View transcript** opens that task’s conversation, including its tool calls. Use the arrows to move between tasks or **All tasks** to read the full transcript. The timeline shows idle gaps of at least a minute when the start and end times are available. For older runs, Azel recovers task descriptions and start times from the harness transcript when it can match them to the saved reports.
 
 You can message a running agent, stop it or give a finished agent another task while the parent is still coordinating. Stop in the main composer cancels the group. Tab queues a message for after the parent finishes synthesis.
 

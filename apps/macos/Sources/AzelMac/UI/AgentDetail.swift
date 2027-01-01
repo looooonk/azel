@@ -70,7 +70,7 @@ struct AgentHistoryView: View {
                     tab("Timeline", page: .timeline)
                     tab("Transcript", page: .transcript)
                     Spacer(minLength: 0)
-                    Text(agent.taskCounts).font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
+                    Text(agent.taskCountLabel).font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
                 }.padding(.horizontal, 10).padding(.vertical, 7)
                 Divider()
                 switch page {

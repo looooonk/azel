@@ -24,9 +24,8 @@ extension DesktopAgent {
         }
     }
 
-    var taskCounts: String {
-        let tasks = taskCount == 1 ? "1 task" : "\(taskCount) tasks"
-        return reuses > 0 ? "\(tasks) · Reused \(reuses)×" : tasks
+    var taskCountLabel: String {
+        taskCount == 1 ? "1 task" : "\(taskCount) tasks"
     }
 
     var activeTime: String? {
@@ -58,10 +57,18 @@ struct AgentPreview: View {
     @Environment(DesktopStore.self) private var store
     let text: String
 
+    static func summary(_ text: String, cwd: String) -> String {
+        let source = text.drop(while: \.isWhitespace).prefix(500)
+        return TranscriptPlainText.render(String(source), cwd: cwd)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     var body: some View {
-        Text(TranscriptPlainText.render(String(text.prefix(500)), cwd: store.cwd))
-            .lineLimit(2).multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let preview = Self.summary(text, cwd: store.cwd)
+        if !preview.isEmpty {
+            Text(preview).lineLimit(2).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -71,8 +78,7 @@ struct AgentIdentity: View {
     var body: some View {
         HStack(spacing: 9) {
             AgentMark(agent: agent, size: 17)
-                .frame(width: 30, height: 30)
-                .background(agent.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(agent.displayName).font(DesktopFont.headline).foregroundStyle(agent.tint)
@@ -85,7 +91,7 @@ struct AgentIdentity: View {
                         .foregroundStyle(agent.active ? agent.tint : .secondary)
                         .fixedSize()
                 }
-                let model = [agent.agentHarness?.title ?? "", ModelChoice.historyName(agent.model), effortName(agent.effort)]
+                let model = [ModelChoice.historyName(agent.model), effortName(agent.effort)]
                     .filter { !$0.isEmpty }.joined(separator: " · ")
                 if !model.isEmpty {
                     Text(model).font(DesktopFont.font(size: 11)).foregroundStyle(.secondary).lineLimit(1).azelHelp(model)
@@ -100,21 +106,8 @@ struct AgentList: View {
     let select: (String) -> Void
 
     var body: some View {
-        let tasks = agents.reduce(0) { $0 + $1.taskCount }
-        let reuses = agents.reduce(0) { $0 + $1.reuses }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if tasks > 0 {
-                    HStack(spacing: 0) {
-                        total(agents.count, "Agent")
-                        Divider()
-                        total(tasks, "Task")
-                        Divider()
-                        total(reuses, "Reuse")
-                    }
-                    .padding(.vertical, 12)
-                    Divider().padding(.horizontal, 6)
-                }
                 ForEach([true, false], id: \.self) { active in
                     let group = agents.filter { $0.active == active }.sorted { lhs, rhs in
                         let left = lhs.assignments.last?.startedAt ?? .distantPast
@@ -123,7 +116,7 @@ struct AgentList: View {
                         return lhs.id.localizedStandardCompare(rhs.id) == .orderedAscending
                     }
                     if !group.isEmpty {
-                        Text("\(active ? "Active" : "Finished") · \(group.count)")
+                        Text(active ? "Active · \(group.count)" : "\(group.count)/\(agents.count) Finished")
                             .font(DesktopFont.callout.weight(.medium)).foregroundStyle(.secondary)
                             .padding(.horizontal, 6).padding(.top, 14).padding(.bottom, 4)
                         ForEach(group) { agent in
@@ -133,7 +126,7 @@ struct AgentList: View {
                                     if !agent.summary.isEmpty { AgentPreview(text: agent.summary) }
                                     HStack(spacing: 5) {
                                         if agent.taskCount > 0 {
-                                            Text(agent.taskCounts).monospacedDigit()
+                                            Text(agent.taskCountLabel).monospacedDigit()
                                             if let time = agent.activeTime {
                                                 Text("· \(time) active").lineLimit(1)
                                             }
@@ -151,12 +144,5 @@ struct AgentList: View {
                 }
             }.padding(.horizontal, 10).padding(.bottom, 12)
         }
-    }
-
-    private func total(_ value: Int, _ title: String) -> some View {
-        VStack(spacing: 1) {
-            Text("\(value)").font(DesktopFont.font(size: 17, weight: .semibold)).monospacedDigit()
-            Text(value == 1 ? title : title + "s").font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity)
     }
 }

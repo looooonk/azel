@@ -3,7 +3,34 @@ import XCTest
 @testable import AzelMac
 
 extension FilePreviewTests {
-    func testAgentInspectorShowsReuseAndNavigatesBetweenTasks() async throws {
+    func testAgentPreviewFlowsAcrossParagraphsAndDisplayMath() {
+        let text = "\n## Result\r\n\r\n**Bound**\n\n$$\n x^2 + y^2 = 1\n$$\n\nNext\tstep"
+        XCTAssertEqual(AgentPreview.summary(text, cwd: "/tmp"), "Result Bound $$ x^2 + y^2 = 1 $$ Next step")
+        XCTAssertEqual(AgentPreview.summary(" \n\n > \n\n", cwd: "/tmp"), "")
+    }
+
+    func testAgentInspectorShowsFinishedFractionAndCompactLabels() async throws {
+        let active = DesktopAgent(id: "proof", agentHarness: .claude, nativeTaskIDs: ["first"],
+                                  name: "Proof", summary: "## Checking the bound\n\n$$\n x^2 + y^2 = 1\n$$",
+                                  model: "claude-opus-5-6", effort: "xhigh")
+        let finished = DesktopAgent(id: "review", agentHarness: .codex, nativeTaskIDs: ["first", "second"],
+                                    name: "Reviewer", status: "completed",
+                                    summary: "**Review complete**\n\nBoth cases passed.",
+                                    model: "gpt-6-luna", effort: "medium")
+        let view = AgentList(agents: [active, finished]) { _ in }
+            .environment(DesktopStore()).font(DesktopFont.callout)
+        let window = window(view, size: CGSize(width: 324, height: 360), backingScale: 2)
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let labels = try visibleText(in: window, snapshot: "agent-list").map(\.0).joined(separator: " ")
+        XCTAssertTrue(labels.contains("1/2 Finished"), labels)
+        XCTAssertTrue(labels.contains("Claude Opus 5.6"), labels)
+        XCTAssertTrue(labels.contains("2 tasks"), labels)
+        XCTAssertTrue(labels.contains("Both cases passed"), labels)
+        XCTAssertFalse(labels.contains("Claude Code") || labels.contains("Reuse"), labels)
+    }
+
+    func testAgentInspectorExpandsReportsAndNavigatesBetweenTasks() async throws {
         var slot = AgentSlot(id: "a2", harness: .codex, model: "gpt-6-luna", effort: "medium", name: "Reviewer")
         var run = AgentRecord(slots: [slot])
         var messages: [ChatMessage] = []
@@ -30,6 +57,7 @@ extension FilePreviewTests {
         let window = window(view, size: CGSize(width: 324, height: 550), backingScale: 2)
         defer { window.orderOut(nil) }
         let summary = try await renderedCenter("Parser passed", in: window, snapshot: "agent-timeline")
+        XCTAssertTrue(try visibleText(in: window, matching: "Reused").isEmpty)
         try click(summary, in: window)
         _ = try await renderedCenter("Include empty inputs", in: window, snapshot: "agent-expanded")
         let last = try XCTUnwrap(visibleText(in: window, matching: "View transcript").map(\.1).min { $0.y < $1.y })
@@ -39,5 +67,6 @@ extension FilePreviewTests {
         try click(await renderedCenter("Transcript", in: window), in: window)
         _ = try await renderedCenter("Check the parser", in: window, snapshot: "agent-transcript")
         _ = try await renderedCenter("Check the formatter", in: window)
+        XCTAssertTrue(try visibleText(in: window, matching: "Reused").isEmpty)
     }
 }

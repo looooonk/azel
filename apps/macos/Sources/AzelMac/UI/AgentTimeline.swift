@@ -18,9 +18,9 @@ struct AgentTimeline: View {
                        start.timeIntervalSince(end) >= 60 {
                         let gap = TranscriptPresentation.compactDuration(seconds: Int(start.timeIntervalSince(end)))
                         Text("Idle for \(gap)").font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
-                            .padding(.leading, 36).padding(.bottom, 12)
+                            .padding(.leading, 20).padding(.bottom, 8)
                             .background(alignment: .leading) {
-                                Rectangle().fill(agent.tint.opacity(0.28)).frame(width: 1).padding(.leading, 11)
+                                TimelineLine(color: agent.tint)
                             }
                     }
                     AgentTimelineEntry(assignment: assignment, section: transcript?.sections[assignment.id],
@@ -31,6 +31,22 @@ struct AgentTimeline: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
         }
+    }
+}
+
+private struct TimelineLine: View {
+    static let diameter: CGFloat = 7
+    static let centerY: CGFloat = 12
+
+    let color: Color
+    var first = false
+    var last = false
+
+    var body: some View {
+        Rectangle().fill(color.opacity(0.28))
+            .frame(width: 1)
+            .padding(.top, first ? Self.centerY : 0)
+            .frame(width: Self.diameter, height: last ? Self.centerY : nil, alignment: .top)
     }
 }
 
@@ -55,10 +71,9 @@ private struct AgentTimelineEntry: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
-            Text("\(assignment.id)").monospacedDigit().font(DesktopFont.font(size: 11, weight: .semibold))
-                .foregroundStyle(color).padding(.horizontal, 4)
-                .frame(minWidth: 23, minHeight: 23).background(color.opacity(0.13), in: Capsule())
-                .accessibilityLabel("Task \(assignment.id)")
+            Circle().fill(color).frame(width: TimelineLine.diameter, height: TimelineLine.diameter)
+                .frame(height: 2 * TimelineLine.centerY)
+                .accessibilityElement().accessibilityLabel("Task \(assignment.id)")
             VStack(alignment: .leading, spacing: 6) {
                 Button { expanded.toggle() } label: {
                     VStack(alignment: .leading, spacing: 5) {
@@ -70,9 +85,12 @@ private struct AgentTimelineEntry: View {
                             }
                             Spacer(minLength: 0)
                             if let start = assignment.startedAt ?? section?.startedAt {
-                                Text(start.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-                                    .font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
-                                    .azelHelp(start.formatted(date: .abbreviated, time: .standard))
+                                ViewThatFits(in: .horizontal) {
+                                    Text(start.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                                    Text(start, style: .time)
+                                }
+                                .font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
+                                .azelHelp(start.formatted(date: .abbreviated, time: .standard))
                             }
                             Image(systemName: expanded ? "chevron.down" : "chevron.right")
                                 .font(.system(size: 9)).foregroundStyle(.secondary)
@@ -110,10 +128,10 @@ private struct AgentTimelineEntry: View {
                     if count > 0 { Text(count == 1 ? "1 message" : "\(count) messages") }
                 }.font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, 10)
         }
         .background(alignment: .topLeading) {
-            if !last { Rectangle().fill(color.opacity(0.28)).frame(width: 1).padding(.leading, 11).padding(.top, 23) }
+            TimelineLine(color: color, first: assignment.id == 1, last: last)
         }
     }
 
