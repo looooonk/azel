@@ -116,9 +116,13 @@ struct AgentList: View {
                         return lhs.id.localizedStandardCompare(rhs.id) == .orderedAscending
                     }
                     if !group.isEmpty {
-                        Text(active ? "Active · \(group.count)" : "\(group.count)/\(agents.count) Finished")
-                            .font(DesktopFont.callout.weight(.medium)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.top, 14).padding(.bottom, 4)
+                        if active {
+                            Text("Active · \(group.count)")
+                                .font(DesktopFont.callout.weight(.medium)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 6).padding(.top, 12).padding(.bottom, 4)
+                        } else if agents.contains(where: \.active) {
+                            Divider().padding(.horizontal, 6)
+                        }
                         ForEach(group) { agent in
                             Button { select(agent.id) } label: {
                                 VStack(alignment: .leading, spacing: 6) {

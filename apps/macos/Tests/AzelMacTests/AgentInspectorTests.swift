@@ -9,7 +9,7 @@ extension FilePreviewTests {
         XCTAssertEqual(AgentPreview.summary(" \n\n > \n\n", cwd: "/tmp"), "")
     }
 
-    func testAgentInspectorShowsFinishedFractionAndCompactLabels() async throws {
+    func testAgentInspectorShowsCompactLabelsWithoutFinishedHeading() async throws {
         let active = DesktopAgent(id: "proof", agentHarness: .claude, nativeTaskIDs: ["first"],
                                   name: "Proof", summary: "## Checking the bound\n\n$$\n x^2 + y^2 = 1\n$$",
                                   model: "claude-opus-5-6", effort: "xhigh")
@@ -23,7 +23,7 @@ extension FilePreviewTests {
         defer { window.orderOut(nil) }
         try await settle(window)
         let labels = try visibleText(in: window, snapshot: "agent-list").map(\.0).joined(separator: " ")
-        XCTAssertTrue(labels.contains("1/2 Finished"), labels)
+        XCTAssertFalse(labels.contains("Finished"), labels)
         XCTAssertTrue(labels.contains("Claude Opus 5.6"), labels)
         XCTAssertTrue(labels.contains("2 tasks"), labels)
         XCTAssertTrue(labels.contains("Both cases passed"), labels)
