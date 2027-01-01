@@ -387,11 +387,14 @@ async fn title_request_is_ephemeral_runs_once_and_does_not_add_a_chat_turn() {
     let id = start(&claude).await;
     send(&claude, &id, "hello").await;
     claude.events_until("status Idle").await;
-    let task = claude.host.start_automatic_title(&id, "hello").unwrap();
+    let task = claude
+        .host
+        .start_automatic_title(&id, "hello", Some("eng"))
+        .unwrap();
     assert!(
         claude
             .host
-            .start_automatic_title(&id, "duplicate")
+            .start_automatic_title(&id, "duplicate", None)
             .is_none()
     );
     task.await.unwrap();
@@ -401,6 +404,12 @@ async fn title_request_is_ephemeral_runs_once_and_does_not_add_a_chat_turn() {
     assert_eq!(launches.len(), 2);
     assert!(launches[1].contains("--no-session-persistence"));
     assert!(launches[1].contains("--tools  --strict-mcp-config"));
+    assert!(
+        claude
+            .input()
+            .iter()
+            .any(|line| line.contains("title in English"))
+    );
     assert_eq!(
         std::fs::read_to_string(claude.transcript(&id))
             .unwrap()
@@ -429,7 +438,7 @@ async fn automatic_title_is_closed_for_resumes_forks_and_manual_renames() {
     let named = start(&claude).await;
     let pending = claude
         .host
-        .start_automatic_title(&named, "pending")
+        .start_automatic_title(&named, "pending", None)
         .unwrap();
     claude
         .host
@@ -438,7 +447,12 @@ async fn automatic_title_is_closed_for_resumes_forks_and_manual_renames() {
         .unwrap();
     pending.await.unwrap();
     for id in [STORED, &fork.thread.id, &named] {
-        assert!(claude.host.start_automatic_title(id, "skip this").is_none());
+        assert!(
+            claude
+                .host
+                .start_automatic_title(id, "skip this", None)
+                .is_none()
+        );
         assert!(*claude.host.live(id).unwrap().title.lock().await == TitleState::Closed);
     }
     claude.host.shutdown().await;

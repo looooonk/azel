@@ -265,6 +265,7 @@ pub(crate) async fn request(
             if let Some(task) = host.start_automatic_title(
                 super::string(&params, "threadId")?,
                 super::string(&params, "prompt")?,
+                params.get("languageCode").and_then(Value::as_str),
             ) {
                 task.await?;
             }

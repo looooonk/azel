@@ -34,6 +34,7 @@ const STRUCTURED_TURN_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 30);
 const STRUCTURED_RESPONSE_MAX_BYTES: usize = 8 * 1024;
 
 /// Preserve the visible thread's provider, permissions, and external-tool isolation.
+#[derive(Clone)]
 pub(crate) struct TemporaryStructuredThreadOptions {
     pub(crate) thread_source: ThreadSource,
     pub(crate) model: String,

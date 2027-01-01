@@ -1242,6 +1242,7 @@ name = "azel-claude-bridge"
 version = "0.1.0-alpha.8"
 dependencies = [
  "azel-claude-code",
+ "azel-titles",
  "base64 0.22.1",
  "chrono",
  "codex-app-server-protocol",
@@ -1311,6 +1312,15 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "azel-titles"
+version = "0.1.0-alpha.8"
+dependencies = [
+ "pretty_assertions",
+ "tokio",
+ "whatlang",
 ]
 
 [[package]]
@@ -5517,6 +5527,7 @@ dependencies = [
  "azel-antigravity-bridge",
  "azel-claude-bridge",
  "azel-projects",
+ "azel-titles",
  "base64 0.22.1",
  "chrono",
  "clap",
@@ -18088,6 +18099,15 @@ dependencies = [
  "lazy_static",
  "serde",
  "wezterm-dynamic",
+]
+
+[[package]]
+name = "whatlang"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5e8f38b596e2a359b755342473520a99421e43658548c79489ee221b728c107"
+dependencies = [
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

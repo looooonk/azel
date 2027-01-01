@@ -12,6 +12,7 @@ members = [
     "bwrap",
     "build-info",
     "azel-projects",
+    "azel-titles",
     "desktop-server",
     "antigravity",
     "antigravity-bridge",
@@ -200,6 +201,7 @@ azel-antigravity-bridge = { path = "antigravity-bridge" }
 azel-claude-bridge = { path = "claude-bridge" }
 azel-claude-code = { path = "claude-code" }
 azel-projects = { path = "azel-projects" }
+azel-titles = { path = "azel-titles" }
 
 # Internal
 codex-realtime-webrtc = { path = "realtime-webrtc" }

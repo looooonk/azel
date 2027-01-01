@@ -23,6 +23,7 @@ workspace = true
 
 [dependencies]
 azel-projects = { workspace = true }
+azel-titles = { workspace = true }
 anyhow = { workspace = true }
 azel-antigravity-bridge = { workspace = true }
 azel-claude-bridge = { workspace = true }
