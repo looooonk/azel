@@ -178,6 +178,54 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
+    func testDetailsPaneSlidesChatWithoutOvershootingWhenConversationDetailsAreOpen() async throws {
+        let store = DesktopStore()
+        store.cwd = try directory().path
+        store.messages = [ChatMessage(id: "reply", role: .assistant, text: "Inspect the changes", title: "")]
+        store.draft = "Keep this draft"
+        let navigation = DesktopNavigation()
+        let inspector = navigation.inspector
+        inspector.summaryVisible = true
+        let view = ChatWorkspace(inspector: inspector).environment(store).environment(navigation)
+            .environment(DesktopPreferences(directory: try directory())).environment(\.desktopMotion, .linear(duration: 0.8))
+        let window = window(view, size: CGSize(width: 1260, height: 520), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        try await settle(window, 0.3)
+        let host = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: host).first { $0 is MessageEditor.Editor })
+        let transcript = try XCTUnwrap(descendants(of: host).first { $0 is TranscriptScrollPosition.Probe })
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        func x(_ view: NSView) -> CGFloat { host.convert(view.bounds, from: view).midX }
+        // With the summary open the chat has 960 points. Docking the inspector
+        // leaves 629 points and the summary becomes an overlay.
+        let wide: CGFloat = 960 / 2
+        let narrow: CGFloat = 629 / 2
+        XCTAssertEqual(x(editor), wide, accuracy: 1)
+        for opening in [true, false] {
+            if opening { inspector.open(.sources) } else { inspector.pages.toggleVisibility() }
+            try await settle(window, 0.35)
+            let editorX = x(editor)
+            let transcriptX = x(transcript)
+            XCTAssertGreaterThan(editorX, narrow + 1)
+            XCTAssertLessThan(editorX, wide - 1)
+            XCTAssertLessThanOrEqual(host.convert(editor.bounds, from: editor).maxX, opening ? 629 : 960)
+            if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+                _ = try visibleText(in: window, snapshot: "inspector-with-summary-\(opening)")
+            }
+            let target = opening ? narrow : wide
+            let deadline = ContinuousClock.now + .seconds(2)
+            while abs(x(editor) - target) > 1, ContinuousClock.now < deadline {
+                try await settle(window, 0.02)
+            }
+            XCTAssertEqual(x(editor), target, accuracy: 1)
+            // A legacy scrollbar narrows only the transcript. Compare the
+            // remaining travel of each view relative to its own destination.
+            XCTAssertEqual(x(transcript), opening ? transcript.bounds.width / 2 : wide, accuracy: 1)
+            XCTAssertEqual(transcriptX - x(transcript), editorX - x(editor), accuracy: 2)
+            XCTAssertTrue(window.firstResponder === editor)
+        }
+    }
+
     func testConversationDetailsSlidesWithTheLiveTranscriptAndEditor() async throws {
         let store = DesktopStore()
         store.cwd = try directory().path

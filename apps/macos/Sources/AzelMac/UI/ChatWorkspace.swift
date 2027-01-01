@@ -16,12 +16,13 @@ struct ChatWorkspace: View {
             let docked = inspector.pages.visible
             let focused = docked && (inspector.pages.maximized || width < 720)
             let rightWidth = focused ? width : min(max(324, width * fraction), max(324, width - 365))
-            let chatWidth = docked && !focused ? width - rightWidth - 1 : width
+            let lane = SummaryLane(width: width, splitWidth: max(0, width - rightWidth - 1),
+                                   split: docked && !focused, visible: inspector.summaryVisible)
             ZStack(alignment: .trailing) {
                 // Keep the same transcript and editor alive behind a full-width inspector.
                 // Resolve the new text width once, outside the panel's transition.
-                conversation(width: chatWidth, height: bounds.size.height, obscured: focused)
-                    .frame(width: chatWidth)
+                conversation(lane: lane, height: bounds.size.height, obscured: focused)
+                    .frame(width: lane.width)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(focused ? 0 : 1)
                     .disabled(focused)
@@ -62,10 +63,8 @@ struct ChatWorkspace: View {
         }
     }
 
-    private func conversation(width: CGFloat, height: CGFloat, obscured: Bool) -> some View {
-        // Reserve room for the popup in the content, keeping the scroll view full width.
-        let lane = SummaryLane(width: width, visible: inspector.summaryVisible)
-        return VStack(spacing: 0) {
+    private func conversation(lane: SummaryLane, height: CGFloat, obscured: Bool) -> some View {
+        VStack(spacing: 0) {
             HStack(spacing: 6) {
                 if let selected = store.selected {
                     if let project = store.currentProject {
@@ -129,7 +128,7 @@ struct ChatWorkspace: View {
                         InspectorSummary(navigation: inspector)
                             .workspaceEscape { inspector.summaryVisible = false }
                             .panelSurface().padding(.trailing, 7).padding(.top, 6)
-                            .transition(.offset(x: 18).combined(with: .opacity))
+                            .transition(.offset(x: SummaryLane.popupTravel).combined(with: .opacity))
                     }
                 }
                 .animation(motion, value: inspector.summaryVisible)
@@ -142,40 +141,68 @@ struct ChatWorkspace: View {
 /// Resolve wrapping once at the destination width. Only the horizontal translation
 /// animates, leaving the editor, scrolling and the content's own animations alone.
 struct SummaryLane: ViewModifier {
+    static let popupTravel: CGFloat = 18
+    let width: CGFloat
     let inset: CGFloat
-    let slide: CGFloat
+    let slide: SummarySlide
 
-    init(width: CGFloat, visible: Bool) {
-        inset = visible && width >= 980 && width < 1360 ? 300 : 0
-        // Where the column also shrinks, move by the available leading margin.
-        // Otherwise the wider text would briefly run off the left edge on close.
-        slide = min(inset / 2, TranscriptColumn(viewport: width, gutter: 0).leading)
+    init(width: CGFloat, splitWidth: CGFloat = 0, split: Bool = false, visible: Bool) {
+        func reservation(_ width: CGFloat) -> CGFloat {
+            width >= 980 && width < 1360 ? 300 : 0
+        }
+        let fullInset = reservation(width)
+        let splitInset = reservation(splitWidth)
+        self.width = split ? splitWidth : width
+        let reserved = split ? splitInset : fullInset
+        inset = visible ? reserved : 0
+        let column = TranscriptColumn(viewport: self.width, gutter: 0)
+        let summaryTravel = min(reserved / 2, column.leading)
+
+        // Docking can remove the summary inset while the chat gets narrower.
+        // Follow the net change in margin, keeping the composer inside the divider.
+        let wide = TranscriptColumn(viewport: width - fullInset, gutter: 0)
+        let narrow = TranscriptColumn(viewport: splitWidth - splitInset, gutter: 0)
+        let paneTravel = min(Self.popupTravel, max(0, wide.leading - narrow.leading))
+        slide = SummarySlide(visible: visible, summaryTravel: summaryTravel,
+                             split: split, paneTravel: visible ? paneTravel : 0)
     }
 
     func body(content: Content) -> some View {
-        content.padding(EdgeInsets(top: 0, leading: slide, bottom: 0, trailing: inset - slide))
-            .modifier(SummarySlide(distance: slide))
+        content.padding(.trailing, inset).modifier(slide)
     }
 }
 
 struct SummarySlide: ViewModifier {
     @Environment(\.desktopMotion) private var motion
-    let distance: CGFloat
+    let visible: Bool
+    let summaryTravel: CGFloat
+    let split: Bool
+    let paneTravel: CGFloat
 
     func body(content: Content) -> some View {
-        content.animation(motion) { $0.modifier(Translation(x: -distance)) }
+        // Animate each toggle independently. Resizing only changes the distances.
+        content.animation(motion) {
+            $0.modifier(Translation(active: visible, distance: summaryTravel))
+                .modifier(Translation(active: split, distance: paneTravel))
+        }
     }
 
     // Interpolate the position explicitly so embedded AppKit views track the
     // SwiftUI content throughout the slide instead of jumping to the endpoint.
     private struct Translation: ViewModifier, Animatable {
-        var x: CGFloat
-        var animatableData: CGFloat {
-            get { x }
-            set { x = newValue }
+        let target: CGFloat
+        let distance: CGFloat
+        var animatableData: CGFloat
+
+        init(active: Bool, distance: CGFloat) {
+            target = active ? 1 : 0
+            animatableData = target
+            self.distance = distance
         }
 
-        func body(content: Content) -> some View { content.offset(x: x) }
+        func body(content: Content) -> some View {
+            content.offset(x: (target - animatableData) * distance)
+        }
     }
 }
 

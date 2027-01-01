@@ -46,8 +46,8 @@ struct TranscriptView: View {
                 }
             }
             // Move only the document, keeping the native scroller at the window edge.
-            .frame(width: column.width + column.leading + lane.slide, alignment: .trailing)
-            .modifier(SummarySlide(distance: lane.slide))
+            .frame(width: column.width + column.leading, alignment: .trailing)
+            .modifier(lane.slide)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .mask {
