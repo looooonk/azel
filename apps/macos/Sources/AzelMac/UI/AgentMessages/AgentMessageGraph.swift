@@ -5,13 +5,14 @@ struct AgentMessageGraph: NSViewRepresentable {
     @Binding var selected: Int?
     let latest: Int
     let live: Bool
-    let cwd: String
+    let openTranscript: (String) -> Void
 
     func makeNSView(context: Context) -> AgentMessageScroll { AgentMessageScroll() }
 
     func updateNSView(_ scroll: AgentMessageScroll, context: Context) {
         scroll.plot.select = { [binding = $selected] in binding.wrappedValue = $0 }
-        scroll.plot.configure(palette: context.environment.themePalette, family: DesktopFont.family, cwd: cwd)
+        scroll.plot.openTranscript = openTranscript
+        scroll.plot.configure(palette: context.environment.themePalette, family: DesktopFont.family)
         scroll.update(log, selection: selected, latest: latest, live: live)
     }
 }
@@ -19,7 +20,7 @@ struct AgentMessageGraph: NSViewRepresentable {
 struct AgentGraphLayout {
     static let header: CGFloat = 46
     static let gutter: CGFloat = 68
-    static let rowHeight: CGFloat = 48
+    static let rowHeight: CGFloat = 28
     static let minPitch: CGFloat = 34
     let pitch: CGFloat
     let size: CGSize
@@ -94,16 +95,23 @@ final class AgentMessageScroll: NSScrollView {
     override func layout() {
         super.layout()
         guard let log = plot.log, let sheet = documentView, contentSize.height > 0 else { return }
-        let layout = AgentGraphLayout(viewport: contentSize, lanes: log.lanes.count, rows: log.rows.count)
-        plot.metrics = layout
         let previous = contentView.bounds
-        if sheet.frame.size != layout.size { sheet.setFrameSize(layout.size) }
+        // Making room for a scrollbar can change the width available for agent headings.
+        var layout = AgentGraphLayout(viewport: previous.size, lanes: log.lanes.count, rows: log.rows.count)
+        if sheet.frame.size != layout.size {
+            sheet.setFrameSize(layout.size)
+            if contentView.bounds.size != previous.size {
+                layout = AgentGraphLayout(viewport: contentView.bounds.size, lanes: log.lanes.count, rows: log.rows.count)
+                sheet.setFrameSize(layout.size)
+            }
+        }
+        plot.metrics = layout
         var position = resetting ? CGPoint.zero : previous.origin
-        if follow { position.y = layout.size.height - previous.height }
+        if follow { position.y = layout.size.height - contentView.bounds.height }
         if let reveal {
             let top = CGFloat(reveal) * AgentGraphLayout.rowHeight
             let bottom = top + AgentGraphLayout.rowHeight + AgentGraphLayout.header
-            position.y = min(top, max(position.y, bottom - previous.height))
+            position.y = min(top, max(position.y, bottom - contentView.bounds.height))
         }
         follow = false
         resetting = false

@@ -4,6 +4,7 @@ struct AgentDetail: View {
     @Environment(DesktopStore.self) private var store
     let agent: DesktopAgent
     let parent: DesktopSession
+    var opensTranscript = false
     let back: () -> Void
     @State private var transcript: AgentTranscript?
     @State private var error: String?
@@ -17,7 +18,8 @@ struct AgentDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                SymbolButton(title: "All subagents", symbol: "arrow.left", side: 24, action: back)
+                SymbolButton(title: opensTranscript ? "Back to messages" : "All subagents",
+                             symbol: "arrow.left", side: 24, action: back)
                 AgentIdentity(agent: agent)
             }.padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 10)
             Divider()
@@ -27,7 +29,8 @@ struct AgentDetail: View {
                 AgentControls(run: run, slot: slot)
                 Divider()
             }
-            AgentHistoryView(agent: agent, cwd: parent.cwd, transcript: transcript, error: error)
+            AgentHistoryView(agent: agent, cwd: parent.cwd, transcript: transcript, error: error,
+                             page: opensTranscript ? .transcript : .timeline)
         }
         .task(id: ReadKey(thread: agent.agentThread, status: agent.status, count: agent.taskCount)) {
             repeat {
@@ -58,8 +61,8 @@ struct AgentHistoryView: View {
     let transcript: AgentTranscript?
     let error: String?
 
-    private enum Page: Hashable { case timeline, transcript, task(Int) }
-    @State private var page = Page.timeline
+    enum Page: Hashable { case timeline, transcript, task(Int) }
+    @State var page = Page.timeline
 
     var body: some View {
         if agent.assignments.isEmpty {

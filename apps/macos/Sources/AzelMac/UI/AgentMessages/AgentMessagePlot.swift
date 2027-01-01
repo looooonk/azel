@@ -1,23 +1,15 @@
 import SwiftUI
 
 final class AgentMessagePlot: NSView {
-    var log: AgentMessageLog? {
-        didSet {
-            refreshColors()
-            if log?.revision.run != oldValue?.revision.run || log?.revision.filter != oldValue?.revision.filter {
-                previews.removeAll()
-            }
-        }
-    }
+    var log: AgentMessageLog? { didSet { refreshColors() } }
+    var openTranscript: (String) -> Void = { _ in }
     var metrics = AgentGraphLayout(viewport: .zero, lanes: 1, rows: 0)
     var select: (Int?) -> Void = { _ in }
     var selected: Int?
     var hovered: Int? { didSet { if hovered != oldValue { needsDisplay = true } } }
     private var colors: [NSColor] = []
-    private var previews: [Int: (text: NSAttributedString, width: CGFloat)] = [:]
     private var palette = ThemePalette.standard(.dark)
     private var family: String?
-    private var cwd = ""
     private var muted: NSColor { palette.secondaryInk.nsColor }
     private var canvas: NSColor { palette.canvas.nsColor }
     private let clock: DateFormatter = {
@@ -38,29 +30,59 @@ final class AgentMessagePlot: NSView {
         }
     }
 
+    private func headerRect(_ index: Int) -> NSRect? {
+        let x = metrics.x(index) - frame.minX
+        guard x >= Layout.gutter + 7, x <= bounds.maxX - 12 else { return nil }
+        let rect = NSRect(x: x - metrics.pitch / 2, y: 0, width: metrics.pitch, height: Layout.header)
+        return rect.intersection(NSRect(x: Layout.gutter, y: 0, width: bounds.width - Layout.gutter, height: Layout.header))
+    }
+
+    private func agentHeader(at point: CGPoint) -> AgentMessageLog.Lane? {
+        guard point.y < Layout.header, let lanes = log?.lanes else { return nil }
+        let i = Int((point.x - Layout.gutter + frame.minX) / metrics.pitch)
+        guard lanes.indices.contains(i), headerRect(i)?.contains(point) == true, lanes[i].agentID != nil else { return nil }
+        return lanes[i]
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard let log else { return }
+        for i in log.lanes.indices where log.lanes[i].agentID != nil {
+            if let rect = headerRect(i) { addCursorRect(rect, cursor: .pointingHand) }
+        }
+    }
+
     override func accessibilityChildren() -> [Any]? {
         guard let log, let window else { return [] }
-        return metrics.visibleRows(in: frame, count: log.rows.count).map { index in
-            let row = log.rows[index]
-            let top = Layout.header + CGFloat(index) * Layout.rowHeight - frame.minY
-            let rect = NSRect(x: 0, y: top, width: bounds.width, height: Layout.rowHeight)
+        func control(_ label: String, _ rect: NSRect, action: @escaping () -> Void) -> MessageButton {
             let button = MessageButton()
             button.setAccessibilityParent(self)
             button.setAccessibilityRole(.button)
             button.setAccessibilityFrame(window.convertToScreen(convert(rect, to: nil)))
-            let route = "\(log.lanes[row.from].name) to \(log.lanes[row.to].name)"
-            button.setAccessibilityLabel("\(row.kind) from \(route), \(row.text.prefix(160))")
-            button.activate = { [weak self] in self?.select(index) }
+            button.setAccessibilityLabel(label)
+            button.activate = action
             return button
         }
+        var buttons: [MessageButton] = []
+        for (i, lane) in log.lanes.enumerated() {
+            guard let id = lane.agentID, let rect = headerRect(i) else { continue }
+            buttons.append(control("Open transcript for \(lane.name)", rect) { [weak self] in self?.openTranscript(id) })
+        }
+        for index in metrics.visibleRows(in: frame, count: log.rows.count) {
+            let row = log.rows[index]
+            let top = Layout.header + CGFloat(index) * Layout.rowHeight - frame.minY
+            let rect = NSRect(x: 0, y: top, width: bounds.width, height: Layout.rowHeight)
+            let route = "\(log.lanes[row.from].name) to \(log.lanes[row.to].name)"
+            let time = row.date.map(clock.string(from:)) ?? "#\(row.sequence ?? (index + 1))"
+            buttons.append(control("\(time), \(route)", rect) { [weak self] in self?.select(index) })
+        }
+        return buttons
     }
 
-    func configure(palette: ThemePalette, family: String?, cwd: String) {
-        guard self.palette != palette || self.family != family || self.cwd != cwd else { return }
+    func configure(palette: ThemePalette, family: String?) {
+        guard self.palette != palette || self.family != family else { return }
         self.palette = palette
         self.family = family
-        self.cwd = cwd
-        previews.removeAll()
         refreshColors()
         needsDisplay = true
     }
@@ -81,20 +103,23 @@ final class AgentMessagePlot: NSView {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         hovered = row(at: point)
-        if point.y < Layout.header, point.x >= Layout.gutter, let lanes = log?.lanes {
-            let lane = Int((point.x - Layout.gutter + frame.minX) / metrics.pitch)
-            toolTip = lanes.indices.contains(lane) ? lanes[lane].name : nil
-        } else if toolTip != nil { toolTip = nil }
+        let help = agentHeader(at: point).map { "Open transcript for \($0.name)" }
+        if toolTip != help { toolTip = help }
     }
 
     override func mouseExited(with event: NSEvent) { hovered = nil }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if let id = agentHeader(at: point)?.agentID {
+            window?.makeFirstResponder(nil)
+            openTranscript(id)
+            return
+        }
         guard let index = row(at: point), let row = log?.rows[index] else { return }
         window?.makeFirstResponder(self)
         let a = metrics.x(row.from), b = metrics.x(row.to)
-        let arrow = Layout.header + CGFloat(index) * Layout.rowHeight + 14 - frame.minY
+        let arrow = Layout.header + (CGFloat(index) + 0.5) * Layout.rowHeight - frame.minY
         let onLine = abs(point.y - arrow) < 10
         if onLine, point.x >= Layout.gutter, point.x < Layout.gutter + 20, min(a, b) < frame.minX + Layout.gutter + 7 {
             pan(to: min(a, b) - Layout.gutter - 20)
@@ -129,9 +154,6 @@ final class AgentMessagePlot: NSView {
         canvas.setFill()
         bounds.fill()
         let rows = metrics.visibleRows(in: frame, count: log.rows.count)
-        if previews.count > max(100, rows.count * 3) {
-            previews = previews.filter { rows.contains($0.key) }
-        }
         let left = Layout.gutter
         let header = Layout.header
         let end = min(bounds.maxY, header + CGFloat(log.rows.count) * Layout.rowHeight - frame.minY)
@@ -140,7 +162,7 @@ final class AgentMessagePlot: NSView {
         for (i, lane) in log.lanes.enumerated() {
             let x = metrics.x(i) - frame.minX
             let width = metrics.pitch
-            guard x >= left + 7, x <= bounds.maxX - 12 else { continue }
+            guard headerRect(i) != nil else { continue }
             let color = colors[i]
             let named = width >= 64 && lane.name != lane.label
             let center = min(bounds.maxX - 14, max(left + 14, x))
@@ -167,10 +189,9 @@ final class AgentMessagePlot: NSView {
             NSBezierPath(roundedRect: NSRect(x: 4, y: y + 1, width: bounds.width - 8, height: Layout.rowHeight - 2),
                          xRadius: 6, yRadius: 6).fill()
             let time = row.date.map(clock.string(from:)) ?? "#\(row.sequence ?? (index + 1))"
-            label(time, x: 0, y: y + 14, width: left, color: muted, digits: true)
-            label(row.kind, x: 0, y: y + 32, width: left, color: row.kind == "Message" ? tint : muted)
-            arrow(row, y: y + 14)
-            caption(row, index: index, lanes: log.lanes, y: y + 32, fill: fill)
+            let center = y + Layout.rowHeight / 2
+            label(time, x: 0, y: center, width: left, color: muted, digits: true)
+            arrow(row, y: center)
         }
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -228,37 +249,5 @@ final class AgentMessagePlot: NSView {
         style.lineBreakMode = .byTruncatingTail
         (text as NSString).draw(in: NSRect(x: x, y: y - 7, width: width, height: 16),
                                 withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
-    }
-
-    private func preview(_ row: AgentMessageLog.Row, lanes: [AgentMessageLog.Lane]) -> NSAttributedString {
-        let text = NSMutableAttributedString()
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        func append(_ value: String, _ color: NSColor, bold: Bool = false) {
-            let font = bold ? NSFont.systemFont(ofSize: 11, weight: .medium)
-                : DesktopFont.editorFont(size: 11) ?? .systemFont(ofSize: 11)
-            text.append(NSAttributedString(string: value, attributes: [.foregroundColor: color, .font: font, .paragraphStyle: style]))
-        }
-        append(lanes[row.from].label, colors[row.from], bold: true)
-        append(" → ", muted)
-        append(lanes[row.to].label, colors[row.to], bold: true)
-        append("   " + AgentPreview.summary(row.text, cwd: cwd), palette.ink.nsColor)
-        return text
-    }
-
-    private func caption(_ row: AgentMessageLog.Row, index: Int, lanes: [AgentMessageLog.Lane], y: CGFloat, fill: NSColor) {
-        if previews[index] == nil {
-            let text = preview(row, lanes: lanes)
-            previews[index] = (text, ceil(text.size().width))
-        }
-        guard let cached = previews[index] else { return }
-        let rect = NSRect(x: Layout.gutter + 8, y: y - 7, width: max(0, bounds.width - Layout.gutter - 20), height: 15)
-        var backing = rect
-        backing.size.width = min(rect.width, cached.width)
-        canvas.setFill()
-        backing.fill()
-        fill.setFill()
-        backing.fill()
-        cached.text.draw(in: rect)
     }
 }

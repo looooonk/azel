@@ -35,11 +35,12 @@ struct AgentMessageRun: Identifiable {
 final class AgentMessageLog: Sendable {
     enum Filter: String, CaseIterable {
         case all = "All activity"
-        case direct = "Direct messages"
+        case main = "With Main"
         case peers = "Between subagents"
     }
 
     struct Lane {
+        let agentID: String?
         let label: String
         let name: String
         let swatch: String?
@@ -48,7 +49,7 @@ final class AgentMessageLog: Sendable {
     struct Row {
         let from: Int
         let to: Int
-        let kind: String
+        let kind: String?
         let date: Date?
         let sequence: Int?
         let text: String
@@ -60,19 +61,19 @@ final class AgentMessageLog: Sendable {
 
     init(_ run: AgentMessageRun, filter: Filter = .all) {
         revision = run.revision(filter)
-        var lanes = [Lane(label: "Main", name: "Main", swatch: nil)]
+        var lanes = [Lane(agentID: nil, label: "Main", name: "Main", swatch: nil)]
         var indices = ["parent": 0]
         for agent in run.agents {
             guard let slot = agent.slotID else { continue }
             indices[slot] = lanes.count
-            lanes.append(Lane(label: slot, name: agent.displayName, swatch: agent.swatch))
+            lanes.append(Lane(agentID: agent.id, label: slot, name: agent.displayName, swatch: agent.swatch))
         }
         self.lanes = lanes
 
         // Tasks are stored on slots. Merge their start times with the single ordered mailbox,
         // which already includes both directions of peer traffic and all terminal reports.
         var tasks: [Row] = []
-        if filter == .all {
+        if filter != .peers {
             for slot in run.record.slots {
                 guard let to = indices[slot.id], let history = slot.taskHistory else { continue }
                 for (i, task) in history.enumerated() {
@@ -87,13 +88,13 @@ final class AgentMessageLog: Sendable {
         rows.reserveCapacity(run.record.mail.count + tasks.count)
         for item in run.record.mail {
             guard let from = indices[item.from], let to = indices[item.to] else { continue }
-            if filter != .all && item.kind != "message" { continue }
-            if filter == .peers && (from == 0 || to == 0) { continue }
+            let involvesMain = from == 0 || to == 0
+            if filter == .main && !involvesMain || filter == .peers && involvesMain { continue }
             while let date = item.sentAt, let task = pending.first, let start = task.date, start <= date {
                 rows.append(task)
                 pending.removeFirst()
             }
-            let kind = item.kind == "completed" ? "Report" : item.kind.capitalized
+            let kind = item.kind == "completed" || item.kind == "message" ? nil : item.kind.capitalized
             rows.append(Row(from: from, to: to, kind: kind, date: item.sentAt,
                             sequence: item.sequence, text: item.text))
         }

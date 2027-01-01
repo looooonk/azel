@@ -36,8 +36,8 @@ extension FilePreviewTests {
         let run = try XCTUnwrap(runs.first)
         let log = AgentMessageLog(run)
         XCTAssertEqual(log.lanes.map(\.label), ["Main", "a1", "a2"])
-        XCTAssertEqual(log.rows.map(\.kind), ["Task", "Task", "Message", "Message", "Message", "Report"])
-        XCTAssertEqual(AgentMessageLog(run, filter: .direct).rows.map(\.sequence), [1, 2, 3])
+        XCTAssertEqual(log.rows.map(\.kind), ["Task", "Task", nil, nil, nil, nil])
+        XCTAssertEqual(AgentMessageLog(run, filter: .main).rows.compactMap(\.sequence), [1, 2, 4])
         let peers = AgentMessageLog(run, filter: .peers)
         XCTAssertEqual(peers.rows.map(\.sequence), [3])
         XCTAssertEqual(peers.rows.first?.from, 2)
@@ -46,14 +46,16 @@ extension FilePreviewTests {
         let next = AgentRecord(parent: record.parent, slots: record.slots)
         history.save(next) { XCTFail($0) }
         let second = AgentMessageRun.runs(in: history, parent: record.parent).first { $0.id == next.id }
-        XCTAssertTrue(AgentMessageLog(try XCTUnwrap(second), filter: .direct).rows.isEmpty)
+        XCTAssertTrue(AgentMessageLog(try XCTUnwrap(second)).rows.compactMap(\.sequence).isEmpty)
     }
 
     func testAgentMessageDiagramTracksTheViewportAndOpensFullText() async throws {
         let store = DesktopStore(agentDirectory: nil)
         store.started = true
         defer { store.shutdown() }
-        let record = messageRun(count: 16, messages: 200)
+        var record = messageRun(count: 16, messages: 200)
+        record.slots[7].finish(.completed)
+        record.slots[7].name = "Archive"
         store.selected = DesktopSession(["id": "root", "cwd": "/tmp"], harness: .codex)
         store.agentHistory.save(record) { XCTFail($0) }
         store.updateDisplay()
@@ -72,7 +74,7 @@ extension FilePreviewTests {
         XCTAssertEqual(plot.log?.rows.count, 216)
         XCTAssertGreaterThan(clip.documentRect.width, clip.bounds.width)
         _ = try visibleText(in: window, snapshot: "messages-start")
-        let ninth = AgentGraphLayout.header + 8 * AgentGraphLayout.rowHeight + 14
+        let ninth = AgentGraphLayout.header + 8.5 * AgentGraphLayout.rowHeight
         try click(plot.convert(CGPoint(x: plot.bounds.width - 14, y: ninth), to: nil), in: window)
         try await settle(window)
         XCTAssertGreaterThan(clip.bounds.minX, 0)
@@ -81,13 +83,23 @@ extension FilePreviewTests {
         try await settle(window)
         XCTAssertEqual(plot.frame, clip.bounds)
         XCTAssertEqual(plot.metrics.visibleRows(in: plot.frame, count: 216).first, 120)
-        XCTAssertEqual(plot.accessibilityChildren()?.count, plot.metrics.visibleRows(in: plot.frame, count: 216).count)
-        _ = try visibleText(in: window, snapshot: "messages-scrolled")
-        try click(plot.convert(CGPoint(x: 165, y: AgentGraphLayout.header + 24), to: nil), in: window)
+        let controls = try XCTUnwrap(plot.accessibilityChildren() as? [NSAccessibilityElement])
+        XCTAssertTrue(controls.contains { $0.accessibilityLabel() == "Open transcript for Archive" })
+        let labels = try visibleText(in: window, snapshot: "messages-scrolled").map(\.0)
+        XCTAssertFalse(labels.contains { $0.contains("Case") || $0.contains("passed") || $0 == "Message" }, "\(labels)")
+        try click(plot.convert(CGPoint(x: 165, y: AgentGraphLayout.header + AgentGraphLayout.rowHeight / 2), to: nil), in: window)
         try await settle(window)
         XCTAssertEqual(plot.selected, 120)
         _ = try center("remaining edge cases", in: window, snapshot: "message-detail")
         XCTAssertEqual(clip.bounds.minX, 220, accuracy: 1)
+        let header = CGPoint(x: plot.metrics.x(8) - clip.bounds.minX, y: 19)
+        try click(plot.convert(header, to: nil), in: window)
+        _ = try await renderedCenter("Archive", in: window, snapshot: "messages-transcript")
+        _ = try center("No transcript", in: window)
+        try click(CGPoint(x: 20, y: host.bounds.height - 67), in: window)
+        _ = try await renderedCenter("remaining edge cases", in: window)
+        XCTAssertEqual(clip.bounds.origin, CGPoint(x: 220, y: 120 * AgentGraphLayout.rowHeight))
+        XCTAssertEqual(plot.selected, 120)
         try click(CGPoint(x: host.bounds.width - 50, y: host.bounds.height - 60), in: window)
         try click(await renderedCenter("Between subagents", in: window, snapshot: "messages-menu"), in: window)
         try await settle(window, 0.3)

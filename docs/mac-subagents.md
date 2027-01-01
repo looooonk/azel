@@ -32,7 +32,7 @@ You can message a running agent, stop it or give a finished agent another task w
 
 ## Messages
 
-Open **Subagents → Messages** to see the current Azel run. Time flows downward. Each arrow starts at the sender’s dot and points to the recipient. Click a row to read or copy the saved text. The filter menu lets you switch runs, show only direct messages, or isolate exchanges between subagents. **All activity** also includes recorded tasks, follow-ups and reports.
+Open **Subagents → Messages** to see the current Azel run. Time flows downward. Each arrow starts at the sender’s dot and points to the recipient. Click a row to read or copy the saved text. Click a subagent’s column heading to open its transcript. The back arrow returns to your place in the diagram. The filter menu lets you switch runs or narrow the diagram to exchanges **With Main** or **Between subagents**.
 
 Scroll sideways to see more agents or click the double chevrons to reveal an endpoint. The arrow keys move between messages and columns. Live runs follow new messages at the bottom. Scroll up to pause or use the down button to return to the latest message.
 

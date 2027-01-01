@@ -9,10 +9,12 @@ struct AgentOverview: View {
     @State private var filter = AgentMessageLog.Filter.all
     @State private var menu = false
     @State private var latest = 0
+    @State private var transcriptID: String?
 
     var body: some View {
         let runs = store.selected.map { AgentMessageRun.runs(in: store.agentHistory, parent: $0.id) } ?? []
         let run = runs.first { $0.id == chosenRun } ?? runs.last
+        let transcriptAgent = transcriptID.flatMap { store.activity.agents[$0] }
         VStack(spacing: 0) {
             if let run {
                 HStack(spacing: 4) {
@@ -26,16 +28,25 @@ struct AgentOverview: View {
                         SymbolButton(title: "Filter messages", symbol: "line.3.horizontal.decrease.circle",
                                      active: menu || filter != .all, side: 24) { menu.toggle() }
                             .azelPopup(isPresented: $menu, trailing: true) { options(runs, current: run.id) }
-                        SymbolButton(title: "Latest message", symbol: "arrow.down.to.line", side: 24) { latest += 1 }
+                        SymbolButton(title: "Latest message", symbol: "arrow.down", side: 24) { latest += 1 }
                     }
                 }.padding(.horizontal, 10).padding(.vertical, 7)
                 Divider()
             }
             if showsMessages, let run {
-                AgentMessages(run: run, filter: filter, latest: latest)
+                AgentMessages(run: run, filter: filter, latest: latest) { transcriptID = $0 }
                     .id(run.id)
             } else {
                 AgentList(agents: agents, select: select)
+            }
+        }
+        // Keep the diagram mounted so Back restores the run, selection and both scroll offsets.
+        .opacity(transcriptAgent == nil ? 1 : 0)
+        .allowsHitTesting(transcriptAgent == nil)
+        .accessibilityHidden(transcriptAgent != nil)
+        .overlay {
+            if let agent = transcriptAgent, let parent = store.selected {
+                AgentDetail(agent: agent, parent: parent, opensTranscript: true) { transcriptID = nil }
             }
         }
     }
@@ -82,6 +93,7 @@ private struct AgentMessages: View {
     let run: AgentMessageRun
     let filter: AgentMessageLog.Filter
     let latest: Int
+    let openTranscript: (String) -> Void
     @State private var log: AgentMessageLog?
     @State private var selected: Int?
 
@@ -94,7 +106,7 @@ private struct AgentMessages: View {
                 } else {
                     VStack(spacing: 0) {
                         AgentMessageGraph(log: log, selected: $selected, latest: latest,
-                                          live: !run.record.finished, cwd: store.cwd)
+                                          live: !run.record.finished, openTranscript: openTranscript)
                         if let selected, log.rows.indices.contains(selected) {
                             Divider()
                             detail(log, index: selected)
@@ -131,7 +143,7 @@ private struct AgentMessages: View {
                 SymbolButton(title: "Close message", symbol: "xmark", side: 22) { selected = nil }
             }
             HStack {
-                Text(row.kind)
+                if let kind = row.kind { Text(kind) }
                 if let date = row.date { Text(date.formatted(date: .abbreviated, time: .standard)) }
             }.font(DesktopFont.font(size: 11)).foregroundStyle(.secondary)
             ScrollView {
