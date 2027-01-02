@@ -21,6 +21,7 @@ extension AgentRun {
         The user selected Azel subagents for this request only. This allocation expires when this request ends. Slots: \(list).
         \(rule)
         Use the azel_agents MCP server (discover tools if needed). azel_spawn_agent takes slot, name and task.
+        Give each agent a short name in sentence case with spaces, such as "Code review" or "Regression testing".
         Assign independent concrete tasks, include context, avoid overlapping edits. No native delegation or CLI agents.
         Use azel_send_message(to,message), azel_wait({}) for messages and results, or azel_get_result(slot).
         Check azel_list_agents for idle time, tool activity and pending approvals. If a slot hangs, use azel_interrupt_agent(slot). Never bypass a user decision.
