@@ -361,27 +361,27 @@ final class FilePreviewTests: XCTestCase {
             .environment(\.openTranscriptFile, { opened.append($0.id) }).environment(DesktopPreferences(directory: base))
         let window = window(view, acceptsKeys: true)
         defer { window.orderOut(nil) }
+        // Exercise the initial keyboard focus before any mouse selection
+        // can leave a different row focused when the menu reopens.
         try click(await renderedCenter("Sources", in: window), in: window)
-        _ = try await renderedCenter("feature.swift", in: window)
-        try click(await renderedCenter("notes.md", in: window, snapshot: "breadcrumb-folder-picker"), in: window)
-        try await settle(window)
-        XCTAssertEqual(opened.last, sibling.resolvingSymlinksInPath())
-        XCTAssertFalse(try visibleText(in: window).contains { $0.0 == "notes.md" })
-        opened.removeAll()
-        try click(await renderedCenter("Sources", in: window), in: window)
-        // Loading the expanded directory inserts its children between Sources and notes.md.
-        // An arrow sent before the listing arrives would legitimately select the sibling instead.
-        // Wait for the menu to settle around them, with notes.md moved below.
         let feature = try await renderedCenter("feature.swift", in: window)
         _ = try await renderedCenter("notes.md", in: window, where: { $0.y < feature.y })
-        for (code, characters) in [(UInt16(125), "\u{f701}"), (36, "\r")] {
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
-            if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
-            try await settle(window)
-        }
+        try sendKey(125, "\u{f701}", to: window)
+        try await settle(window)
+        try sendKey(36, "\r", to: window)
+        try await settle(window)
         XCTAssertEqual(opened, [other.resolvingSymlinksInPath()])
+        XCTAssertFalse(try visibleText(in: window).contains { $0.0 == "notes.md" })
+
+        // Expanding Sources inserts its children above notes.md. Locate the
+        // sibling only after those rows have appeared in the reopened menu.
+        try click(await renderedCenter("Sources", in: window), in: window)
+        let child = try await renderedCenter("feature.swift", in: window)
+        try click(await renderedCenter("notes.md", in: window, snapshot: "breadcrumb-folder-picker",
+                                       where: { $0.y < child.y }), in: window)
+        try await settle(window)
+        XCTAssertEqual(opened, [other, sibling].map { $0.resolvingSymlinksInPath() })
+        XCTAssertFalse(try visibleText(in: window).contains { $0.0 == "notes.md" })
     }
 
     func testLiteralToolPathsPreserveReservedCharactersAndImageOutput() throws {

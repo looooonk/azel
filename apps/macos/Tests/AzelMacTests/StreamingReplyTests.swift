@@ -106,13 +106,20 @@ extension FilePreviewTests {
         scroll.reflectScrolledClipView(clip)
         center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        try await settle(window)
-        let reading = clip.bounds.minY
+        // Rows above the viewport can finish measuring after a drag. AppKit
+        // adjusts the clip origin to hold the text in place, so check the
+        // actual line the reader sees after layout as well as the first frame.
+        let line = "Earlier text 10"
+        try await waitForPreviewLine(line, in: window)
+        let row = try XCTUnwrap(visiblePreviewLine(line, in: root))
+        let readingY = row.convert(row.bounds, to: root).minY
+        let origin = clip.bounds.minY
         XCTAssertGreaterThan(gap(), 50)
         document.setFrameSize(CGSize(width: document.frame.width, height: document.frame.height + 15))
-        XCTAssertEqual(clip.bounds.minY, reading, accuracy: 1)
+        XCTAssertEqual(clip.bounds.minY, origin, accuracy: 1)
         try await settle(window)
-        XCTAssertEqual(clip.bounds.minY, reading, accuracy: 1)
+        let settled = try XCTUnwrap(visiblePreviewLine(line, in: root))
+        XCTAssertEqual(settled.convert(settled.bounds, to: root).minY, readingY, accuracy: 1)
     }
 
     func testStreamingMixedMarkdownMovesForwardAndReleasesUnusedHeight() async throws {
