@@ -29,35 +29,10 @@ jobs:
       - name: Build and test the macOS app
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-          NSUnbufferedIO: "YES"
         run: |
           swift build --package-path apps/macos --build-tests
           products=$(swift build --package-path apps/macos --show-bin-path)
-          python3 - "$products" <<'PY'
-          import os
-          from pathlib import Path
-          import select
-          import subprocess
-          import sys
-
-          bundles = list(Path(sys.argv[1]).glob("AzelMac*Tests.xctest"))
-          if len(bundles) != 1:
-              sys.exit(f"Expected one Azel XCTest bundle, found {bundles}")
-          with subprocess.Popen(["xcrun", "xctest", bundles[0]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as tests:
-              while select.select([tests.stdout], [], [], 300)[0]:
-                  output = tests.stdout.read1(65536)
-                  if not output:
-                      sys.exit(tests.wait(timeout=15))
-                  sys.stdout.buffer.write(output)
-                  sys.stdout.flush()
-              trace = Path(os.environ["RUNNER_TEMP"]) / "azel-xctest.sample"
-              try:
-                  subprocess.run(["sample", str(tests.pid), "2", "-file", trace], timeout=15, check=True)
-                  print("\n".join(trace.read_text().splitlines()[:200]), flush=True)
-              finally:
-                  tests.kill()
-              sys.exit("The macOS test process stopped reporting progress.")
-          PY
+          python3 scripts/macos/run_tests.py "$products"
 
   # Stage the app the way the desktop release's build job does, around the latest published CLI.
   # The release uses Swift Build and the pinned Xcode's tools, which differ from the test job's.
