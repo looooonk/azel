@@ -1,11 +1,14 @@
 //! Which surface owns keyboard input, and dispatch of keys to that surface.
 
 use crate::app_shell::PendingElicitation;
+use crate::app_shell::PendingUserInput;
 use crate::app_shell::ShellState;
+use crate::app_shell::account_auth::AccountAuthState;
 use crate::app_shell::approval_action_from_key;
 use crate::app_shell::backend::AppShellBackend;
 use crate::app_shell::composer_navigation::ComposerNavigationLayout;
 use crate::app_shell::elicitation_action_from_key;
+use crate::app_shell::mcp_management::McpManagementState;
 use crate::app_shell::navigation::DashboardRoute;
 use crate::keymap::KeymapContext;
 use crate::keymap::KeymapContextSet;
@@ -91,10 +94,41 @@ impl ShellState {
     }
 
     pub(in crate::app_shell) fn browsing_sessions_with_request(&self) -> bool {
-        self.dashboard_visible
-            && self.dashboard_route == DashboardRoute::Sessions
-            && self.session_list.focused
+        self.focused_dashboard_pane() == Some(DashboardRoute::Sessions)
             && self.has_pending_interactive_request()
+    }
+
+    /// Whether the surface owning the keyboard is reading literal text instead of commands.
+    fn route_edits_text(&self, route: ActiveInputRoute) -> bool {
+        match route {
+            ActiveInputRoute::ElicitationEditing | ActiveInputRoute::RewindEditing => true,
+            ActiveInputRoute::Selector => self.transcript_find.is_some(),
+            ActiveInputRoute::AccountAuth => self
+                .pending_account_auth
+                .as_ref()
+                .is_some_and(AccountAuthState::editing),
+            ActiveInputRoute::McpManagement => self
+                .pending_mcp_management
+                .as_ref()
+                .is_some_and(McpManagementState::editing),
+            ActiveInputRoute::UserInput => self
+                .pending_user_input
+                .as_ref()
+                .is_some_and(PendingUserInput::editing),
+            ActiveInputRoute::DiffView
+            | ActiveInputRoute::ToolOutput
+            | ActiveInputRoute::Preview
+            | ActiveInputRoute::AgentLog
+            | ActiveInputRoute::AgentPanel
+            | ActiveInputRoute::CommandPalette
+            | ActiveInputRoute::SafetyBuffering
+            | ActiveInputRoute::SessionDelete
+            | ActiveInputRoute::Approval
+            | ActiveInputRoute::ElicitationChoice
+            | ActiveInputRoute::ExternalAgentImport
+            | ActiveInputRoute::PluginManagement
+            | ActiveInputRoute::RewindForking => false,
+        }
     }
 
     pub(super) fn keybinding_contexts(&self) -> KeymapContextSet {
@@ -111,42 +145,13 @@ impl ShellState {
                 | ActiveInputRoute::AgentPanel,
             ) => KeymapContextSet::new(Pager).with_copy(),
             Some(ActiveInputRoute::Approval) => KeymapContextSet::new(Approval).with(List),
-            Some(ActiveInputRoute::Selector) if self.transcript_find.is_some() => {
-                KeymapContextSet::new(Editor).with(List)
-            }
-            Some(ActiveInputRoute::AccountAuth)
-                if self
-                    .pending_account_auth
-                    .as_ref()
-                    .is_some_and(crate::app_shell::account_auth::AccountAuthState::editing) =>
-            {
-                KeymapContextSet::new(Editor).with(List)
-            }
-            Some(ActiveInputRoute::McpManagement)
-                if self
-                    .pending_mcp_management
-                    .as_ref()
-                    .is_some_and(crate::app_shell::mcp_management::McpManagementState::editing) =>
-            {
-                KeymapContextSet::new(Editor).with(List)
-            }
-            Some(ActiveInputRoute::UserInput) => {
-                if self
-                    .pending_user_input
-                    .as_ref()
-                    .is_some_and(crate::app_shell::PendingUserInput::editing)
-                {
-                    KeymapContextSet::answer_editor()
-                } else {
-                    KeymapContextSet::new(List)
-                }
-            }
-            Some(ActiveInputRoute::ElicitationEditing | ActiveInputRoute::RewindEditing) => {
-                KeymapContextSet::new(Editor).with(List)
-            }
+            Some(route) if self.route_edits_text(route) => match route {
+                ActiveInputRoute::UserInput => KeymapContextSet::answer_editor(),
+                _ => KeymapContextSet::new(Editor).with(List),
+            },
             Some(_) => KeymapContextSet::new(List),
             None if self.dashboard_focused() => {
-                if self.plain_text_repeat_enabled() {
+                if self.dashboard_pane_edits_text() {
                     KeymapContextSet::new(Editor).with(List)
                 } else {
                     KeymapContextSet::new(List)
@@ -167,36 +172,39 @@ impl ShellState {
             && self.transcript_selection.is_none()
     }
 
-    pub(super) fn plain_text_repeat_enabled(&self) -> bool {
+    /// Whether a held key may act again. Only editing keys, navigation keys, and literal text
+    /// repeat, so holding a shortcut cannot submit, toggle, or delete more than once.
+    pub(super) fn accepts_repeat(&self, key: KeyEvent) -> bool {
+        if let KeyCode::Char(ch) = key.code
+            && !ch.is_control()
+        {
+            return matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
+                && self.plain_text_repeat_enabled();
+        }
+        matches!(
+            key.code,
+            KeyCode::Backspace
+                | KeyCode::Char('\u{007f}')
+                | KeyCode::Delete
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Up
+                | KeyCode::Down
+                | KeyCode::Home
+                | KeyCode::End
+                | KeyCode::PageUp
+                | KeyCode::PageDown
+        )
+    }
+
+    fn plain_text_repeat_enabled(&self) -> bool {
         match self.active_input_route() {
-            Some(
-                ActiveInputRoute::ElicitationEditing
-                | ActiveInputRoute::UserInput
-                | ActiveInputRoute::RewindEditing,
-            ) => true,
-            Some(ActiveInputRoute::McpManagement) => self
-                .pending_mcp_management
-                .as_ref()
-                .is_some_and(crate::app_shell::mcp_management::McpManagementState::editing),
-            Some(ActiveInputRoute::AccountAuth) => self
-                .pending_account_auth
-                .as_ref()
-                .is_some_and(crate::app_shell::account_auth::AccountAuthState::editing),
-            Some(ActiveInputRoute::Selector) => self.transcript_find.is_some(),
-            Some(_) => false,
-            None if self.dashboard_visible
-                && self.dashboard_route == DashboardRoute::Sessions
-                && self.session_list.focused =>
-            {
-                self.session_list.search_active() || self.session_list.renaming()
-            }
-            None if self.dashboard_visible
-                && self.dashboard_route == DashboardRoute::Settings
-                && self.settings.focused =>
-            {
-                self.settings.editing()
-            }
-            None => !self.dashboard_focused() && self.transcript_selection.is_none(),
+            // Typing over a question's choices starts its text answer, so repeats count even
+            // before the answer editor is open.
+            Some(ActiveInputRoute::UserInput) => true,
+            Some(route) => self.route_edits_text(route),
+            None if self.dashboard_focused() => self.dashboard_pane_edits_text(),
+            None => self.transcript_selection.is_none(),
         }
     }
 
@@ -306,3 +314,7 @@ impl ShellState {
         Ok(Some(false))
     }
 }
+
+#[cfg(test)]
+#[path = "active_route_tests.rs"]
+mod tests;
