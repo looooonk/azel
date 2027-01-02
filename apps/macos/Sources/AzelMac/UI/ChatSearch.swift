@@ -37,7 +37,7 @@ struct ChatSearch: View {
     @State private var searching = false
     @State private var loaded: SearchRequest?
     @State private var submitted: SearchRequest?
-    @State private var selection: String?
+    @State private var selection = SearchSelection()
     @State private var resultIDs: [String] = []
     @FocusState private var focused: Bool
 
@@ -79,7 +79,7 @@ struct ChatSearch: View {
             Divider()
             HStack(spacing: 2) {
                 ForEach(SearchCategory.allCases.filter { $0 != .archive || category == .archive }, id: \.self) { page in
-                    Button { category = page; selection = nil; focused = true } label: {
+                    Button { category = page; selection = SearchSelection(); focused = true } label: {
                         Text(page.rawValue).font(DesktopFont.font(size: 12)).padding(.horizontal, 7).frame(height: 25)
                     }.buttonStyle(HoverButtonStyle(active: category == page)).foregroundStyle(category == page ? .primary : .secondary)
                 }
@@ -119,13 +119,11 @@ struct ChatSearch: View {
             return
         }
         let rows = entries
-        (rows.first { $0.id == selection } ?? rows.first)?.action()
+        (rows.first { $0.id == selection.id } ?? rows.first)?.action()
     }
 
     private func move(_ step: Int) {
-        guard !resultIDs.isEmpty else { return }
-        let index = resultIDs.firstIndex { $0 == selection } ?? 0
-        selection = resultIDs[min(resultIDs.count - 1, max(0, index + step))]
+        selection.move(step, through: resultIDs, pointer: NSEvent.mouseLocation)
     }
 
     private func search(_ current: SearchRequest) async {
@@ -137,7 +135,7 @@ struct ChatSearch: View {
         matches = []
         files = []
         archived = []
-        selection = nil
+        selection = SearchSelection()
         loaded = current
         searching = false
         if current.category == .actions || current.category == .projects { return }
@@ -290,11 +288,31 @@ struct ChatSearch: View {
     }
 }
 
+/// Scrolling the highlighted row into view can move a different row under a
+/// stationary pointer. Only return control to hover when the pointer moves.
+struct SearchSelection: Equatable {
+    private(set) var id: String?
+    private var keyboardPointer: CGPoint?
+
+    mutating func move(_ step: Int, through ids: [String], pointer: CGPoint) {
+        guard !ids.isEmpty else { return }
+        let index = ids.firstIndex { $0 == id } ?? 0
+        id = ids[min(ids.count - 1, max(0, index + step))]
+        keyboardPointer = pointer
+    }
+
+    mutating func hover(_ row: String, pointer: CGPoint) {
+        guard pointer != keyboardPointer else { return }
+        keyboardPointer = nil
+        id = row
+    }
+}
+
 /// Moving the highlight invalidates just the list. Keep query matching
 /// and result construction out of pointer and keyboard navigation.
 private struct SearchResults: View {
     let rows: [SearchEntry]
-    @Binding var selection: String?
+    @Binding var selection: SearchSelection
     let searching: Bool
     let needsQuery: Bool
 
@@ -315,8 +333,12 @@ private struct SearchResults: View {
                                 Spacer(minLength: 6)
                                 if !row.detail.isEmpty { Text(row.detail).font(DesktopFont.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }.padding(.horizontal, 9).frame(height: 30)
-                        }.buttonStyle(HoverButtonStyle(active: selection == row.id || (selection == nil && index == 0)))
-                            .onHover { if $0 { selection = row.id } }.id(row.id)
+                        }.buttonStyle(HoverButtonStyle(active: selection.id == row.id || (selection.id == nil && index == 0)))
+                            .onContinuousHover { phase in
+                                if case .active = phase, selection.id != row.id {
+                                    selection.hover(row.id, pointer: NSEvent.mouseLocation)
+                                }
+                            }.id(row.id)
                     }
                     if rows.isEmpty {
                         if searching { SearchSkeleton(rows: 6, detail: true) }
@@ -325,7 +347,7 @@ private struct SearchResults: View {
                     }
                 }.padding(.horizontal, 5)
             }.scrollIndicators(.hidden)
-                .onChange(of: selection) { _, id in if let id { scroll.scrollTo(id) } }
+                .onChange(of: selection.id) { _, id in if let id { scroll.scrollTo(id) } }
         }
     }
 }

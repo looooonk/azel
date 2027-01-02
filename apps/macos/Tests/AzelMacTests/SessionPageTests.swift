@@ -61,6 +61,23 @@ extension FilePreviewTests {
         }
     }
 
+    func testScrollingSearchResultsUnderAStationaryPointerKeepsKeyboardSelection() {
+        var selection = SearchSelection()
+        let pointer = CGPoint(x: 100, y: 120)
+        let ids = (0..<50).map(String.init)
+        for index in 0..<40 {
+            selection.move(1, through: ids, pointer: pointer)
+            selection.hover(ids[index], pointer: pointer)
+        }
+        XCTAssertEqual(selection.id, "40")
+
+        let moved = CGPoint(x: 101, y: 120)
+        selection.hover("35", pointer: moved)
+        XCTAssertEqual(selection.id, "35")
+        selection.move(-1, through: ids, pointer: moved)
+        XCTAssertEqual(selection.id, "34")
+    }
+
     func testChatSearchUsesKeyboardToPageAndDiscardsTheCursorOnANewQuery() async throws {
         let store = searchStore()
         defer { store.shutdown() }
