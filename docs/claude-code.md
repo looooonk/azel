@@ -115,8 +115,8 @@ starting a session.
 | Release                   | Behavior                                                   |
 | ------------------------- | ---------------------------------------------------------- |
 | Older than 2.1.332        | Refused; update with `claude update`                       |
-| 2.1.332 through 2.1.334   | Supported range, with live fixtures from both endpoints    |
-| Newer than 2.1.334        | Allowed with a warning that the release is untested        |
+| 2.1.332 through 2.1.358   | Supported range, with live fixtures from both endpoints    |
+| Newer than 2.1.358        | Allowed with a warning that the release is untested        |
 
 Azel also confirms that `claude --help` still lists every headless flag it
 uses, so a release that drops one fails clearly before a session starts.

@@ -1,7 +1,7 @@
 //! Contract tests against sessions recorded from supported Claude Code releases.
 //!
 //! The recordings cover a two-turn permission exchange on 2.1.332 and the
-//! initialization, assistant reply and result of a headless turn on 2.1.334.
+//! initialization, assistant reply and result of headless turns on later releases.
 
 use super::*;
 use pretty_assertions::assert_eq;
@@ -21,13 +21,11 @@ fn recorded_output() -> Vec<OutputMessage> {
         .collect()
 }
 
-#[test]
-fn decodes_the_completed_turn_from_claude_code_2_1_334() {
-    let messages: Vec<_> =
-        include_str!("../../tests/fixtures/2.1.334/successful_turn.output.jsonl")
-            .lines()
-            .map(|line| OutputMessage::parse_line(line).expect("recorded output"))
-            .collect();
+fn check_completed_turn(version: &str, output: &str) {
+    let messages: Vec<_> = output
+        .lines()
+        .map(|line| OutputMessage::parse_line(line).expect("recorded output"))
+        .collect();
     let [
         OutputMessage::System(SystemMessage::Init(init)),
         OutputMessage::Assistant(reply),
@@ -36,12 +34,28 @@ fn decodes_the_completed_turn_from_claude_code_2_1_334() {
     else {
         panic!("expected the session initialization, reply and result");
     };
-    assert_eq!(init.claude_code_version.as_deref(), Some("2.1.334"));
+    assert_eq!(init.claude_code_version.as_deref(), Some(version));
     assert_eq!(init.session_id, result.session_id);
     assert_eq!(init.model, reply.message.model);
     assert_eq!(result.result.as_deref(), Some("AZEL_READY"));
     assert_eq!(result.stop_reason.as_deref(), Some("end_turn"));
     assert!(!result.is_error);
+}
+
+#[test]
+fn decodes_the_completed_turn_from_claude_code_2_1_334() {
+    check_completed_turn(
+        "2.1.334",
+        include_str!("../../tests/fixtures/2.1.334/successful_turn.output.jsonl"),
+    );
+}
+
+#[test]
+fn decodes_the_completed_turn_from_the_latest_tested_release() {
+    check_completed_turn(
+        &crate::supported_versions().tested.to_string(),
+        include_str!("../../tests/fixtures/2.1.358/successful_turn.output.jsonl"),
+    );
 }
 
 fn label(message: &OutputMessage) -> String {
