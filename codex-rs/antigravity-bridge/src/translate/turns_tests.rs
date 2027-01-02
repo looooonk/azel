@@ -99,7 +99,7 @@ fn an_abandoned_turn_gives_back_its_id_and_its_place_in_the_queue() {
     translator.enqueue(first.clone());
     translator.enqueue(second.clone());
     assert_eq!(translator.reserve_next_queued(), Some(first.clone()));
-    assert_eq!(queued(&translator), [second.clone()]);
+    assert_eq!(queued(&translator), std::slice::from_ref(&second));
     let id = translator.reserved_turn_id().unwrap().to_string();
 
     assert!(translator.abandon_turn("another turn").is_empty());

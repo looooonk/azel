@@ -145,15 +145,16 @@ jobs:
           shared-key: azel
           cache-bin: false
       - name: Lint
-        run: cargo clippy --locked --profile dev-small -p azel-claude-code -p azel-claude-bridge -p azel-desktop-server --all-targets -- -D warnings
+        run: cargo clippy --locked --profile dev-small -p 'azel-*' --all-targets -- -D warnings
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-nextest@0.9.150
       - name: Test
-        # Live tests need a signed-in Claude Code and stay ignored here.
+        # All Azel crates use the azel- prefix except the TUI. Live tests
+        # require signed-in harnesses and stay ignored here.
         run: |
           cargo nextest run --locked --cargo-profile dev-small --no-fail-fast \
-            -p azel-claude-code -p azel-claude-bridge -p azel-projects -p azel-desktop-server -p codex-tui
+            -p 'azel-*' -p codex-tui
           cargo nextest run --locked --cargo-profile dev-small --no-fail-fast \
             -p codex-cli -p codex-app-server-daemon --lib --bins
       - name: Test release packaging
