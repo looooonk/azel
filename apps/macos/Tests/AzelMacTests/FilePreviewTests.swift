@@ -512,8 +512,13 @@ final class FilePreviewTests: XCTestCase {
         let unstaged = try await renderedCenter("Unstaged", in: window, rightOf: middle, where: { $0.y < open.y - 10 })
         try click(await renderedCenter("Staged", in: window, snapshot: "file-diff-scope", rightOf: middle,
                                       where: { $0.y < unstaged.y - 10 }), in: window)
-        _ = try await renderedCenter("Original answer", in: window, snapshot: "file-diff-staged", rightOf: middle)
-        XCTAssertTrue(try visibleText(in: window, matching: "Revised answer").isEmpty)
+        // In the unstaged diff the original is on the left. It must move to
+        // the right in the staged diff, where the revised line is absent.
+        try await waitForPreviewLine("Original answer", in: window, rightOf: middle)
+        XCTAssertNil(visiblePreviewLine("Revised answer", in: try XCTUnwrap(window.contentView)))
+        if ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] != nil {
+            _ = try visibleText(in: window, snapshot: "file-diff-staged")
+        }
     }
 
     func testFilesRefreshOnAtomicReplacementDeletionAndRecreation() async throws {

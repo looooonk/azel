@@ -126,6 +126,40 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
+    func visiblePreviewLine(_ text: String, in host: NSView, rightOf left: CGFloat = 0,
+                            outside excluded: NSScrollView? = nil) -> DocumentTextView? {
+        descendants(of: host).compactMap { $0 as? DocumentTextView }.first { row in
+            guard row.string == text, !row.isHiddenOrHasHiddenAncestor,
+                  row.enclosingScrollView !== excluded else { return false }
+            // An unclipped SwiftUI row can report the entire viewport as its visibleRect.
+            let visible = row.visibleRect.intersection(row.bounds)
+            return !visible.isEmpty && row.convert(visible, to: host).midX > left
+        }
+    }
+
+    /// The source can appear before its deferred line reveal completes.
+    /// Wait for the row and its scroll position to survive a layout pass.
+    @discardableResult
+    func waitForPreviewLine(_ text: String, in window: NSWindow, rightOf left: CGFloat = 0,
+                            outside excluded: NSScrollView? = nil,
+                            file: StaticString = #filePath, line: UInt = #line) async throws -> NSScrollView {
+        let host = try XCTUnwrap(window.contentView)
+        let deadline = ContinuousClock.now + .seconds(4)
+        var previous: NSScrollView?
+        var bounds: CGRect?
+        repeat {
+            try await settle(window, 0.05)
+            let row = visiblePreviewLine(text, in: host, rightOf: left, outside: excluded)
+            let scroll = row?.enclosingScrollView
+            if let scroll, scroll === previous, scroll.contentView.bounds == bounds { return scroll }
+            previous = scroll
+            bounds = scroll?.contentView.bounds
+        } while ContinuousClock.now < deadline
+        let shown = descendants(of: host).compactMap { $0 as? DocumentTextView }.filter { $0.visibleRect.intersects($0.bounds) }
+        let lines = shown.prefix(30).map { "\($0.string.debugDescription) at \($0.convert($0.bounds, to: host))" }
+        return try XCTUnwrap(nil, "Preview did not settle on \(text). Visible lines: \(lines)", file: file, line: line)
+    }
+
     func testNarrowDiffNavigationOverridesOriginalLineLink() async throws {
         let root = try directory()
         let folder = root.appendingPathComponent("User Interface/Preview/Rendering/Components/Project Details/File Viewer/Fixtures")
@@ -157,30 +191,10 @@ extension FilePreviewTests {
         let window = window(view, size: CGSize(width: 324, height: 516), acceptsKeys: true)
         defer { window.orderOut(nil) }
         let host = try XCTUnwrap(window.contentView)
-        /// Wait for the row and its scroll position to survive a layout pass.
-        /// The source can appear before its deferred line reveal completes.
-        @discardableResult
-        func waitForRow(_ text: String, outside excluded: NSScrollView? = nil,
-                        file: StaticString = #filePath, line: UInt = #line) async throws -> NSScrollView {
-            let deadline = ContinuousClock.now + .seconds(4)
-            var previous: NSScrollView?
-            var bounds: CGRect?
-            repeat {
-                try await settle(window, 0.05)
-                let scroll = descendants(of: host).first(where: {
-                    ($0 as? DocumentTextView)?.string == text && !$0.isHiddenOrHasHiddenAncestor
-                        && !$0.visibleRect.isEmpty && $0.enclosingScrollView !== excluded
-                })?.enclosingScrollView
-                if let scroll, scroll === previous, scroll.contentView.bounds == bounds { return scroll }
-                previous = scroll
-                bounds = scroll?.contentView.bounds
-            } while ContinuousClock.now < deadline
-            return try XCTUnwrap(nil, "Preview did not settle on \(text)", file: file, line: line)
-        }
 
-        try await waitForRow("Row 218")
+        try await waitForPreviewLine("Row 218", in: window)
         try click(await renderedCenter("Show changes", in: window, snapshot: "narrow-deep-source"), in: window)
-        try await waitForRow("First revised paragraph")
+        try await waitForPreviewLine("First revised paragraph", in: window)
         _ = try await renderedCenter("development team.txt", in: window, snapshot: "narrow-deep-diff")
         // The 20 pt step buttons flank this counter. The scope picker
         // changes width with its title and the system font.
@@ -189,24 +203,24 @@ extension FilePreviewTests {
         let open = try center("Open", in: window)
         XCTAssertLessThan(open.x + 66, host.bounds.width)
         try click(CGPoint(x: counter.x + 20, y: counter.y), in: window)
-        try await waitForRow("Second revised paragraph")
+        try await waitForPreviewLine("Second revised paragraph", in: window)
         try click(CGPoint(x: open.x - 38, y: open.y), in: window)
         _ = try await renderedCenter("2/2", in: window, snapshot: "narrow-deep-split")
-        try await waitForRow("Second revised paragraph")
+        try await waitForPreviewLine("Second revised paragraph", in: window)
         try click(CGPoint(x: counter.x - 20, y: counter.y), in: window)
-        let diff = try await waitForRow("First revised paragraph")
+        let diff = try await waitForPreviewLine("First revised paragraph", in: window)
 
         navigation.open(link)
         _ = try await renderedCenter("Show changes", in: window)
         // The diff can reveal the line too, and it stays on screen until
         // the file's source loads to replace it. Scroll the source's view,
         // which reveals the line again when it appears.
-        let scroll = try await waitForRow("Row 218", outside: diff)
+        let scroll = try await waitForPreviewLine("Row 218", in: window, outside: diff)
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
-        try await waitForRow("Row 1")
+        try await waitForPreviewLine("Row 1", in: window)
         navigation.open(link)
-        try await waitForRow("Row 218")
+        try await waitForPreviewLine("Row 218", in: window)
         XCTAssertEqual(navigation.pages.tabs, [link])
     }
 }
