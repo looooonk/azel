@@ -76,6 +76,9 @@ final class ComposerLiveTests: XCTestCase {
         let store = DesktopStore()
         defer { store.shutdown() }
         store.started = true
+        // A pending title keeps the subscription alive. This test needs a
+        // released conversation so reopening must read the saved history.
+        store.chatDefaults.automaticTitles = false
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("azel-reopen-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -98,6 +101,8 @@ final class ComposerLiveTests: XCTestCase {
 
         store.newChat()
         XCTAssertTrue(store.messages.isEmpty)
+        let released = try XCTUnwrap(store.threadStates[session.id])
+        XCTAssertFalse(released.resumed)
         store.open(session)
         XCTAssertTrue(store.loading)
         let deadline = ContinuousClock.now.advanced(by: .seconds(30))
