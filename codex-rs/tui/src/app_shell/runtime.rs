@@ -1,18 +1,27 @@
 //! Fullscreen lifecycle and event-loop orchestration for the app shell.
+//!
+//! [`run`] opens the launch session, builds the shell, and multiplexes terminal input, backend
+//! events, and periodic work until something ends the app. The submodules own what each step
+//! decides: `launch` opens and configures the first session, `terminal_events` applies terminal
+//! input, `timers` sets the polling cadence, `animation` picks the visible animations,
+//! `terminal_size` reports size telemetry, and `shutdown` closes every session.
 
-use super::BACKEND_ACTION_POLL_INTERVAL;
-use super::LocalSlashCommandOutcome;
+mod animation;
+mod launch;
+mod shutdown;
+mod terminal_events;
+mod terminal_size;
+mod timers;
+
 use super::ResumeCwdRuntime;
 use super::ShellClientConfig;
 use super::ShellState;
 use super::backend::AppShellBackend;
-use super::backend::shutdown_app_shell_backend;
 use super::backend_actions::TurnSubmission;
 use super::local_app_theme;
 use super::render::draw_shell;
 use super::shell_layout::terminal_size_supported;
 use super::startup_model_migration;
-use super::vim_input;
 use crate::app_exit::AppExitInfo;
 use crate::app_exit::ExitReason;
 use crate::app_server_session::AppServerSession;
@@ -23,26 +32,27 @@ use crate::legacy_core::config::Config;
 use crate::resume_picker::SessionSelection;
 use crate::token_usage::TokenUsage;
 use crate::tui;
-use crate::tui::TuiEvent;
 use crate::workspace_command::AppServerWorkspaceCommandRunner;
+use animation::AnimationDemand;
 use color_eyre::Result;
 use color_eyre::eyre::WrapErr;
-use crossterm::event::KeyCode;
-use crossterm::event::KeyEventKind;
-use crossterm::event::KeyModifiers;
+pub(super) use launch::start_selected_session;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
+use terminal_size::TerminalSizeObserver;
+use timers::EventLoopTimers;
 use tokio::select;
 use tokio_stream::StreamExt;
 
 const APP_SERVER_FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const AGENT_HISTORY_POLL_INTERVAL: Duration = Duration::from_millis(50);
-const RATE_LIMITS_REFRESH_INTERVAL: Duration = Duration::from_secs(/*secs*/ 60);
-const WORKSPACE_STATUS_POLL_INTERVAL: Duration = Duration::from_secs(/*secs*/ 5);
-const STATUS_SPINNER_FRAME_INTERVAL: Duration = Duration::from_millis(120);
-const TURN_TIMER_REFRESH_INTERVAL: Duration = Duration::from_secs(/*secs*/ 1);
-const TERMINAL_RESIZE_SETTLE_DELAY: Duration = Duration::from_secs(/*secs*/ 15);
 
+/// Runs the fullscreen app from session launch until it exits, and describes the exit.
+///
+/// # Errors
+///
+/// Returns an error if the launch session cannot open, the key bindings are invalid, or the
+/// terminal fails.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
     tui: &mut tui::Tui,
@@ -84,13 +94,7 @@ pub(crate) async fn run(
                 tracing::warn!("app-server shutdown failed: {err}");
             })
             .ok();
-        return Ok(AppExitInfo {
-            token_usage: TokenUsage::default(),
-            thread_id: None,
-            resume_hint: None,
-            update_action: None,
-            exit_reason: ExitReason::UserRequested,
-        });
+        return Ok(canceled_launch());
     }
 
     let fallback_model = config
@@ -133,41 +137,19 @@ pub(crate) async fn run(
             session_selection,
             startup_harness,
         );
-        tokio::pin!(start);
-        let mut tick = tokio::time::interval(STATUS_SPINNER_FRAME_INTERVAL);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut frame = 0usize;
-        loop {
-            let waiting = writer_wait.borrow().clone();
-            tokio::select! {
-                biased;
-                result = &mut start => break result,
-                _ = writer_wait.changed() => {}
-                event = tui_events.next(), if waiting.is_some() => {
-                    if (event.is_none() || matches!(event, Some(TuiEvent::Key(key)) if cancels_handoff(key)))
-                        && let Some(waiting) = &waiting {
-                        waiting.cancel();
-                    }
-                }
-                _ = tick.tick() => {
-                    let height = tui.terminal.size()?.height;
-                    let message = if waiting.is_some() { writer_handoff::WAIT_MESSAGE } else { "Loading session..." };
-                    tui.draw(height, |f| super::start_logo::render_loading(f.area(), frame, message, f.buffer))?;
-                    if config.animations { frame = frame.wrapping_add(1); }
-                }
-            }
-        }
+        launch::show_loading_until_started(
+            tui,
+            &mut tui_events,
+            &mut writer_wait,
+            config.animations,
+            start,
+        )
+        .await
     };
     let started = match start_result {
         Err(error) if error.is::<writer_handoff::Canceled>() => {
             app_server.shutdown().await?;
-            return Ok(AppExitInfo {
-                token_usage: TokenUsage::default(),
-                thread_id: None,
-                resume_hint: None,
-                update_action: None,
-                exit_reason: ExitReason::UserRequested,
-            });
+            return Ok(canceled_launch());
         }
         result => result?,
     };
@@ -218,33 +200,8 @@ pub(crate) async fn run(
         shell.refresh_session_models(&app_server);
     }
     let mut permission_defaults = super::permission_modes::WorkspacePermissionDefaults::default();
-    shell.configure_permission_picker(&config);
-    shell.service_tier_features = config.features.get().clone();
-    let invalid_display_items = shell.status_surfaces.configure(&config);
-    if !invalid_display_items.is_empty() {
-        shell.push_error(format!(
-            "Unknown title/status items: {}",
-            invalid_display_items.join(", ")
-        ));
-    }
+    launch::configure_shell(&mut shell, tui, &config)?;
     shell.worktree_loader = Some(worktree_runtime.loader.clone());
-    shell.voice.configure(&config);
-    shell.keybindings = super::keybindings::ShellKeymap::from_config(&config.tui_keymap)
-        .map_err(|error| color_eyre::eyre::eyre!(error))?;
-    shell.pets.configure(&config, tui.frame_requester());
-    shell
-        .graphics
-        .get_mut()
-        .configure(tui.frame_requester(), tui.equation_protocol);
-    if shell.equation_preference().is_file()
-        && let Err(reason) = shell
-            .graphics
-            .get_mut()
-            .enable(crate::equations::CellSize::detect())
-    {
-        shell.settings.set_error(reason);
-    }
-    shell.automatic_recap.enabled = config.tui_auto_recap;
     shell.workspace_command_runner = Some(workspace_command_runner.clone());
     shell.restore_thread_lifecycle(thread_status, &turns);
     shell.ingest_thread_history(turns, timeline);
@@ -263,24 +220,10 @@ pub(crate) async fn run(
         .filter(|prompt| !prompt.trim().is_empty())
         .or_else(|| shell.composer.has_attachments().then(String::new));
     let has_initial_prompt = pending_initial_prompt.is_some();
-    let terminal_size_tags = if crate::terminal_size_telemetry::enabled(&config) {
-        vec![(
-            "backend",
-            if app_server.uses_embedded_app_server() {
-                "in_process"
-            } else if app_server.uses_remote_workspace() {
-                "remote"
-            } else {
-                "local_daemon"
-            },
-        )]
-    } else {
-        Vec::new()
-    };
-    let mut last_observed_turn = None;
-    let mut last_screen_size = tui.terminal.size()?;
-    let mut settled_size_tags = crate::terminal_size_telemetry::tags(last_screen_size);
-    let mut pending_resize = None;
+    let mut size_observer = TerminalSizeObserver::new(
+        terminal_size::launch_tags(&config, &app_server),
+        tui.terminal.size()?,
+    );
     draw_shell(tui, &shell)?;
     shell.start_initial_dashboard_hydration(&app_server);
     shell.request_queue_hydration(&app_server);
@@ -289,295 +232,42 @@ pub(crate) async fn run(
     }
 
     let run_result: Result<ExitReason> = async {
-        let mut automatic_recap_poll = tokio::time::interval(Duration::from_secs(/*secs*/ 1));
-        automatic_recap_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut agent_history_poll = tokio::time::interval(AGENT_HISTORY_POLL_INTERVAL);
-        agent_history_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut backend_action_poll = tokio::time::interval(BACKEND_ACTION_POLL_INTERVAL);
-        backend_action_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut rate_limits_refresh = tokio::time::interval_at(
-            tokio::time::Instant::now() + RATE_LIMITS_REFRESH_INTERVAL,
-            RATE_LIMITS_REFRESH_INTERVAL,
-        );
-        rate_limits_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut workspace_status_poll = tokio::time::interval_at(
-            tokio::time::Instant::now() + WORKSPACE_STATUS_POLL_INTERVAL,
-            WORKSPACE_STATUS_POLL_INTERVAL,
-        );
-        workspace_status_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut timers = EventLoopTimers::start();
         let mut stored_sessions_revision = app_server.claude_host().map(|host| host.stored_sessions_revision());
-        let mut project_poll = tokio::time::interval(Duration::from_secs(8));
-        project_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut status_spinner = tokio::time::interval(STATUS_SPINNER_FRAME_INTERVAL);
-        status_spinner.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut animation_refresh = tokio::time::interval(Duration::from_millis(/*millis*/ 40));
-        animation_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut turn_timer_refresh = tokio::time::interval_at(
-            tokio::time::Instant::now() + TURN_TIMER_REFRESH_INTERVAL,
-            TURN_TIMER_REFRESH_INTERVAL,
-        );
-        turn_timer_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let exit_reason = 'event_loop: loop {
+        let exit_reason = loop {
             if permission_defaults.refresh(&mut shell, &config, &worktree_runtime.loader, app_server.codex()).await {
                 tui.frame_requester().schedule_frame();
             }
             let terminal_size = tui.terminal.size()?;
             let show_shell = terminal_size_supported(terminal_size.width, terminal_size.height);
-            let animate_rainbow = show_shell && shell.animations && shell.selector.as_ref().is_some_and(super::selector::SelectorState::shows_rainbow);
-            let animate_activity = show_shell && shell.animations && shell.shimmer_enabled && shell.active_turn_id.is_some();
-            let animate_logo = show_shell && tui.is_focused() && shell.start_logo_animates();
-            let animate_session_rows = tui.is_focused() && shell.animations && shell.dashboard_visible
-                && shell.dashboard_route == super::DashboardRoute::Sessions
-                && (shell.session_working() || shell.hidden_sessions().any(ShellState::session_working));
-            let animate_status = show_shell && (animate_session_rows || shell.status_spinner_active() || animate_logo);
+            let animations = AnimationDemand::of(&shell, show_shell, tui.is_focused());
             shell.refresh_status_metadata(&app_server);
             if shell.poll_bridged_state(&app_server) {
                 tui.frame_requester().schedule_frame();
             }
             shell.poll_automatic_recap(tui.is_focused(), &config, &app_server);
 
-            if !crate::terminal_size_telemetry::enabled(&config) || terminal_size_tags.is_empty() {
-                pending_resize = None;
-                settled_size_tags = crate::terminal_size_telemetry::tags(terminal_size);
-            } else if terminal_size != last_screen_size {
-                pending_resize = Some((terminal_size, tokio::time::Instant::now() + TERMINAL_RESIZE_SETTLE_DELAY));
-            }
-            last_screen_size = terminal_size;
-            if let Some(turn_id) = shell.active_turn_id.as_ref()
-                && last_observed_turn.as_ref() != Some(&(shell.thread_id, turn_id.clone()))
-                && crate::terminal_size_telemetry::enabled(&config)
-            {
-                crate::terminal_size_telemetry::record(&terminal_size_tags, &config, "turn_start", terminal_size);
-                last_observed_turn = Some((shell.thread_id, turn_id.clone()));
-            }
-            if terminal_size_supported(terminal_size.width, terminal_size.height)
-                && let Some(prompt) = pending_initial_prompt.take()
-            {
+            size_observer.observe(&config, terminal_size, shell.thread_id, shell.active_turn_id.as_deref());
+            if show_shell && let Some(prompt) = pending_initial_prompt.take() {
                 shell.start_turn(&app_server, prompt, TurnSubmission::Initial);
                 tui.frame_requester().schedule_frame();
             }
-            let user_input_auto_resolution_deadline =
-                shell.next_input_deadline();
+            let user_input_auto_resolution_deadline = shell.next_input_deadline();
             select! {
                 _ = writer_wait.changed() => {
                     shell.waiting_for_writer = writer_wait.borrow().is_some();
                     tui.frame_requester().schedule_frame();
                 }
-                _ = automatic_recap_poll.tick() => {},
+                _ = timers.automatic_recap.tick() => {},
                 event = tui_events.next() => {
                     let Some(event) = event else {
                         break ExitReason::UserRequested;
                     };
-                    let size = tui.terminal.size()?;
-                    let accepts_interaction = terminal_size_supported(size.width, size.height);
-                    match event {
-                        TuiEvent::Key(key) => {
-                            if cancels_handoff(key)
-                                && let Some(waiting) = writer_wait.borrow().as_ref()
-                            {
-                                waiting.cancel();
-                                continue;
-                            }
-                            if !accepts_interaction {
-                                let exits_warning = key.kind == KeyEventKind::Press
-                                    && (matches!(key.code, KeyCode::Esc)
-                                        || (key.modifiers.contains(KeyModifiers::CONTROL)
-                                            && matches!(key.code, KeyCode::Char('c'))));
-                                if exits_warning {
-                                    break ExitReason::UserRequested;
-                                }
-                                continue;
-                            }
-                            let area = ratatui::layout::Rect::new(
-                                /*x*/ 0,
-                                /*y*/ 0,
-                                size.width,
-                                size.height,
-                            );
-                            if shell.handle_dashboard_resize_key(area, key) {
-                                tui.frame_requester().schedule_frame();
-                                continue;
-                            }
-                            match shell
-                                .handle_key_in_area(area, key, &config, &mut app_server)
-                                .await
-                            {
-                                Ok(true) => break ExitReason::UserRequested,
-                                Ok(false) => {}
-                                Err(err) => shell.report_action_error("action failed", err),
-                            }
-                            while let Some(request) = shell.take_vim_input_request() {
-                                let originating_thread_id = request.thread_id();
-                                let question = request.question.clone();
-                                let directory = request.directory;
-                                let replaced_draft = request.replaced_draft().map(str::to_string);
-                                draw_shell(tui, &shell)?;
-                                shell.pets.clear()?;
-                                crate::terminal_title::clear_managed_terminal_title();
-                                let wait_outcome = tui
-                                    .with_restored_terminal(|| {
-                                        vim_input::wait_while_processing_events(
-                                            &mut shell,
-                                            &mut app_server,
-                                            vim_input::run(request),
-                                        )
-                                    })
-                                    .await
-                                    .wrap_err("failed to restore terminal around Vim input")?;
-                                let result = match wait_outcome {
-                                    vim_input::VimInputWaitOutcome::Completed(result) => result,
-                                    vim_input::VimInputWaitOutcome::AppServerDisconnected => {
-                                        shell.push_system("app-server disconnected");
-                                        break 'event_loop ExitReason::Fatal(
-                                            "app-server disconnected".to_string(),
-                                        );
-                                    }
-                                };
-                                if directory {
-                                    shell.complete_directory_editor(result, &app_server).await;
-                                    continue;
-                                }
-                                if let Some((source, position)) = question {
-                                    shell.complete_question_editor(originating_thread_id, source, position, result, &mut app_server).await?;
-                                    continue;
-                                }
-                                if originating_thread_id == shell.thread_id
-                                    && replaced_draft.as_deref() == Some(shell.composer.submission_text().as_str())
-                                    && matches!(&result, Ok(vim_input::VimInputOutcome::Submit(_) | vim_input::VimInputOutcome::ReturnDraft(_)))
-                                { shell.composer.clear_text(); }
-                                match shell
-                                    .complete_vim_input(
-                                        originating_thread_id,
-                                        result,
-                                        &config,
-                                        &mut app_server,
-                                    )
-                                    .await
-                                {
-                                    Ok(LocalSlashCommandOutcome::Continue) => {}
-                                    Ok(LocalSlashCommandOutcome::Exit) => {
-                                        break 'event_loop ExitReason::UserRequested;
-                                    }
-                                    Err(err) => {
-                                        shell.report_action_error("failed to submit Vim input", err);
-                                    }
-                                }
-                            }
-                            tui.frame_requester().schedule_frame();
-                        }
-                        TuiEvent::MouseClick(position) => {
-                            if !accepts_interaction {
-                                continue;
-                            }
-                            if let Err(err) = shell
-                                .handle_mouse_selection_down(
-                                    ratatui::layout::Rect::new(
-                                        /*x*/ 0,
-                                        /*y*/ 0,
-                                        size.width,
-                                        size.height,
-                                    ),
-                                    position,
-                                    &config,
-                                    &mut app_server,
-                                )
-                                .await
-                            {
-                                shell.report_action_error("action failed", err);
-                            }
-                            tui.frame_requester().schedule_frame();
-                        }
-                        TuiEvent::MouseDrag(position) => {
-                            if !accepts_interaction {
-                                continue;
-                            }
-                            shell.handle_mouse_selection_drag(
-                                ratatui::layout::Rect::new(
-                                    /*x*/ 0,
-                                    /*y*/ 0,
-                                    size.width,
-                                    size.height,
-                                ),
-                                position,
-                            );
-                            tui.frame_requester().schedule_frame();
-                        }
-                        TuiEvent::MouseRelease(position) => {
-                            if !accepts_interaction {
-                                continue;
-                            }
-                            if let Err(err) = shell
-                                .handle_mouse_selection_release(
-                                    ratatui::layout::Rect::new(
-                                        /*x*/ 0,
-                                        /*y*/ 0,
-                                        size.width,
-                                        size.height,
-                                    ),
-                                    position,
-                                    &config,
-                                    &mut app_server,
-                                )
-                                .await
-                            {
-                                shell.report_action_error("action failed", err);
-                            }
-                            tui.frame_requester().schedule_frame();
-                        }
-                        TuiEvent::MouseMove(position) => {
-                            if !accepts_interaction {
-                                continue;
-                            }
-                            if shell.set_pointer_position(position) {
-                                tui.frame_requester().schedule_frame();
-                            }
-                        }
-                        TuiEvent::MouseScroll {
-                            position,
-                            direction,
-                        } => {
-                            if !accepts_interaction {
-                                continue;
-                            }
-                            let load_more = shell.handle_mouse_scroll(
-                                ratatui::layout::Rect::new(
-                                    /*x*/ 0,
-                                    /*y*/ 0,
-                                    size.width,
-                                    size.height,
-                                ),
-                                position,
-                                direction,
-                            );
-                            if load_more {
-                                shell.start_session_list_next_page(&app_server);
-                            }
-                            tui.frame_requester().schedule_frame();
-                        }
-                        TuiEvent::Paste(text) => {
-                            if !accepts_interaction {
-                                continue;
-                            }
-                            if shell.projects.settings.as_ref().is_some_and(|s| s.editor().is_some()) {
-                                shell.paste_directory(&text, &app_server).await;
-                            } else if let Some(paths) = shell.insert_pasted_text(&text) {
-                                if let Err(err) = shell.attach_media_paths(paths).await {
-                                    shell.command_feedback("Attachment failed", err.to_string());
-                                }
-                            }
-                            tui.frame_requester().schedule_frame();
-                        }
-                        TuiEvent::Resize => {
-                            shell.cancel_dashboard_resize();
-                            shell.clear_text_selections();
-                            shell.clear_pointer_position();
-                            draw_shell(tui, &shell)?;
-                            shell.fill_session_viewport(&app_server);
-                        }
-                        TuiEvent::Draw => {
-                            draw_shell(tui, &shell)?;
-                            shell.fill_session_viewport(&app_server);
-                        }
+                    let flow = terminal_events::handle_terminal_event(
+                        tui, &mut shell, &mut app_server, &config, &writer_wait, event,
+                    ).await?;
+                    if let ControlFlow::Break(reason) = flow {
+                        break reason;
                     }
                 }
                 event = app_server.next_event() => {
@@ -593,12 +283,11 @@ pub(crate) async fn run(
                             }
                         }
                         None => {
-                            shell.push_system("app-server disconnected");
-                            break ExitReason::Fatal("app-server disconnected".to_string());
+                            break app_server_disconnected(&mut shell);
                         }
                     }
                 }
-                _ = agent_history_poll.tick(), if shell.agent_panel.is_some() || shell.has_view_work() || shell.hidden_sessions().any(ShellState::has_view_work) => {
+                _ = timers.agent_history.tick(), if shell.agent_panel.is_some() || shell.has_view_work() || shell.hidden_sessions().any(ShellState::has_view_work) => {
                     for session in shell.hidden_sessions_mut().filter(|s| s.has_view_work()) {
                         session.poll_session_views(&app_server).await;
                     }
@@ -607,7 +296,7 @@ pub(crate) async fn run(
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = backend_action_poll.tick(), if shell.has_action_work() || shell.hidden_sessions().any(ShellState::has_action_work) || shell.pending_worktree.is_some() || shell.pets.has_work() => {
+                _ = timers.backend_actions.tick(), if shell.has_action_work() || shell.hidden_sessions().any(ShellState::has_action_work) || shell.pending_worktree.is_some() || shell.pets.has_work() => {
                     let mut changed = shell.poll_pets().await;
                     changed |= shell.poll_managed_worktree(&mut config, &app_server).await;
                     for session in shell.hidden_sessions_mut().filter(|s| s.has_action_work()) {
@@ -620,7 +309,7 @@ pub(crate) async fn run(
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = project_poll.tick(), if shell.dashboard_visible && shell.dashboard_route == super::DashboardRoute::Sessions && shell.projects.task.is_none() => {
+                _ = timers.projects.tick(), if shell.dashboard_visible && shell.dashboard_route == super::DashboardRoute::Sessions && shell.projects.task.is_none() => {
                     let revision = app_server.claude_host().map(|host| host.stored_sessions_revision());
                     if revision != stored_sessions_revision {
                         stored_sessions_revision = revision;
@@ -630,7 +319,7 @@ pub(crate) async fn run(
                         shell.poll_project_catalog(&app_server);
                     }
                 }
-                _ = rate_limits_refresh.tick() => {
+                _ = timers.rate_limits.tick() => {
                     for session in shell.hidden_sessions_mut() {
                         if session.active_goal.as_ref().is_some_and(|goal|
                             goal.status == codex_app_server_protocol::ThreadGoalStatus::UsageLimited) {
@@ -640,7 +329,7 @@ pub(crate) async fn run(
                     shell.request_rate_limits_refresh();
                     shell.request_thread_usage_refresh();
                 }
-                _ = workspace_status_poll.tick() => {
+                _ = timers.workspace_status.tick() => {
                     shell.poll_workspace_status_if_visible();
                 }
                 _ = tokio::time::sleep_until(
@@ -651,37 +340,18 @@ pub(crate) async fn run(
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = animation_refresh.tick(), if animate_rainbow || animate_activity || animate_logo => {
-                    if animate_rainbow && let Some(selector) = shell.selector.as_mut() {
-                        selector.advance_rainbow();
-                    }
-                    if animate_logo {
-                        shell.start_logo_frame = shell.start_logo_frame.wrapping_add(1);
-                    }
+                _ = timers.effects.tick(), if animations.has_effects() => {
+                    animations.advance_effects(&mut shell);
                     tui.frame_requester().schedule_frame();
                 }
-                _ = status_spinner.tick(), if animate_status || pending_resize.is_some() => {
-                    if let Some((expected, deadline)) = pending_resize
-                        && tokio::time::Instant::now() >= deadline
-                    {
-                        let actual = tui.terminal.size()?;
-                        if actual != expected {
-                            pending_resize = Some((actual, tokio::time::Instant::now() + TERMINAL_RESIZE_SETTLE_DELAY));
-                        } else {
-                            let tags = crate::terminal_size_telemetry::tags(actual);
-                            if tags != settled_size_tags && crate::terminal_size_telemetry::enabled(&config) {
-                                crate::terminal_size_telemetry::record(&terminal_size_tags, &config, "resize", actual);
-                            }
-                            settled_size_tags = tags;
-                            pending_resize = None;
-                        }
-                    }
-                    if animate_status {
+                _ = timers.status_spinner.tick(), if animations.status || size_observer.is_settling() => {
+                    size_observer.settle(&config, || tui.terminal.size())?;
+                    if animations.status {
                         shell.chrome_animation_frame = shell.chrome_animation_frame.wrapping_add(1);
                         tui.frame_requester().schedule_frame();
                     }
                 }
-                _ = turn_timer_refresh.tick(), if show_shell && shell.turn_started_at.is_some() => {
+                _ = timers.turn_timer.tick(), if show_shell && shell.turn_started_at.is_some() => {
                     tui.frame_requester().schedule_frame();
                 }
             }
@@ -690,105 +360,22 @@ pub(crate) async fn run(
     }
     .await;
 
-    let pet_clear_result = shell.pets.clear();
-    let resume_target = shell.side_parent.as_deref().unwrap_or(&shell);
-    let resume_id = resume_target.thread_id;
-    let resume_hint = resume_target.resume_hint();
-    let resume_harness = resume_target.harness();
-    let claude_resume = (resume_harness == Harness::ClaudeCode)
-        .then(|| app_server.claude_host())
-        .flatten();
-    let mut subscriptions = std::collections::HashSet::new();
-    let mut parked = std::mem::take(&mut shell.background_sessions);
-    let mut parent = shell.side_parent.take();
-    for session in parked
-        .values_mut()
-        .map(Box::as_mut)
-        .chain(parent.as_deref_mut())
-        .chain(std::iter::once(&mut shell))
-    {
-        session.cancel_shell_command();
-        session.close_agent_views();
-        session.close_tool_output();
-        session.close_diff_view();
-        session.close_account_auth(&mut app_server).await;
-        session.cancel_agent_history().await;
-        subscriptions.extend(session.tracked_thread_ids());
-        session.cancel_session_hydration();
-        session.finish_subscription_cleanup().await;
-    }
-    app_server
-        .unsubscribe_threads(subscriptions.into_iter().collect())
-        .await;
-    shutdown_app_shell_backend(app_server)
-        .await
-        .inspect_err(|err| {
-            tracing::warn!("app-server shutdown failed: {err}");
-        })
-        .ok();
-    let exit_reason = run_result?;
-    pet_clear_result?;
-
-    // Shutdown waits for Claude's final transcript write. A fresh chat or
-    // unused fork may still have no saved session.
-    let saved = match resume_harness {
-        Harness::Codex => true,
-        Harness::ClaudeCode => {
-            claude_resume.is_none_or(|host| host.has_saved_session(&resume_id.to_string()))
-        }
-        // `azel resume` cannot open Antigravity conversations; the session
-        // list in either interface can.
-        Harness::Antigravity => false,
-    };
-    Ok(AppExitInfo {
-        token_usage: shell.token_usage.clone(),
-        thread_id: saved.then_some(resume_id),
-        resume_hint: resume_hint.filter(|_| saved),
-        update_action: shell.pending_update_action,
-        exit_reason,
-    })
+    shutdown::close_shell(&mut shell, app_server, run_result).await
 }
 
-fn cancels_handoff(key: crossterm::event::KeyEvent) -> bool {
-    key.kind == KeyEventKind::Press
-        && (key.code == KeyCode::Esc
-            || key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+/// The exit for a launch the user canceled before a session opened.
+fn canceled_launch() -> AppExitInfo {
+    AppExitInfo {
+        token_usage: TokenUsage::default(),
+        thread_id: None,
+        resume_hint: None,
+        update_action: None,
+        exit_reason: ExitReason::UserRequested,
+    }
 }
 
-/// Opens the session a launch starts with.
-///
-/// `harness` decides where a fresh session runs. A stored session runs on the
-/// harness that owns it, which the backend already knows.
-pub(super) async fn start_selected_session<S>(
-    app_server: &mut S,
-    config: &Config,
-    session_selection: SessionSelection,
-    harness: Harness,
-) -> Result<crate::app_server_session::AppServerStartedThread>
-where
-    S: AppShellBackend,
-{
-    match session_selection {
-        SessionSelection::StartFresh | SessionSelection::Exit => {
-            let provider = harness.provider_id();
-            app_server
-                .start_thread_with_session_start_source(
-                    config,
-                    Some(codex_app_server_protocol::ThreadStartSource::Startup),
-                    provider,
-                    /*project*/ None,
-                )
-                .await
-        }
-        SessionSelection::Resume(target) => {
-            app_server
-                .resume_thread(config.clone(), target.thread_id)
-                .await
-        }
-        SessionSelection::Fork(target) => {
-            app_server
-                .fork_thread(config.clone(), target.thread_id)
-                .await
-        }
-    }
+/// Notes a lost app-server in the transcript and returns the exit it causes.
+fn app_server_disconnected(shell: &mut ShellState) -> ExitReason {
+    shell.push_system("app-server disconnected");
+    ExitReason::Fatal("app-server disconnected".to_string())
 }
