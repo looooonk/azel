@@ -17,94 +17,27 @@ struct ToolGroup: View {
     /// The space between the rows of the group's calls.
     static let callSpacing: CGFloat = 7
 
-    private var media: [TranscriptAsset] {
-        var ids = Set<String>()
-        return calls.flatMap { call in
-            call.assets.filter { asset in
-                // Separate views of the same path can show different screenshots.
-                if call.toolKind == .image { return true }
-                return (asset.mime.hasPrefix("image/") || call.toolKind == .other) && ids.insert(asset.id).inserted
-            }
-        }
-    }
-    private var agents: [DesktopAgent] {
-        var seen = Set<String>()
-        return calls.flatMap(\.agents).filter { seen.insert($0.id).inserted }
-    }
-
-    private var agentAction: String? {
-        guard !agents.isEmpty, calls.allSatisfy({ $0.toolKind == .agent }) else { return nil }
-        if calls.contains(where: { $0.title == "Started working" }) { return "started working" }
-        if calls.allSatisfy({ $0.title == "Finished working" }) { return "finished working" }
-        return nil
-    }
-    private var gallery: Bool {
-        calls.allSatisfy { $0.hasImageOutput && $0.toolStatus != "failed" && $0.toolStatus != "declined" }
-    }
-    private var isExpanded: Bool {
-        disclosure.isOpen(.tools(calls[0].id), fallback: gallery ? prefs.expandedImages : prefs.expandedTools)
-    }
-    private func title(_ summary: ToolSummary) -> String {
-        if let counts = summary.counts { return counts }
-        if summary.progress == .running {
-            switch summary.kind {
-            case .command: return calls.count == 1 ? "Running a command" : "Running commands"
-            case .read: return "Reading a file"
-            case .search: return "Searching files"
-            case .list: return "Listing files"
-            case .edit: return "Editing files"
-            case .web: return "Searching the web"
-            case .image: return "Working with an image"
-            case .wait: return "Waiting"
-            case .agent: return "Agent tool running"
-            case .other: return calls[0].title.isEmpty ? "Running a tool" : "Running " + calls[0].title
-            }
-        }
-        if let agentAction { return agents.map(\.displayName).formatted(.list(type: .and)) + " " + agentAction }
-        if calls.count == 1 {
-            let call = calls[0]
-            if call.toolStatus == "declined" { return "Tool call declined" }
-            if call.progress == .stopped { return "Tool call stopped" }
-            if call.toolStatus == "failed" {
-                switch call.toolKind {
-                case .read: return "File read failed"
-                case .command: return "Command failed"
-                case .search, .web: return "Search failed"
-                case .list: return "Could not list files"
-                case .edit: return "Edit failed"
-                default: return call.title.isEmpty ? "Tool call failed" : call.title + " failed"
-                }
-            }
-            switch call.toolKind {
-            case .image: return call.assets.contains(where: \.generatedImage) ? "Generated an image" : "Viewed an image"
-            case .read: return "Read a file"
-            case .command: return "Ran a command"
-            default: return call.title.isEmpty ? call.toolKind.summary : call.title
-            }
-        }
-        var kinds: [ToolKind] = []
-        for call in calls where !kinds.contains(call.toolKind) { kinds.append(call.toolKind) }
-        if kinds == [.image] { return "Viewed \(calls.count) images" }
-        return kinds.enumerated().map { index, kind in
-            index == 0 ? kind.summary : kind.summary.lowercased()
-        }.joined(separator: ", ")
+    private func isExpanded(_ tools: ToolGroupPresentation) -> Bool {
+        disclosure.isOpen(.tools(calls[0].id), fallback: tools.isGallery ? prefs.expandedImages : prefs.expandedTools)
     }
 
     var body: some View {
-        let summary = ToolSummary(calls)
+        let tools = ToolGroupPresentation(calls), summary = tools.summary
+        let expanded = isExpanded(tools)
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 folding?.hold()
-                withAnimation(motion) { disclosure.set(.tools(calls[0].id), open: !isExpanded) }
+                // Another row may have toggled the group since this one last updated.
+                withAnimation(motion) { disclosure.set(.tools(calls[0].id), open: !isExpanded(tools)) }
             } label: {
                 HStack(spacing: 8) {
-                    if agentAction != nil && summary.progress == .finished {
-                        HStack(spacing: 3) { ForEach(agents.prefix(5)) { agent in AgentMark(agent: agent, size: 10.5) } }
+                    if tools.finishedAgentAction != nil {
+                        HStack(spacing: 3) { ForEach(tools.agents.prefix(5)) { agent in AgentMark(agent: agent, size: 10.5) } }
                     } else {
                         ToolIcon(kind: summary.kind, progress: summary.progress)
                     }
                     ActivityShimmer(active: summary.progress == .running) {
-                        Text(verbatim: title(summary)).lineLimit(1).truncationMode(.tail)
+                        Text(verbatim: tools.title).lineLimit(1).truncationMode(.tail)
                     }
                 }
                 .contentShape(Rectangle())
@@ -113,22 +46,23 @@ struct ToolGroup: View {
             .foregroundStyle(hovering ? .primary : .secondary)
             .onHover { hovering = $0 }
             .onChange(of: calls[0].id) { hovering = false }
-            .accessibilityValue("\(summary.progress.rawValue), \(isExpanded ? "Expanded" : "Collapsed")")
+            .accessibilityValue("\(summary.progress.rawValue), \(expanded ? "Expanded" : "Collapsed")")
             .accessibilityHint("\(calls.count) tool calls")
 
             // Collapsing rows fade inside the shrinking slot instead of over the rows that follow.
             DisclosureSlot {
-                if isExpanded {
+                if expanded {
                     VStack(alignment: .leading, spacing: Self.callSpacing) {
-                        if !gallery {
-                            if let agentAction, summary.progress == .finished {
-                                ForEach(agents) { agent in
+                        if !tools.isGallery {
+                            if let agentAction = tools.finishedAgentAction {
+                                ForEach(tools.agents) { agent in
                                     Button { openAgent(agent.id) } label: {
                                         HStack(spacing: 8) { AgentMark(agent: agent, size: 10.5); Text(agent.displayName + " " + agentAction) }
                                     }.buttonStyle(.plain).linkPointer().foregroundStyle(.secondary)
                                 }
                             } else { CallRows(calls: calls, cwd: cwd, layout: layout) }
                         }
+                        let media = tools.media
                         if !media.isEmpty { AssetCards(assets: media, cwd: cwd).id(calls[0].id) }
                     }
                     .padding(.leading, 14)
@@ -249,7 +183,6 @@ private struct ToolDetailRow: View {
 
     var body: some View {
         let details = disclosure.isOpen(.output(call.id))
-        let title = call.title.isEmpty ? call.toolKind.summary : call.title
         VStack(alignment: .leading, spacing: 0) {
             if call.toolKind == .agent && !call.agents.isEmpty {
                 ForEach(call.agents) { agent in
@@ -280,7 +213,7 @@ private struct ToolDetailRow: View {
                 } label: {
                     HStack(spacing: 8) {
                         ToolIcon(kind: call.toolKind, progress: call.progress)
-                        Text(verbatim: title.split(whereSeparator: \.isNewline).joined(separator: " "))
+                        Text(verbatim: call.toolTitle.split(whereSeparator: \.isNewline).joined(separator: " "))
                             .lineLimit(1).truncationMode(.tail)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(ClickButtonStyle()).foregroundStyle(hovered ? .primary : .secondary)
@@ -363,222 +296,5 @@ private struct ToolOutput: View {
         }.foregroundStyle(.secondary).padding(7)
             .background(PanelColor.strip, in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(PanelColor.line) }
-    }
-}
-
-/// The filmed active label has a short sweep followed by a longer dim interval.
-struct ActiveTranscriptLabel: View {
-    let title: String
-    var rate: Int?
-    var elapsed: String?
-
-    var body: some View {
-        ActivityShimmer(active: true) {
-            HStack(spacing: 6) {
-                ActivityOrbit()
-                Text(title)
-                if let rate {
-                    Text("·").accessibilityHidden(true)
-                    Text("\(rate) tok/s").monospacedDigit()
-                }
-                if let elapsed {
-                    Text("·").accessibilityHidden(true)
-                    Text(elapsed).monospacedDigit()
-                }
-            }
-        }
-        .font(DesktopFont.callout).foregroundStyle(.secondary)
-    }
-}
-
-/// Titles share a slower sweep with each other. Working labels and their
-/// orbit marks stay on their own clock.
-enum ActivityGlint {
-    case working, sessionTitle
-
-    var period: TimeInterval { self == .sessionTitle ? 3.6 : 2.5 }
-    private var sweep: TimeInterval { self == .sessionTitle ? 1.85 : 0.78 }
-
-    var color: Color {
-        switch self {
-        case .working: Color.primary.opacity(0.75)
-        // Fade toward the canvas inside the glyphs, including on light themes.
-        case .sessionTitle: PanelColor.canvas.opacity(0.46)
-        }
-    }
-
-    /// A view inside the label passes the label's frame to show its own part of the sweep.
-    func band(across label: CGRect, height: CGFloat, on host: CALayer) -> CAGradientLayer {
-        let width = max(18, label.width * (self == .sessionTitle ? 0.58 : 0.34))
-        let band = LayerMotion.band(width: width, height: height)
-        let rest = label.maxX + width / 2
-        band.position = CGPoint(x: rest, y: height / 2)
-        let pass = CAKeyframeAnimation(keyPath: "position.x")
-        pass.values = [label.minX - width / 2, rest, rest]
-        pass.keyTimes = [0, NSNumber(value: sweep / period), 1]
-        band.add(LayerMotion.repeating(pass, period: period, on: host), forKey: "sweep")
-        return band
-    }
-}
-
-/// Azel's orbit mark at the label's size. Its planet circles once per sweep of the label's glint.
-struct ActivityOrbit: View {
-    // Bolder than the large logo, so the ring, planet and gap stay legible at text size.
-    static let mark = OrbitMark(major: 6.4, ring: 1.3, planet: 1.9, clearance: 1)
-    // WorkspaceView resolves both the system and app Reduce Motion settings.
-    @Environment(\.desktopMotion) private var motion
-    @Environment(\.activityGlintMask) private var glintMask
-    @Environment(\.activityGlintLabel) private var glintLabel
-
-    var body: some View {
-        Group {
-            // The mark shows its own part of the glint, so the label's glint passes over empty space here.
-            if glintMask { Color.clear } else {
-                OrbitLayers(mark: Self.mark, period: ActivityGlint.working.period, moving: motion != nil,
-                            glint: glintLabel)
-            }
-        }
-        .frame(width: 15, height: 15)
-        .anchorPreference(key: ActivityOrbitBounds.self, value: .bounds) { $0 }
-        .accessibilityHidden(true)
-    }
-}
-
-/// Where a label's orbit mark is, for the mark to find the label's glint.
-private struct ActivityOrbitBounds: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
-
-private struct ActivityGlintMaskKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-private struct ActivityGlintLabelKey: EnvironmentKey {
-    static let defaultValue: CGRect? = nil
-}
-
-private extension EnvironmentValues {
-    /// Whether the view draws into the glint's mask rather than on screen.
-    var activityGlintMask: Bool {
-        get { self[ActivityGlintMaskKey.self] }
-        set { self[ActivityGlintMaskKey.self] = newValue }
-    }
-
-    /// While a label's glint runs, the label's frame in the coordinates of its orbit mark.
-    var activityGlintLabel: CGRect? {
-        get { self[ActivityGlintLabelKey.self] }
-        set { self[ActivityGlintLabelKey.self] = newValue }
-    }
-}
-
-/// A glint that sweeps across `label` while it is active.
-private struct ActivityShimmer<Label: View>: View {
-    @Environment(\.desktopMotion) private var motion
-    let active: Bool
-    @ViewBuilder let label: Label
-    /// The label's frame in the coordinates of its orbit mark, which shows its own part of the glint.
-    @State private var markLabel: CGRect?
-
-    var body: some View {
-        let glinting = active && motion != nil
-        label.environment(\.activityGlintLabel, glinting ? markLabel : nil)
-            .overlayPreferenceValue(ActivityOrbitBounds.self) { orbit in
-                if glinting {
-                    GeometryReader { geometry in
-                        let frame = orbit.map { anchor in
-                            let mark = geometry[anchor]
-                            // Only the horizontal offset affects the sweep.
-                            // Vertical pixel alignment varies as the chat scrolls
-                            // and would keep rebuilding the entire orbit.
-                            return CGRect(origin: CGPoint(x: -mark.minX, y: 0), size: geometry.size)
-                        }
-                        GlintLayers(label: label).onChange(of: frame, initial: true) { markLabel = $1 }
-                    }
-                    .accessibilityHidden(true).allowsHitTesting(false)
-                }
-            }
-    }
-}
-
-/// The glint, moved by Core Animation. It shows through the label's own shape and opacity.
-struct GlintLayers<Label: View>: NSViewRepresentable {
-    let label: Label
-    var glint: ActivityGlint = .working
-
-    func makeNSView(context: Context) -> GlintView { GlintView() }
-
-    func updateNSView(_ view: GlintView, context: Context) {
-        view.glint = glint
-        view.fill(Rectangle().fill(glint.color).mask { label.environment(\.activityGlintMask, true) },
-                  in: context.environment)
-    }
-
-    final class GlintView: LayerMotionView {
-        var glint: ActivityGlint = .working {
-            didSet { if glint != oldValue { needsLayout = true } }
-        }
-
-        override func layoutMotion(in bounds: CGRect, on host: CALayer) -> Motion {
-            let outer = CALayer()
-            outer.addSublayer(glint.band(across: bounds, height: bounds.height, on: host))
-            return Motion(outer: outer)
-        }
-    }
-}
-
-/// An orbit mark in the foreground style, its planet moved by Core Animation.
-struct OrbitLayers: NSViewRepresentable {
-    let mark: OrbitMark
-    /// Seconds per orbit.
-    let period: TimeInterval
-    /// Whether the planet moves. A still one stays where the still logo draws it.
-    let moving: Bool
-    /// The frame, in the mark's coordinates, of a label whose glint passes over the mark.
-    ///
-    /// The mark lights its part of the glint inside its own shape. A copy of the mark in the label's glint
-    /// view snapped to the pixel grid apart from this one, and on 1x displays lit thin lines around it.
-    var glint: CGRect?
-    var epoch = LayerMotion.clockEpoch
-
-    func makeNSView(context: Context) -> OrbitView { OrbitView() }
-
-    func updateNSView(_ view: OrbitView, context: Context) {
-        view.fill(Rectangle().fill(.foreground), in: context.environment)
-        view.show(OrbitView.Shown(mark: mark, period: period, moving: moving, epoch: epoch, glint: glint,
-                                  glintColor: ActivityGlint.working.color.resolve(in: context.environment).cgColor))
-    }
-
-    final class OrbitView: LayerMotionView {
-        struct Shown: Equatable {
-            let mark: OrbitMark
-            let period: TimeInterval
-            let moving: Bool
-            let epoch: Date
-            let glint: CGRect?
-            let glintColor: CGColor
-        }
-
-        private var shown: Shown?
-
-        func show(_ shown: Shown) {
-            guard shown != self.shown else { return }
-            self.shown = shown
-            needsLayout = true
-        }
-
-        override func layoutMotion(in bounds: CGRect, on host: CALayer) -> Motion {
-            guard let shown else { return Motion() }
-            let mask = CALayer()
-            for part in shown.mark.layers(in: bounds, angle: OrbitMark.angle(after: 0, period: shown.period),
-                                          period: shown.moving ? shown.period : nil, epoch: shown.epoch, on: host) {
-                mask.addSublayer(part)
-            }
-            guard let label = shown.glint else { return Motion(outer: mask) }
-            let glint = CALayer()
-            glint.backgroundColor = shown.glintColor
-            glint.mask = ActivityGlint.working.band(across: label, height: bounds.height, on: host)
-            return Motion(outer: mask, overlay: glint)
-        }
     }
 }
