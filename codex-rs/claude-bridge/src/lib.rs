@@ -11,6 +11,7 @@ mod approvals;
 mod history;
 mod host;
 mod items;
+mod launch_slot;
 mod live;
 mod queue;
 mod threads;
