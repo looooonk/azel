@@ -30,10 +30,8 @@ pub(crate) async fn request(host: &Host, method: &str, params: Value) -> Result<
     match method {
         "turn/steer" => {
             let steer: TurnSteerParams = serde_json::from_value(params)?;
-            ensure!(!steer.input.is_empty(), "turn input is empty");
-            let client_id = steer
-                .client_user_message_id
-                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let client_id =
+                crate::params::client_message_id(&steer.input, steer.client_user_message_id)?;
             let thread = session(host, &steer.thread_id)?;
             let turn_id = match host {
                 Host::Claude(host) => host.steer(thread, steer.input, client_id).await?,
@@ -136,7 +134,7 @@ pub(crate) async fn request(host: &Host, method: &str, params: Value) -> Result<
             };
             Ok(serde_json::to_value(ThreadQueueStartResponse { turn })?)
         }
-        _ => Err(super::UnknownMethod(method.to_string()).into()),
+        _ => Err(crate::rpc::UnknownMethod(method.to_string()).into()),
     }
 }
 

@@ -2,7 +2,6 @@
 
 use anyhow::Context;
 use anyhow::Result;
-use anyhow::ensure;
 use azel_claude_bridge::BridgeError;
 use azel_claude_bridge::ClaudeHost;
 use azel_claude_bridge::ClaudeRateLimits;
@@ -12,17 +11,18 @@ use azel_claude_bridge::ThreadSettings;
 use azel_claude_bridge::ULTRACODE_EFFORT;
 use azel_claude_bridge::Workspace;
 use codex_app_server_protocol::TurnStartResponse;
-use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
-use std::path::PathBuf;
 use uuid::Uuid;
 
 use crate::limits::rate_limits_result;
 use crate::paging::List;
 use crate::paging::page;
+use crate::params;
+use crate::params::ThreadStart;
+use crate::params::TurnStart;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,26 +58,6 @@ impl Choices {
             fast_mode: self.fast_mode,
         }
     }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Start {
-    cwd: PathBuf,
-    #[serde(default)]
-    workspace_roots: Vec<PathBuf>,
-    #[serde(flatten)]
-    choices: Choices,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Turn {
-    thread_id: Uuid,
-    input: Vec<UserInput>,
-    client_user_message_id: Option<String>,
-    #[serde(flatten)]
-    choices: Choices,
 }
 
 fn thread_result(host: &ClaudeHost, opened: ClaudeThread) -> Value {
@@ -153,7 +133,7 @@ pub(crate) async fn request(
             Ok(json!({"data": picker_models(catalog), "nextCursor": null}))
         }
         "thread/archive" | "thread/unarchive" => {
-            let id = Uuid::parse_str(super::string(&params, "threadId")?)?;
+            let id = Uuid::parse_str(params::string(&params, "threadId")?)?;
             host.set_archived(&id.to_string(), method == "thread/archive")?;
             Ok(json!({}))
         }
@@ -170,9 +150,8 @@ pub(crate) async fn request(
             Ok(serde_json::to_value(page(data, &list)?)?)
         }
         "thread/start" => {
-            let start: Start = serde_json::from_value(params)?;
-            let dir = AbsolutePathBuf::from_absolute_path_checked(start.cwd)?;
-            ensure!(dir.is_dir(), "working directory does not exist");
+            let start: ThreadStart<Choices> = serde_json::from_value(params)?;
+            let dir = params::working_directory(start.cwd)?;
             let roots = start
                 .workspace_roots
                 .into_iter()
@@ -187,7 +166,7 @@ pub(crate) async fn request(
             Ok(thread_result(host, opened))
         }
         "thread/fork" => {
-            let id = super::string(&params, "threadId")?;
+            let id = params::string(&params, "threadId")?;
             Uuid::parse_str(id).context("invalid Claude session ID")?;
             let settings = Choices::deserialize(&params)?.settings();
             let opened = match (
@@ -207,7 +186,7 @@ pub(crate) async fn request(
             Ok(thread_result(host, opened))
         }
         "thread/read" | "thread/resume" => {
-            let id = super::string(&params, "threadId")?;
+            let id = params::string(&params, "threadId")?;
             Uuid::parse_str(id).context("invalid Claude session ID")?;
             let opened = if method == "thread/resume" {
                 let choices: Choices = serde_json::from_value(params.clone())?;
@@ -231,7 +210,7 @@ pub(crate) async fn request(
                     Err(BridgeError::UnknownSession(_)) if params["parentThreadId"].is_string() => {
                         // Stored child identities are registered while reading the
                         // parent transcript. A fresh client may open a child first.
-                        let parent = super::string(&params, "parentThreadId")?;
+                        let parent = params::string(&params, "parentThreadId")?;
                         Uuid::parse_str(parent).context("invalid parent session ID")?;
                         host.read_thread(parent, cwd.clone()).await?;
                         host.read_thread(id, cwd.clone()).await?
@@ -246,11 +225,8 @@ pub(crate) async fn request(
             Ok(thread_result(host, opened))
         }
         "turn/start" => {
-            let turn: Turn = serde_json::from_value(params)?;
-            ensure!(!turn.input.is_empty(), "turn input is empty");
-            let client_id = turn
-                .client_user_message_id
-                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let turn: TurnStart<Uuid, Choices> = serde_json::from_value(params)?;
+            let client_id = params::client_message_id(&turn.input, turn.client_user_message_id)?;
             let turn = host
                 .start_turn(
                     &turn.thread_id.to_string(),
@@ -263,8 +239,8 @@ pub(crate) async fn request(
         }
         "thread/title/generate" => {
             if let Some(task) = host.start_automatic_title(
-                super::string(&params, "threadId")?,
-                super::string(&params, "prompt")?,
+                params::string(&params, "threadId")?,
+                params::string(&params, "prompt")?,
                 params.get("languageCode").and_then(Value::as_str),
             ) {
                 task.await?;
@@ -272,18 +248,18 @@ pub(crate) async fn request(
             Ok(json!({}))
         }
         "thread/release" => {
-            let id = super::string(&params, "threadId")?;
+            let id = params::string(&params, "threadId")?;
             Uuid::parse_str(id).context("invalid session ID")?;
             Ok(json!({"released": host.release_idle(id)}))
         }
         "turn/interrupt" => {
             host.interrupt_turn(
-                super::string(&params, "threadId")?,
-                super::string(&params, "turnId")?,
+                params::string(&params, "threadId")?,
+                params::string(&params, "turnId")?,
             )
             .await?;
             Ok(json!({}))
         }
-        _ => Err(super::UnknownMethod(method.to_string()).into()),
+        _ => Err(crate::rpc::UnknownMethod(method.to_string()).into()),
     }
 }

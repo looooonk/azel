@@ -6,6 +6,9 @@
 use crate::limits::rate_limits_result;
 use crate::paging::List;
 use crate::paging::page;
+use crate::params;
+use crate::params::ThreadStart;
+use crate::params::TurnStart;
 use anyhow::Result;
 use anyhow::bail;
 use anyhow::ensure;
@@ -15,13 +18,10 @@ use azel_antigravity_bridge::AntigravitySettings;
 use azel_antigravity_bridge::AntigravityThread;
 use azel_antigravity_bridge::ListFilter;
 use codex_app_server_protocol::TurnStartResponse;
-use codex_app_server_protocol::UserInput;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
-use std::path::PathBuf;
-use uuid::Uuid;
 
 /// The model, thinking level, and permission mode a client picked, by the
 /// names the Claude Code bindings use. Fields Antigravity lacks, such as
@@ -70,26 +70,6 @@ fn desktop_mode(antigravity: &str) -> Option<&'static str> {
         AntigravitySettings::FULL_ACCESS => Some("bypassPermissions"),
         _ => None,
     }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Start {
-    cwd: PathBuf,
-    #[serde(default)]
-    workspace_roots: Vec<PathBuf>,
-    #[serde(flatten)]
-    choices: Choices,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Turn {
-    thread_id: String,
-    input: Vec<UserInput>,
-    client_user_message_id: Option<String>,
-    #[serde(flatten)]
-    choices: Choices,
 }
 
 /// A conversation with the settings Antigravity accepted for it.
@@ -164,9 +144,8 @@ pub(crate) async fn request(
             Ok(serde_json::to_value(page(data, &list)?)?)
         }
         "thread/start" => {
-            let start: Start = serde_json::from_value(params)?;
-            let dir = AbsolutePathBuf::from_absolute_path_checked(start.cwd)?;
-            ensure!(dir.is_dir(), "working directory does not exist");
+            let start: ThreadStart<Choices> = serde_json::from_value(params)?;
+            let dir = params::working_directory(start.cwd)?;
             for root in &start.workspace_roots {
                 ensure!(root.is_absolute(), "workspace roots must be absolute paths");
             }
@@ -182,7 +161,7 @@ pub(crate) async fn request(
         }
         "thread/fork" => {
             let id = session(&params)?;
-            let turn = super::string(&params, "lastTurnId")?;
+            let turn = params::string(&params, "lastTurnId")?;
             let opened = host.fork_thread_through(id, turn, cwd.clone()).await?;
             Ok(thread_result(host, opened))
         }
@@ -204,11 +183,8 @@ pub(crate) async fn request(
             Ok(thread_result(host, opened))
         }
         "turn/start" => {
-            let turn: Turn = serde_json::from_value(params)?;
-            ensure!(!turn.input.is_empty(), "turn input is empty");
-            let client_id = turn
-                .client_user_message_id
-                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let turn: TurnStart<String, Choices> = serde_json::from_value(params)?;
+            let client_id = params::client_message_id(&turn.input, turn.client_user_message_id)?;
             let turn = host
                 .start_turn(
                     &turn.thread_id,
@@ -224,13 +200,13 @@ pub(crate) async fn request(
             host.interrupt(session(&params)?).await?;
             Ok(json!({}))
         }
-        _ => Err(super::UnknownMethod(method.to_string()).into()),
+        _ => Err(crate::rpc::UnknownMethod(method.to_string()).into()),
     }
 }
 
 /// The conversation a request names.
 fn session(params: &Value) -> Result<&str> {
-    let id = super::string(params, "threadId")?;
+    let id = params::string(params, "threadId")?;
     ensure!(!id.trim().is_empty(), "expected an Antigravity session ID");
     Ok(id)
 }

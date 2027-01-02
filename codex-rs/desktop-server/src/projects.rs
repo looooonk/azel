@@ -1,5 +1,6 @@
 //! GUI operations on the same local catalog and harness-store identities as the TUI.
 
+use crate::params;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
@@ -127,7 +128,7 @@ impl Projects {
             }
             "project/create" | "project/update" => {
                 let id = if method == "project/update" {
-                    Some(ProjectId(super::string(&params, "projectId")?.to_owned()))
+                    Some(ProjectId(params::string(&params, "projectId")?.to_owned()))
                 } else {
                     None
                 };
@@ -182,10 +183,12 @@ impl Projects {
                 Ok(json!({}))
             }
             "project/rename" | "project/setRoots" | "project/delete" => {
-                let id = ProjectId(super::string(&params, "projectId")?.to_string());
+                let id = ProjectId(params::string(&params, "projectId")?.to_string());
                 match method {
                     "project/rename" => {
-                        catalog.rename(&id, super::string(&params, "name")?).await?
+                        catalog
+                            .rename(&id, params::string(&params, "name")?)
+                            .await?
                     }
                     "project/setRoots" => {
                         let roots: Vec<PathBuf> = serde_json::from_value(params["roots"].clone())?;
@@ -196,7 +199,7 @@ impl Projects {
                 }
                 Ok(json!({}))
             }
-            _ => Err(super::UnknownMethod(method.to_string()).into()),
+            _ => Err(crate::rpc::UnknownMethod(method.to_string()).into()),
         }
     }
 }
