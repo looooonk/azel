@@ -4,6 +4,7 @@ struct DesktopAgent: Identifiable, Equatable {
     let id: String
     var agentHarness: Harness?
     var agentThread: String?
+    var previousThreads: [String] = []
     var slotID: String?
     var assignments: [AgentAssignment] = []
     // A native tool call can appear both while streaming and in a history replay.
@@ -77,12 +78,27 @@ struct ConversationActivity: Equatable {
 extension DesktopStore {
     func readAgent(_ agent: DesktopAgent, parent: DesktopSession) async throws -> [ChatMessage] {
         if let harness = agent.agentHarness {
-            guard let thread = agent.agentThread else { return [] }
-            let peer: RuntimePeer
-            if let live = agentRuns[parent.id]?.peer(for: agent.id) { peer = live }
-            else { peer = try await connect(harness) }
-            let snapshot = try await peer.readThread(["threadId": thread, "includeTurns": true])
-            return try await snapshot.history(peer: peer).items
+            var messages: [ChatMessage] = []
+            for thread in agent.previousThreads + [agent.agentThread].compactMap({ $0 }) {
+                try Task.checkCancellation()
+                do {
+                    let peer: RuntimePeer
+                    if thread == agent.agentThread, let live = agentRuns[parent.id]?.peer(for: agent.id) {
+                        peer = live
+                    } else { peer = try await connect(harness) }
+                    let snapshot = try await peer.readThread(["threadId": thread, "includeTurns": true])
+                    var items = try await snapshot.history(peer: peer).items
+                    // Positional message IDs can recur after a fresh start.
+                    if !agent.previousThreads.isEmpty {
+                        for index in items.indices { items[index].id = "\(thread)/\(items[index].id)" }
+                    }
+                    messages.append(contentsOf: items)
+                } catch {
+                    // A missing earlier thread must not hide its replacement.
+                    if thread == agent.agentThread { throw error }
+                }
+            }
+            return messages
         }
         var params: JSONObject = ["threadId": agent.id, "includeTurns": true]
         if parent.harness == .claude { params["parentThreadId"] = parent.threadID }

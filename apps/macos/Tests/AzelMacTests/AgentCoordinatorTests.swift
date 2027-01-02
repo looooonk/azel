@@ -74,6 +74,61 @@ final class AgentCoordinatorTests: XCTestCase {
         } catch is DesktopError {}
     }
 
+    func testLongRunMailAndStalledSlotRecovery() async throws {
+        let store = try fixture()
+        let run = try AgentRun(store: store, plan: store.agentPlan, choices: store.composerChoices,
+                               directory: "/", roots: [], original: "")
+        defer { run.close() }
+        run.record.slots[0].begin("First")
+        run.record.slots[0].thread = "original"
+        run.record.slots[0].status = .running
+        for i in 1...1000 {
+            _ = try await run.perform("azel_send_message", sender: "a1", args: ["to": "parent", "message": "\(i)"])
+        }
+        let mail = try await run.perform("azel_wait", sender: "parent", args: ["after": 998])
+        XCTAssertEqual((mail["messages"] as? [JSONObject])?.compactMap { $0["text"] as? String }, ["999", "1000"])
+        XCTAssertFalse(run.hasMail("parent"))
+
+        run.progress["a1"] = AgentProgress(lastActivity: .now - .seconds(73 * 3600), activity: "commandExecution")
+        run.checkProgress()
+        let wake = try await run.perform("azel_wait", sender: "parent", args: ["timeout_ms": 0])
+        XCTAssertEqual((wake["alerts"] as? [String])?.count, 1)
+        run.checkProgress()
+        XCTAssertTrue(run.alerts.isEmpty)
+        XCTAssertEqual(run.record.slots[0].status, .running)
+
+        let args = ["slot": "a1"]
+        _ = try await run.perform("azel_interrupt_agent", sender: "parent", args: args)
+        _ = try await run.perform("azel_followup", sender: "parent", args: ["slot": "a1", "task": "Resume"])
+        XCTAssertEqual(run.record.slots[0].thread, "original")
+        run.finish("a1", status: .failed, result: "Resume failed")
+        _ = try await run.perform("azel_followup", sender: "parent", args: ["slot": "a1", "task": "Recover", "fresh": true])
+        XCTAssertNil(run.record.slots[0].thread)
+        XCTAssertEqual(run.record.agents.first?.previousThreads, ["original"])
+        XCTAssertEqual(run.record.agents.first?.assignments.map(\.status), [.interrupted, .failed, .starting])
+    }
+
+    func testApprovalWakesParentWithoutAnsweringForTheUser() async throws {
+        let store = try fixture()
+        let run = try AgentRun(store: store, plan: store.agentPlan, choices: store.composerChoices,
+                               directory: "/", roots: [], original: "")
+        defer { run.close() }
+        run.record.slots[0].begin("Check")
+        run.record.slots[0].thread = "child"
+        run.progress["a1"] = AgentProgress()
+        let peer = RuntimePeer(harness: .claude, executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
+        let params: JSONObject = ["threadId": "child", "command": "private command"]
+        let request: JSONObject = ["id": "check", "method": "item/commandExecution/requestApproval", "params": params]
+        await run.receive(request, role: "a1", peer: peer, time: 1)
+        let wake = try await run.perform("azel_wait", sender: "parent", args: ["timeout_ms": 0])
+        XCTAssertEqual(wake["alerts"] as? [String], ["a1 is waiting for user approval in Azel."])
+        XCTAssertEqual(run.summary(run.record.slots[0])["waitingFor"] as? String, "userApproval")
+        XCTAssertEqual(store.approvals.count, 1)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(wake))
+        run.interrupt("a1")
+        XCTAssertTrue(store.approvals.isEmpty)
+    }
+
     func testInterruptedHistoryRestoresWithoutRelaunching() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -121,7 +176,9 @@ final class AgentCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.agentPlan.mode, .automatic)
         draft.open(in: store)
         XCTAssertEqual(store.agentPlan, plan)
-        store.agentPlan.rows[0].count = AgentPlan.limit
+        store.agentPlan.rows[0].count = 30
+        XCTAssertEqual(try store.agentPlan.resolve(store.catalog, parent: store.composerChoices).last?.id, "a32")
+        store.agentPlan.rows[0].count = Int.max
         XCTAssertThrowsError(try store.agentPlan.resolve(store.catalog, parent: store.composerChoices))
         store.agentPlan.rows[0].count = 1
         store.agentPlan.rows[0].model = "missing"

@@ -16,14 +16,17 @@ final class AgentRun {
     var endpoints: [String: String] = [:]
     var peers: [String: RuntimePeer] = [:]
     var turns: [String: String] = [:]
+    var stopping: [String: Task<Void, Never>] = [:]
     var partial: [String: String] = [:]
-    var waiting = Set<String>()
+    var waiting: [String: UUID] = [:]
     var reminders = 0
     var continuing = false
     var closed = false
     /// The work is done, but closing would end the process that is still naming a new chat.
     var awaitingTitle = false
-    var deadlines: [String: Task<Void, Never>] = [:]
+    var progress: [String: AgentProgress] = [:]
+    var alerts: [String: String] = [:]
+    var progressMonitor: Task<Void, Never>?
     var reviewSlots = Set<String>()
 
     init(store: DesktopStore, plan: AgentPlan, choices: ComposerChoices, directory: String,
@@ -88,8 +91,8 @@ final class AgentRun {
             guard let self, let peer, !self.closed, self.peers[role] === peer else { return }
             await self.receive(packet, role: role, peer: peer, time: time)
         }
-        peer.onExit = { [weak self] reason in
-            guard let self, !self.closed else { return }
+        peer.onExit = { [weak self, weak peer] reason in
+            guard let self, let peer, !self.closed, self.peers[role] === peer else { return }
             if role == "parent" { self.abort(reason) }
             else { self.finish(role, status: .failed, result: reason) }
         }
@@ -132,6 +135,7 @@ final class AgentRun {
         let id = turn["id"] as? String
         if event["id"] != nil || method == "serverRequest/resolved" {
             store.receiveAgentRequest(event, role: role, run: self, peer: peer)
+            updateDecision(for: role)
             return
         }
         if role == "parent" {
@@ -139,6 +143,9 @@ final class AgentRun {
             guard let parent, thread == parent.threadID, !closed else { return }
         } else {
             guard let slot = record.slots.first(where: { $0.id == role }), slot.status.active, thread == slot.thread else { return }
+            let notified = progress[role]?.notified == true
+            progress[role]?.observe(method, params)
+            if notified, progress[role]?.notified == false, progress[role]?.decision == nil { alerts[role] = nil }
             if method == "item/completed", let item = params["item"] as? JSONObject,
                item["type"] as? String == "agentMessage", let text = item["text"] as? String {
                 partial[role] = String(text.prefix(3000))
@@ -180,7 +187,7 @@ final class AgentRun {
     func close() {
         guard !closed else { return }
         closed = true
-        for task in deadlines.values { task.cancel() }
+        progressMonitor?.cancel()
         for i in record.slots.indices {
             if record.slots[i].status.active { record.slots[i].finish(.interrupted) }
             if record.slots[i].status == .reserved { record.slots[i].status = .unused }

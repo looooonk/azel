@@ -341,7 +341,8 @@ fn agent_channels_bind_roles_and_revoke_on_close() -> anyhow::Result<()> {
     let mut hub = server_for(home.path(), &["agent-hub"])?;
     let mut input = hub.stdin.take().unwrap();
     let mut output = BufReader::new(hub.stdout.take().unwrap());
-    let reply = call(&mut input, &mut output, "agents/open", json!({"count":1}))?;
+    let reply = call(&mut input, &mut output, "agents/open", json!({"count":32}))?;
+    assert_eq!(reply["result"].as_object().unwrap().len(), 33);
     let endpoint = reply["result"]["a1"].as_str().unwrap();
     let mut child = server_for(home.path(), &["agent-mcp", endpoint])?;
     let mut child_in = child.stdin.take().unwrap();

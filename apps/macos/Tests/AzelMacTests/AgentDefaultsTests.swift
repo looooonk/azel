@@ -58,7 +58,7 @@ final class AgentDefaultsTests: XCTestCase {
         prefs.chatDefaults.agents = AgentPlan(mode: .disabled)
         XCTAssertEqual(DesktopPreferences(directory: prefs.directory).chatDefaults.agents.mode, .disabled)
 
-        for count in [-1, 0, AgentPlan.limit + 1, Int.max] {
+        for count in [-1, 0, AgentPlan.listenerCapacity + 1, Int.max] {
             let bad = AgentPlan(mode: .selected, rows: [.init(harness: .claude, model: "opus", effort: "high", count: count)])
             XCTAssertEqual(AgentPlan.stored(bad.encoded), AgentPlan())
         }

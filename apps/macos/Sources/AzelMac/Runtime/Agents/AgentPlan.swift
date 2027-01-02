@@ -14,14 +14,23 @@ struct AgentPlan: Equatable, Codable {
         var count = 1
     }
 
-    static let limit = 16
+    // Each slot needs a Unix listener in the hub. Reject malformed saved
+    // allocations before expanding them, using the host's descriptor budget.
+    static var listenerCapacity: Int { Int(getdtablesize()) - 1 }
     var mode = Mode.automatic
     var rows: [Row] = []
     var required = true
-    var configuredCount: Int { rows.reduce(0) { $0 + $1.count } }
+    var configuredCount: Int {
+        var total = 0
+        for row in rows {
+            guard row.count >= 0, row.count <= Int.max - total else { return Int.max }
+            total += row.count
+        }
+        return total
+    }
     var count: Int { mode == .selected ? configuredCount : 0 }
     private var allocatable: Bool {
-        rows.allSatisfy { (0...Self.limit).contains($0.count) } && (1...Self.limit).contains(count)
+        count > 0 && count <= Self.listenerCapacity
     }
 
     var policy: String {
@@ -58,7 +67,7 @@ struct AgentPlan: Equatable, Codable {
     func resolve(_ catalog: [Harness: [ModelChoice]], parent: ComposerChoices) throws -> [AgentSlot] {
         guard mode == .selected else { return [] }
         guard allocatable else {
-            throw DesktopError("Select between 1 and \(Self.limit) subagents.")
+            throw DesktopError("Select at least one agent and keep the roster within the system’s open file limit.")
         }
         guard parent.effort != "ultracode" else { throw DesktopError("Choose a regular effort level for managed subagents.") }
         var slots: [AgentSlot] = []
@@ -91,6 +100,7 @@ struct AgentSlot: Codable, Equatable, Identifiable {
     let effort: String
     var name = ""
     var thread: String?
+    var previousThreads: [String]?
     var task = ""
     var result = ""
     var status = Status.reserved
@@ -154,7 +164,7 @@ struct AgentRecord: Codable {
 
     var agents: [DesktopAgent] {
         slots.filter(\.wasAssigned).map { slot in
-            DesktopAgent(id: key(slot), agentHarness: slot.harness, agentThread: slot.thread, slotID: slot.id,
+            DesktopAgent(id: key(slot), agentHarness: slot.harness, agentThread: slot.thread, previousThreads: slot.previousThreads ?? [], slotID: slot.id,
                          assignments: slot.assignments(in: mail),
                          name: slot.name.isEmpty ? slot.id : slot.name,
                          status: slot.status == .starting ? "pendingInit" : slot.status.rawValue,
@@ -191,6 +201,7 @@ final class AgentHistory {
         records[record.id] = record
         agentsByParent[record.parent, default: [:]][record.id] = record.agents
         for slot in record.slots {
+            for thread in slot.previousThreads ?? [] { children.insert("\(slot.harness.rawValue)/\(thread)") }
             if let thread = slot.thread { children.insert("\(slot.harness.rawValue)/\(thread)") }
         }
     }

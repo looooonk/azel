@@ -325,6 +325,10 @@ extension DesktopStore {
             catch { notice = error.localizedDescription; return }
         }
         approvals.removeAll { $0.id == prompt.id }
+        let parts = prompt.id.split(separator: "/", maxSplits: 2)
+        if parts.count == 3, let run = agentRuns.values.first(where: { $0.record.id.uuidString == parts[0] }) {
+            run.updateDecision(for: String(parts[1]))
+        }
         updateDisplay()
     }
 }

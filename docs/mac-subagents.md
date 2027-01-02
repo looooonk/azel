@@ -2,7 +2,7 @@
 
 Click **Subagents** beside **Choose project** in a new chat, or the people icon next to **+** in an existing chat. The picker applies to the next message.
 
-- Click **+** next to Codex, Claude Code or Antigravity to add an agent with the model and effort shown. Use **−** to remove one. You can mix up to 16 agents across harnesses. Each uses its own harness’s sign-in and usage allowance.
+- Click **+** next to Codex, Claude Code or Antigravity to add an agent with the model and effort shown. Use **−** to remove one. You can mix agents across harnesses. Each active slot needs local processes and a socket, so the machine’s available resources determine how many can run. Each uses its own harness’s sign-in and usage allowance.
 - Click the harness name to choose a model and adjust effort. You can do this before adding any agents, and the picker keeps the choice for the next one you add. Changes to selected agents apply immediately. To mix models within a harness, select **Add another model**, choose the settings, then click **Add**.
 - The menu beside **Next message** controls delegation. **Use all** requires every selected agent. If the parent leaves agents unassigned after a reminder, they independently review the request. **As needed** tells the parent it may delegate without asking, and to do so only when agents would improve the result or finish it sooner.
 
@@ -44,17 +44,21 @@ The Mac runtime owns the roster and starts a private desktop helper for each run
 
 | Tool | Caller | Purpose |
 | --- | --- | --- |
-| `azel_list_agents` | Anyone in the run | Read reserved IDs, configurations, attempts and states. |
+| `azel_list_agents` | Anyone in the run | Inspect attempts, activity, idle seconds and pending user decisions. |
 | `azel_spawn_agent` | Parent | Assign a task and optional name to one reserved slot. Duplicate assignments with identical tasks return the existing state. |
 | `azel_send_message` | Anyone in the run | Send to `parent` or an active slot such as `a2`. |
 | `azel_wait` | Anyone in the run | Read up to three messages or completion reports. Supply `after` to replay from a sequence number. Each wait lasts at most 20 seconds. |
 | `azel_get_result` | Parent | Read a slot’s latest status and report. |
-| `azel_followup` | Parent | Continue a completed or failed agent’s conversation as often as needed during the run. |
-| `azel_interrupt_agent` | Parent | Stop one active slot. |
+| `azel_followup` | Parent | Reuse a completed, failed or interrupted slot. Optionally pass `fresh: true` to start a new conversation. |
+| `azel_interrupt_agent` | Parent | Stop one starting or running assignment and free the slot for follow-up. |
 
-For example, the parent can call `azel_spawn_agent` with `{"slot":"a1","name":"Reviewer","task":"Check the changes for regressions."}`. The slot fixes the harness, model and effort. The helper derives the caller’s role from its socket. Child endpoints expose only list, send and wait. An attempt times out after an hour. Keep reports short. The parent receives up to 3,000 characters per result and the inspector can open the child’s transcript for the rest.
+For example, the parent can call `azel_spawn_agent` with `{"slot":"a1","name":"Reviewer","task":"Check the changes for regressions."}`. The slot fixes the harness, model and effort. The helper derives the caller’s role from its socket. Child endpoints expose only list, send and wait. Azel sets no deadline for an assignment and no cumulative limit on assignments or messages. Keep reports short. The parent receives up to 3,000 characters per result and the inspector can open the child’s transcript for the rest.
 
 ## Scope and recovery
+
+The parent can use `azel_list_agents`, `azel_wait` or `azel_get_result` to see an agent’s activity and `idleSeconds`. When a harness requests user approval or input, `waitingFor` identifies the pending decision. This can happen even under Claude Code’s Full Access setting. Azel shows the user the request and alerts the parent. After ten minutes without visible activity, Azel also sends one reminder per quiet period. Silence by itself never stops a task.
+
+The parent can wait or call `azel_interrupt_agent` and then `azel_followup`. By default the follow-up resumes the conversation. If the conversation is unavailable, the parent can supply a self-contained task with `fresh` set to `true`. The slot keeps its history and links to earlier transcripts. Check for partial work before retrying. A new conversation does not undo changes or grant permission to bypass a user decision.
 
 Agents share the project’s files. Give each writer a separate area of responsibility. The parent passes task context explicitly and can answer questions during the run. A cross-harness assignment can send this context to another provider. Approval requests appear in the parent chat with the harness and slot.
 
@@ -68,5 +72,5 @@ Run `swift test --package-path apps/macos --filter 'AgentCoordinatorTests|AgentD
 
 ```sh
 AZEL_LIVE_AGENTS=1 AZEL_DESKTOP_HELPERS=/Applications/Azel.app/Contents/Helpers \
-  swift test --package-path apps/macos --filter AgentLiveTests
+  swift test --package-path apps/macos --filter 'AgentLiveTests|AgentRecoveryLiveTests'
 ```

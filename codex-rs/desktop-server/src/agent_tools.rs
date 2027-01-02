@@ -36,7 +36,7 @@ fn tools(role: &str) -> Vec<Value> {
     let mut list = vec![
         tool(
             "azel_list_agents",
-            "List this run's reserved slots, models, effort and status.",
+            "List slots, attempts, current activity, idle seconds and pending user decisions.",
             json!({}),
             &[],
         ),
@@ -57,10 +57,10 @@ fn tools(role: &str) -> Vec<Value> {
         list.extend([
             tool("azel_spawn_agent", "Assign one reserved slot a concrete task. Returns immediately. Each slot starts once.",
                  json!({"slot":slot,"name":{"type":"string","maxLength":64},"task":task}), &["slot","task"]),
-            tool("azel_followup", "Continue a finished slot's existing conversation with another task.",
-                 json!({"slot":slot,"task":task}), &["slot","task"]),
+            tool("azel_followup", "Reuse a completed, failed or interrupted slot. Resume by default. Set fresh=true with a self-contained task to recover from a broken conversation.",
+                 json!({"slot":slot,"task":task,"fresh":{"type":"boolean"}}), &["slot","task"]),
             tool("azel_get_result", "Get a slot's status and latest final report.", json!({"slot":slot}), &["slot"]),
-            tool("azel_interrupt_agent", "Stop a running slot.", json!({"slot":slot}), &["slot"]),
+            tool("azel_interrupt_agent", "Stop a starting or running assignment. The slot remains available for azel_followup.", json!({"slot":slot}), &["slot"]),
         ]);
     }
     list
@@ -111,7 +111,6 @@ pub(super) async fn hub() -> Result<()> {
     let count = open["params"]["count"]
         .as_u64()
         .context("missing agent count")?;
-    ensure!(count <= 16, "too many agents");
     let (calls, mut incoming) = mpsc::channel(64);
     let mut endpoints = json!({});
     let mut folders = Vec::new();
@@ -156,10 +155,6 @@ pub(super) async fn hub() -> Result<()> {
             }
             Some(call) = incoming.recv() => {
                 pending.retain(|_, answer| !answer.is_closed());
-                if pending.len() >= 64 {
-                    let _ = call.answer.send(json!({"error":"Too many concurrent requests"}));
-                    continue;
-                }
                 let id = Uuid::new_v4().to_string();
                 write_line(&mut output, &json!({"id":id,"method":"agents/call","params":call.params})).await?;
                 pending.insert(id, call.answer);

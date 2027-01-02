@@ -9,7 +9,7 @@ struct AgentPicker: View {
     let scope: Scope
     private enum Page { case overview, options, edit(AgentPlan.Row) }
     @State private var page = Page.overview
-    private var full: Bool { plan.count >= AgentPlan.limit }
+    private var full: Bool { plan.count >= AgentPlan.listenerCapacity }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
