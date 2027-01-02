@@ -28,6 +28,7 @@ fn cursor_past_codex() -> Option<String> {
         &start,
         Some(page(Vec::new(), /*next*/ None)),
         Some(&claude),
+        Some(&[]),
     );
     assert!(first.next_cursor.is_some());
     first.next_cursor
@@ -92,7 +93,7 @@ fn a_failed_lookup_fails_the_page_only_when_nothing_else_can_be_shown() {
     let codex_error = || Err(eyre!("codex failed"));
     let bridged_error = || Err(eyre!("claude failed"));
     let shown = |codex, bridged| {
-        combine(&request, &start, codex, bridged)
+        combine(&request, &start, codex, bridged, Some(Vec::new()))
             .map(|page| ids(&page).join(" "))
             .map_err(|error| error.to_string())
     };
@@ -127,6 +128,7 @@ fn a_harness_that_failed_is_asked_again_for_the_next_page() {
         &start,
         Err(eyre!("codex failed")),
         Ok(vec![thread("claude", CLAUDE_PROVIDER_ID, 20)]),
+        Some(Vec::new()),
     )
     .expect("the Claude Code sessions");
     request.cursor = without_codex.next_cursor;
@@ -176,4 +178,90 @@ fn bridged_sessions_are_narrowed_by_id_project_and_folder() {
             "",
         ]
     );
+}
+
+#[test]
+fn a_claude_timeout_keeps_antigravity_visible_and_allows_claude_to_catch_up() {
+    let request = params(2);
+    let antigravity = || Some(vec![thread("agy", ANTIGRAVITY_PROVIDER_ID, 20)]);
+    let first = combine(
+        &request,
+        &MergedCursor::default(),
+        Ok(Some(page(vec![thread("codex", "openai", 10)], None))),
+        Err(eyre!("claude timed out")),
+        antigravity(),
+    )
+    .unwrap();
+    assert_eq!(ids(&first), ["agy", "codex"]);
+    let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
+    let second = combine(
+        &request,
+        &cursor,
+        Ok(None),
+        Ok(vec![thread("claude", CLAUDE_PROVIDER_ID, 30)]),
+        antigravity(),
+    )
+    .unwrap();
+    assert_eq!(
+        (ids(&second), second.next_cursor.as_deref()),
+        (vec!["claude"], None)
+    );
+}
+
+#[test]
+fn missing_antigravity_does_not_create_an_empty_followup_page() {
+    let last = combine(
+        &params(2),
+        &MergedCursor::default(),
+        Ok(Some(page(vec![thread("codex", "openai", 10)], None))),
+        Ok(vec![thread("claude", CLAUDE_PROVIDER_ID, 20)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (ids(&last), last.next_cursor.as_deref()),
+        (vec!["claude", "codex"], None)
+    );
+}
+
+#[test]
+fn late_antigravity_results_are_not_skipped_by_the_claude_position() {
+    let request = params(1);
+    let claude = || Ok(vec![thread("claude", CLAUDE_PROVIDER_ID, 20)]);
+    let first = combine(
+        &request,
+        &MergedCursor::default(),
+        Ok(Some(page(vec![thread("codex", "openai", 10)], None))),
+        claude(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(ids(&first), ["claude"]);
+    let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
+    let second = combine(
+        &params(2),
+        &cursor,
+        Ok(Some(page(vec![thread("codex", "openai", 10)], None))),
+        claude(),
+        Some(vec![thread("agy", ANTIGRAVITY_PROVIDER_ID, 30)]),
+    )
+    .unwrap();
+    assert_eq!(
+        (ids(&second), second.next_cursor.as_deref()),
+        (vec!["agy", "codex"], None)
+    );
+}
+
+#[test]
+fn antigravity_can_supply_a_page_by_itself_during_both_other_outages() {
+    let first = combine(
+        &params(2),
+        &MergedCursor::default(),
+        Err(eyre!("codex timed out")),
+        Err(eyre!("claude timed out")),
+        Some(vec![thread("agy", ANTIGRAVITY_PROVIDER_ID, 10)]),
+    )
+    .unwrap();
+    assert_eq!(ids(&first), ["agy"]);
+    assert!(first.next_cursor.is_some());
 }

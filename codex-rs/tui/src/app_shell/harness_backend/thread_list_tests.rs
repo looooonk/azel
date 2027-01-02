@@ -6,6 +6,15 @@ use super::*;
 use pretty_assertions::assert_eq;
 use std::collections::HashSet;
 
+fn merge_codex_and_claude(
+    params: &ThreadListParams,
+    cursor: &MergedCursor,
+    codex: Option<ThreadListResponse>,
+    claude: Option<&[Thread]>,
+) -> ThreadListResponse {
+    merge_page(params, cursor, codex, claude, Some(&[]))
+}
+
 #[test]
 fn claude_sessions_interleave_with_a_codex_page_by_recency() {
     let claude = vec![
@@ -20,7 +29,7 @@ fn claude_sessions_interleave_with_a_codex_page_by_recency() {
         ],
         Some("codex-2"),
     );
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(2),
         &MergedCursor::parse(None).unwrap(),
         Some(codex),
@@ -32,7 +41,7 @@ fn claude_sessions_interleave_with_a_codex_page_by_recency() {
     // the boundary must neither repeat an old row nor displace the next row.
     let mut claude = claude;
     claude.insert(0, thread("inserted", CLAUDE_PROVIDER_ID, 100));
-    let second = merge_page(
+    let second = merge_codex_and_claude(
         &params(2),
         &cursor,
         Some(page(
@@ -47,7 +56,7 @@ fn claude_sessions_interleave_with_a_codex_page_by_recency() {
     assert_eq!(ids(&second), vec!["claude-mid", "codex-b"]);
     let cursor = MergedCursor::parse(second.next_cursor.as_deref()).unwrap();
     assert_eq!(cursor.codex.as_deref(), Some("codex-2"));
-    let last = merge_page(
+    let last = merge_codex_and_claude(
         &params(2),
         &cursor,
         Some(page(vec![thread("codex-c", "openai", 5)], None)),
@@ -64,7 +73,7 @@ fn claude_sessions_page_on_after_codex_runs_out() {
     let claude: Vec<Thread> = (0..3)
         .map(|index| thread(&format!("claude-{index}"), CLAUDE_PROVIDER_ID, 30 - index))
         .collect();
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(2),
         &MergedCursor::parse(None).unwrap(),
         Some(page(Vec::new(), None)),
@@ -73,7 +82,7 @@ fn claude_sessions_page_on_after_codex_runs_out() {
     assert_eq!(ids(&first), vec!["claude-0", "claude-1"]);
     let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
     assert!(cursor.codex_done);
-    let rest = merge_page(&params(2), &cursor, None, Some(&claude));
+    let rest = merge_codex_and_claude(&params(2), &cursor, None, Some(&claude));
     assert_eq!(
         (ids(&rest), rest.next_cursor.clone()),
         (vec!["claude-2"], None)
@@ -139,10 +148,10 @@ fn a_plain_codex_cursor_passes_through() {
 #[test]
 fn a_temporarily_unavailable_provider_can_rejoin_the_next_page() {
     let claude = [thread("claude", CLAUDE_PROVIDER_ID, 8)];
-    let first = merge_page(&params(1), &MergedCursor::default(), None, Some(&claude));
+    let first = merge_codex_and_claude(&params(1), &MergedCursor::default(), None, Some(&claude));
     assert_eq!(ids(&first), vec!["claude"]);
     let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
-    let recovered = merge_page(
+    let recovered = merge_codex_and_claude(
         &params(1),
         &cursor,
         Some(page(vec![thread("codex", "openai", 12)], None)),
@@ -153,14 +162,14 @@ fn a_temporarily_unavailable_provider_can_rejoin_the_next_page() {
         (vec!["codex"], None)
     );
 
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(1),
         &MergedCursor::default(),
         Some(page(vec![thread("codex", "openai", 4)], None)),
         None,
     );
     let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
-    let recovered = merge_page(&params(1), &cursor, None, Some(&claude));
+    let recovered = merge_codex_and_claude(&params(1), &cursor, None, Some(&claude));
     assert_eq!(
         (ids(&recovered), recovered.next_cursor.as_deref()),
         (vec!["claude"], None)
@@ -170,6 +179,33 @@ fn a_temporarily_unavailable_provider_can_rejoin_the_next_page() {
 #[test]
 fn malformed_merged_cursor_is_an_error() {
     assert!(MergedCursor::parse(Some("azel2|bad")).is_err());
+}
+
+#[test]
+fn older_cursors_apply_the_shared_boundary_to_both_bridges() {
+    let cursor = MergedCursor::parse(Some(
+        r#"azel2|{"claude_after":[80,"seen"],"codex_done":true}"#,
+    ))
+    .unwrap();
+    let claude = [
+        thread("seen", CLAUDE_PROVIDER_ID, 80),
+        thread("earlier", CLAUDE_PROVIDER_ID, 80),
+    ];
+    let antigravity = [
+        thread("newer", ANTIGRAVITY_PROVIDER_ID, 90),
+        thread("older", ANTIGRAVITY_PROVIDER_ID, 75),
+    ];
+    let last = merge_page(
+        &params(10),
+        &cursor,
+        None,
+        Some(&claude),
+        Some(&antigravity),
+    );
+    assert_eq!(
+        (ids(&last), last.next_cursor.as_deref()),
+        (vec!["earlier", "older"], None)
+    );
 }
 
 #[test]
@@ -201,14 +237,14 @@ fn a_cursor_issued_before_shown_rows_were_recorded_is_still_followed() {
     ];
 
     // A failed lookup keeps the old mark of what was shown.
-    let failed = merge_page(&params(3), &cursor, None, Some(&[]));
+    let failed = merge_codex_and_claude(&params(3), &cursor, None, Some(&[]));
     assert_eq!(ids(&failed), Vec::<&str>::new());
     let cursor = MergedCursor::parse(failed.next_cursor.as_deref()).unwrap();
 
-    let first = merge_page(&params(3), &cursor, Some(codex()), Some(&claude));
+    let first = merge_codex_and_claude(&params(3), &cursor, Some(codex()), Some(&claude));
     assert_eq!(ids(&first), vec!["codex-a", "claude-x", "claude-y"]);
     let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
-    let second = merge_page(&params(3), &cursor, Some(codex()), Some(&claude));
+    let second = merge_codex_and_claude(&params(3), &cursor, Some(codex()), Some(&claude));
     assert_eq!(ids(&second), vec!["codex-0"]);
     let cursor = MergedCursor::parse(second.next_cursor.as_deref()).unwrap();
     assert_eq!(cursor.codex.as_deref(), Some("codex-2"));
@@ -226,7 +262,7 @@ fn a_partly_shown_codex_page_keeps_its_size_when_the_caller_changes_theirs() {
         )
     };
     let claude = [thread("claude", CLAUDE_PROVIDER_ID, 90)];
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(2),
         &MergedCursor::default(),
         Some(codex()),
@@ -237,12 +273,12 @@ fn a_partly_shown_codex_page_keeps_its_size_when_the_caller_changes_theirs() {
     assert_eq!(cursor.codex_request_limit(&params(5)), 2);
 
     // A failed lookup must forget neither the size nor the rows shown.
-    let failed = merge_page(&params(5), &cursor, None, Some(&claude));
+    let failed = merge_codex_and_claude(&params(5), &cursor, None, Some(&claude));
     assert_eq!(ids(&failed), Vec::<&str>::new());
     let cursor = MergedCursor::parse(failed.next_cursor.as_deref()).unwrap();
     assert_eq!(cursor.codex_request_limit(&params(5)), 2);
 
-    let second = merge_page(&params(5), &cursor, Some(codex()), Some(&claude));
+    let second = merge_codex_and_claude(&params(5), &cursor, Some(codex()), Some(&claude));
     assert_eq!(ids(&second), vec!["codex-a"]);
     let cursor = MergedCursor::parse(second.next_cursor.as_deref()).unwrap();
     assert_eq!(
@@ -268,7 +304,7 @@ fn a_codex_page_out_of_time_order_hides_no_claude_session() {
         )
     };
     let claude = [thread("claude", CLAUDE_PROVIDER_ID, 70)];
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(3),
         &MergedCursor::default(),
         Some(codex()),
@@ -276,7 +312,7 @@ fn a_codex_page_out_of_time_order_hides_no_claude_session() {
     );
     assert_eq!(ids(&first), vec!["codex-a", "codex-c", "claude"]);
     let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
-    let second = merge_page(&params(3), &cursor, Some(codex()), Some(&claude));
+    let second = merge_codex_and_claude(&params(3), &cursor, Some(codex()), Some(&claude));
     assert_eq!(ids(&second), vec!["codex-b"]);
 }
 
@@ -286,7 +322,7 @@ fn sessions_that_refill_a_partly_shown_codex_page_are_shown() {
         thread("claude-1", CLAUDE_PROVIDER_ID, 90),
         thread("claude-2", CLAUDE_PROVIDER_ID, 75),
     ];
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(2),
         &MergedCursor::default(),
         Some(page(
@@ -305,7 +341,7 @@ fn sessions_that_refill_a_partly_shown_codex_page_are_shown() {
 
     // codex-b is archived. codex-c takes the free place, in the same second as
     // codex-b and ahead of it by ID.
-    let second = merge_page(
+    let second = merge_codex_and_claude(
         &params(1),
         &cursor,
         Some(page(
@@ -330,7 +366,7 @@ fn sessions_that_refill_a_partly_shown_codex_page_are_shown() {
     assert_eq!(cursor.codex_shown, vec!["codex-c"]);
 
     // codex-a is archived before it was shown, and codex-d takes its place.
-    let third = merge_page(
+    let third = merge_codex_and_claude(
         &params(2),
         &cursor,
         Some(page(
@@ -350,7 +386,7 @@ fn sessions_that_refill_a_partly_shown_codex_page_are_shown() {
 #[test]
 fn a_session_entering_an_out_of_order_codex_page_is_shown() {
     let claude = [thread("claude", CLAUDE_PROVIDER_ID, 95)];
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(3),
         &MergedCursor::default(),
         Some(page(
@@ -368,7 +404,7 @@ fn a_session_entering_an_out_of_order_codex_page_is_shown() {
 
     // codex-a is deleted. codex-d takes the free place with a time before the
     // last Codex row shown, without tying with it.
-    let second = merge_page(
+    let second = merge_codex_and_claude(
         &params(3),
         &cursor,
         Some(page(
@@ -392,7 +428,7 @@ fn a_session_pushed_onto_the_next_page_repeats_and_the_dashboard_lists_it_once()
     let id = |n: u8| format!("01900000-0000-7000-8000-0000000000{n:02x}");
     let (older, shown_first, new, claude_id) = (id(0x0a), id(0x0b), id(0x0f), id(0x0c));
     let claude = [thread(&claude_id, CLAUDE_PROVIDER_ID, 90)];
-    let first = merge_page(
+    let first = merge_codex_and_claude(
         &params(2),
         &MergedCursor::default(),
         Some(page(
@@ -409,7 +445,7 @@ fn a_session_pushed_onto_the_next_page_repeats_and_the_dashboard_lists_it_once()
 
     // A new session takes the top of the first page and pushes the one already
     // shown onto the next page.
-    let second = merge_page(
+    let second = merge_codex_and_claude(
         &params(2),
         &cursor,
         Some(page(
@@ -421,7 +457,7 @@ fn a_session_pushed_onto_the_next_page_repeats_and_the_dashboard_lists_it_once()
     assert_eq!(ids(&second), vec![&new, &older]);
     let cursor = MergedCursor::parse(second.next_cursor.as_deref()).unwrap();
     assert_eq!(cursor.codex.as_deref(), Some("page-2-moved"));
-    let third = merge_page(
+    let third = merge_codex_and_claude(
         &params(2),
         &cursor,
         Some(page(vec![thread(&shown_first, "openai", 80)], None)),
@@ -503,13 +539,19 @@ impl Walk {
                 ((seed / 9) % 7) as usize,
                 seed + 1_000,
             );
+            let antigravity = tied_sessions(
+                "agy",
+                ANTIGRAVITY_PROVIDER_ID,
+                ((seed / 7) % 5) as usize,
+                seed + 3_000,
+            );
             let mut archived = HashSet::new();
             let mut draw = numbers(seed + 2_000);
 
             let mut shown = Vec::new();
             let mut cursor = None::<String>;
             let mut ended = false;
-            for step in 0..8 * (codex.len() + claude.len() + 2) {
+            for step in 0..8 * (codex.len() + claude.len() + antigravity.len() + 2) {
                 let live: Vec<usize> = (0..codex.len())
                     .filter(|place| !archived.contains(place))
                     .collect();
@@ -561,7 +603,13 @@ impl Walk {
                 });
                 let claude_rows =
                     (down != Some(crate::harness::Harness::ClaudeCode)).then_some(&claude[..]);
-                let response = merge_page(&request, &merged, codex_page, claude_rows);
+                let response = merge_page(
+                    &request,
+                    &merged,
+                    codex_page,
+                    claude_rows,
+                    Some(&antigravity),
+                );
                 if response.data.is_empty() && down.is_some() {
                     continue;
                 }
@@ -588,6 +636,7 @@ impl Walk {
             let mut expected: Vec<&str> = codex
                 .iter()
                 .chain(&claude)
+                .chain(&antigravity)
                 .map(|session| session.id.as_str())
                 .filter(|id| !archived.contains(id))
                 .collect();

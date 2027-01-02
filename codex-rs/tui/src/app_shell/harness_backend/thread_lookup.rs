@@ -68,16 +68,12 @@ impl HarnessBackend {
             let antigravity_rows = async {
                 match &antigravity {
                     Some(side) => antigravity_threads(side, &params).await,
-                    None => Vec::new(),
+                    None => Some(Vec::new()),
                 }
             };
             let (codex_page, claude_rows, antigravity_rows) =
                 tokio::join!(codex_page, claude_rows, antigravity_rows);
-            let bridged = claude_rows.map(|mut rows| {
-                rows.extend(antigravity_rows);
-                rows
-            });
-            combine(&params, &cursor, codex_page, bridged)
+            combine(&params, &cursor, codex_page, claude_rows, antigravity_rows)
         }
     }
 }
@@ -110,8 +106,8 @@ fn codex_lookup(
 
 /// Merges what the harnesses answered into one page.
 ///
-/// A failed lookup leaves its sessions for a later page while there is
-/// something else to show.
+/// Keep failures independent. A successful Antigravity lookup must still
+/// contribute its rows when Claude Code times out, and vice versa.
 ///
 /// # Errors
 ///
@@ -121,24 +117,30 @@ fn combine(
     params: &ThreadListParams,
     cursor: &MergedCursor,
     codex: Result<Option<ThreadListResponse>>,
-    bridged: Result<Vec<Thread>>,
+    claude: Result<Vec<Thread>>,
+    antigravity: Option<Vec<Thread>>,
 ) -> Result<ThreadListResponse> {
     let mut partial_error = None;
-    let (codex_page, bridged_threads) = match (codex, bridged) {
-        (Ok(page), Ok(rows)) => (page, Some(rows)),
-        (Err(error), Ok(rows)) if !rows.is_empty() => {
-            tracing::warn!("could not list Codex sessions: {error}");
-            partial_error = Some(error);
-            (None, Some(rows))
+    let codex_page = codex.unwrap_or_else(|error| {
+        tracing::warn!("could not list Codex sessions: {error}");
+        partial_error = Some(error);
+        None
+    });
+    let claude_rows = match claude {
+        Ok(rows) => Some(rows),
+        Err(error) => {
+            tracing::warn!("could not list Claude Code sessions: {error}");
+            partial_error.get_or_insert(error);
+            None
         }
-        (Ok(Some(page)), Err(error)) => {
-            tracing::warn!("could not list bridged harness sessions: {error}");
-            partial_error = Some(error);
-            (Some(page), None)
-        }
-        (Err(error), _) | (_, Err(error)) => return Err(error),
     };
-    let page = merge_page(params, cursor, codex_page, bridged_threads.as_deref());
+    let page = merge_page(
+        params,
+        cursor,
+        codex_page,
+        claude_rows.as_deref(),
+        antigravity.as_deref(),
+    );
     if page.data.is_empty()
         && let Some(error) = partial_error
     {
@@ -161,9 +163,12 @@ async fn claude_threads(claude: &ClaudeSide, params: &ThreadListParams) -> Resul
 }
 
 /// The Antigravity conversations a listing asks for, newest first. A
-/// missing, signed-out, or slow Antigravity leaves them out rather than fail
-/// the list.
-async fn antigravity_threads(side: &AntigravitySide, params: &ThreadListParams) -> Vec<Thread> {
+/// missing, signed-out, or slow Antigravity leaves its cursor unchanged
+/// without failing the list.
+async fn antigravity_threads(
+    side: &AntigravitySide,
+    params: &ThreadListParams,
+) -> Option<Vec<Thread>> {
     let filter = ListFilter {
         cwd: None,
         archived: params.archived.unwrap_or(false),
@@ -179,19 +184,19 @@ async fn antigravity_threads(side: &AntigravitySide, params: &ThreadListParams) 
             for thread in &threads {
                 side.remember(&thread.id);
             }
-            filter_bridged(params, threads)
+            Some(filter_bridged(params, threads))
         }
         Ok(Ok(Err(error))) => {
             tracing::info!("could not list Antigravity conversations: {error}");
-            Vec::new()
+            None
         }
         Ok(Err(error)) => {
             tracing::warn!("listing Antigravity conversations stopped: {error}");
-            Vec::new()
+            None
         }
         Err(_) => {
             tracing::info!("Antigravity did not list its conversations in time");
-            Vec::new()
+            None
         }
     }
 }

@@ -2,8 +2,8 @@
 //! recency-ordered list.
 //!
 //! The Sessions dashboard pages through `thread/list`. Azel wraps Codex's
-//! cursor with an independent position for the sessions of bridged
-//! harnesses, which [`super::thread_lookup`] lists in full.
+//! cursor with a position for each bridged harness. [`super::thread_lookup`]
+//! lists their sessions in full on every request.
 
 use azel_antigravity_bridge::ANTIGRAVITY_PROVIDER_ID;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
@@ -15,15 +15,27 @@ use std::collections::HashSet;
 
 const CURSOR_PREFIX: &str = "azel2|";
 
-/// The upstream page, what has been shown from it, and the last displayed
-/// Claude sort key. A newly inserted chat before that key cannot shift the
-/// next Claude page.
+type SortPosition = (i64, String);
+
+/// Absent on older cursors, which used `claude_after` for both bridges.
+/// An explicit `after: None` means this source has yet to answer at all.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct BridgePosition {
+    after: Option<SortPosition>,
+}
+
+/// Codex supplies a paged cursor. Each bridge returns all matching sessions,
+/// so its position is the last displayed sort key, with the ID breaking ties.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct MergedCursor {
-    claude_after: Option<(i64, String)>,
+    claude_after: Option<SortPosition>,
+    /// Store a separate boundary only while a failed lookup has put one
+    /// provider behind the other. Keep the common case wire-compatible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    antigravity: Option<BridgePosition>,
     /// How cursors issued before `codex_shown` marked the rows already shown:
     /// everything up to this sort key and ID. Only read, never issued.
-    codex_after: Option<(i64, String)>,
+    codex_after: Option<SortPosition>,
     pub(super) codex: Option<String>,
     pub(super) codex_done: bool,
     /// The size the Codex page at `codex` was asked for, while part of it is
@@ -95,7 +107,7 @@ fn includes_provider(params: &ThreadListParams, provider_id: &str) -> bool {
 
 /// Combines one Codex page with the bridged harness sessions that belong on it.
 ///
-/// `claude` holds every matching Claude Code session, in any order. `codex` is
+/// Each bridge supplies all matches, or `None` on a failed lookup. `codex` is
 /// the page at the cursor, asked for with [`MergedCursor::codex_request_limit`],
 /// or `None` when Codex is finished or its lookup failed.
 ///
@@ -115,6 +127,7 @@ pub(super) fn merge_page(
     cursor: &MergedCursor,
     codex: Option<ThreadListResponse>,
     claude: Option<&[Thread]>,
+    antigravity: Option<&[Thread]>,
 ) -> ThreadListResponse {
     let limit = requested_limit(params) as usize;
     let key = params.sort_key.unwrap_or(ThreadSortKey::CreatedAt);
@@ -125,7 +138,7 @@ pub(super) fn merge_page(
             .then_with(|| t.id.as_str().cmp(id));
         if ascending { cmp } else { cmp.reverse() }
     };
-    let past = |t: &Thread, boundary: &Option<(i64, String)>| {
+    let past = |t: &Thread, boundary: &Option<SortPosition>| {
         boundary
             .as_ref()
             .is_none_or(|(time, id)| order(t, *time, id).is_gt())
@@ -136,7 +149,7 @@ pub(super) fn merge_page(
     let (page, mut read_states, codex_next) = codex
         .map(|p| (p.data, p.read_states, p.next_cursor))
         .unwrap_or_default();
-    // Claude sessions beyond the page's furthest row wait for a later page. That
+    // Bridged sessions beyond the page's furthest row wait for a later page. That
     // row is not always the last one. When Codex falls back to listing rollout
     // files it orders them by file time, and a row can still carry the recency
     // its database recorded.
@@ -154,17 +167,26 @@ pub(super) fn merge_page(
         .map(|t| (t, false))
         .collect();
     let codex_count = candidates.len();
-    let mut more_claude = false;
-    for t in claude
-        .unwrap_or_default()
-        .iter()
-        .filter(|t| past(t, &cursor.claude_after))
-    {
-        let time = sort_value(t, key);
-        if end.is_some_and(|end| if ascending { time > end } else { time < end }) {
-            more_claude = true;
-        } else {
-            candidates.push((t, true));
+    let antigravity_after = cursor
+        .antigravity
+        .as_ref()
+        .map_or(&cursor.claude_after, |position| &position.after);
+    let mut more_bridged = false;
+    for (rows, boundary) in [
+        (claude, &cursor.claude_after),
+        (antigravity, antigravity_after),
+    ] {
+        for t in rows
+            .unwrap_or_default()
+            .iter()
+            .filter(|t| past(t, boundary))
+        {
+            let time = sort_value(t, key);
+            if end.is_some_and(|end| if ascending { time > end } else { time < end }) {
+                more_bridged = true;
+            } else {
+                candidates.push((t, true));
+            }
         }
     }
     // Partition references before sorting. Large histories need only one page
@@ -179,13 +201,13 @@ pub(super) fn merge_page(
     candidates.sort_by(compare);
     let shown_codex = candidates
         .iter()
-        .filter(|(_, is_claude)| !is_claude)
+        .filter(|(_, is_bridged)| !is_bridged)
         .count();
     let repeat_codex = shown_codex < codex_count;
     let codex_shown = if repeat_codex {
         let shown_now: HashSet<&str> = candidates
             .iter()
-            .filter(|(_, is_claude)| !is_claude)
+            .filter(|(_, is_bridged)| !is_bridged)
             .map(|(t, _)| t.id.as_str())
             .collect();
         page.iter()
@@ -197,15 +219,27 @@ pub(super) fn merge_page(
     } else {
         Vec::new()
     };
-    let mut claude_after = cursor.claude_after.clone();
-    if claude.is_some()
-        && let Some((last, _)) = candidates.last()
-        && past(last, &claude_after)
-    {
-        claude_after = Some(position(last));
-    }
+    // An unavailable provider made no progress. A recovering one may
+    // return newer rows, which must not move the other cursor backwards.
+    let advance = |available: bool, before: &Option<SortPosition>| {
+        if available
+            && let Some((last, _)) = candidates.last()
+            && past(last, before)
+        {
+            return Some(position(last));
+        }
+        before.clone()
+    };
+    let claude_after = advance(claude.is_some(), &cursor.claude_after);
+    let antigravity = if cursor.antigravity.is_none() && claude.is_some() == antigravity.is_some() {
+        None
+    } else {
+        let after = advance(antigravity.is_some(), antigravity_after);
+        (after != claude_after).then_some(BridgePosition { after })
+    };
     let next = MergedCursor {
         claude_after,
+        antigravity,
         codex_after: cursor.codex_after.clone().filter(|_| codex_failed),
         codex_done: !codex_failed && !repeat_codex && codex_next.is_none(),
         codex: if codex_failed || repeat_codex {
@@ -223,11 +257,12 @@ pub(super) fn merge_page(
     if let Some(states) = &mut read_states {
         states.retain(|id, _| candidates.iter().any(|(t, _)| &t.id == id));
     }
+    // Antigravity is optional. A missing agy binary alone never adds an empty page.
     let retry_claude = claude.is_none() && !candidates.is_empty();
     ThreadListResponse {
         data: candidates.into_iter().map(|(t, _)| t.clone()).collect(),
         read_states,
-        next_cursor: (overflow || more_claude || retry_claude || !next.codex_done)
+        next_cursor: (overflow || more_bridged || retry_claude || !next.codex_done)
             .then(|| next.encode()),
         backwards_cursor: None,
     }
