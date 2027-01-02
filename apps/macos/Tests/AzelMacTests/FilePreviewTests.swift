@@ -53,7 +53,10 @@ final class FilePreviewTests: XCTestCase {
         [view] + view.subviews.flatMap { descendants(of: $0) }
     }
 
-    func visibleText(in window: NSWindow, snapshot: String? = nil, matching label: String? = nil) throws -> [(String, CGPoint)] {
+    /// The text drawn in `window`, with its position. Vision can misread or skip a small label in a large image,
+    /// so pass `rightOf` to read only the part of the window past that x position.
+    func visibleText(in window: NSWindow, snapshot: String? = nil, matching label: String? = nil,
+                     rightOf left: CGFloat = 0) throws -> [(String, CGPoint)] {
         let host = try XCTUnwrap(window.contentView)
         let bitmap = try self.bitmap(in: window)
         if let snapshot, let folder = ProcessInfo.processInfo.environment["AZEL_UI_SNAPSHOTS"] {
@@ -67,6 +70,8 @@ final class FilePreviewTests: XCTestCase {
         request.revision = VNRecognizeTextRequestRevision2
         request.recognitionLanguages = ["en-US"]
         request.usesLanguageCorrection = false
+        let region = CGRect(x: left / host.bounds.width, y: 0, width: 1 - left / host.bounds.width, height: 1)
+        request.regionOfInterest = region
         try VNImageRequestHandler(cgImage: try XCTUnwrap(bitmap.cgImage)).perform([request])
         return (request.results ?? []).compactMap { observation in
             guard let result = observation.topCandidates(1).first else { return nil }
@@ -76,7 +81,8 @@ final class FilePreviewTests: XCTestCase {
                       let word = try? result.boundingBox(for: match) else { return nil }
                 bounds = word.boundingBox
             } else { bounds = observation.boundingBox }
-            return (result.string, windowPoint(x: bounds.midX, y: bounds.midY, in: host))
+            // Vision measures these bounds from the region it read.
+            return (result.string, windowPoint(x: region.minX + bounds.midX * region.width, y: bounds.midY, in: host))
         }
     }
 
@@ -100,21 +106,21 @@ final class FilePreviewTests: XCTestCase {
         return try XCTUnwrap(nil, "Missing \(label): \(all)", file: file, line: line)
     }
 
-    func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil,
+    func renderedCenter(_ label: String, in window: NSWindow, snapshot: String? = nil, rightOf left: CGFloat = 0,
                                 where isTarget: (CGPoint) -> Bool = { _ in true },
                                 file: StaticString = #filePath, line: UInt = #line) async throws -> CGPoint {
         let deadline = ContinuousClock.now + .seconds(8)
         var previous: CGPoint?
         repeat {
             try await settle(window, 0.05)
-            let matches = try visibleText(in: window, snapshot: snapshot, matching: label).filter { isTarget($0.1) }
+            let matches = try visibleText(in: window, snapshot: snapshot, matching: label, rightOf: left).filter { isTarget($0.1) }
             let point = matches.min(by: { $0.0.count < $1.0.count })?.1
             // Markdown measurement, disclosures and nested directory loads can move a
             // visible control between layout passes, even with animations disabled.
             if let point, let previous, abs(point.x - previous.x) < 1, abs(point.y - previous.y) < 1 { return point }
             previous = point
         } while ContinuousClock.now < deadline
-        let visible = try visibleText(in: window).map { "\($0.0) at \($0.1)" }
+        let visible = try visibleText(in: window, rightOf: left).map { "\($0.0) at \($0.1)" }
         return try XCTUnwrap(nil, "Missing \(label) at the expected position: \(visible)", file: file, line: line)
     }
 
@@ -501,10 +507,12 @@ final class FilePreviewTests: XCTestCase {
         try await waitForLayout(.split, snapshot: "file-tab-split")
 
         try click(await renderedCenter("Unstaged", in: window), in: window)
-        try click(await renderedCenter("Staged", in: window, snapshot: "file-diff-scope",
-                                      where: { $0.y < open.y - 10 }), in: window)
-        _ = try await renderedCenter("Original answer", in: window, snapshot: "file-diff-staged",
-                                     where: { $0.x > window.frame.width / 2 })
+        // "Unstaged" also contains "Staged", so look for the choice below it in the menu.
+        let middle = window.frame.width / 2
+        let unstaged = try await renderedCenter("Unstaged", in: window, rightOf: middle, where: { $0.y < open.y - 10 })
+        try click(await renderedCenter("Staged", in: window, snapshot: "file-diff-scope", rightOf: middle,
+                                      where: { $0.y < unstaged.y - 10 }), in: window)
+        _ = try await renderedCenter("Original answer", in: window, snapshot: "file-diff-staged", rightOf: middle)
         XCTAssertTrue(try visibleText(in: window, matching: "Revised answer").isEmpty)
     }
 

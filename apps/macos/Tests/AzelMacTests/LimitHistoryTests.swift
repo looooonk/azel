@@ -204,9 +204,11 @@ extension FilePreviewTests {
             defer { window.orderOut(nil) }
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             try await settle(window, 0.4)
-            XCTAssertTrue(try visibleText(in: window, matching: "All time").isEmpty)
+            // The period choices are at the right edge of each chart.
+            let choices: CGFloat = 460
+            XCTAssertTrue(try visibleText(in: window, matching: "All time", rightOf: choices).isEmpty)
             try click(await renderedCenter("Weekly limit", in: window, snapshot: "limits-closed-\(scheme)"), in: window)
-            let all = try await renderedCenter("All time", in: window, snapshot: "limits-week-\(scheme)")
+            let week = try await renderedCenter("All time", in: window, snapshot: "limits-week-\(scheme)", rightOf: choices)
             XCTAssertFalse(try visibleText(in: window, matching: "100%").isEmpty)
             /// The dates between the arrows, such as "Dec. 20–26, 2026".
             func dates(_ snapshot: String? = nil) throws -> [String] {
@@ -216,20 +218,21 @@ extension FilePreviewTests {
             let isRange = { (title: String) in title.contains { "-–—".contains($0) } }
             XCTAssertEqual(try dates().map(isRange), [true])
             // Text recognition can join Week and Month, so find Month from the choice beside it.
-            try click(CGPoint(x: all.x - 60, y: all.y), in: window)
+            try click(CGPoint(x: week.x - 60, y: week.y), in: window)
             try await settle(window, 0.3)
             XCTAssertEqual(try dates("limits-month-\(scheme)").map(isRange), [false])
-            try click(all, in: window)
+            // The title of a week that spans two years can push the choices to a second row. A month's title moves them back.
+            try click(await renderedCenter("All time", in: window, rightOf: choices), in: window)
             try await settle(window, 0.3)
             XCTAssertEqual(try dates("limits-all-\(scheme)"), [])
             // Each limit opens by itself.
             try click(await renderedCenter("5-hour limit", in: window), in: window)
             try await settle(window, 0.3)
-            XCTAssertEqual(try visibleText(in: window, snapshot: "limits-both-\(scheme)", matching: "All time").count, 2)
+            XCTAssertEqual(try visibleText(in: window, snapshot: "limits-both-\(scheme)", matching: "All time", rightOf: choices).count, 2)
             try click(await renderedCenter("Weekly limit", in: window), in: window)
             try click(await renderedCenter("5-hour limit", in: window), in: window)
             try await settle(window, 0.3)
-            XCTAssertTrue(try visibleText(in: window, matching: "All time").isEmpty)
+            XCTAssertTrue(try visibleText(in: window, matching: "All time", rightOf: choices).isEmpty)
         }
     }
 }
