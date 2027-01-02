@@ -34,11 +34,7 @@ pub(crate) fn swatch(index: usize) -> Color {
 }
 
 pub(crate) fn name(project: &Project) -> Option<&str> {
-    let value = project
-        .metadata
-        .get("appearance.color")
-        .or_else(|| project.metadata.get("color"))?;
-    Some(match value.as_str() {
+    Some(match project.color()? {
         "violet" => "purple",
         "grey" => "gray",
         value => value,

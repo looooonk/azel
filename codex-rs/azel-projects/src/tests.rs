@@ -1,5 +1,33 @@
 use super::*;
 
+#[test]
+fn local_stores_resolve_aliases_but_remote_paths_keep_the_servers_spelling() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let nested = home.path().join("nested");
+    std::fs::create_dir(&nested)?;
+    let alias = nested.join("..");
+    let canonical = home.path().canonicalize()?;
+    assert_eq!(
+        SessionSource::Codex(&alias).key(),
+        serde_json::json!(["codex", "local", canonical]).to_string()
+    );
+    let remote_home = alias.to_str().context("expected a UTF-8 path")?;
+    let remote = SessionSource::RemoteCodex {
+        host: "remote:dev",
+        home: remote_home,
+    };
+    assert_eq!(
+        remote.key(),
+        serde_json::json!(["codex", "remote:dev", remote_home]).to_string()
+    );
+    let missing = nested.join("not_created_yet");
+    assert_eq!(
+        SessionSource::Antigravity(&missing).key(),
+        serde_json::json!(["antigravity", "local", missing]).to_string()
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn imported_assignments_and_deletions_survive_restarts_and_retries() -> Result<()> {
     let home = tempfile::tempdir()?;

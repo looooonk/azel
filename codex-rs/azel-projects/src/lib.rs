@@ -1,7 +1,9 @@
 //! Azel's local project catalog. Session content and permissions belong to the harness.
 mod import;
+mod source;
 pub use import::ImportCounts;
 pub use import::LegacyProject;
+pub use source::SessionSource;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -28,6 +30,16 @@ pub struct Project {
     pub metadata: BTreeMap<String, String>,
     /// Ordered paths per execution host. Local Claude and local Codex share a host.
     pub roots: BTreeMap<String, Vec<PathBuf>>,
+}
+
+impl Project {
+    /// Imported projects may still use the original, unqualified color key.
+    pub fn color(&self) -> Option<&str> {
+        self.metadata
+            .get("appearance.color")
+            .or_else(|| self.metadata.get("color"))
+            .map(String::as_str)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

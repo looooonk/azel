@@ -4,10 +4,10 @@ use crate::harness::Harness;
 use crate::legacy_core::config::Config;
 use azel_projects::Catalog;
 use azel_projects::ProjectId;
+use azel_projects::SessionSource;
 use codex_protocol::ThreadId;
 use color_eyre::Result;
 use color_eyre::eyre::eyre;
-use std::path::Path;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -18,10 +18,6 @@ pub(super) struct Library {
     pub antigravity: String,
     pub codex_host: Option<String>,
     pub legacy_file: PathBuf,
-}
-
-fn local_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
 
 impl Library {
@@ -37,34 +33,30 @@ impl Library {
             let source = host
                 .as_ref()
                 .zip(server.codex_home_path(&config.codex_home))
-                .map(|(host, home)| serde_json::json!(["codex", host, home.as_str()]).to_string());
+                .map(|(host, home)| {
+                    SessionSource::RemoteCodex {
+                        host,
+                        home: home.as_str(),
+                    }
+                    .key()
+                });
             (host, source)
         } else {
             (
                 Some("local".into()),
-                Some(
-                    serde_json::json!(["codex", "local", local_path(config.codex_home.as_path())])
-                        .to_string(),
-                ),
+                Some(SessionSource::Codex(config.codex_home.as_path()).key()),
             )
         };
         let claude_home = azel_claude_bridge::ClaudeHome::locate()
             .ok_or_else(|| eyre!("could not locate Claude home"))?;
+        let antigravity_home = azel_antigravity_bridge::data_home()
+            .ok_or_else(|| eyre!("could not locate the home directory"))?;
         Ok(Self {
             db,
             codex_host,
             codex,
-            claude: serde_json::json!(["claude", "local", local_path(claude_home.root())])
-                .to_string(),
-            antigravity: serde_json::json!([
-                "antigravity",
-                "local",
-                local_path(
-                    &azel_antigravity_bridge::data_home()
-                        .ok_or_else(|| eyre!("could not locate the home directory"))?
-                )
-            ])
-            .to_string(),
+            claude: SessionSource::Claude(claude_home.root()).key(),
+            antigravity: SessionSource::Antigravity(&antigravity_home).key(),
             legacy_file: config
                 .codex_home
                 .join("azel")

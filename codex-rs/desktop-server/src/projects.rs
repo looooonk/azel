@@ -6,6 +6,7 @@ use anyhow::ensure;
 use azel_claude_bridge::ClaudeHome;
 use azel_projects::Catalog;
 use azel_projects::ProjectId;
+use azel_projects::SessionSource;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -66,13 +67,6 @@ enum Harness {
     Antigravity,
 }
 
-// A source identifies a harness AND its selected on-disk home. Keep this
-// encoding in sync with tui/src/app_shell/project_library.rs.
-fn source(harness: &str, path: &Path) -> String {
-    let home = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    json!([harness, "local", home]).to_string()
-}
-
 fn validate_roots(roots: &[PathBuf]) -> Result<()> {
     ensure!(
         roots.iter().all(|root| root.is_absolute()),
@@ -85,10 +79,10 @@ impl Projects {
     pub(crate) fn new(codex_home: &Path) -> Self {
         Self {
             catalog: OnceCell::new(),
-            codex: source("codex", codex_home),
-            claude: ClaudeHome::locate().map(|home| source("claude", home.root())),
+            codex: SessionSource::Codex(codex_home).key(),
+            claude: ClaudeHome::locate().map(|home| SessionSource::Claude(home.root()).key()),
             antigravity: azel_antigravity_bridge::data_home()
-                .map(|home| source("antigravity", &home)),
+                .map(|home| SessionSource::Antigravity(&home).key()),
         }
     }
 
@@ -121,7 +115,7 @@ impl Projects {
                         "id": project.id.0,
                         "name": project.name,
                         "roots": project.roots.get("local").map(Vec::as_slice).unwrap_or_default(),
-                        "color": project.metadata.get("appearance.color").or_else(|| project.metadata.get("color")),
+                        "color": project.color(),
                         "icon": marker.as_ref().and_then(|marker| {
                             marker["icon"].as_str().map(str::to_owned)
                                 .or_else(|| marker["emoji"].as_str().map(|emoji| format!("emoji:{emoji}")))
