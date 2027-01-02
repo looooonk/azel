@@ -145,7 +145,7 @@ extension FilePreviewTests {
         let title = StatisticsPeriod.month.title(for: interval)
         let month = try await renderedCenter(title, in: window, snapshot: "statistics-month")
         let week = try center("Week", in: window)
-        XCTAssertEqual(month.x, plotCenter, accuracy: 3)
+        XCTAssertEqual(try titleCenter(near: month, in: window), plotCenter, accuracy: 3)
         XCTAssertEqual(month.y, week.y, accuracy: 3)
         try click(week, in: window)
         let weekInterval = try XCTUnwrap(Calendar.current.dateInterval(of: .weekOfYear, for: today))
@@ -159,11 +159,38 @@ extension FilePreviewTests {
         defer { narrow.orderOut(nil) }
         try click(try await renderedCenter("Month", in: narrow), in: narrow)
         let narrowTitle = try await renderedCenter(title, in: narrow, snapshot: "statistics-month-narrow")
-        XCTAssertEqual(narrowTitle.x, plotCenter, accuracy: 3)
+        XCTAssertEqual(try titleCenter(near: narrowTitle, in: narrow), plotCenter, accuracy: 3)
         // The title appears in place, while the buttons whose selection
         // changed animate down to the selector's new row with it.
         let narrowMonth = try await renderedCenter("Month", in: narrow)
         XCTAssertGreaterThan(narrowTitle.y, narrowMonth.y + 20)
+    }
+
+    /// Vision can group either chevron with the month. Use it to locate the
+    /// title, then measure the actual text between the gaps on either side.
+    private func titleCenter(near point: CGPoint, in window: NSWindow) throws -> CGFloat {
+        let host = try XCTUnwrap(window.contentView)
+        let image = try bitmap(in: window)
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        let local = host.convert(point, from: nil)
+        let midX = Int(local.x * scale)
+        let midY = Int((host.isFlipped ? local.y : host.bounds.height - local.y) * scale)
+        let rows = max(0, midY - Int(7 * scale))..<min(image.pixelsHigh, midY + Int(7 * scale))
+
+        func edge(toward step: Int) throws -> Int {
+            var last: Int?
+            // A word space is narrower than the 14 pt gap before a chevron.
+            let gap = Int(10 * scale)
+            for x in stride(from: midX, to: step < 0 ? -1 : image.pixelsWide, by: step) {
+                if abs(x - (last ?? midX)) > gap { break }
+                if rows.contains(where: { (image.colorAt(x: x, y: $0)?.brightnessComponent ?? 0) > 0.5 }) {
+                    last = x
+                }
+            }
+            return try XCTUnwrap(last, "Missing title text near \(point)")
+        }
+
+        return try CGFloat(edge(toward: -1) + edge(toward: 1) + 1) / (2 * scale)
     }
 
     func testExpandingModelsKeepsStatisticsInPlaceWithALegacyScroller() async throws {

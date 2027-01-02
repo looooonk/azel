@@ -302,7 +302,8 @@ extension FilePreviewTests {
         _ = try await renderedCenter("Show in Finder", in: window, snapshot: "local-image-menu")
         _ = try await renderedCenter("Save image", in: window)
         try sendKey(53, "\u{1b}", to: window)
-        try await settle(window)
+        // A single settle can end on the last visible frame of the popup's fade.
+        try await settle(window, 0.4)
         XCTAssertTrue(try visibleText(in: window, matching: "Show in Finder").isEmpty)
         try sendKey(124, "\u{f703}", to: window)
         try await waitForColor(\.blueComponent, in: window)

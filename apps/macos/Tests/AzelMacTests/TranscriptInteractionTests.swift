@@ -322,6 +322,11 @@ extension FilePreviewTests {
             return try XCTUnwrap(editors.first)
         }
         let editor = try composer()
+        // SwiftUI installs the editor before the next main-queue turn gives it focus.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.firstResponder !== editor, ContinuousClock.now < deadline {
+            try await settle(window, 0.02)
+        }
         XCTAssertTrue(window.firstResponder === editor)
         XCTAssertEqual(editor.string, prompt)
         let code = (prompt as NSString).range(of: "parser.swift")
