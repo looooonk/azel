@@ -36,8 +36,8 @@ impl AntigravityHost {
     ///
     /// # Errors
     ///
-    /// Fails while another turn runs, for input Antigravity cannot take, or
-    /// when the conversation cannot be opened.
+    /// Fails while another turn runs or the history loads, for input
+    /// Antigravity cannot take, or when the conversation cannot be opened.
     pub async fn start_turn(
         &self,
         thread_id: &str,
@@ -48,7 +48,7 @@ impl AntigravityHost {
         prompt_blocks(&input)?;
         let pending = PendingTurn::new(input, client_id, settings);
         let reserved = self
-            .with_session(thread_id, |session| {
+            .with_ready_session(thread_id, |session| {
                 session.translator.reserve_turn(&pending)
             })?
             .ok_or(BridgeError::Busy)?;
@@ -91,7 +91,8 @@ impl AntigravityHost {
     ///
     /// # Errors
     ///
-    /// Fails when no turn is running or for input Antigravity cannot take.
+    /// Fails when no turn is running, while the history loads, or for input
+    /// Antigravity cannot take.
     pub fn steer(
         &self,
         thread_id: &str,
@@ -100,7 +101,7 @@ impl AntigravityHost {
     ) -> Result<String, BridgeError> {
         prompt_blocks(&input)?;
         let pending = PendingTurn::new(input, client_id, AntigravitySettings::default());
-        self.with_session(thread_id, |session| session.translator.steer(pending))?
+        self.with_ready_session(thread_id, |session| session.translator.steer(pending))?
             .map_err(|_| BridgeError::Unsupported("No Antigravity turn is running".to_string()))
     }
 
@@ -123,8 +124,8 @@ impl AntigravityHost {
     ///
     /// # Errors
     ///
-    /// Fails for input Antigravity cannot take, or when the conversation
-    /// cannot be opened.
+    /// Fails while the history loads, for input Antigravity cannot take, or
+    /// when the conversation cannot be opened.
     pub async fn queue_add(
         &self,
         thread_id: &str,
@@ -135,7 +136,7 @@ impl AntigravityHost {
         let pending = PendingTurn::new(input, client_id, AntigravitySettings::default());
         // Reserving and queueing under one lock, so the running turn cannot
         // end in between and leave the message waiting while idle.
-        let reserved = self.with_session(thread_id, |session| {
+        let reserved = self.with_ready_session(thread_id, |session| {
             session.translator.reserve_turn(&pending).ok_or_else(|| {
                 let submission = pending.submission();
                 Box::new((submission, session.translator.enqueue(pending.clone())))
@@ -211,11 +212,11 @@ impl AntigravityHost {
     ///
     /// # Errors
     ///
-    /// Fails while a turn runs, when nothing is queued, or when the
-    /// conversation cannot be opened.
+    /// Fails while a turn runs or the history loads, when nothing is queued,
+    /// or when the conversation cannot be opened.
     pub async fn queue_start(&self, thread_id: &str) -> Result<Turn, BridgeError> {
         let (pending, turn_id) = self
-            .with_session(thread_id, |session| {
+            .with_ready_session(thread_id, |session| {
                 let pending = session.translator.reserve_next_queued()?;
                 Some((pending, session.translator.reserved_turn_id()?.to_string()))
             })?
@@ -452,6 +453,23 @@ impl AntigravityHost {
             self.emit(events);
             sent = next;
         }
+    }
+
+    /// Runs `f` on a session that can take the user's messages. While
+    /// `session/load` replays the history, a turn reserved now would be filed
+    /// into that history, a steer lost with the replayed turn, and a queued
+    /// message left with nothing to start it.
+    fn with_ready_session<T>(
+        &self,
+        thread_id: &str,
+        f: impl FnOnce(&mut super::Session) -> T,
+    ) -> Result<T, BridgeError> {
+        self.with_session(thread_id, |session| {
+            if session.translator.is_replaying() {
+                return Err(BridgeError::Busy);
+            }
+            Ok(f(session))
+        })?
     }
 
     fn with_session<T>(

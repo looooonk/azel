@@ -113,6 +113,12 @@ impl Translator {
         self.turn.is_some()
     }
 
+    /// Whether the history is still being rebuilt. Until then the turn belongs
+    /// to the replay, so the session cannot take the user's messages.
+    pub(crate) fn is_replaying(&self) -> bool {
+        self.replaying
+    }
+
     /// The running turn, which excludes one only reserved.
     fn running(&self) -> Option<&ActiveTurn> {
         self.turn.as_ref().filter(|turn| turn.held.is_none())

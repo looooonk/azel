@@ -28,6 +28,7 @@ use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 use tokio::sync::Notify;
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
@@ -48,6 +49,9 @@ pub(crate) struct Agent {
     /// Neon, as when another model was picked in `agy` itself.
     pub(crate) default_model: Option<String>,
     pub(crate) quota_reads: usize,
+    /// When set, `session/load` replays one update for each permit, and the
+    /// rest once this is closed.
+    pub(crate) replay: Option<Arc<Semaphore>>,
 }
 
 #[derive(Clone, Default)]
@@ -220,7 +224,7 @@ async fn run(
                     .received
                     .push((method.clone(), params.clone()));
                 match id {
-                    Some(id) => process.request(&method, id, params),
+                    Some(id) => process.request(&method, id, params).await,
                     None if method == "session/cancel" => {
                         let session = params["sessionId"].as_str().unwrap_or_default();
                         if let Some(cancel) = process.cancels.lock().unwrap().get(session) {
@@ -259,7 +263,7 @@ impl Process {
                          "params": {"sessionId": session, "update": update}}));
     }
 
-    fn request(&self, method: &str, id: Value, params: Value) {
+    async fn request(&self, method: &str, id: Value, params: Value) {
         let session = params["sessionId"].as_str().unwrap_or_default().to_string();
         match method {
             "initialize" => self.reply(
@@ -315,7 +319,13 @@ impl Process {
                     return;
                 };
                 if method == "session/load" {
+                    let replay = self.agent.lock().unwrap().replay.clone();
                     for update in transcript {
+                        if let Some(replay) = &replay
+                            && let Ok(permit) = replay.acquire().await
+                        {
+                            permit.forget();
+                        }
                         self.update(&session, update);
                     }
                 }

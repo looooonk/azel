@@ -9,6 +9,7 @@ use super::super::test_support::request_of;
 use super::*;
 use crate::HostEvent;
 use crate::store::Store;
+use crate::threads::AntigravityThread;
 use codex_app_server_protocol::CommandExecutionStatus;
 use codex_app_server_protocol::PatchApplyStatus;
 use codex_app_server_protocol::ServerNotification;
@@ -18,7 +19,10 @@ use codex_app_server_protocol::TurnStatus;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::sync::Mutex;
+use std::time::Duration;
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 fn text(text: &str) -> Vec<UserInput> {
     vec![UserInput::Text {
@@ -429,4 +433,123 @@ async fn refuses_to_compact_without_the_command() {
         host.compact("00000000-0000-4000-8000-000000000001").await,
         Err(BridgeError::Unsupported(_))
     ));
+}
+
+/// A conversation with one finished turn, `t0`, that a new host is opening.
+struct Loading {
+    host: AntigravityHost,
+    events: mpsc::UnboundedReceiver<HostEvent>,
+    agent: Arc<Mutex<Agent>>,
+    id: String,
+    /// Lets Antigravity replay the turn's message, then its reply.
+    replay: Arc<Semaphore>,
+    opening: JoinHandle<Result<AntigravityThread, BridgeError>>,
+}
+
+/// Opens a stored conversation up to where its replay is about to begin.
+async fn load() -> Loading {
+    let (stored, mut events, agent, id) = open().await;
+    send(&stored, &id, "say hi").await;
+    events_until(&mut events, is_turn_completed).await;
+    let replay = Arc::new(Semaphore::new(0));
+    {
+        let mut agent = agent.lock().unwrap();
+        agent.received.clear();
+        agent.replay = Some(replay.clone());
+    }
+    let (host, events) = fake_host(Store::in_memory(), agent.clone());
+    let opening = tokio::spawn({
+        let (host, id) = (host.clone(), id.clone());
+        let cwd = AbsolutePathBuf::from_absolute_path(PROJECT).unwrap();
+        async move { host.resume_thread(&id, cwd).await }
+    });
+    until(|| agent.lock().unwrap().methods().contains(&"session/load")).await;
+    Loading {
+        host,
+        events,
+        agent,
+        id,
+        replay,
+        opening,
+    }
+}
+
+/// Lets other tasks run until `done`, failing the test if it never is.
+async fn until(done: impl Fn() -> bool) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !done() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("timed out waiting for a condition");
+}
+
+#[tokio::test]
+async fn a_turn_sent_as_the_history_loads_stays_out_of_it() {
+    let Loading {
+        host,
+        agent,
+        id,
+        replay,
+        opening,
+        ..
+    } = load().await;
+    let early = tokio::spawn({
+        let (host, id) = (host.clone(), id.clone());
+        async move {
+            host.start_turn(
+                &id,
+                text("early"),
+                "client-early".to_string(),
+                AntigravitySettings::default(),
+            )
+            .await
+        }
+    });
+    // Nothing was replayed yet, so the session is busy only if it accepted
+    // the turn, which would then wait for the load to end.
+    until(|| early.is_finished() || host.is_busy(&id)).await;
+    replay.close();
+
+    let opened = opening.await.unwrap().unwrap();
+    let turns: Vec<&str> = opened.turns.iter().map(|turn| turn.id.as_str()).collect();
+    assert_eq!(turns, [format!("{id}:t0")]);
+    assert!(matches!(early.await.unwrap(), Err(BridgeError::Busy)));
+    assert!(!agent.lock().unwrap().methods().contains(&"session/prompt"));
+}
+
+#[tokio::test]
+async fn refuses_messages_until_the_history_is_replayed() {
+    let Loading {
+        host,
+        mut events,
+        id,
+        replay,
+        opening,
+        ..
+    } = load().await;
+    replay.add_permits(1);
+    // The replayed turn is open until its reply follows.
+    until(|| host.is_busy(&id)).await;
+    let client = || "client-early".to_string();
+    let errors = [
+        host.start_turn(&id, text("early"), client(), AntigravitySettings::default())
+            .await
+            .err(),
+        host.steer(&id, text("early"), client()).err(),
+        host.queue_add(&id, text("early"), client()).await.err(),
+        host.queue_start(&id).await.err(),
+    ]
+    .map(|error| error.map(|error| error.to_string()));
+    let busy = || Some(BridgeError::Busy.to_string());
+    assert_eq!(errors, [busy(), busy(), busy(), busy()]);
+    assert_eq!(host.queue_list(&id).unwrap(), []);
+
+    replay.close();
+    opening.await.unwrap().unwrap();
+    assert!(!host.is_busy(&id));
+    assert_eq!(send(&host, &id, "next").await.id, format!("{id}:t1"));
+    let next = events_until(&mut events, is_turn_completed).await;
+    assert_eq!(completed_turn(&next).status, TurnStatus::Completed);
 }
