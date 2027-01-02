@@ -71,6 +71,31 @@ extension FilePreviewTests {
         }
     }
 
+    func testFollowingTracksLateDocumentGrowthInTheSameFrame() async throws {
+        let prefs = DesktopPreferences(directory: try directory())
+        let store = DesktopStore()
+        store.messages = (0..<20).map { ChatMessage(id: "r\($0)", role: .assistant, text: "Earlier text \($0)", title: "") }
+        store.busy = true
+        let window = window(TranscriptView().environment(store).environment(prefs), size: CGSize(width: 600, height: 400))
+        defer { window.orderOut(nil) }
+        try await settle(window)
+        let root = try XCTUnwrap(window.contentView)
+        let scroll = try XCTUnwrap(descendants(of: root).compactMap { $0 as? TranscriptScrollPosition.Probe }
+            .first?.enclosingScrollView)
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        func gap() -> CGFloat {
+            clip.isFlipped ? clip.documentRect.maxY - clip.bounds.maxY : clip.bounds.minY - clip.documentRect.minY
+        }
+        XCTAssertEqual(gap(), 0, accuracy: 1)
+        // A horizontal scroller can add height after SwiftUI has placed the rows.
+        // Inspect the same frame, before the queued reconciliation can run.
+        let height = document.frame.height
+        document.setFrameSize(CGSize(width: document.frame.width, height: height + 15))
+        XCTAssertEqual(clip.documentRect.height, height + 15, accuracy: 1)
+        XCTAssertEqual(gap(), 0, accuracy: 1)
+    }
+
     func testStreamingMixedMarkdownMovesForwardAndReleasesUnusedHeight() async throws {
         let prefs = DesktopPreferences(directory: try directory())
         let store = DesktopStore()

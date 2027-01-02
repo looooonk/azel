@@ -387,7 +387,14 @@ struct TranscriptScrollPosition: NSViewRepresentable {
             schedule()
         }
 
-        @objc private func documentChanged() { schedule() }
+        @objc private func documentChanged() {
+            // A horizontal scroller under a wide equation can grow the document
+            // after layout() followed the last row. Keep it visible in this frame.
+            if !placing, following, !liveScrolling, let scroll {
+                rows.scrollToEnd(from: self, in: scroll, verifying: false)
+            }
+            schedule()
+        }
 
         /// Keeps the end in view as the viewport changes size, as it does from below when the composer grows.
         /// Following in the same pass keeps the last line from hiding behind the composer for a frame.
