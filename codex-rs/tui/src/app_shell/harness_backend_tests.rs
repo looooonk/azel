@@ -19,6 +19,34 @@ fn routed_futures_hold_only_the_chosen_harness_future() {
         let backend: &HarnessBackend = unreachable!();
         AppShellBackend::turn_start_in_background(backend, unreachable!())
     });
-    assert!(resume <= 256, "a routed resume future takes {resume} bytes");
-    assert!(turn <= 256, "a routed turn future takes {turn} bytes");
+    let queue = future_size(|| {
+        let backend: &HarnessBackend = unreachable!();
+        AppShellBackend::thread_queue_mutate_in_background(backend, unreachable!(), unreachable!())
+    });
+    let workspace = future_size(|| {
+        let backend: &HarnessBackend = unreachable!();
+        AppShellBackend::workspace_request_in_background(backend, unreachable!(), unreachable!())
+    });
+    let trace = future_size(|| {
+        let backend: &HarnessBackend = unreachable!();
+        AppShellBackend::agent_trace_in_background(backend, unreachable!(), unreachable!())
+    });
+    let answer = future_size(|| {
+        let backend: &HarnessBackend = unreachable!();
+        AppShellBackend::resolve_server_request_in_background(
+            backend,
+            unreachable!(),
+            unreachable!(),
+        )
+    });
+    for (call, size) in [
+        ("resume", resume),
+        ("turn", turn),
+        ("queue", queue),
+        ("workspace", workspace),
+        ("trace", trace),
+        ("answer", answer),
+    ] {
+        assert!(size <= 256, "a routed {call} future takes {size} bytes");
+    }
 }
