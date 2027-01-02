@@ -236,7 +236,7 @@ extension DesktopStore {
     }
 
     func handleRequest(id: Any, method: String, params: JSONObject, from source: Harness,
-                       connection: RuntimePeer? = nil, prefix: String? = nil, agent: String? = nil) {
+                       connection: RuntimePeer? = nil, prefix: String? = nil, agent: String? = nil, review: AgentApproval? = nil) {
         let target = connection ?? peers[source]
         if let thread = params["threadId"] as? String,
            let state = threadStates["\(source.rawValue)/\(thread)"],
@@ -286,7 +286,8 @@ extension DesktopStore {
         let origin = agent ?? sessionIndex["\(source.rawValue)/\(thread)"]?.title
         let prompt = ApprovalPrompt(id: (prefix ?? "\(source.rawValue):") + "\(id)", source: .server(id: id, method: method), harness: source, threadID: thread,
                                     title: title, detail: ([source.title, origin].compactMap { $0 }.joined(separator: " · ") + "\n\n" + detail),
-                                    choices: choices, form: form, requestedPermissions: permissions)
+                                    choices: choices, form: form, requestedPermissions: permissions,
+                                    review: choices.contains("accept") && choices.contains("decline") ? review : nil)
         approvals.append(prompt)
         updateDisplay()
     }
@@ -306,29 +307,46 @@ extension DesktopStore {
                 } catch { notice = error.localizedDescription }
                 return
             }
-        case let .server(id, method):
+        case .server:
             guard let peer = approvalPeer(for: prompt) else { return }
-            var packet: JSONObject = ["id": id]
-            switch method {
-            case "item/tool/requestUserInput":
-                var values: [String: [String: [String]]] = [:]
-                if choice == "submit", let form = prompt.form {
-                    for question in form.questions { values[question.id] = ["answers": form.answers(for: question)] }
-                }
-                packet["result"] = ["answers": values]
-            case "item/permissions/requestApproval":
-                packet["result"] = ["permissions": choice == "accept" ? prompt.requestedPermissions : [:], "scope": "turn"] as JSONObject
-            default:
-                packet["result"] = ["decision": choice]
-            }
-            do { try peer.write(packet) }
+            do { try sendApproval(prompt, choice: choice, to: peer) }
             catch { notice = error.localizedDescription; return }
         }
         approvals.removeAll { $0.id == prompt.id }
+        refreshApproval(prompt)
+    }
+
+    func takeOver(_ prompt: ApprovalPrompt) {
+        guard let review = prompt.review, let index = approvals.firstIndex(where: { $0.review?.id == review.id }) else { return }
+        approvals[index].review = nil
+        refreshApproval(prompt)
+    }
+
+    private func refreshApproval(_ prompt: ApprovalPrompt) {
         let parts = prompt.id.split(separator: "/", maxSplits: 2)
         if parts.count == 3, let run = agentRuns.values.first(where: { $0.record.id.uuidString == parts[0] }) {
             run.updateDecision(for: String(parts[1]))
         }
         updateDisplay()
+    }
+
+    func sendApproval(_ prompt: ApprovalPrompt, choice: String, to peer: RuntimePeer) throws {
+        guard case let .server(id, method) = prompt.source, prompt.choices.contains(choice) else {
+            throw DesktopError("This decision is unavailable for the pending request.")
+        }
+        var packet: JSONObject = ["id": id]
+        switch method {
+        case "item/tool/requestUserInput":
+            var values: [String: [String: [String]]] = [:]
+            if choice == "submit", let form = prompt.form {
+                for question in form.questions { values[question.id] = ["answers": form.answers(for: question)] }
+            }
+            packet["result"] = ["answers": values]
+        case "item/permissions/requestApproval":
+            packet["result"] = ["permissions": choice == "accept" ? prompt.requestedPermissions : [:], "scope": "turn"] as JSONObject
+        default:
+            packet["result"] = ["decision": choice]
+        }
+        try peer.write(packet)
     }
 }

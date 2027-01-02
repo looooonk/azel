@@ -68,14 +68,22 @@ final class AgentRecoveryLiveTests: XCTestCase {
             if let approval = store.approvals.first {
                 print("Claude requested a Full Access decision. Reason displayed: \(approval.detail.contains("could not be checked"))")
                 XCTAssertTrue(approval.detail.contains("rm -f scratch"))
-                XCTAssertEqual(run.summary(run.record.slots[0])["waitingFor"] as? String, "userApproval")
+                XCTAssertEqual(run.summary(run.record.slots[0])["waitingFor"] as? String, "parentApproval")
                 XCTAssertNotNil(run.alerts["a1"])
-                _ = try await run.perform("azel_interrupt_agent", sender: "parent", args: ["slot": "a1"])
+                let attempt = run.record.slots[0].attempt
+                let review = try await run.perform("azel_review_request", sender: "parent", args: ["slot": "a1"])
+                let tool = try XCTUnwrap(review["tool"] as? JSONObject)
+                let input = try XCTUnwrap(tool["input"] as? JSONObject)
+                guard tool["name"] as? String == "Bash", input["command"] as? String == command else {
+                    throw DesktopError("Unexpected tool invocation")
+                }
+                let id = try XCTUnwrap(review["request_id"] as? String)
+                _ = try await run.perform("azel_answer_request", sender: "parent",
+                                          args: ["slot": "a1", "request_id": id, "decision": "approve"])
                 XCTAssertTrue(store.approvals.isEmpty)
-                XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.appendingPathComponent("c.tmp").path))
-                _ = try await run.perform("azel_followup", sender: "parent", args: ["slot": "a1", "task": "Reply only gold. No tools."])
                 try await waitUntil { run.record.slots[0].status == .completed }
-                XCTAssertTrue(run.record.slots[0].result.lowercased().contains("gold"))
+                XCTAssertEqual(run.record.slots[0].attempt, attempt)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.appendingPathComponent("c.tmp").path))
             }
         }
 

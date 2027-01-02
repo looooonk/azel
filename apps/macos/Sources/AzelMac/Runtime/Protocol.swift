@@ -140,4 +140,5 @@ struct ApprovalPrompt: Identifiable {
     let choices: [String]
     let form: QuestionForm?
     let requestedPermissions: JSONObject
+    var review: AgentApproval?
 }

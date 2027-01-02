@@ -19,7 +19,8 @@ extension DesktopStore {
             updateDisplay()
         } else if let id = event["id"] {
             handleRequest(id: id, method: method, params: params, from: peer.harness, connection: peer,
-                          prefix: prefix, agent: role == "parent" ? nil : role)
+                          prefix: prefix, agent: role == "parent" ? nil : role,
+                          review: run.review(for: role, peer: peer, method: method, params: params))
         }
     }
 

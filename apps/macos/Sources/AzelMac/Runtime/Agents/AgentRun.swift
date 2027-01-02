@@ -26,6 +26,7 @@ final class AgentRun {
     var awaitingTitle = false
     var progress: [String: AgentProgress] = [:]
     var alerts: [String: String] = [:]
+    var sendingAlerts = false
     var progressMonitor: Task<Void, Never>?
     var reviewSlots = Set<String>()
 

@@ -128,6 +128,11 @@ extension AgentRun {
     /// then a restricted independent review. Synthesis is driven by unread mail.
     func advance() {
         guard !closed, !continuing, turns["parent"] == nil, let parent, let peer = peers["parent"] else { return }
+        // A steer can race the final response. Give each still-pending
+        // review one idle reminder, without starting an endless turn loop.
+        for (role, state) in progress where state.reviewID != nil && !state.remindedParent {
+            alerts[role] = "\(role) needs a decision. Use azel_review_request then azel_answer_request, or defer to the user with ask_user."
+        }
         let unused = record.slots.indices.filter { record.slots[$0].status == .reserved }
         let instruction: String
         if required && !unused.isEmpty {
@@ -142,7 +147,10 @@ extension AgentRun {
             reminders += 1
             instruction = "Required slots still unassigned: \(unused.map { record.slots[$0].id }.joined(separator: ", ")). Call azel_spawn_agent for each, then azel_wait."
         } else if !alerts.isEmpty {
-            instruction = alerts.values.sorted().joined(separator: "\n") + "\nInspect azel_list_agents. Wait, or interrupt and reassign if appropriate. Never bypass a user decision."
+            instruction = alerts.values.sorted().joined(separator: "\n") + "\nInspect azel_list_agents. Handle pending parent reviews. Never bypass a user decision."
+            for role in alerts.keys where progress[role]?.reviewID != nil {
+                progress[role]?.remindedParent = true
+            }
             alerts.removeAll()
         } else if hasMail("parent") {
             let unread = mail(for: "parent", after: record.cursors["parent", default: 0])

@@ -31,6 +31,29 @@ extension FilePreviewTests {
 }
 
 extension FilePreviewTests {
+    func testTakingOverAParentApprovalShowsOriginalChoicesInACompactWindow() async throws {
+        let store = DesktopStore()
+        store.started = true
+        store.catalogFailures = Set(Harness.allCases)
+        store.selected = DesktopSession(["id": "sample"], harness: .codex)
+        let review = AgentApproval(slot: "a1", connection: ObjectIdentifier(store), turn: "turn", attempt: 1, details: [:])
+        store.approvals = [ApprovalPrompt(id: "codex:1", source: .server(id: 1, method: "request"), harness: .codex,
+                                          threadID: "sample", title: "Review command", detail: "List directory",
+                                          choices: ["decline", "accept"], form: nil, requestedPermissions: [:], review: review)]
+        store.updateDisplay()
+        let prefs = DesktopPreferences(directory: try directory())
+        let navigation = DesktopNavigation()
+        let view = ChatWorkspace(inspector: navigation.inspector)
+            .environment(store).environment(navigation).environment(prefs).environment(\.desktopMotion, nil)
+        let window = window(view, size: CGSize(width: 380, height: 480), acceptsKeys: true)
+        defer { window.orderOut(nil) }
+        let button = try await renderedCenter("Take over", in: window)
+        try click(button, in: window)
+        _ = try await renderedCenter("Review command", in: window)
+        XCTAssertNil(store.approval?.review)
+        XCTAssertEqual(store.approval?.choices, ["decline", "accept"])
+    }
+
     func testAnApprovalNeverFadesOverTheNextRequest() async throws {
         let root = try directory()
         let prefs = DesktopPreferences(directory: root)

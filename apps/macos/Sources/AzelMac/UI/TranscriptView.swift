@@ -249,7 +249,15 @@ struct ApprovalCard: View {
 
     var body: some View {
         Group {
-            if let form = prompt.form {
+            if let review = prompt.review {
+                HStack {
+                    Label("Parent review · \(review.slot)", systemImage: "person.2")
+                        .font(DesktopFont.headline).lineLimit(1)
+                    Spacer()
+                    Button("Take over") { store.takeOver(prompt) }
+                        .help("Review this request yourself")
+                }
+            } else if let form = prompt.form {
                 // Keep the question above the caret in short windows. Deriving this cap
                 // from the field's own measured height can make it oscillate as it grows.
                 AgentQuestionCard(prompt: prompt, form: form, answerLines: compact ? 2 : 4).id(form.index)
