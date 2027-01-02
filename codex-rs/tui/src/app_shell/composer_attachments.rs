@@ -18,7 +18,7 @@ impl ComposerState {
     pub(in crate::app_shell) fn attachment_bytes(&self) -> usize {
         self.attachments
             .iter()
-            .map(|image| image.encoded_bytes())
+            .map(DraftAttachment::encoded_bytes)
             .sum()
     }
 
