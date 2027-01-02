@@ -155,12 +155,10 @@ impl Runtime {
                     _ if method.starts_with("project/") => {
                         self.projects.request(method, params).await
                     }
+                    _ if method == "turn/steer" || method.starts_with("thread/queue/") => {
+                        queue::request(&self.host, method, params).await
+                    }
                     _ => match &self.host {
-                        Host::Claude(host)
-                            if method == "turn/steer" || method.starts_with("thread/queue/") =>
-                        {
-                            queue::request(host, method, params).await
-                        }
                         Host::Claude(host) => {
                             claude::request(host, &self.cwd, method, params).await
                         }

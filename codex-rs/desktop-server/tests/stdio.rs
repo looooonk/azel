@@ -327,6 +327,53 @@ fn the_antigravity_mode_answers_without_starting_antigravity() {
 }
 
 #[test]
+fn queue_requests_share_validation_but_keep_native_thread_ids() -> anyhow::Result<()> {
+    for harness in ["claude", "antigravity"] {
+        let temp = tempfile::tempdir()?;
+        let mut child = server_for(temp.path(), &[harness])?;
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut rpc = |method: &str, params| call(&mut input, &mut output, method, params);
+
+        // Validate the message before attempting to find a session. An invalid
+        // submission must never start a new turn, even when the queue is idle.
+        for (method, error) in [
+            ("turn/steer", "turn input is empty"),
+            ("thread/queue/add", "queued input is empty"),
+            ("thread/queue/update", "queued input is empty"),
+        ] {
+            let params = json!({
+                "threadId": "opaque", "queuedSubmissionId": "q", "expectedTurnId": "turn",
+                "clientUserMessageId": "client", "input": [],
+            });
+            assert_eq!(
+                rpc(method, params)?,
+                json!({"id": 5, "error": {"code": -32000, "message": error}})
+            );
+        }
+
+        let list = rpc("thread/queue/list", json!({"threadId": "opaque"}))?;
+        if harness == "claude" {
+            assert!(
+                list["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("invalid Claude session ID")
+            );
+        } else {
+            assert_eq!(list, json!({"id":5,"result":{"data":[],"nextCursor":null}}));
+        }
+        let missing = rpc("thread/queue/list", json!({}))?;
+        assert_eq!(missing["error"]["code"], -32602);
+        let unknown = rpc("thread/queue/unknown", json!({}))?;
+        assert_eq!(unknown["error"]["code"], -32601);
+        drop(input);
+        assert!(child.wait()?.success());
+    }
+    Ok(())
+}
+
+#[test]
 fn an_unknown_harness_is_refused() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().canonicalize().unwrap();

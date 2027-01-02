@@ -23,8 +23,6 @@ use serde_json::json;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-mod queue;
-
 /// The model, thinking level, and permission mode a client picked, by the
 /// names the Claude Code bindings use. Fields Antigravity lacks, such as
 /// fast mode, are ignored.
@@ -225,9 +223,6 @@ pub(crate) async fn request(
         "turn/interrupt" => {
             host.interrupt(session(&params)?).await?;
             Ok(json!({}))
-        }
-        _ if method == "turn/steer" || method.starts_with("thread/queue/") => {
-            queue::request(host, method, params).await
         }
         _ => Err(super::UnknownMethod(method.to_string()).into()),
     }
