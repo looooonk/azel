@@ -327,6 +327,29 @@ fn the_antigravity_mode_answers_without_starting_antigravity() {
 }
 
 #[test]
+fn malformed_start_requests_keep_their_wire_diagnostics() -> anyhow::Result<()> {
+    for harness in ["claude", "antigravity"] {
+        let temp = tempfile::tempdir()?;
+        let mut child = server_for(temp.path(), &[harness])?;
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        for (method, name) in [("thread/start", "Start"), ("turn/start", "Turn")] {
+            let response = call(&mut input, &mut output, method, json!([]))?;
+            assert_eq!(
+                response["error"],
+                json!({
+                    "code": -32602,
+                    "message": format!("invalid type: sequence, expected struct {name}"),
+                })
+            );
+        }
+        drop(input);
+        assert!(child.wait()?.success());
+    }
+    Ok(())
+}
+
+#[test]
 fn queue_requests_share_validation_but_keep_native_thread_ids() -> anyhow::Result<()> {
     for harness in ["claude", "antigravity"] {
         let temp = tempfile::tempdir()?;

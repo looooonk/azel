@@ -11,8 +11,9 @@ use serde_json::Value;
 use std::path::PathBuf;
 use uuid::Uuid;
 
+// Keep the original type names in diagnostics for malformed JSON-RPC parameters.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", expecting = "struct Start")]
 pub(crate) struct ThreadStart<Choices> {
     pub(crate) cwd: PathBuf,
     #[serde(default)]
@@ -22,7 +23,7 @@ pub(crate) struct ThreadStart<Choices> {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", expecting = "struct Turn")]
 pub(crate) struct TurnStart<Id, Choices> {
     pub(crate) thread_id: Id,
     pub(crate) input: Vec<UserInput>,
