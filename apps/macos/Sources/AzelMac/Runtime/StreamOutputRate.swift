@@ -1,28 +1,47 @@
 import Foundation
 
-/// Measures packets within continuous stretches of model output. Request boundaries and quiet
-/// gaps start a fresh sample, but the last measured speed stays visible until a new one is ready.
+/// Fallback for providers without usage receipts. A buffered tool call can
+/// arrive in several reads just microseconds apart. Time the whole request,
+/// never the gaps between those reads.
 struct StreamOutputRate {
-    private(set) var rate: Double?
-    private var lastPacket: TimeInterval?
+    private var start: TimeInterval?
+    private var anchored = false
     private var firstPacket: TimeInterval?
-    private var pendingTokens = 0.0
-    private var pendingSeconds = 0.0
-    private var lastSampleGain = 0.0
+    private var lastPacket: TimeInterval?
+    private var tokens = 0.0
     private var measuredTokens = 0.0
     private var measuredSeconds = 0.0
     private var itemID: String?
     private var previous: Unicode.Scalar = "\0"
 
-    var average: Double? {
-        measuredSeconds >= 0.1 ? measuredTokens / measuredSeconds : nil
+    private var seconds: TimeInterval {
+        guard let start, let lastPacket, lastPacket - start >= 0.5 else { return 0 }
+        return lastPacket - start
     }
 
-    mutating func resume() {
+    var rate: Double? {
+        // Keep the previous reading while the first buffered batch arrives.
+        if seconds > 0, firstPacket != lastPacket { return tokens / seconds }
+        return measuredSeconds > 0 ? measuredTokens / measuredSeconds : nil
+    }
+
+    var average: Double? {
+        let duration = measuredSeconds + seconds
+        guard duration > 0 else { return nil }
+        return (measuredTokens + (seconds > 0 ? tokens : 0)) / duration
+    }
+
+    mutating func resume(at now: TimeInterval? = nil) {
+        if seconds > 0 {
+            measuredTokens += tokens
+            measuredSeconds += seconds
+        }
+        start = now
+        anchored = now != nil
         firstPacket = nil
         lastPacket = nil
+        tokens = 0
         itemID = nil
-        // Keep short, timed intervals from either side of a tool call in the same sample.
     }
 
     mutating func record(_ text: String, item: String, at now: TimeInterval) {
@@ -35,35 +54,14 @@ struct StreamOutputRate {
         record(tokens, at: now)
     }
 
-    mutating func record(_ tokens: Double, at now: TimeInterval) {
-        guard tokens > 0, tokens.isFinite else { return }
-        defer { lastPacket = now }
-        guard let lastPacket, now - lastPacket <= 3 else { firstPacket = now; return }
-        // A pipe read may carry several notifications from one buffered first packet.
-        guard now != firstPacket, now >= lastPacket else { return }
-        let seconds = now - lastPacket
-        measuredTokens += tokens
-        measuredSeconds += seconds
-        // All notifications from one pipe read share a timestamp. If its first fragment
-        // closed a sample, add the remaining fragments to that same smoothed sample.
-        if seconds == 0, pendingSeconds == 0, let rate {
-            self.rate = rate + lastSampleGain * tokens
-            return
-        }
-        pendingTokens += tokens
-        pendingSeconds += seconds
-        guard pendingSeconds >= 0.1 else { return }
-        let sample = pendingTokens / pendingSeconds
-        let weight = -expm1(-pendingSeconds / 1.5)
-        lastSampleGain = (rate == nil ? 1 : weight) / pendingSeconds
-        rate = rate.map { $0 + weight * (sample - $0) } ?? sample
-        pendingSeconds = 0
-        pendingTokens = 0
-    }
-
-    /// Hidden or fully buffered output may have a provider count but no timed stream packets.
-    mutating func seed(tokens: Int, seconds: TimeInterval) {
-        if rate == nil, tokens > 0, seconds >= 0.1 { rate = Double(tokens) / seconds }
+    mutating func record(_ count: Double, at now: TimeInterval) {
+        guard count > 0, count.isFinite, now >= (lastPacket ?? start ?? now) else { return }
+        // On a mid-request attachment the first batch has no known start.
+        if !anchored, let lastPacket, now - lastPacket > 3 { resume() }
+        if firstPacket == nil { firstPacket = now }
+        lastPacket = now
+        if start == nil { start = now }
+        if anchored || now != start { tokens += count }
     }
 
     /// The TUI's incremental o200k-calibrated weights (protocol/src/output_tokens.rs).

@@ -22,16 +22,16 @@ final class OutputRateTests: XCTestCase {
         stream.record(900, at: 0)
         stream.record(900, at: 0)
         XCTAssertNil(stream.rate)
-        stream.record(2, at: 0.125)
-        stream.record(3, at: 0.125)
+        stream.record(8, at: 0.5)
+        stream.record(12, at: 0.5)
         XCTAssertEqual(stream.rate, 40)
         stream.record(500, at: 10)
         stream.record(500, at: 10)
         XCTAssertEqual(stream.rate, 40)
-        stream.record(10, at: 10.25)
+        stream.record(20, at: 10.5)
         stream.resume()
         stream.record(900, at: 30)
-        stream.record(10, at: 30.25)
+        stream.record(20, at: 30.5)
         XCTAssertEqual(stream.average, 40)
         XCTAssertEqual(stream.rate, 40)
     }
@@ -60,7 +60,8 @@ final class OutputRateTests: XCTestCase {
             activity("generating", at: 2)
             send("item/reasoning/textDelta", ["itemId": "r", "delta": "Opening packet."], at: 3)
             activity("toolInput", at: 4, fields: ["estimatedTokens": 40])
-            XCTAssertEqual(store.liveOutputRate, 40)
+            let streamed = try XCTUnwrap(store.liveOutputRate)
+            XCTAssertTrue((20...25).contains(streamed))
             if harness == .claude { activity("usage", at: 5, fields: ["outputTokens": 100]) }
             activity("waitingForTool", at: 5)
             send("item/commandExecution/outputDelta", ["itemId": "tool", "delta": String(repeating: "x", count: 6000)], at: 18)
@@ -68,7 +69,7 @@ final class OutputRateTests: XCTestCase {
             activity("generating", at: 40)
             if harness == .codex { usage(last: 100, total: 100, at: 41) }
             send("item/agentMessage/delta", ["itemId": "a", "delta": "Buffered first reply"], at: 42)
-            XCTAssertEqual(store.liveOutputRate, 40)
+            XCTAssertEqual(store.liveOutputRate, harness == .antigravity ? streamed : 33)
             activity("toolInput", at: 43, fields: ["estimatedTokens": 40])
             if harness == .claude { activity("usage", at: 44, fields: ["outputTokens": 250]) }
             else {
@@ -100,12 +101,89 @@ final class OutputRateTests: XCTestCase {
         }
     }
 
-    func testMismatchedCodexReceiptDoesNotProduceAProviderAverage() {
+    func testCompactionTokensAreExcludedFromOrdinaryRequestTiming() {
         let rate = TurnOutputRate(id: "turn", harness: .codex, witnessedStart: true)
         rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: 1)
         rate.codexReport(50, at: 2)
         rate.record("turn/modelActivity", ["activity": ["type": "usage", "outputTokens": 95] as JSONObject], at: 9)
-        XCTAssertNil(rate.summary(at: 10))
+        XCTAssertEqual(rate.summary(at: 10), OutputSpeed(value: 50, estimated: true))
+    }
+
+    func testBurstDeliveryAfterHiddenReasoningUsesRequestTimeAndReceipts() {
+        let rate = TurnOutputRate(id: "long", harness: .codex, witnessedStart: true)
+        for request in 0..<1000 {
+            let start = Double(request) * 270
+            rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: start)
+            for packet in 0..<8 {
+                let chunk: JSONObject = ["type": "toolInput", "estimatedTokens": 10]
+                rate.record("turn/modelActivity", ["activity": chunk], at: start + 9 + Double(packet) * 0.001)
+            }
+            rate.record("turn/modelActivity", ["activity": ["type": "waitingForTool"]], at: start + 10)
+            rate.codexReport(320, at: start + 25)
+            XCTAssertEqual(rate.live, 32)
+        }
+        let usage: JSONObject = ["type": "usage", "outputTokens": 324181]
+        rate.record("turn/modelActivity", ["activity": usage], at: 270000)
+        XCTAssertEqual(rate.summary(at: 270000), OutputSpeed(value: 32, estimated: true))
+    }
+
+    func testUnmeasurableBurstsNeverAccumulateIntoASpeed() {
+        var stream = StreamOutputRate()
+        for i in 0..<1000 {
+            let time = Double(i) * 12
+            stream.resume()
+            stream.record(5, at: time)
+            stream.record(10, at: time + 0.001)
+        }
+        XCTAssertNil(stream.rate)
+        XCTAssertNil(stream.average)
+        let rate = TurnOutputRate(id: "batch", harness: .codex, witnessedStart: true)
+        rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: 1)
+        let usage: JSONObject = ["type": "usage", "outputTokens": 900]
+        rate.record("turn/modelActivity", ["activity": usage], at: 1)
+        XCTAssertEqual(rate.summary(at: 1, durationMs: 30000), OutputSpeed(value: 30, estimated: true))
+    }
+
+    func testBufferedRequestsUseSavedDurationWhenNoReceiptHasReliableTiming() {
+        let rate = TurnOutputRate(id: "buffered", harness: .codex, witnessedStart: true)
+        for index in 0..<1000 {
+            let time = Double(index)
+            rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: time)
+            rate.codexReport(30, at: time + 0.001)
+        }
+        let usage: JSONObject = ["type": "usage", "outputTokens": 30000]
+        rate.record("turn/modelActivity", ["activity": usage], at: 1000)
+        XCTAssertNil(rate.live)
+        XCTAssertEqual(rate.summary(at: 1000, durationMs: 1000000), OutputSpeed(value: 30, estimated: true))
+    }
+
+    func testDelayedReceiptsKeepTheirIndividualRequestDurations() {
+        let rate = TurnOutputRate(id: "late", harness: .codex, witnessedStart: true)
+        for (start, end) in [(0.0, 0.001), (20.0, 30.0)] {
+            rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: start)
+            rate.record("turn/modelActivity", ["activity": ["type": "waitingForTool"]], at: end)
+        }
+        rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: 40)
+        rate.codexReport(800, at: 41)
+        XCTAssertNil(rate.live)
+        rate.codexReport(300, at: 42)
+        XCTAssertEqual(rate.live, 30)
+        rate.codexReport(150, at: 45)
+        XCTAssertEqual(rate.summary(at: 45), OutputSpeed(value: 30, estimated: true))
+    }
+
+    func testNewReceiptsCorrectTheLiveEstimate() {
+        let rate = TurnOutputRate(id: "turn", harness: .claude, witnessedStart: true)
+        func sample(_ tokens: Int, start: Double) {
+            rate.record("turn/modelActivity", ["activity": ["type": "generating"]], at: start)
+            let usage: JSONObject = ["type": "usage", "outputTokens": tokens]
+            rate.record("turn/modelActivity", ["activity": usage], at: start + 10)
+        }
+        sample(200, start: 0)
+        XCTAssertEqual(rate.live, 20)
+        sample(400, start: 100)
+        XCTAssertEqual(rate.live, 35)
+        XCTAssertEqual(rate.summary(at: 110), OutputSpeed(value: 30, estimated: false))
     }
 
     @MainActor func testTranscriptShowsLiveAndCompletedSpeed() throws {
