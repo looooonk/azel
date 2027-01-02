@@ -268,6 +268,12 @@ impl AntigravityHost {
         Ok(())
     }
 
+    /// The pending tool invocation if the provider supports one-time decisions.
+    pub fn reviewable_tool(&self, request_id: &RequestId) -> Option<(String, Value)> {
+        let state = lock(&self.inner.state);
+        state.prompts.get(&request_key(request_id))?.review.clone()
+    }
+
     /// Answers a permission request with the interface's response.
     ///
     /// # Errors

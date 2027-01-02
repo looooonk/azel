@@ -46,8 +46,18 @@ pub(crate) struct Prompt {
     /// The ID of Antigravity's request, which the answer goes to.
     pub(crate) acp_request_id: RpcRequestId,
     pub(crate) tool_call_id: String,
+    pub(crate) review: Option<(String, Value)>,
     pub(crate) kind: PromptKind,
     pub(crate) options: Vec<PermissionOption>,
+}
+
+/// Require both one-time choices. A delegated review must never fall back
+/// to a persistent rule when ACP only offers an "always" option.
+pub(crate) fn reviewable_tool(request: &RequestPermission) -> Option<(String, Value)> {
+    option(&request.options, "allow_once")?;
+    option(&request.options, "reject_once")?;
+    let call = &request.tool_call;
+    Some((call.name.clone()?, call.raw_input.clone()?))
 }
 
 /// What the session should do with the user's answer.

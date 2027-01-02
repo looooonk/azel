@@ -20,6 +20,7 @@ fn request(tool: &str, input: Value, suggestions: Vec<Value>) -> PermissionReque
 fn prompt(kind: PromptKind, input: Value, suggestions: Vec<Value>) -> Prompt {
     Prompt {
         claude_request_id: "claude-1".to_string(),
+        tool_name: "Bash".to_string(),
         kind,
         input,
         suggestions,

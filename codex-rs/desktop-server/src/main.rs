@@ -21,6 +21,7 @@ use azel_antigravity_bridge::AntigravityHost;
 use azel_claude_bridge::ClaudeHost;
 use codex_app_server_protocol::JSONRPCMessage;
 use codex_app_server_protocol::ServerNotification;
+use codex_app_server_protocol::ServerRequest;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use projects::Projects;
 use serde_json::Value;
@@ -76,7 +77,7 @@ enum Events {
 
 impl Events {
     /// The next message for the client, or `None` once the harness is gone.
-    async fn next(&mut self) -> Option<Result<Value>> {
+    async fn next(&mut self, runtime: &Runtime) -> Option<Result<Value>> {
         let value = match self {
             Self::Claude { host, events } => match events.recv().await? {
                 azel_claude_bridge::HostEvent::Notification(event) => {
@@ -85,14 +86,14 @@ impl Events {
                     }
                     serde_json::to_value(event)
                 }
-                azel_claude_bridge::HostEvent::Request(request) => serde_json::to_value(request),
+                azel_claude_bridge::HostEvent::Request(request) => runtime.encode_request(&request),
             },
             Self::Antigravity(events) => match events.recv().await? {
                 azel_antigravity_bridge::HostEvent::Notification(event) => {
                     serde_json::to_value(event)
                 }
                 azel_antigravity_bridge::HostEvent::Request(request) => {
-                    serde_json::to_value(request)
+                    runtime.encode_request(&request)
                 }
             },
         };
@@ -102,11 +103,32 @@ impl Events {
 
 struct Runtime {
     host: Host,
+    agent_child: bool,
     cwd: AbsolutePathBuf,
     projects: Projects,
 }
 
 impl Runtime {
+    // The standard approval card sometimes carries only a title or a path.
+    // Include exact arguments only on a managed child's private connection.
+    fn encode_request(&self, request: &ServerRequest) -> serde_json::Result<Value> {
+        let mut packet = serde_json::to_value(request)?;
+        if self.agent_child {
+            let tool = match &self.host {
+                Host::Claude(host) => host.reviewable_tool(request.id()),
+                Host::Antigravity(host) => host.reviewable_tool(request.id()),
+            };
+            // The app keeps reviews over 8 KiB with the user. Avoid
+            // duplicating large writes in the private transport envelope.
+            if let Some((name, input)) = tool
+                && serde_json::to_vec(&input)?.len() <= 8 * 1024
+            {
+                packet["params"]["azelTool"] = json!({"name":name, "input":input});
+            }
+        }
+        Ok(packet)
+    }
+
     async fn handle(&self, message: JSONRPCMessage) -> Option<Value> {
         match message {
             JSONRPCMessage::Request(req) => {
@@ -217,7 +239,7 @@ async fn serve(runtime: Arc<Runtime>, mut events: Events) -> Result<()> {
                 }
             }
             Some(answer) = requests.join_next(), if !requests.is_empty() => answer?,
-            Some(event) = events.next() => Some(event?),
+            Some(event) = events.next(&runtime) => Some(event?),
         };
         if let Some(message) = outgoing {
             let mut line = serde_json::to_vec(&message)?;
@@ -279,6 +301,10 @@ async fn main() -> Result<()> {
     };
     let runtime = Arc::new(Runtime {
         host,
+        agent_child: endpoint
+            .as_deref()
+            .and_then(|path| std::path::Path::new(path).file_name())
+            .is_some_and(|role| role != "parent"),
         cwd: AbsolutePathBuf::current_dir()?,
         projects: Projects::new(home.as_path()),
     });

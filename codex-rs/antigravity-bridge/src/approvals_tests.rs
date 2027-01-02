@@ -28,8 +28,24 @@ fn prompt(request: &RequestPermission, kind: PromptKind) -> Prompt {
         thread_id: request.session_id.clone(),
         acp_request_id: Value::String("1".to_string()),
         tool_call_id: request.tool_call.tool_call_id.clone(),
+        review: reviewable_tool(request),
         kind,
         options: request.options.clone(),
+    }
+}
+
+#[test]
+fn delegated_review_requires_single_use_choices_and_complete_input() {
+    for fixture in ["command", "file"] {
+        let mut request = fixture_request(fixture);
+        let (tool, input) = reviewable_tool(&request).unwrap();
+        assert_eq!(Some(tool), request.tool_call.name);
+        assert_eq!(Some(input), request.tool_call.raw_input);
+        request.options[0].kind = "allow_always".to_string();
+        assert_eq!(reviewable_tool(&request), None);
+        request.options[0].kind = "allow_once".to_string();
+        request.options[1].kind = "reject_always".to_string();
+        assert_eq!(reviewable_tool(&request), None);
     }
 }
 

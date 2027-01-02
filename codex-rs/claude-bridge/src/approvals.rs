@@ -58,6 +58,7 @@ pub(crate) enum PromptKind {
 #[derive(Debug, Clone)]
 pub(crate) struct Prompt {
     pub(crate) claude_request_id: String,
+    pub(crate) tool_name: String,
     pub(crate) kind: PromptKind,
     pub(crate) input: Value,
     pub(crate) suggestions: Vec<Value>,

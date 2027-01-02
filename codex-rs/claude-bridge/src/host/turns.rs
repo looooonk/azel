@@ -181,6 +181,20 @@ impl ClaudeHost {
         }
     }
 
+    /// Original tool arguments for a pending one-call decision. Plan exits
+    /// and questions always need user input.
+    pub fn reviewable_tool(&self, request_id: &RequestId) -> Option<(String, serde_json::Value)> {
+        let (live, id) = self.prompt_owner(request_id).ok()?;
+        let state = lock(&live.shared);
+        let prompt = state.prompts.get(&id)?;
+        match prompt.kind {
+            approvals::PromptKind::Command | approvals::PromptKind::FileChange => {
+                Some((prompt.tool_name.clone(), prompt.input.clone()))
+            }
+            approvals::PromptKind::Questions(_) | approvals::PromptKind::PlanExit => None,
+        }
+    }
+
     /// Answers a Claude Code prompt the TUI showed.
     ///
     /// # Errors

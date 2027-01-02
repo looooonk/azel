@@ -207,6 +207,7 @@ impl AntigravityHost {
                 thread_id: request.session_id.clone(),
                 acp_request_id: id,
                 tool_call_id: request.tool_call.tool_call_id.clone(),
+                review: approvals::reviewable_tool(request),
                 kind,
                 options: request.options.clone(),
             },

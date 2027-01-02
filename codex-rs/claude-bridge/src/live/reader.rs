@@ -124,6 +124,7 @@ impl Reader {
             request_id,
             Prompt {
                 claude_request_id: claude_request_id.to_string(),
+                tool_name: permission.tool_name.clone(),
                 kind,
                 input: permission.input.clone(),
                 suggestions: permission.permission_suggestions.clone(),

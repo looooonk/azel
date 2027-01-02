@@ -347,6 +347,11 @@ fn agent_channels_bind_roles_and_revoke_on_close() -> anyhow::Result<()> {
     let mut child = server_for(home.path(), &["agent-mcp", endpoint])?;
     let mut child_in = child.stdin.take().unwrap();
     let mut child_out = BufReader::new(child.stdout.take().unwrap());
+    for name in ["azel_review_request", "azel_answer_request"] {
+        let request = json!({"name":name, "arguments":{"slot":"a1"}});
+        let denied = call(&mut child_in, &mut child_out, "tools/call", request)?;
+        assert_eq!(denied["result"]["isError"], true);
+    }
     let spawn = json!({"name":"azel_spawn_agent","arguments":{"slot":"a1","task":"recursive"}});
     let rejected = call(&mut child_in, &mut child_out, "tools/call", spawn)?;
     assert_eq!(rejected["result"]["isError"], true);
