@@ -94,6 +94,25 @@ extension FilePreviewTests {
         document.setFrameSize(CGSize(width: document.frame.width, height: height + 15))
         XCTAssertEqual(clip.documentRect.height, height + 15, accuracy: 1)
         XCTAssertEqual(gap(), 0, accuracy: 1)
+
+        // Once a gesture starts, even a frame that arrives before the first
+        // scroll event must leave the viewport under the reader's control.
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        let atStart = clip.bounds.minY
+        document.setFrameSize(CGSize(width: document.frame.width, height: height + 30))
+        XCTAssertEqual(clip.bounds.minY, atStart, accuracy: 1)
+        clip.scroll(to: CGPoint(x: 0, y: clip.documentRect.midY - clip.bounds.height / 2))
+        scroll.reflectScrolledClipView(clip)
+        center.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        try await settle(window)
+        let reading = clip.bounds.minY
+        XCTAssertGreaterThan(gap(), 50)
+        document.setFrameSize(CGSize(width: document.frame.width, height: document.frame.height + 15))
+        XCTAssertEqual(clip.bounds.minY, reading, accuracy: 1)
+        try await settle(window)
+        XCTAssertEqual(clip.bounds.minY, reading, accuracy: 1)
     }
 
     func testStreamingMixedMarkdownMovesForwardAndReleasesUnusedHeight() async throws {
