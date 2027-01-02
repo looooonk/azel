@@ -158,7 +158,7 @@ async fn runs_only_gemini_models_and_reports_their_limits_before_and_after_a_tur
 
 /// Switching back to a previous launch policy must reload the latest saved history.
 #[tokio::test]
-#[ignore = "runs three file-edit turns with the installed agy and the user's quota"]
+#[ignore = "runs three command turns with the installed agy and the user's quota"]
 async fn full_access_can_be_revoked_and_restored_without_losing_a_turn() {
     use codex_app_server_protocol::ServerRequest;
 
@@ -183,9 +183,12 @@ async fn full_access_can_be_revoked_and_restored_without_losing_a_turn() {
         ("default", "second.txt"),
         (full, "third.txt"),
     ] {
+        // agy can allow workspace edits even in its default mode. Use the
+        // same approval-requiring shell operation on both sides of the switch.
         let input = UserInput::Text {
             text: format!(
-                "Use the file editing tool to create {file} here containing cobalt. If permission is declined, stop immediately. Reply briefly."
+                "Use the shell tool only to run the command 'printf cobalt > {file}' in this directory. \
+                 Do not use any other tool. If permission is declined, stop immediately. Reply briefly."
             ),
             text_elements: Vec::new(),
         };
