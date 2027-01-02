@@ -5,6 +5,7 @@
 //! cursor with a position for each bridged harness. [`super::thread_lookup`]
 //! lists their sessions in full on every request.
 
+use crate::harness::Harness;
 use azel_antigravity_bridge::ANTIGRAVITY_PROVIDER_ID;
 use azel_claude_bridge::CLAUDE_PROVIDER_ID;
 use codex_app_server_protocol::Thread;
@@ -33,6 +34,9 @@ pub(super) struct MergedCursor {
     /// provider behind the other. Keep the common case wire-compatible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     antigravity: Option<BridgePosition>,
+    /// Retry the optional harness only if its last listing had rows left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) antigravity_pending: bool,
     /// How cursors issued before `codex_shown` marked the rows already shown:
     /// everything up to this sort key and ID. Only read, never issued.
     codex_after: Option<SortPosition>,
@@ -113,9 +117,10 @@ fn includes_provider(params: &ThreadListParams, provider_id: &str) -> bool {
 ///
 /// At most `params.limit` sessions come back, and the limit may differ from one
 /// request to the next. As long as the stored sessions stay the same, following
-/// the cursors shows each of them exactly once. That holds when times tie, when
+/// the cursors shows each known session exactly once. That holds when times tie, when
 /// a lookup fails on the way, and when Codex returns rows out of time order. In
-/// the last two cases a session can come after an older one.
+/// the last two cases a session can come after an older one. An optional
+/// Antigravity install that never answers contributes no known sessions.
 ///
 /// When sessions change between requests, one that newly enters a partly shown
 /// Codex page is still shown, wherever it sorts. One that a newer session
@@ -164,7 +169,7 @@ pub(super) fn merge_page(
     let mut candidates: Vec<_> = page
         .iter()
         .filter(|t| !consumed(t))
-        .map(|t| (t, false))
+        .map(|t| (t, Harness::Codex))
         .collect();
     let codex_count = candidates.len();
     let antigravity_after = cursor
@@ -172,42 +177,50 @@ pub(super) fn merge_page(
         .as_ref()
         .map_or(&cursor.claude_after, |position| &position.after);
     let mut more_bridged = false;
-    for (rows, boundary) in [
-        (claude, &cursor.claude_after),
-        (antigravity, antigravity_after),
+    let mut remaining_antigravity = 0;
+    for (rows, boundary, source) in [
+        (claude, &cursor.claude_after, Harness::ClaudeCode),
+        (antigravity, antigravity_after, Harness::Antigravity),
     ] {
         for t in rows
             .unwrap_or_default()
             .iter()
             .filter(|t| past(t, boundary))
         {
+            if source == Harness::Antigravity {
+                remaining_antigravity += 1;
+            }
             let time = sort_value(t, key);
             if end.is_some_and(|end| if ascending { time > end } else { time < end }) {
                 more_bridged = true;
             } else {
-                candidates.push((t, true));
+                candidates.push((t, source));
             }
         }
     }
     // Partition references before sorting. Large histories need only one page
     // of sorted, cloned Thread values.
     let compare =
-        |a: &(&Thread, bool), b: &(&Thread, bool)| order(a.0, sort_value(b.0, key), &b.0.id);
+        |a: &(&Thread, Harness), b: &(&Thread, Harness)| order(a.0, sort_value(b.0, key), &b.0.id);
     let overflow = candidates.len() > limit;
     if overflow {
         candidates.select_nth_unstable_by(limit, compare);
         candidates.truncate(limit);
     }
     candidates.sort_by(compare);
-    let shown_codex = candidates
-        .iter()
-        .filter(|(_, is_bridged)| !is_bridged)
-        .count();
+    let mut shown_codex = 0;
+    for (_, source) in &candidates {
+        match source {
+            Harness::Codex => shown_codex += 1,
+            Harness::Antigravity => remaining_antigravity -= 1,
+            Harness::ClaudeCode => {}
+        }
+    }
     let repeat_codex = shown_codex < codex_count;
     let codex_shown = if repeat_codex {
         let shown_now: HashSet<&str> = candidates
             .iter()
-            .filter(|(_, is_bridged)| !is_bridged)
+            .filter(|(_, source)| *source == Harness::Codex)
             .map(|(t, _)| t.id.as_str())
             .collect();
         page.iter()
@@ -231,6 +244,7 @@ pub(super) fn merge_page(
         before.clone()
     };
     let claude_after = advance(claude.is_some(), &cursor.claude_after);
+    let retry_antigravity = antigravity.is_none() && cursor.antigravity_pending;
     let antigravity = if cursor.antigravity.is_none() && claude.is_some() == antigravity.is_some() {
         None
     } else {
@@ -240,6 +254,7 @@ pub(super) fn merge_page(
     let next = MergedCursor {
         claude_after,
         antigravity,
+        antigravity_pending: retry_antigravity || remaining_antigravity > 0,
         codex_after: cursor.codex_after.clone().filter(|_| codex_failed),
         codex_done: !codex_failed && !repeat_codex && codex_next.is_none(),
         codex: if codex_failed || repeat_codex {
@@ -257,12 +272,11 @@ pub(super) fn merge_page(
     if let Some(states) = &mut read_states {
         states.retain(|id, _| candidates.iter().any(|(t, _)| &t.id == id));
     }
-    // Antigravity is optional. A missing agy binary alone never adds an empty page.
-    let retry_claude = claude.is_none() && !candidates.is_empty();
+    let retry_bridge = (claude.is_none() || retry_antigravity) && !candidates.is_empty();
     ThreadListResponse {
         data: candidates.into_iter().map(|(t, _)| t.clone()).collect(),
         read_states,
-        next_cursor: (overflow || more_bridged || retry_claude || !next.codex_done)
+        next_cursor: (overflow || more_bridged || retry_bridge || !next.codex_done)
             .then(|| next.encode()),
         backwards_cursor: None,
     }

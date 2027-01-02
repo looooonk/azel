@@ -567,9 +567,11 @@ impl Walk {
                 request.sort_direction = self
                     .ascending
                     .then_some(codex_app_server_protocol::SortDirection::Asc);
-                let down = match (self.outages, (seed as usize + step) % 4) {
-                    (true, 1) => Some(crate::harness::Harness::Codex),
-                    (true, 3) => Some(crate::harness::Harness::ClaudeCode),
+                let down = match (self.outages, (seed as usize + step) % 6) {
+                    (true, 1) => Some(Harness::Codex),
+                    (true, 3) => Some(Harness::ClaudeCode),
+                    // Test losing a known listing, independently of an absent binary.
+                    (true, 5) if step > 0 => Some(Harness::Antigravity),
                     _ => None,
                 };
                 let merged = MergedCursor::parse(cursor.as_deref()).unwrap();
@@ -578,9 +580,7 @@ impl Walk {
                     "seed {seed}, step {step}: {} rows remembered",
                     merged.codex_shown.len()
                 );
-                let codex_page = (!merged.codex_done
-                    && down != Some(crate::harness::Harness::Codex))
-                .then(|| {
+                let codex_page = (!merged.codex_done && down != Some(Harness::Codex)).then(|| {
                     let after = merged
                         .codex
                         .as_deref()
@@ -601,14 +601,12 @@ impl Walk {
                         next.as_deref(),
                     )
                 });
-                let claude_rows =
-                    (down != Some(crate::harness::Harness::ClaudeCode)).then_some(&claude[..]);
                 let response = merge_page(
                     &request,
                     &merged,
                     codex_page,
-                    claude_rows,
-                    Some(&antigravity),
+                    (down != Some(Harness::ClaudeCode)).then_some(&claude[..]),
+                    (down != Some(Harness::Antigravity)).then_some(&antigravity[..]),
                 );
                 if response.data.is_empty() && down.is_some() {
                     continue;

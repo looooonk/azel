@@ -111,8 +111,8 @@ fn codex_lookup(
 ///
 /// # Errors
 ///
-/// Fails when a lookup failed and the page would be empty. Codex's error is
-/// the one reported when both lookups failed.
+/// Fails when a lookup failed and the page would be empty. Antigravity is
+/// optional until it reports sessions we still have to display.
 fn combine(
     params: &ThreadListParams,
     cursor: &MergedCursor,
@@ -141,10 +141,15 @@ fn combine(
         claude_rows.as_deref(),
         antigravity.as_deref(),
     );
-    if page.data.is_empty()
-        && let Some(error) = partial_error
-    {
-        return Err(error);
+    if page.data.is_empty() {
+        if let Some(error) = partial_error {
+            return Err(error);
+        }
+        if cursor.antigravity_pending && antigravity.is_none() {
+            return Err(eyre!(
+                "Antigravity could not list the remaining conversations"
+            ));
+        }
     }
     Ok(page)
 }
@@ -164,7 +169,7 @@ async fn claude_threads(claude: &ClaudeSide, params: &ThreadListParams) -> Resul
 
 /// The Antigravity conversations a listing asks for, newest first. A
 /// missing, signed-out, or slow Antigravity leaves its cursor unchanged
-/// without failing the list.
+/// so a later page can pick up where it left off.
 async fn antigravity_threads(
     side: &AntigravitySide,
     params: &ThreadListParams,

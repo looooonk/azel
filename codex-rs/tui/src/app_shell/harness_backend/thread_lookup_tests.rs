@@ -209,6 +209,44 @@ fn a_claude_timeout_keeps_antigravity_visible_and_allows_claude_to_catch_up() {
 }
 
 #[test]
+fn a_final_page_outage_keeps_known_antigravity_rows_reachable() {
+    let antigravity = || {
+        Some(vec![
+            thread("first", ANTIGRAVITY_PROVIDER_ID, 100),
+            thread("second", ANTIGRAVITY_PROVIDER_ID, 90),
+            thread("last", ANTIGRAVITY_PROVIDER_ID, 80),
+        ])
+    };
+    let request = params(2);
+    let first = combine(
+        &request,
+        &MergedCursor::default(),
+        Ok(Some(page(Vec::new(), None))),
+        Ok(Vec::new()),
+        antigravity(),
+    )
+    .unwrap();
+    assert_eq!(ids(&first), ["first", "second"]);
+    let cursor = MergedCursor::parse(first.next_cursor.as_deref()).unwrap();
+
+    // A failed append keeps the dashboard's current cursor for a retry.
+    let empty = combine(&request, &cursor, Ok(None), Ok(Vec::new()), None);
+    assert!(empty.is_err());
+
+    // If another provider can answer, keep its rows and a continuation.
+    let claude = || Ok(vec![thread("claude", CLAUDE_PROVIDER_ID, 70)]);
+    let partial = combine(&request, &cursor, Ok(None), claude(), None).unwrap();
+    assert_eq!(ids(&partial), ["claude"]);
+    assert!(partial.next_cursor.is_some());
+    let cursor = MergedCursor::parse(partial.next_cursor.as_deref()).unwrap();
+    let last = combine(&request, &cursor, Ok(None), claude(), antigravity()).unwrap();
+    assert_eq!(
+        (ids(&last), last.next_cursor.as_deref()),
+        (vec!["last"], None)
+    );
+}
+
+#[test]
 fn missing_antigravity_does_not_create_an_empty_followup_page() {
     let last = combine(
         &params(2),
