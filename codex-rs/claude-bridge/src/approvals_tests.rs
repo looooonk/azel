@@ -30,9 +30,11 @@ fn prompt(kind: PromptKind, input: Value, suggestions: Vec<Value>) -> Prompt {
 fn a_shell_command_asks_like_a_codex_command() {
     let suggestion =
         json!({"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "ls:*"}]});
+    let mut shell = request("Bash", json!({"command": "ls"}), vec![suggestion]);
+    shell.decision_reason = Some("Shell command could not be checked".to_string());
     let (request, kind) = present(
         RequestId::String("claude-request-1".to_string()),
-        &request("Bash", json!({"command": "ls"}), vec![suggestion]),
+        &shell,
         "thread",
         "turn",
         &cwd(),
@@ -52,7 +54,7 @@ fn a_shell_command_asks_like_a_codex_command() {
         (
             PromptKind::Command,
             Some("ls".to_string()),
-            Some("Explains why".to_string()),
+            Some("Explains why\n\nShell command could not be checked".to_string()),
             None,
             Some(vec![
                 CommandExecutionApprovalDecision::Accept,

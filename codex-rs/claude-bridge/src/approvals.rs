@@ -80,10 +80,17 @@ pub(crate) fn present(
     cwd: &AbsolutePathBuf,
     started_at_ms: i64,
 ) -> (ServerRequest, PromptKind) {
-    let reason = request
-        .description
-        .clone()
-        .or_else(|| request.decision_reason.clone());
+    // Even in bypassPermissions Claude may require a decision. The model's
+    // description explains the intent, while Claude's reason explains the stop.
+    let reason = match (&request.description, &request.decision_reason) {
+        (Some(description), Some(reason)) if description != reason => {
+            Some(format!("{description}\n\n{reason}"))
+        }
+        _ => request
+            .description
+            .clone()
+            .or_else(|| request.decision_reason.clone()),
+    };
     let tool = request.tool_name.as_str();
     if tool == "AskUserQuestion" {
         let mut ids = Vec::new();
