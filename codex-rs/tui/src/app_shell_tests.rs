@@ -739,6 +739,75 @@ async fn active_thread_revert_lag_recovery_preserves_pending_user_input() {
     assert_eq!(shell.active_turn_id.as_deref(), Some("current-turn"));
 }
 
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn failed_revert_lookup_is_retried_until_the_history_loads() {
+    let mut shell = ShellState::snapshot_fixture();
+    let thread_id = shell.thread_id;
+    let mut backend = RecordingBackend::default();
+
+    shell
+        .handle_app_server_event(
+            &mut backend,
+            AppServerEvent::ServerNotification(Box::new(ServerNotification::ThreadReverted(
+                ThreadRevertedNotification {
+                    thread_id: thread_id.to_string(),
+                },
+            ))),
+        )
+        .await
+        .expect("revert notification should be handled");
+    // The first lookup was made while the backend had no thread to return, so it
+    // fails. Only a second lookup can find this one.
+    let mut retained_thread = thread_fixture(thread_id, Some("retained session"), "retained");
+    retained_thread.status = ThreadStatus::Idle;
+    retained_thread.turns = vec![prompt_turn("retained-turn", "retained prompt")];
+    backend
+        .threads
+        .lock()
+        .expect("threads should lock")
+        .push(retained_thread);
+
+    // Sleeping between polls lets the paused clock advance, which also bounds
+    // these waits if the retry never happens.
+    tokio::time::timeout(Duration::from_secs(/*secs*/ 1), async {
+        while shell.status != "retrying reverted session refresh" {
+            shell.poll_session_hydration(&backend).await;
+            tokio::time::sleep(Duration::from_millis(/*millis*/ 1)).await;
+        }
+    })
+    .await
+    .expect("the failed lookup should schedule a retry");
+    assert!(shell.is_thread_revert_hydrating());
+    assert!(shell.transcript.is_empty());
+
+    tokio::time::timeout(Duration::from_secs(/*secs*/ 5), async {
+        while shell.is_thread_revert_hydrating() {
+            shell.poll_session_hydration(&backend).await;
+            tokio::time::sleep(Duration::from_millis(/*millis*/ 1)).await;
+        }
+    })
+    .await
+    .expect("the retry should load the retained history");
+
+    assert!(
+        shell
+            .transcript
+            .iter()
+            .any(|line| line.text == "retained prompt")
+    );
+    assert_eq!(
+        backend
+            .calls()
+            .into_iter()
+            .filter(|call| matches!(call, RecordedBackendCall::ThreadRehydrate(_)))
+            .collect::<Vec<_>>(),
+        vec![
+            RecordedBackendCall::ThreadRehydrate(thread_id),
+            RecordedBackendCall::ThreadRehydrate(thread_id),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn remote_archive_can_be_unarchived_and_resumed() {
     let config = test_config().await;
