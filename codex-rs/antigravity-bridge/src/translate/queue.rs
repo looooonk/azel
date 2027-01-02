@@ -6,15 +6,14 @@
 
 use super::ActiveTurn;
 use super::Translator;
-use super::finished;
+use super::stream::finished;
 use super::turns::now_ms;
 use crate::AntigravitySettings;
 use codex_app_server_protocol::QueuedSubmission;
 use codex_app_server_protocol::ServerNotification;
-use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::ThreadQueueChangedNotification;
 use codex_app_server_protocol::ThreadStatus;
-use codex_app_server_protocol::ThreadStatusChangedNotification;
+use codex_app_server_protocol::TurnModelActivity;
 use codex_app_server_protocol::TurnStartedNotification;
 use codex_app_server_protocol::TurnStatus;
 use codex_app_server_protocol::UserInput;
@@ -85,56 +84,59 @@ impl Translator {
 
     /// Reports the reserved turn as started, with the user's message.
     pub(crate) fn announce_turn(&mut self) -> Vec<ServerNotification> {
-        let now = now_ms();
         let Some(turn) = self.turn.as_mut() else {
             return Vec::new();
         };
         let Some(Held { pending, queued }) = turn.held.take() else {
             return Vec::new();
         };
-        turn.started_at_ms = now;
-        turn.prompts = 1;
-        let item = ThreadItemPayload::UserMessage {
-            id: format!("{}:user", turn.id),
-            client_id: Some(pending.client_id),
-            content: pending.input,
-        };
-        turn.items.push(finished(item.clone()));
-        let mut record = turn.record(TurnStatus::InProgress);
-        record.items = Vec::new();
+        turn.started_at_ms = now_ms();
+        let record = turn.record(TurnStatus::InProgress);
         let mut events = vec![
             ServerNotification::TurnStarted(TurnStartedNotification {
                 thread_id: self.thread_id.clone(),
                 turn: record,
             }),
-            ServerNotification::ThreadStatusChanged(ThreadStatusChangedNotification {
-                thread_id: self.thread_id.clone(),
-                status: ThreadStatus::Active {
-                    active_flags: Vec::new(),
-                },
+            self.status_event(ThreadStatus::Active {
+                active_flags: Vec::new(),
             }),
         ];
-        events.extend(self.activity(super::TurnModelActivity::Generating));
-        events.extend(self.item_started(item.clone()));
-        events.extend(self.item_completed(item));
+        events.extend(self.activity(TurnModelActivity::Generating));
+        events.extend(self.announce_message(pending));
         if queued {
             events.push(self.queue_changed());
         }
         events
     }
 
-    /// Gives up a reserved turn that was never reported, such as one
-    /// Antigravity could not take. A turn taken off the queue returns to its
-    /// front.
+    /// Reports a user message as part of the running turn, once it is sent:
+    /// the one that started the turn, or a steering message.
+    pub(crate) fn announce_message(&mut self, pending: PendingTurn) -> Vec<ServerNotification> {
+        let Some(turn) = self.turn.as_mut() else {
+            return Vec::new();
+        };
+        let item = turn.user_item(Some(pending.client_id), pending.input);
+        turn.prompts += 1;
+        turn.items.push(finished(item.clone()));
+        let mut events = Vec::from_iter(self.item_started(item.clone()));
+        events.extend(self.item_completed(item));
+        events
+    }
+
+    /// Gives up the turn reserved as `id`, such as one Antigravity could not
+    /// take. Does nothing once the turn was reported.
     pub(crate) fn abandon_turn(&mut self, id: &str) -> Vec<ServerNotification> {
-        let reserved = self
-            .turn
-            .as_ref()
-            .is_some_and(|turn| turn.id == id && turn.held.is_some());
-        if !reserved {
+        if self.reserved_turn_id() != Some(id) {
             return Vec::new();
         }
-        match self.turn.take().and_then(|turn| turn.held) {
+        self.abandon_reserved()
+    }
+
+    /// Gives up whichever turn is reserved but not reported yet. A turn taken
+    /// off the queue returns to its front.
+    pub(crate) fn abandon_reserved(&mut self) -> Vec<ServerNotification> {
+        let reserved = self.turn.take_if(|turn| turn.held.is_some());
+        match reserved.and_then(|turn| turn.held) {
             Some(Held {
                 pending,
                 queued: true,
@@ -142,15 +144,7 @@ impl Translator {
                 self.queued.push_front(pending);
                 vec![self.queue_changed()]
             }
-            Some(_) | None => Vec::new(),
-        }
-    }
-
-    /// Gives up whichever turn is reserved but not reported yet.
-    pub(crate) fn abandon_reserved(&mut self) -> Vec<ServerNotification> {
-        match self.reserved_turn_id().map(str::to_string) {
-            Some(id) => self.abandon_turn(&id),
-            None => Vec::new(),
+            Some(Held { queued: false, .. }) | None => Vec::new(),
         }
     }
 
@@ -170,10 +164,7 @@ impl Translator {
                 thread_id: Some(self.thread_id.clone()),
                 message: format!("Azel could not send the next queued message: {reason}"),
             }),
-            ServerNotification::ThreadStatusChanged(ThreadStatusChangedNotification {
-                thread_id: self.thread_id.clone(),
-                status: ThreadStatus::Idle,
-            }),
+            self.status_event(ThreadStatus::Idle),
         ]
     }
 
@@ -181,31 +172,13 @@ impl Translator {
     /// progress ends. Returns the turn's ID, or the message back when no
     /// turn is running.
     pub(crate) fn steer(&mut self, pending: PendingTurn) -> Result<String, PendingTurn> {
-        match self.turn.as_mut().filter(|turn| turn.held.is_none()) {
+        match self.running_mut() {
             Some(turn) => {
                 turn.steers.push_back(pending);
                 Ok(turn.id.clone())
             }
             None => Err(pending),
         }
-    }
-
-    /// Reports a steering message as part of the running turn, once it is
-    /// sent.
-    pub(crate) fn announce_steer(&mut self, pending: PendingTurn) -> Vec<ServerNotification> {
-        let Some(turn) = self.turn.as_mut() else {
-            return Vec::new();
-        };
-        let item = ThreadItemPayload::UserMessage {
-            id: format!("{}:user{}", turn.id, turn.prompts),
-            client_id: Some(pending.client_id),
-            content: pending.input,
-        };
-        turn.prompts += 1;
-        turn.items.push(finished(item.clone()));
-        let mut events = self.item_started(item.clone());
-        events.extend(self.item_completed(item));
-        events
     }
 
     /// Queues a user turn to run once the current turn finishes.

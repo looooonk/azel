@@ -412,23 +412,17 @@ impl AntigravityHost {
                 return;
             };
             self.emit(translation.events);
-            let next = match translation.send {
+            let (blocks, steer) = match translation.send {
                 None => return,
                 Some(Send::Steer(pending)) => {
-                    // Checked when the user sent it.
+                    // The input was checked when the user sent it.
                     let blocks = prompt_blocks(&pending.input).unwrap_or_default();
-                    self.with_session(&thread_id, |session| {
-                        let events = session.translator.announce_steer(pending);
-                        (events, client.send_prompt(&thread_id, blocks))
-                    })
+                    (blocks, Some(pending))
                 }
                 Some(Send::Queued(pending)) => match self.prepare(&thread_id, &pending).await {
                     Ok((next_client, blocks)) => {
                         client = next_client;
-                        self.with_session(&thread_id, |session| {
-                            let events = session.translator.announce_turn();
-                            (events, client.send_prompt(&thread_id, blocks))
-                        })
+                        (blocks, None)
                     }
                     Err(error) => {
                         let events = self
@@ -443,6 +437,15 @@ impl AntigravityHost {
                     }
                 },
             };
+            // As in deliver(), keep the announcement and write under one lock.
+            // Follow-up prompts do not need a snapshot of the current turn.
+            let next = self.with_session(&thread_id, |session| {
+                let events = match steer {
+                    Some(pending) => session.translator.announce_message(pending),
+                    None => session.translator.announce_turn(),
+                };
+                (events, client.send_prompt(&thread_id, blocks))
+            });
             let Ok((events, next)) = next else {
                 return;
             };

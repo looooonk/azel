@@ -1,5 +1,8 @@
 use super::*;
 use codex_app_server_protocol::PatchApplyStatus;
+use codex_app_server_protocol::TurnModelActivity;
+use codex_app_server_protocol::TurnPlanStep;
+use codex_app_server_protocol::TurnPlanStepStatus;
 use pretty_assertions::assert_eq;
 
 fn translator() -> Translator {

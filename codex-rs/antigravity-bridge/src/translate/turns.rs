@@ -12,8 +12,8 @@ use azel_antigravity::protocol::PromptUsage;
 use azel_antigravity::protocol::StopReason;
 use codex_app_server_protocol::ErrorNotification;
 use codex_app_server_protocol::ServerNotification;
+use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::ThreadStatus;
-use codex_app_server_protocol::ThreadStatusChangedNotification;
 use codex_app_server_protocol::ThreadTokenUsage;
 use codex_app_server_protocol::ThreadTokenUsageUpdatedNotification;
 use codex_app_server_protocol::TokenUsageBreakdown;
@@ -21,7 +21,9 @@ use codex_app_server_protocol::Turn;
 use codex_app_server_protocol::TurnCompletedNotification;
 use codex_app_server_protocol::TurnError;
 use codex_app_server_protocol::TurnItemsView;
+use codex_app_server_protocol::TurnModelActivity;
 use codex_app_server_protocol::TurnStatus;
+use codex_app_server_protocol::UserInput;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -73,13 +75,17 @@ impl Translator {
     /// interrupted. Returns the IDs of the tool calls still waiting for
     /// permission, whose requests must be answered as cancelled.
     pub(crate) fn mark_interrupted(&mut self) -> Option<Vec<String>> {
-        let turn = self.turn.as_mut().filter(|turn| turn.held.is_none())?;
+        let turn = self.running_mut()?;
         turn.interrupted = true;
         Some(std::mem::take(&mut turn.waiting).into_iter().collect())
     }
 
     /// Handles the end of a prompt: sends the next steering message, or ends
     /// the turn and moves on to the next queued one.
+    ///
+    /// Only a reply that ended by itself is followed by the turn's steering
+    /// messages. Otherwise they go to the front of the queue, which continues
+    /// after an interrupted turn and waits for the user after a failed one.
     pub(crate) fn prompt_returned(
         &mut self,
         result: &Result<PromptResponse, AntigravityError>,
@@ -96,53 +102,28 @@ impl Translator {
         } else {
             turn.complete_usage = false;
         }
-        let ended_normally =
-            matches!(result, Ok(response) if response.stop() == StopReason::EndTurn);
-        if ended_normally
-            && !turn.interrupted
+        let (status, error) = turn_end(result, turn.interrupted);
+        if status == TurnStatus::Completed
             && let Some(next) = turn.steers.pop_front()
         {
             return Translation {
-                events: self.close_text(),
+                events: self.close_text().into_iter().collect(),
                 send: Some(Send::Steer(next)),
             };
         }
-        let (status, error) = match result {
-            _ if turn.interrupted => (TurnStatus::Interrupted, None),
-            Ok(response) => match response.stop() {
-                StopReason::EndTurn => (TurnStatus::Completed, None),
-                StopReason::Cancelled => (TurnStatus::Interrupted, None),
-                StopReason::MaxTokens => failed("The reply reached the model's output limit."),
-                StopReason::MaxTurnRequests => {
-                    failed("Antigravity reached its limit of model requests for one turn.")
-                }
-                StopReason::Refusal => failed("The model declined to continue this request."),
-                StopReason::Other => failed(&format!(
-                    "Antigravity ended the turn ({}).",
-                    response.stop_reason
-                )),
-            },
-            Err(error) => failed(&error.to_string()),
-        };
-        // Unsent steering messages go back to the queue rather than vanish.
-        let steers: Vec<PendingTurn> = turn.steers.drain(..).collect();
+        let steers = std::mem::take(&mut turn.steers);
         let failed_turn = status == TurnStatus::Failed;
         let mut events = self.finish_turn(status, error);
         if !steers.is_empty() {
+            // Prepend in send order without moving the rest of the queue.
             for pending in steers.into_iter().rev() {
                 self.queued.push_front(pending);
             }
             events.push(self.queue_changed());
         }
-        // A failed turn keeps the queue for the user to continue.
         let send = (!failed_turn).then(|| self.reserve_next_queued()).flatten();
         if send.is_none() {
-            events.push(ServerNotification::ThreadStatusChanged(
-                ThreadStatusChangedNotification {
-                    thread_id: self.thread_id.clone(),
-                    status: ThreadStatus::Idle,
-                },
-            ));
+            events.push(self.status_event(ThreadStatus::Idle));
         }
         Translation {
             events,
@@ -150,13 +131,13 @@ impl Translator {
         }
     }
 
+    /// Ends the turn and moves it to the history.
     fn finish_turn(
         &mut self,
         status: TurnStatus,
         error: Option<TurnError>,
     ) -> Vec<ServerNotification> {
-        let mut events = self.close_text();
-        let cwd = self.cwd.clone();
+        let mut events = Vec::from_iter(self.close_text());
         let Some(turn) = self.turn.as_ref() else {
             return events;
         };
@@ -171,7 +152,7 @@ impl Translator {
                 } else {
                     Outcome::Failed
                 };
-                tool_item(call, &cwd, outcome)
+                tool_item(call, &self.cwd, outcome)
             })
             .collect();
         for item in unfinished {
@@ -181,7 +162,7 @@ impl Translator {
             && turn.complete_usage
             && turn.usage.output_tokens > 0
         {
-            events.extend(self.activity(super::TurnModelActivity::Usage {
+            events.extend(self.activity(TurnModelActivity::Usage {
                 output_tokens: turn.usage.output_tokens,
             }));
         }
@@ -249,6 +230,24 @@ impl ActiveTurn {
         }
     }
 
+    /// The turn's next user message, numbered by the prompts sent before it.
+    /// The first has no number, like the only one of a replayed turn.
+    pub(super) fn user_item(
+        &self,
+        client_id: Option<String>,
+        content: Vec<UserInput>,
+    ) -> ThreadItemPayload {
+        let id = match self.prompts {
+            0 => format!("{}:user", self.id),
+            sent => format!("{}:user{sent}", self.id),
+        };
+        ThreadItemPayload::UserMessage {
+            id,
+            client_id,
+            content,
+        }
+    }
+
     /// The turn as the app-server reports it, without its items. A
     /// replayed turn has no times: ACP does not replay them.
     pub(super) fn record(&self, status: TurnStatus) -> Turn {
@@ -267,6 +266,34 @@ impl ActiveTurn {
             completed_at: (timed && completed).then_some(now / 1000),
             duration_ms: (timed && completed).then_some(now - self.started_at_ms),
         }
+    }
+}
+
+/// How a turn ends if the prompt that returned was its last. A stop the user
+/// asked for outweighs whatever Antigravity answered.
+fn turn_end(
+    result: &Result<PromptResponse, AntigravityError>,
+    interrupted: bool,
+) -> (TurnStatus, Option<TurnError>) {
+    if interrupted {
+        return (TurnStatus::Interrupted, None);
+    }
+    let response = match result {
+        Ok(response) => response,
+        Err(error) => return failed(&error.to_string()),
+    };
+    match response.stop() {
+        StopReason::EndTurn => (TurnStatus::Completed, None),
+        StopReason::Cancelled => (TurnStatus::Interrupted, None),
+        StopReason::MaxTokens => failed("The reply reached the model's output limit."),
+        StopReason::MaxTurnRequests => {
+            failed("Antigravity reached its limit of model requests for one turn.")
+        }
+        StopReason::Refusal => failed("The model declined to continue this request."),
+        StopReason::Other => failed(&format!(
+            "Antigravity ended the turn ({}).",
+            response.stop_reason
+        )),
     }
 }
 
@@ -320,3 +347,7 @@ pub(super) fn empty_usage() -> TokenUsageBreakdown {
 pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
+
+#[cfg(test)]
+#[path = "turns_tests.rs"]
+mod tests;
