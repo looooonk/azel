@@ -18,9 +18,6 @@ mod unix_socket;
 #[cfg(unix)]
 use unix_socket::UnixDeadlineStream;
 #[cfg(unix)]
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use unix_socket::validate_unix_peer_owner;
-#[cfg(unix)]
 use unix_socket::validate_unix_socket_path;
 
 // The desktop IPC client gives requests 5 seconds to complete. Match that prompt-time budget here:

@@ -447,7 +447,8 @@ fn open_pty() -> Pty {
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut window_size,
+            // Darwin takes a mutable pointer here and Linux takes a const one.
+            &raw mut window_size,
         )
     };
     assert_eq!(
