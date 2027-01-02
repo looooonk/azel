@@ -63,8 +63,10 @@ extension FilePreviewTests {
                 .popupHost().workspaceEscapeHost()
             let window = window(view, size: CGSize(width: width, height: 450), acceptsKeys: true)
             defer { window.orderOut(nil) }
-            let open = try await renderedCenter("Open", in: window)
-            let button = CGPoint(x: open.x + 62, y: open.y)
+            let open = try await renderedCenter("Open", in: window, snapshot: "files-closed-\(width)")
+            // Aim at the middle of the folder icon after the 22 pt menu arrow.
+            // The trailing edge can fall outside the button when OCR includes the arrow.
+            let button = CGPoint(x: open.x + 52, y: open.y)
             try click(button, in: window)
             _ = try await renderedCenter("Article.txt", in: window, snapshot: "files-\(width)")
             let row = try XCTUnwrap(descendants(of: XCTUnwrap(window.contentView)).first {
