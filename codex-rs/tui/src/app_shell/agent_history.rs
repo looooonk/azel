@@ -1,5 +1,5 @@
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::SessionBackend;
 use crate::app_server_session::AgentHistoryTask;
 use crate::app_server_session::AgentHistoryUpdate;
 use codex_app_server_protocol::Thread;
@@ -52,7 +52,7 @@ impl ShellState {
 
     pub(super) async fn poll_agent_history<S>(&mut self, app_server: &S) -> bool
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let changed = self.drain_agent_history_updates();
         let task_ready = self
@@ -111,7 +111,7 @@ impl ShellState {
         app_server: &S,
         previous_thread_ids: Vec<ThreadId>,
     ) where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let retained = std::iter::once(self.thread_id.to_string())
             .chain(self.active_agent_thread_ids.iter().cloned())
@@ -214,7 +214,7 @@ impl ShellState {
 
     fn flush_deferred_unsubscribes<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let retained = std::iter::once(self.thread_id.to_string())
             .chain(self.active_agent_thread_ids.iter().cloned())
@@ -240,7 +240,7 @@ impl ShellState {
         app_server: &S,
         thread_ids: Vec<ThreadId>,
     ) where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         if thread_ids.is_empty() {
             return;

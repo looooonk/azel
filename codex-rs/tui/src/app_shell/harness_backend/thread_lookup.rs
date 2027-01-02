@@ -5,7 +5,6 @@
 //! rules are in [`super::thread_list`].
 
 use super::AntigravitySide;
-use super::AppShellBackend;
 use super::ClaudeSide;
 use super::HarnessBackend;
 use super::thread_list::MergedCursor;
@@ -13,6 +12,7 @@ use super::thread_list::includes_antigravity;
 use super::thread_list::includes_claude;
 use super::thread_list::merge_page;
 use super::thread_list::only_bridged;
+use crate::app_shell::backend::SessionBackend;
 use azel_antigravity_bridge::ListFilter;
 use codex_app_server_protocol::Thread;
 use codex_app_server_protocol::ThreadListCwdFilter;
@@ -40,7 +40,7 @@ impl HarnessBackend {
         let antigravity = includes_antigravity(&params).then(|| self.antigravity.clone());
         let lookup = codex_lookup(&params).map(|(cursor, codex_params)| {
             let codex = codex_params
-                .map(|params| AppShellBackend::thread_list_in_background(&self.codex, params));
+                .map(|params| SessionBackend::thread_list_in_background(&self.codex, params));
             (cursor, codex)
         });
         async move {

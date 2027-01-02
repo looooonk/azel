@@ -1,6 +1,6 @@
-use super::AppShellBackend;
 use super::ElicitationChoice;
 use super::ShellState;
+use crate::app_shell::backend::AppShellBackend;
 use codex_app_server_protocol::RequestId;
 use codex_app_server_protocol::UserVerificationVerifyResponse;
 use std::sync::Arc;

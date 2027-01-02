@@ -1,5 +1,5 @@
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::SettingsBackend;
 use super::design::palette;
 use super::is_unmodified_action_key;
 use super::is_unmodified_key_event;
@@ -45,7 +45,7 @@ impl ShellState {
         app_server: &mut S,
     ) -> Result<bool>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         if self
             .pending_mcp_management
@@ -84,7 +84,7 @@ impl ShellState {
 
     async fn handle_mcp_edit_key<S>(&mut self, key: KeyEvent, app_server: &mut S) -> Result<bool>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         if let Some(action) = text_input_action_from_key(key) {
             self.with_mcp_state(|state| state.edit_text(action));
@@ -140,7 +140,7 @@ impl ShellState {
 
     async fn reload_mcp_servers<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         app_server.mcp_server_refresh().await?;
         self.refresh_mcp_inventory(app_server).await;
@@ -150,7 +150,7 @@ impl ShellState {
 
     async fn login_selected_mcp_server<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some(server) = self.selected_mcp_server().cloned() else {
             return Ok(());
@@ -184,7 +184,7 @@ impl ShellState {
 
     async fn disable_selected_mcp_server<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some(server) = self.selected_mcp_server().cloned() else {
             return Ok(());
@@ -202,7 +202,7 @@ impl ShellState {
 
     async fn remove_selected_mcp_server<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some(server) = self.selected_mcp_server().cloned() else {
             return Ok(());
@@ -220,7 +220,7 @@ impl ShellState {
 
     async fn apply_mcp_edit<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some((server_name, value)) = self
             .pending_mcp_management

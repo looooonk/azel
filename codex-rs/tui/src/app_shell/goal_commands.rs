@@ -1,5 +1,5 @@
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::TurnBackend;
 use super::slash_commands::GoalSlashCommand;
 use crate::goal_display::GOAL_USAGE;
 use crate::goal_display::goal_status_label;
@@ -12,7 +12,7 @@ impl ShellState {
         command: GoalSlashCommand,
         app_server: &mut S,
     ) where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         match command {
             GoalSlashCommand::Set(objective) => {
@@ -60,7 +60,7 @@ impl ShellState {
 
     pub(super) async fn set_goal_objective<S>(&mut self, app_server: &mut S, objective: String)
     where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         match app_server
             .thread_goal_set(
@@ -81,7 +81,7 @@ impl ShellState {
 
     async fn clear_goal<S>(&mut self, app_server: &mut S)
     where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         match app_server.thread_goal_clear(self.thread_id).await {
             Ok(response) => {
@@ -102,7 +102,7 @@ impl ShellState {
         status: ThreadGoalStatus,
         action: &str,
     ) where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         match app_server
             .thread_goal_set(

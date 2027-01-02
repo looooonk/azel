@@ -1,7 +1,7 @@
 //! Dashboard routing, the command palette, inventories, and rate limits.
 
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::SettingsBackend;
 use super::command_palette::CommandPaletteContext;
 use super::command_palette::CommandPaletteEntry;
 use super::command_palette::CommandPaletteState;
@@ -29,7 +29,7 @@ impl ShellState {
 
     pub(super) async fn refresh_mcp_inventory<S>(&mut self, app_server: &mut S)
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let mut cursor = None;
         let mut response = codex_app_server_protocol::ListMcpServerStatusResponse {
@@ -70,7 +70,7 @@ impl ShellState {
 
     pub(super) async fn refresh_plugin_inventory<S>(&mut self, app_server: &mut S)
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let cwd = match codex_utils_absolute_path::AbsolutePathBuf::try_from(
             std::path::PathBuf::from(&self.cwd),

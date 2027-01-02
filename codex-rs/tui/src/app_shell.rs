@@ -210,7 +210,6 @@ use agent_log::AgentLogState;
 use approval::ApprovalAction;
 use approval::ApprovalSelectionDirection;
 use approval::PendingApproval;
-use backend::AppShellBackend;
 use backend_actions::ActionGroup;
 use backend_actions::BackendActionResult;
 use command_palette::CommandPaletteAction;

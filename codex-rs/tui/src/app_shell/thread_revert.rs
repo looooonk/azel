@@ -1,6 +1,7 @@
 use super::ShellState;
 use super::agent_activity::AgentActivityState;
 use super::backend::AppShellBackend;
+use super::backend::SessionBackend;
 use super::backend::ThreadRehydration;
 use super::backend_actions::ActionGroup;
 use crate::token_usage::TokenUsage;
@@ -119,7 +120,7 @@ impl ShellState {
         app_server: &S,
         rehydration: ThreadRehydration,
     ) where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let ThreadRehydration {
             thread,

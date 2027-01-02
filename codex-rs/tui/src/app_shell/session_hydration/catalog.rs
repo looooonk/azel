@@ -7,6 +7,7 @@ use super::lookup::with_deadline;
 use crate::app_shell::DashboardRoute;
 use crate::app_shell::ShellState;
 use crate::app_shell::backend::AppShellBackend;
+use crate::app_shell::backend::SessionBackend;
 use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadListResponse;
 use codex_protocol::ThreadId;
@@ -59,7 +60,7 @@ impl ShellState {
 
     pub(in crate::app_shell) fn start_session_list_next_page<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let Some(params) = self.session_list.next_page_params() else {
             return;
@@ -69,7 +70,7 @@ impl ShellState {
         self.start_session_list_lookup(app_server, params, SessionListLoad::Append);
     }
 
-    pub(in crate::app_shell) fn fill_session_viewport<S: AppShellBackend>(
+    pub(in crate::app_shell) fn fill_session_viewport<S: SessionBackend>(
         &mut self,
         app_server: &S,
     ) {
@@ -89,7 +90,7 @@ impl ShellState {
         params: ThreadListParams,
         load: SessionListLoad,
     ) where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let catalog = &self.session_hydration.catalog;
         if catalog.is_running() && catalog.params.as_ref() == Some(&params) {

@@ -1,4 +1,4 @@
-use super::backend::AppShellBackend;
+use super::backend::SettingsBackend;
 use super::design::fill_rect;
 use super::design::palette;
 use super::design::pane_content_rect;

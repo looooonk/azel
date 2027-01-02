@@ -1,5 +1,5 @@
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::SessionBackend;
 use super::backend_actions::ActionGroup;
 use super::backend_actions::BackendActionResult;
 use super::design::palette;
@@ -59,7 +59,7 @@ impl PendingSessionDelete {
 impl ShellState {
     pub(super) fn start_session_delete_confirmation<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let Some(thread_id) = self.session_list.selected_thread_id() else {
             self.show_hint("no session selected");
@@ -78,7 +78,7 @@ impl ShellState {
         self.inspect_session_delete(app_server, thread_id, title);
     }
 
-    pub(super) fn inspect_session_delete<S: AppShellBackend>(
+    pub(super) fn inspect_session_delete<S: SessionBackend>(
         &mut self,
         app_server: &S,
         thread_id: ThreadId,
@@ -104,7 +104,7 @@ impl ShellState {
         app_server: &mut S,
     ) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         if !key.modifiers.is_empty() && key.modifiers != KeyModifiers::SHIFT {
             return Ok(());
@@ -124,7 +124,7 @@ impl ShellState {
 
     fn confirm_session_delete<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let Some(pending) = self.pending_session_delete.as_ref() else {
             return;

@@ -5,7 +5,7 @@ use super::timers::ticking_now;
 use crate::app_server_session::AppServerStartedThread;
 use crate::app_server_session::writer_handoff;
 use crate::app_shell::ShellState;
-use crate::app_shell::backend::AppShellBackend;
+use crate::app_shell::backend::SessionBackend;
 use crate::app_shell::keybindings::ShellKeymap;
 use crate::app_shell::start_logo;
 use crate::equations::CellSize;
@@ -42,7 +42,7 @@ pub(in crate::app_shell) async fn start_selected_session<S>(
     harness: Harness,
 ) -> Result<AppServerStartedThread>
 where
-    S: AppShellBackend,
+    S: SessionBackend,
 {
     match session_selection {
         SessionSelection::StartFresh | SessionSelection::Exit => {

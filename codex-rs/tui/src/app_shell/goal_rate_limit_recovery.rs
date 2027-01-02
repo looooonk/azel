@@ -1,5 +1,5 @@
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::TurnBackend;
 use codex_app_server_protocol::GetAccountRateLimitsResponse;
 use codex_app_server_protocol::RateLimitSnapshot;
 use codex_app_server_protocol::ThreadGoal;
@@ -51,7 +51,7 @@ impl ShellState {
 
     pub(super) fn maybe_start_goal_rate_limit_recovery<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         if !self.goal_rate_limit_recovery.resume_after_refresh
             || self.goal_rate_limit_recovery.task.is_some()

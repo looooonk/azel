@@ -1,5 +1,5 @@
 use super::ShellState;
-use super::backend::AppShellBackend;
+use super::backend::SettingsBackend;
 use super::design::palette;
 use super::is_unmodified_action_key;
 use codex_app_server_protocol::PluginAvailability;
@@ -42,7 +42,7 @@ impl ShellState {
         app_server: &mut S,
     ) -> Result<bool>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         if !is_unmodified_action_key(key) {
             return Ok(true);
@@ -95,7 +95,7 @@ impl ShellState {
 
     async fn install_or_update_selected_plugin<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some(entry) = self
             .pending_plugin_management
@@ -118,7 +118,7 @@ impl ShellState {
 
     async fn toggle_selected_plugin_enabled<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some(entry) = self
             .pending_plugin_management
@@ -141,7 +141,7 @@ impl ShellState {
 
     async fn uninstall_selected_plugin<S>(&mut self, app_server: &mut S) -> Result<()>
     where
-        S: AppShellBackend,
+        S: SettingsBackend,
     {
         let Some(entry) = self
             .pending_plugin_management

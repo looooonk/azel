@@ -4,6 +4,7 @@ use crate::app_exit::AppExitInfo;
 use crate::app_exit::ExitReason;
 use crate::app_shell::ShellState;
 use crate::app_shell::backend::AppShellBackend;
+use crate::app_shell::backend::SessionBackend;
 use crate::app_shell::backend::shutdown_app_shell_backend;
 use crate::app_shell::harness_backend::HarnessBackend;
 use crate::harness::Harness;

@@ -7,8 +7,11 @@
 use super::DashboardRoute;
 use super::ShellState;
 use super::account_limits::AccountLimitsRefresh;
+use super::backend::AccountBackend;
 use super::backend::AppShellBackend;
+use super::backend::SessionBackend;
 use super::backend::ThreadRehydration;
+use super::backend::TurnBackend;
 use super::workspace;
 use super::workspace::WorkspaceGitStatusProbe;
 use catalog::CatalogLookup;
@@ -94,7 +97,7 @@ impl ShellState {
         app_server: &S,
         cleanup_thread_ids: Vec<ThreadId>,
     ) where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         self.session_hydration.thread_revert_enabled = true;
         self.session_hydration.thread_revert_cleanup_thread_ids = cleanup_thread_ids;
@@ -103,14 +106,14 @@ impl ShellState {
 
     fn restart_thread_revert_hydration<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         self.spawn_thread_revert_hydration(app_server, Duration::ZERO);
     }
 
     fn retry_thread_revert_hydration<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         self.status = "retrying reverted session refresh".to_string();
         self.spawn_thread_revert_hydration(app_server, THREAD_REVERT_RETRY_DELAY);
@@ -118,7 +121,7 @@ impl ShellState {
 
     fn spawn_thread_revert_hydration<S>(&mut self, app_server: &S, retry_delay: Duration)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let scope = self.lookup_scope();
         let lookup = app_server.thread_rehydrate_in_background(self.thread_id);
@@ -134,7 +137,7 @@ impl ShellState {
 
     async fn poll_thread_revert<S>(&mut self, app_server: &S) -> bool
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         let Some(finished) = self.session_hydration.thread_revert.take_finished().await else {
             return false;
@@ -193,7 +196,7 @@ impl ShellState {
 
     fn start_rate_limits_hydration<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: AccountBackend,
     {
         if !self.session_hydration.rate_limits.claim() {
             return;
@@ -208,7 +211,7 @@ impl ShellState {
 
     fn start_thread_usage_hydration<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: SessionBackend,
     {
         if !self.session_hydration.thread_usage.claim() {
             return;
@@ -223,14 +226,14 @@ impl ShellState {
 
     pub(super) fn start_initial_goal_hydration<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         self.start_goal_hydration(app_server);
     }
 
     fn start_goal_hydration<S>(&mut self, app_server: &S)
     where
-        S: AppShellBackend,
+        S: TurnBackend,
     {
         if self.session_hydration.goal.is_running() {
             return;
