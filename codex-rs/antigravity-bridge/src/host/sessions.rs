@@ -14,12 +14,9 @@ use crate::threads::matches_search;
 use crate::threads::new_thread;
 use crate::translate::Translator;
 use crate::translate::now_ms;
-use azel_antigravity::AcpClient;
-use azel_antigravity::RpcErrorKind;
 use codex_app_server_protocol::Thread;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 /// Which conversations to list.
 #[derive(Debug, Clone, Default)]
@@ -84,8 +81,8 @@ impl AntigravityHost {
         turn_id: &str,
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<AntigravityThread, BridgeError> {
-        let _opening = self.inner.attach.acquire().await;
-        let client = self
+        let opening = self.opening().await?;
+        let client = opening
             .attach(thread_id, fallback_cwd, &AntigravitySettings::default())
             .await?;
         let (cwd, dirs, point) = {
@@ -117,7 +114,8 @@ impl AntigravityHost {
             record.settings = settings;
             record.additional_dirs = dirs;
         })?;
-        self.attach(&id, cwd.clone(), &AntigravitySettings::default())
+        opening
+            .attach(&id, cwd.clone(), &AntigravitySettings::default())
             .await?;
         let mut opened = self.opened(&id, cwd, now_ms() / 1000);
         opened.thread.forked_from_id = Some(thread_id.to_string());
@@ -191,8 +189,9 @@ impl AntigravityHost {
         thread_id: &str,
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<AntigravityThread, BridgeError> {
-        let _opening = self.inner.attach.acquire().await;
-        self.attach(thread_id, fallback_cwd, &AntigravitySettings::default())
+        let opening = self.opening().await?;
+        opening
+            .attach(thread_id, fallback_cwd, &AntigravitySettings::default())
             .await?;
         let cwd = lock(&self.inner.state)
             .sessions
@@ -213,156 +212,6 @@ impl AntigravityHost {
         fallback_cwd: AbsolutePathBuf,
     ) -> Result<AntigravityThread, BridgeError> {
         self.resume_thread(thread_id, fallback_cwd).await
-    }
-
-    /// Makes sure a conversation is open in a running process and has the
-    /// user's settings, and returns that process. The caller holds the attach
-    /// permit until its settings update has been saved.
-    pub(super) async fn attach(
-        &self,
-        thread_id: &str,
-        fallback_cwd: AbsolutePathBuf,
-        update: &AntigravitySettings,
-    ) -> Result<Arc<AcpClient>, BridgeError> {
-        let open = lock(&self.inner.state)
-            .sessions
-            .get(thread_id)
-            .map(|session| {
-                (
-                    session.translator.cwd().clone(),
-                    session.additional_dirs.clone(),
-                    session.attached,
-                    Some(session.permissions),
-                )
-            });
-        let known = open.is_some();
-        let (cwd, dirs, attached, last_permissions) = match open {
-            Some(open) => open,
-            None => {
-                let dirs = lock(&self.inner.store)
-                    .session(thread_id)
-                    .map(|record| record.additional_dirs.clone())
-                    .unwrap_or_default();
-                let cwd = self
-                    .listed_cwd(thread_id, &fallback_cwd)
-                    .await
-                    .unwrap_or(fallback_cwd);
-                (cwd, dirs, None, None)
-            }
-        };
-        let wanted = {
-            let store = lock(&self.inner.store);
-            store
-                .settings(thread_id)
-                .unwrap_or_else(|| store.defaults())
-                .merged(update)
-        };
-        // Reading an open chat or changing its model cannot switch its approval policy,
-        // including when another window has since saved different settings for that chat.
-        let permissions = match (update.mode.as_ref(), last_permissions) {
-            (None, Some(current)) => current,
-            _ => wanted.tool_permissions(),
-        };
-        let pooled = self.client_for(cwd.as_path(), permissions).await?;
-        if attached == Some(pooled.generation) {
-            if update != &AntigravitySettings::default() {
-                self.apply_settings(&pooled.client, thread_id, update)
-                    .await?;
-            }
-            return Ok(pooled.client);
-        }
-        // Close the previous worker before resuming from Antigravity's saved conversation.
-        let previous = lock(&self.inner.state)
-            .clients
-            .values()
-            .find(|client| Some(client.generation) == attached)
-            .cloned();
-        if let Some(previous) = previous {
-            previous.client.close_session(thread_id).await?;
-            if let Some(session) = lock(&self.inner.state).sessions.get_mut(thread_id) {
-                session.attached = None;
-            }
-        }
-        let setup = if known {
-            // Azel holds the history; reopening without a replay keeps it.
-            pooled
-                .client
-                .resume_session(thread_id, cwd.as_path(), &dirs)
-                .await
-        } else {
-            {
-                let mut state = lock(&self.inner.state);
-                let mut translator = Translator::new(thread_id.to_string(), cwd.clone());
-                translator.begin_replay();
-                state.sessions.insert(
-                    thread_id.to_string(),
-                    Session {
-                        permissions,
-                        additional_dirs: dirs.clone(),
-                        translator,
-                        attached: Some(pooled.generation),
-                        options: Vec::new(),
-                    },
-                );
-            }
-            pooled
-                .client
-                .load_session(thread_id, cwd.as_path(), &dirs)
-                .await
-        };
-        let setup = match setup {
-            Ok(setup) => setup,
-            Err(error) => {
-                if !known {
-                    lock(&self.inner.state).sessions.remove(thread_id);
-                }
-                return Err(match error.rpc().map(azel_antigravity::RpcError::kind) {
-                    Some(RpcErrorKind::UnknownSession) => {
-                        BridgeError::UnknownSession(thread_id.to_string())
-                    }
-                    _ => error.into(),
-                });
-            }
-        };
-        if let Some(session) = lock(&self.inner.state).sessions.get_mut(thread_id) {
-            if !known {
-                session.translator.end_replay();
-            }
-            session.permissions = permissions;
-            session.attached = Some(pooled.generation);
-            session.options = setup.config_options;
-        }
-        self.apply_settings(&pooled.client, thread_id, &wanted)
-            .await?;
-        Ok(pooled.client)
-    }
-
-    /// The working directory Antigravity lists for a conversation.
-    async fn listed_cwd(
-        &self,
-        thread_id: &str,
-        spawn_in: &AbsolutePathBuf,
-    ) -> Option<AbsolutePathBuf> {
-        let cached = lock(&self.inner.state)
-            .listed
-            .get(thread_id)
-            .map(|info| info.cwd.clone());
-        let cwd = match cached {
-            Some(cwd) => cwd,
-            None => {
-                let pooled = self.any_client(spawn_in.as_path()).await.ok()?;
-                let sessions = pooled.client.list_sessions().await.ok()?;
-                let info = sessions
-                    .into_iter()
-                    .find(|info| info.session_id == thread_id)?;
-                let cwd = info.cwd.clone();
-                lock(&self.inner.state)
-                    .listed
-                    .insert(thread_id.to_string(), info);
-                cwd
-            }
-        };
-        AbsolutePathBuf::from_absolute_path(&cwd).ok()
     }
 
     /// Archives or restores a conversation in Azel's lists. Antigravity

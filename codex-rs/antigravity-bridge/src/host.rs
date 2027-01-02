@@ -35,6 +35,7 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 use tokio::sync::mpsc;
 
+mod attachment;
 mod pool;
 mod quota;
 mod sessions;
@@ -98,9 +99,8 @@ struct Inner {
     events: mpsc::UnboundedSender<HostEvent>,
     store: Mutex<Store>,
     state: Mutex<State>,
-    /// One permit, so conversations open one at a time and none is opened
-    /// twice. Opening holds it across Antigravity's answers.
-    attach: tokio::sync::Semaphore,
+    /// Serializes opening, changing permissions and releasing a conversation.
+    attach: Arc<tokio::sync::Semaphore>,
     launcher: Launcher,
     catalog: Mutex<Option<AntigravityCatalog>>,
     quota: Mutex<quota::Quota>,
@@ -186,7 +186,7 @@ impl AntigravityHost {
             events,
             store: Mutex::new(store),
             state: Mutex::default(),
-            attach: tokio::sync::Semaphore::new(1),
+            attach: Arc::new(tokio::sync::Semaphore::new(1)),
             launcher,
             catalog: Mutex::new(None),
             quota: Mutex::default(),

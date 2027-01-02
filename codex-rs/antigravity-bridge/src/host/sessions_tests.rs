@@ -10,6 +10,7 @@ use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::UserInput;
 use pretty_assertions::assert_eq;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 fn project() -> AbsolutePathBuf {

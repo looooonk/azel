@@ -520,6 +520,43 @@ async fn a_turn_sent_as_the_history_loads_stays_out_of_it() {
 }
 
 #[tokio::test]
+async fn cancelling_a_reader_does_not_leave_the_conversation_in_replay() {
+    let Loading {
+        host,
+        agent,
+        mut events,
+        id,
+        replay,
+        opening,
+    } = load().await;
+    replay.add_permits(1);
+    until(|| host.is_busy(&id)).await;
+    opening.abort();
+    assert!(opening.await.unwrap_err().is_cancelled());
+    replay.close();
+
+    let cwd = AbsolutePathBuf::from_absolute_path(PROJECT).unwrap();
+    let opened = tokio::time::timeout(Duration::from_secs(5), host.read_thread(&id, cwd))
+        .await
+        .expect("a second reader must be able to open the conversation")
+        .unwrap();
+    assert_eq!(opened.turns.len(), 1);
+    assert_eq!(opened.turns[0].status, TurnStatus::Completed);
+    assert!(!host.is_busy(&id));
+    assert_eq!(send(&host, &id, "next").await.id, format!("{id}:t1"));
+    let next = events_until(&mut events, is_turn_completed).await;
+    assert_eq!(completed_turn(&next).status, TurnStatus::Completed);
+    let loads = agent
+        .lock()
+        .unwrap()
+        .methods()
+        .into_iter()
+        .filter(|method| *method == "session/load")
+        .count();
+    assert_eq!(loads, 1);
+}
+
+#[tokio::test]
 async fn refuses_messages_until_the_history_is_replayed() {
     let Loading {
         host,

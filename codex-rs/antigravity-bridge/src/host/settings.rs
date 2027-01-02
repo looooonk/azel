@@ -114,7 +114,7 @@ impl AntigravityHost {
         thread_id: &str,
         update: AntigravitySettings,
     ) -> Result<AntigravitySettings, BridgeError> {
-        let _opening = self.inner.attach.acquire().await;
+        let opening = self.opening().await?;
         let cwd = {
             let state = lock(&self.inner.state);
             match state.sessions.get(thread_id) {
@@ -130,7 +130,7 @@ impl AntigravityHost {
             }
         };
         if let Some(cwd) = cwd {
-            self.attach(thread_id, cwd, &update).await?;
+            opening.attach(thread_id, cwd, &update).await?;
         }
         {
             let mut store = lock(&self.inner.store);
